@@ -1,0 +1,65 @@
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { expect, test } from 'vitest';
+import type { AssetMeta } from '../../../src/assets/types';
+import { createMap, setWeights } from '../../../src/model/mapDoc';
+import type { PlacedObject } from '../../../src/model/types';
+import { ProjectFormatError, loadProject, saveProject } from '../../../src/project/projectFile';
+
+const obj = (id: string, asset: string): PlacedObject => ({ id, asset, pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+const ua = (hash: string) => ({
+  meta: { id: `user:${hash}`, name: `${hash}.png`, category: 'object', group: '', pxPerSquare: 256, width: 256, height: 256 } as AssetMeta,
+  bytes: new Uint8Array([137, 80, 78, 71, hash.charCodeAt(0)]),
+});
+
+test('round-trips doc, weights and referenced user assets only', () => {
+  const d = createMap({ width: 3, height: 2 });
+  setWeights(d, 1, 1, [0, 0, 0, 0, 0, 0, 0, 255]);
+  d.objects.push(obj('o1', 'user:aaa'), obj('o2', 'starter:crate'));
+  d.walls.push({ id: 'w', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], kinds: ['door'] });
+  d.lights.push({ id: 'l', pos: { x: 1, y: 1 }, radius: 4, color: '#ffffff', intensity: 1 });
+  const assets = new Map([['user:aaa', ua('aaa')], ['user:bbb', ua('bbb')]]);
+  const out = loadProject(saveProject(d, assets));
+  expect(out.doc).toEqual(d);
+  expect([...out.userAssets.keys()]).toEqual(['user:aaa']);
+  expect(out.userAssets.get('user:aaa')).toEqual(assets.get('user:aaa'));
+  expect(out.missing).toEqual([]);
+});
+
+test('user ground textures in slots are embedded', () => {
+  const d = createMap({ width: 1, height: 1 });
+  d.ground.slots[3] = 'user:ccc';
+  const out = loadProject(saveProject(d, new Map([['user:ccc', ua('ccc')]])));
+  expect([...out.userAssets.keys()]).toEqual(['user:ccc']);
+});
+
+test('missing embedded asset is reported, not thrown', () => {
+  const d = createMap({ width: 1, height: 1 });
+  d.objects.push(obj('o1', 'user:aaa'));
+  const files = unzipSync(saveProject(d, new Map([['user:aaa', ua('aaa')]])));
+  delete files['assets/aaa.png'];
+  const out = loadProject(zipSync(files));
+  expect(out.missing).toEqual(['user:aaa']);
+  expect(out.doc.objects).toHaveLength(1);
+});
+
+test('asset referenced by the map but absent at save time is reported on load', () => {
+  const d = createMap({ width: 1, height: 1 });
+  d.objects.push(obj('o1', 'user:zzz'));
+  expect(loadProject(saveProject(d, new Map())).missing).toEqual(['user:zzz']);
+});
+
+test('rejects non-project zip', () => {
+  expect(() => loadProject(zipSync({ 'x.txt': strToU8('hi') }))).toThrow(ProjectFormatError);
+});
+
+test('rejects bytes that are not a zip', () => {
+  expect(() => loadProject(new Uint8Array([1, 2, 3, 4]))).toThrow(ProjectFormatError);
+});
+
+test('rejects unknown version', () => {
+  const files = unzipSync(saveProject(createMap({ width: 1, height: 1 }), new Map()));
+  const map = JSON.parse(new TextDecoder().decode(files['map.json']));
+  map.version = 2;
+  files['map.json'] = strToU8(JSON.stringify(map));
+  expect(() => loadProject(zipSync(files))).toThrow(ProjectFormatError);
+});

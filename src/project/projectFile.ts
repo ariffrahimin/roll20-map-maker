@@ -1,0 +1,92 @@
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import type { AssetMeta, StoredAsset } from '../assets/types';
+import { maskSize } from '../model/mapDoc';
+import type { AssetId, MapDoc } from '../model/types';
+
+export class ProjectFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProjectFormatError';
+  }
+}
+
+export interface LoadedProject {
+  doc: MapDoc;
+  userAssets: Map<AssetId, StoredAsset>;
+  /** User assets the map uses that the file does not contain. */
+  missing: AssetId[];
+}
+
+const hashOf = (id: AssetId) => id.slice('user:'.length);
+
+function extFor(bytes: Uint8Array): string {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpg';
+  if (strFromU8(bytes.subarray(0, 4)) === 'RIFF' && strFromU8(bytes.subarray(8, 12)) === 'WEBP') return 'webp';
+  return 'bin';
+}
+
+/** User assets the map refers to, in first-use order. */
+function referencedUserAssets(doc: MapDoc): AssetId[] {
+  const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset)];
+  return [...new Set(ids.filter((id): id is AssetId => !!id && id.startsWith('user:')))];
+}
+
+export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
+  const { weights, ...ground } = doc.ground;
+  const files: Zippable = {
+    'map.json': strToU8(JSON.stringify({ ...doc, ground })),
+    'ground/weights-0.bin': new Uint8Array(weights[0].buffer, weights[0].byteOffset, weights[0].byteLength),
+    'ground/weights-1.bin': new Uint8Array(weights[1].buffer, weights[1].byteOffset, weights[1].byteLength),
+  };
+  const index: AssetMeta[] = [];
+  for (const id of referencedUserAssets(doc)) {
+    const a = userAssets.get(id);
+    if (!a) continue;
+    index.push(a.meta);
+    files[`assets/${hashOf(id)}.${extFor(a.bytes)}`] = [a.bytes, { level: 0 }];
+  }
+  files['assets/index.json'] = strToU8(JSON.stringify(index));
+  return zipSync(files, { level: 6 });
+}
+
+export function loadProject(zip: Uint8Array): LoadedProject {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(zip);
+  } catch {
+    throw new ProjectFormatError('This file is not a map project.');
+  }
+  if (!files['map.json']) throw new ProjectFormatError('This file is not a map project (map.json is missing).');
+  let raw: Omit<MapDoc, 'ground'> & { ground: { slots: MapDoc['ground']['slots'] } };
+  try {
+    raw = JSON.parse(strFromU8(files['map.json']));
+  } catch {
+    throw new ProjectFormatError('The map data in this file is damaged.');
+  }
+  if (raw.version !== 1) throw new ProjectFormatError(`This map was made by a newer version of the app (format ${raw.version}).`);
+
+  const doc = { ...raw, ground: { slots: raw.ground.slots, weights: [new Uint8ClampedArray(0), new Uint8ClampedArray(0)] } } as MapDoc;
+  const { w, h } = maskSize(doc);
+  const expected = w * h * 4;
+  for (const m of [0, 1] as const) {
+    const bin = files[`ground/weights-${m}.bin`];
+    if (!bin || bin.length !== expected) throw new ProjectFormatError('The ground painting in this file is damaged.');
+    doc.ground.weights[m] = new Uint8ClampedArray(bin.buffer, bin.byteOffset, bin.byteLength);
+  }
+
+  const userAssets = new Map<AssetId, StoredAsset>();
+  let index: AssetMeta[] = [];
+  try {
+    index = files['assets/index.json'] ? JSON.parse(strFromU8(files['assets/index.json'])) : [];
+  } catch {
+    index = [];
+  }
+  for (const meta of index) {
+    const prefix = `assets/${hashOf(meta.id)}.`;
+    const name = Object.keys(files).find((f) => f.startsWith(prefix));
+    if (name && files[name].length > 0) userAssets.set(meta.id, { meta, bytes: files[name] });
+  }
+  const missing = referencedUserAssets(doc).filter((id) => !userAssets.has(id));
+  return { doc, userAssets, missing };
+}
