@@ -1,5 +1,5 @@
-import { addWall, setSegmentKind } from '../../model/commands';
-import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
+import { addWall, placeOpening, setSegmentKind } from '../../model/commands';
+import { clampToMap, openingSpan, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Vec2, WallKind } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
@@ -79,7 +79,10 @@ export class WallTool implements Tool {
       const segs = segmentsOf(w);
       for (let i = 0; i < segs.length; i++) {
         if (distToSegment(p, segs[i].a, segs[i].b) <= SEGMENT_HIT) {
-          if (segs[i].kind !== this.kind) this.ctx.history.apply(setSegmentKind(w.id, i, this.kind));
+          if (segs[i].kind !== this.kind) {
+            const span = openingSpan(segs[i].a, segs[i].b, p);
+            this.ctx.history.apply(span ? placeOpening(w.id, i, span.start, span.end, this.kind) : setSegmentKind(w.id, i, this.kind));
+          }
           this.ctx.refresh();
           return true;
         }

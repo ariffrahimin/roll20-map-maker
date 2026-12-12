@@ -57,9 +57,9 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
   const split = await page.evaluate(() => (window as any).__app.doc.walls[0].points.length);
   expect(split).toBe(5);
   await page.click('[data-kind="door"]');
-  await click(page, 7, 8.02);
+  await click(page, 6.5, 8.02);
   await page.click('[data-kind="window"]');
-  await click(page, 7, 2.02);
+  await click(page, 7.5, 2.02);
 
   // A light
   await page.click('[data-tool="light"]');
@@ -68,7 +68,9 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
   const doc = await page.evaluate(() => (window as any).__app.doc);
   expect(doc.objects).toHaveLength(3);
   expect(doc.walls).toHaveLength(1);
-  expect(doc.walls[0].kinds).toEqual(['window', 'wall', 'door', 'wall']);
+  // Door and window each cover one square of their wall; the rest stays wall.
+  expect(doc.walls[0].kinds).toEqual(['wall', 'window', 'wall', 'wall', 'wall', 'door', 'wall', 'wall']);
+  expect(doc.walls[0].points).toEqual(expect.arrayContaining([{ x: 7, y: 2 }, { x: 8, y: 2 }, { x: 7, y: 8 }, { x: 6, y: 8 }]));
   expect(doc.lights).toHaveLength(1);
   expect(doc.ground.slots.slice(0, 3)).toEqual(['starter:grass', 'starter:flagstone', 'starter:dirt']);
 

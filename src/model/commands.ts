@@ -1,6 +1,6 @@
 import type { Command } from './history';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
-import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type PlacedObject, type Wall, type WallKind } from './types';
+import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type PlacedObject, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -117,6 +117,33 @@ export function setSegmentKind(wallId: string, index: number, kind: WallKind): C
       w.kinds[index] = kind;
     },
     undo: (d) => void (byId(d.walls, wallId).kinds[index] = prev),
+  };
+}
+
+/** Splits segment `index` of a wall so that start→end (lying on it) becomes `kind`; the rest keeps its kind. */
+export function placeOpening(wallId: string, index: number, start: Vec2, end: Vec2, kind: WallKind): Command {
+  let prev: { points: Vec2[]; kinds: WallKind[] } | null = null;
+  const same = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < 1e-9 && Math.abs(p.y - q.y) < 1e-9;
+  return {
+    label: kind === 'door' ? 'Make door' : kind === 'window' ? 'Make window' : 'Make wall',
+    do: (d) => {
+      const w = byId(d.walls, wallId);
+      prev = { points: [...w.points], kinds: [...w.kinds] };
+      const a = w.points[index], b = w.points[index + 1], old = w.kinds[index];
+      // a→start keeps the old kind, start→end becomes `kind`, end→b keeps the old kind.
+      const newPoints: Vec2[] = [];
+      const newKinds: WallKind[] = [];
+      if (!same(a, start)) { newPoints.push(start); newKinds.push(old); }
+      newKinds.push(kind);
+      if (!same(end, b)) { newPoints.push(end); newKinds.push(old); }
+      w.points.splice(index + 1, 0, ...newPoints);
+      w.kinds.splice(index, 1, ...newKinds);
+    },
+    undo: (d) => {
+      const w = byId(d.walls, wallId);
+      w.points = prev!.points;
+      w.kinds = prev!.kinds;
+    },
   };
 }
 

@@ -37,3 +37,21 @@ export function segmentsOf(w: Wall): WallSegment[] {
   }
   return out;
 }
+
+/**
+ * Where a door or window clicked onto segment a→b should go: the one-square stretch of the
+ * segment under the click, measured from `a` (so walls drawn on grid points get openings on
+ * grid squares). Returns null when the segment is one square long or less: it converts whole.
+ */
+export function openingSpan(a: Vec2, b: Vec2, click: Vec2): { start: Vec2; end: Vec2 } | null {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len <= 1 + 1e-6) return null;
+  const ux = dx / len, uy = dy / len;
+  const t = (click.x - a.x) * ux + (click.y - a.y) * uy;
+  const s = Math.min(Math.max(Math.floor(t), 0), len - 1);
+  const at = (d: number): Vec2 => ({ x: round6(a.x + ux * d), y: round6(a.y + uy * d) });
+  return { start: at(s), end: at(s + 1) };
+}
+
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6;

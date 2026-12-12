@@ -74,14 +74,42 @@ test('door kind draws door segments', async () => {
   expect(ctx.doc.walls[0].kinds).toEqual(['door']);
 });
 
-test('clicking an existing segment with door kind converts it', async () => {
+test('a door clicked onto a long wall covers just the square under the click', async () => {
   const ctx = await fakeCtx();
   ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }], kinds: ['wall', 'wall'] });
   const t = new WallTool(ctx);
   t.kind = 'door';
   t.onPointerDown(ptr(5.05, 2.5));
-  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'door']);
   expect(ctx.doc.walls).toHaveLength(1);
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 2 }, { x: 5, y: 3 }, { x: 5, y: 4 }]);
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'wall', 'door', 'wall']);
+  ctx.history.undo();
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }]);
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'wall']);
+});
+
+test('a window at the end of a wall leaves only one wall piece', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 3, y: 2 }, { x: 11, y: 2 }], kinds: ['wall'] });
+  const t = new WallTool(ctx);
+  t.kind = 'window';
+  t.onPointerDown(ptr(10.9, 2.05));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 3, y: 2 }, { x: 10, y: 2 }, { x: 11, y: 2 }]);
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'window']);
+});
+
+test('a wall one square long converts whole, and clicking an existing door again changes nothing', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 2, y: 2 }, { x: 3, y: 2 }], kinds: ['wall'] });
+  const t = new WallTool(ctx);
+  t.kind = 'door';
+  t.onPointerDown(ptr(2.5, 2));
+  expect(ctx.doc.walls[0].points).toHaveLength(2);
+  expect(ctx.doc.walls[0].kinds).toEqual(['door']);
+  t.onPointerDown(ptr(2.5, 2));
+  expect(ctx.history.canUndo()).toBe(true);
+  ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);
 });
 
 test('commitPending reports whether it threw away an unfinished wall', async () => {
