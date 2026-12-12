@@ -165,3 +165,12 @@ export function deleteLight(id: string): Command {
     undo: (d: MapDoc) => void (removed && d.lights.splice(removed.index, 0, removed.light)),
   };
 }
+
+/** Several commands as one undo step. */
+export function batch(label: string, commands: Command[]): Command {
+  return {
+    label,
+    do: (d) => commands.forEach((c) => c.do(d)),
+    undo: (d) => [...commands].reverse().forEach((c) => c.undo(d)),
+  };
+}

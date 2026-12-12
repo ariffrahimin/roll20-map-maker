@@ -121,6 +121,10 @@ export class MapRenderer {
     this.grid.visible = v;
   }
 
+  get gridVisible(): boolean {
+    return this.grid.visible;
+  }
+
   destroy(): void {
     this.app.destroy(true, { children: true });
   }

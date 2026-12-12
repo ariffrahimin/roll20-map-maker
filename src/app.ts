@@ -1,15 +1,32 @@
 import { decodeImageSize } from './assets/decode';
 import { AssetLibrary } from './assets/library';
+import { matchShortcut, type ShortcutAction } from './editor/shortcuts';
+import { BrushTool } from './editor/tools/brushTool';
+import { LightTool } from './editor/tools/lightTool';
+import { SelectTool } from './editor/tools/selectTool';
+import type { Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
+import { WallTool } from './editor/tools/wallTool';
 import { History } from './model/history';
-import { createMap } from './model/mapDoc';
-import type { MapDoc } from './model/types';
+import { createMap, type GroundRect } from './model/mapDoc';
+import type { MapDoc, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 
-/** The editor: owns the map, its undo history, the asset library and the renderer. */
-export class App {
+type Listener = () => void;
+
+/** The editor: owns the map, its undo history, the asset library, the renderer and the tools. */
+export class App implements ToolContext {
   ready = false;
   history: History;
+  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; light: LightTool };
+  activeTool: Tool;
+  /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
+  actions: Partial<Record<ShortcutAction, () => void>> = {};
+
+  private selection: string[] = [];
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>() };
+  private panning: { last: Vec2 } | null = null;
+  private spaceDown = false;
 
   private constructor(
     readonly platform: Platform,
@@ -18,6 +35,9 @@ export class App {
     readonly renderer: MapRenderer,
   ) {
     this.history = new History(doc);
+    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), light: new LightTool(this) };
+    this.activeTool = this.tools.select;
+    this.bindInput();
   }
 
   static async create(host: HTMLElement, platform: Platform): Promise<App> {
@@ -31,24 +51,155 @@ export class App {
     return app;
   }
 
+  // ToolContext
+  get lib(): AssetLibrary {
+    return this.library;
+  }
+  markGroundDirty(rect?: GroundRect): void {
+    this.renderer.markGroundDirty(rect);
+  }
+  refresh(): void {
+    this.renderer.refresh();
+  }
+  setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
+    this.renderer.setPreviewWall(points, kind);
+  }
+  select(ids: string[]): void {
+    this.selection = ids;
+    this.renderer.setSelection(ids);
+    this.emit('selection');
+  }
+  selected(): string[] {
+    return this.selection;
+  }
+
+  setTool(id: Exclude<ToolId, 'pan'>): void {
+    if (this.activeTool.id === id) return;
+    this.activeTool.cancel();
+    this.activeTool = this.tools[id];
+    this.emit('tool');
+  }
+
   setDoc(doc: MapDoc): void {
+    this.activeTool.cancel();
     this.doc = doc;
     this.history = new History(doc);
+    this.select([]);
     this.renderer.setDoc(doc);
     const { width, height } = this.renderer.screenSize;
     this.renderer.viewport.fit(doc, width, height);
+    this.emit('doc');
   }
 
   undo(): void {
-    if (this.history.undo()) this.afterChange();
+    this.activeTool.commitPending();
+    if (this.history.undo()) this.afterHistory();
   }
 
   redo(): void {
-    if (this.history.redo()) this.afterChange();
+    this.activeTool.commitPending();
+    if (this.history.redo()) this.afterHistory();
   }
 
-  private afterChange(): void {
+  on(event: keyof App['listeners'], cb: Listener): () => void {
+    this.listeners[event].add(cb);
+    return () => this.listeners[event].delete(cb);
+  }
+
+  private emit(event: keyof App['listeners']): void {
+    for (const cb of this.listeners[event]) cb();
+  }
+
+  private afterHistory(): void {
+    const exists = (id: string) => [...this.doc.objects, ...this.doc.walls, ...this.doc.lights].some((x) => x.id === id);
+    if (this.selection.some((id) => !exists(id))) this.select(this.selection.filter(exists));
     this.renderer.refresh();
     this.renderer.markGroundDirty();
+  }
+
+  private pointer(e: PointerEvent | MouseEvent): ToolPointer {
+    const r = this.renderer.canvas.getBoundingClientRect();
+    const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
+    return {
+      grid: this.renderer.viewport.screenToGrid(screen), screen, button: e.button,
+      shift: e.shiftKey, alt: e.altKey, mod: this.platform.isMac ? e.metaKey : e.ctrlKey,
+    };
+  }
+
+  private runAction(a: ShortcutAction): void {
+    switch (a) {
+      case 'tool:brush': return this.setTool('brush');
+      case 'tool:select': return this.setTool('select');
+      case 'tool:wall': return this.setTool('wall');
+      case 'tool:light': return this.setTool('light');
+      case 'grid': return this.renderer.setGridVisible(!this.renderer.gridVisible);
+      case 'undo': return this.undo();
+      case 'redo': return this.redo();
+      default: this.actions[a]?.();
+    }
+  }
+
+  private bindInput(): void {
+    const canvas = this.renderer.canvas;
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      if (e.button === 1 || this.spaceDown) {
+        e.preventDefault();
+        this.panning = { last: { x: e.clientX, y: e.clientY } };
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
+      this.activeTool.onPointerDown(this.pointer(e));
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.panning) {
+        this.renderer.viewport.panBy(e.clientX - this.panning.last.x, e.clientY - this.panning.last.y);
+        this.panning.last = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      this.activeTool.onPointerMove(this.pointer(e));
+    });
+    const up = (e: PointerEvent) => {
+      if (this.panning) {
+        this.panning = null;
+        canvas.style.cursor = this.spaceDown ? 'grab' : '';
+        return;
+      }
+      this.activeTool.onPointerUp(this.pointer(e));
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('dblclick', () => this.activeTool.onDoubleClick?.());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      this.renderer.viewport.zoomAt({ x: e.clientX - r.left, y: e.clientY - r.top }, Math.exp(-e.deltaY * 0.0015));
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (e.key === ' ') {
+        this.spaceDown = true;
+        canvas.style.cursor = 'grab';
+        e.preventDefault();
+        return;
+      }
+      const action = matchShortcut(e, this.platform.isMac);
+      if (action) {
+        e.preventDefault();
+        this.runAction(action);
+        return;
+      }
+      if (this.activeTool.onKey?.(e)) e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        this.spaceDown = false;
+        if (!this.panning) canvas.style.cursor = '';
+      }
+    });
   }
 }

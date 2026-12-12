@@ -1,0 +1,104 @@
+import { expect, test } from '@playwright/test';
+import { frames, openApp, pixelAtGrid, resetView } from './helpers';
+
+async function screenOf(page: import('@playwright/test').Page, gx: number, gy: number) {
+  return page.evaluate(([x, y]) => {
+    const app = (window as any).__app;
+    const s = app.renderer.viewport.gridToScreen({ x, y });
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [gx, gy]);
+}
+
+test('drag-painting water turns the ground blue and undo reverts it', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.ground.slots[1] = 'starter:water';
+    app.renderer.refresh();
+    app.setTool('brush');
+    Object.assign(app.tools.brush, { slot: 1, radius: 1.5, strength: 1, hardness: 0.5 });
+  });
+  await resetView(page);
+  const a = await screenOf(page, 3, 5), b = await screenOf(page, 8, 5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+  await page.mouse.up();
+  const p = await pixelAtGrid(page, 5.5, 5.2);
+  expect(p.b).toBeGreaterThan(p.g * 0.9);
+  expect(p.b).toBeGreaterThan(p.r);
+  await page.keyboard.press('Control+z');
+  const q = await pixelAtGrid(page, 5.5, 5.2);
+  expect(q.g).toBeGreaterThan(q.b);
+});
+
+test('drawing a wall by clicks then Enter', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.keyboard.press('w');
+  for (const [x, y] of [[2, 2], [6, 2], [6, 5]]) {
+    const s = await screenOf(page, x, y);
+    await page.mouse.click(s.x, s.y);
+  }
+  await page.keyboard.press('Enter');
+  const walls = await page.evaluate(() => (window as any).__app.doc.walls);
+  expect(walls).toHaveLength(1);
+  expect(walls[0].points).toEqual([{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 5 }]);
+});
+
+test('placing an object, rotating with R and dragging it', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setTool('select');
+    app.tools.select.placeAsset = 'starter:crate';
+  });
+  const s = await screenOf(page, 3.5, 3.5);
+  await page.mouse.click(s.x, s.y);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('r');
+  const t = await screenOf(page, 6.5, 4.5);
+  await page.mouse.move(s.x, s.y);
+  await page.mouse.down();
+  await page.mouse.move(t.x, t.y, { steps: 8 });
+  await page.mouse.up();
+  const objs = await page.evaluate(() => (window as any).__app.doc.objects);
+  expect(objs).toHaveLength(1);
+  expect(objs[0].pos).toEqual({ x: 6.5, y: 4.5 });
+  expect(objs[0].rotation).toBe(15);
+});
+
+test('wheel zooms around the cursor', async ({ page }) => {
+  await openApp(page);
+  const s = await screenOf(page, 10, 10);
+  const z0 = await page.evaluate(() => (window as any).__app.renderer.viewport.zoom);
+  await page.mouse.move(s.x, s.y);
+  await page.mouse.wheel(0, -300);
+  await frames(page);
+  const z1 = await page.evaluate(() => (window as any).__app.renderer.viewport.zoom);
+  expect(z1).toBeGreaterThan(z0);
+  const after = await page.evaluate(([x, y]) => {
+    const app = (window as any).__app;
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return app.renderer.viewport.screenToGrid({ x: x - r.left, y: y - r.top });
+  }, [s.x, s.y]);
+  expect(after.x).toBeCloseTo(10, 1);
+  expect(after.y).toBeCloseTo(10, 1);
+});
+
+test('space-drag pans the view', async ({ page }) => {
+  await openApp(page);
+  const o0 = await page.evaluate(() => ({ ...(window as any).__app.renderer.viewport.offset }));
+  await page.mouse.move(500, 400);
+  await page.keyboard.down(' ');
+  await page.mouse.down();
+  await page.mouse.move(600, 450, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up(' ');
+  const o1 = await page.evaluate(() => ({ ...(window as any).__app.renderer.viewport.offset }));
+  expect(o1.x - o0.x).toBeCloseTo(100, 0);
+  expect(o1.y - o0.y).toBeCloseTo(50, 0);
+});

@@ -1,0 +1,43 @@
+import type { AssetLibrary } from '../../assets/library';
+import type { History } from '../../model/history';
+import type { GroundRect } from '../../model/mapDoc';
+import type { MapDoc, Vec2, WallKind } from '../../model/types';
+
+/** What tools may touch. The App implements this; tests use a fake. */
+export interface ToolContext {
+  readonly doc: MapDoc;
+  readonly history: History;
+  readonly lib: AssetLibrary;
+  markGroundDirty(rect?: GroundRect): void;
+  refresh(): void;
+  setPreviewWall(points: Vec2[] | null, kind: WallKind): void;
+  select(ids: string[]): void;
+  selected(): string[];
+}
+
+export interface ToolPointer {
+  grid: Vec2;
+  screen: Vec2;
+  button: number;
+  shift: boolean;
+  alt: boolean;
+  mod: boolean;
+}
+
+export type ToolId = 'brush' | 'select' | 'wall' | 'light' | 'pan';
+
+export interface Tool {
+  readonly id: ToolId;
+  onPointerDown(e: ToolPointer): void;
+  onPointerMove(e: ToolPointer): void;
+  onPointerUp(e: ToolPointer): void;
+  onDoubleClick?(): void;
+  /** Returns true when the key was handled. */
+  onKey?(k: KeyboardEvent): boolean;
+  /** Abandon any in-progress action without touching history. */
+  cancel(): void;
+  /** Called before undo/redo/save: finish (brush) or drop (wall) any in-progress action. */
+  commitPending(): void;
+}
+
+export const newId = (): string => crypto.randomUUID();
