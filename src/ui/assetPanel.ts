@@ -94,6 +94,7 @@ export function buildAssetPanel(app: App): HTMLElement {
   });
 
   app.on('doc', render);
+  app.library.onChange(render);
   app.on('tool', render);
   render();
   return h('aside.panel.assets', {},

@@ -81,7 +81,8 @@ size that fits.
    pack's readme. This is what makes a 1-square crate come out 1 square big.
 
 Images that can't be read, or that are larger than 8192 pixels on a side, are skipped, and the
-app tells you how many.
+app tells you how many. The app remembers your art folders and loads them again each time it
+starts; if one was moved or renamed, it tells you so you can add it again.
 
 ## For developers
 

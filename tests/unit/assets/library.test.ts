@@ -78,3 +78,33 @@ test('addEmbeddedIfReadable rejects an embedded image that cannot be decoded', a
   expect(await lib.addEmbeddedIfReadable('user:ok', meta('user:ok'), b(1))).toBe(true);
   expect(lib.bytes('user:ok')).toEqual(b(1));
 });
+
+test('art folders added in an earlier session are loaded again at startup', async () => {
+  const platform = fakePlatform({ '/art/a.png': { group: '', bytes: b(1) }, '/art/b.png': { group: 'x', bytes: b(2) } });
+  await new AssetLibrary(platform, decode).importFolder(folder, 'ground', 128);
+  const next = new AssetLibrary(platform, decode); // a fresh app start, same app data
+  expect(await next.reloadRemembered()).toEqual({ added: 2, failed: [] });
+  expect(next.list('ground').map((m) => m.pxPerSquare)).toEqual([128, 128]);
+});
+
+test('a remembered folder that can no longer be read is reported, the others still load', async () => {
+  const platform = fakePlatform({ '/art/a.png': { group: '', bytes: b(1) } });
+  const lib = new AssetLibrary(platform, decode);
+  await lib.importFolder({ id: '/gone', label: 'Old pack' }, 'object');
+  await lib.importFolder(folder, 'object');
+  const listImages = platform.listImages.bind(platform);
+  platform.listImages = async (f) => {
+    if (f.id === '/gone') throw new Error('forbidden path');
+    return listImages(f);
+  };
+  const next = new AssetLibrary(platform, decode);
+  expect(await next.reloadRemembered()).toEqual({ added: 1, failed: ['Old pack'] });
+});
+
+test('the library tells listeners when art is added', async () => {
+  const lib = new AssetLibrary(fakePlatform({ '/art/a.png': { group: '', bytes: b(1) } }), decode);
+  let n = 0;
+  lib.onChange(() => n++);
+  await lib.importFolder(folder, 'object');
+  expect(n).toBe(1);
+});

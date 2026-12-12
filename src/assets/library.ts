@@ -34,7 +34,29 @@ export class AssetLibrary {
   private metas = new Map<AssetId, AssetMeta>();
   private data = new Map<AssetId, Uint8Array>();
 
+  private listeners = new Set<() => void>();
+
   constructor(private platform: Platform, private decode: Decoder) {}
+
+  /** Called after art folders are imported, so the panels can show the new art. */
+  onChange(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  /** Loads again the art folders added in earlier sessions. Returns how many images came back and which folders couldn't be read. */
+  async reloadRemembered(): Promise<{ added: number; failed: string[] }> {
+    let added = 0;
+    const failed: string[] = [];
+    for (const r of await this.rememberedFolders()) {
+      try {
+        added += (await this.importFolder(r.folder, r.category, r.pxPerSquare)).added;
+      } catch {
+        failed.push(r.folder.label);
+      }
+    }
+    return { added, failed };
+  }
 
   async loadStarter(): Promise<void> {
     for (const kind of STARTER_TEXTURES) {
@@ -74,6 +96,7 @@ export class AssetLibrary {
       added++;
     }
     await this.remember({ folder: f, category, pxPerSquare });
+    for (const cb of this.listeners) cb();
     return { added, skipped };
   }
 

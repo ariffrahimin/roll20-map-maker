@@ -87,5 +87,15 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     app.history.markUnsaved();
   } else if (restored) await autosaver.clear();
   autosaver.start();
+  void reloadArtFolders(app);
   return app;
+}
+
+/** Brings back the art folders added in earlier sessions; says which ones couldn't be read. */
+async function reloadArtFolders(app: App): Promise<void> {
+  const { failed } = await app.library.reloadRemembered();
+  if (failed.length) {
+    await messageDialog('Some art folders could not be loaded', `These art folders could not be read: ${failed.join(', ')}. They may have been moved or renamed. Add them again with "Add art folder…".`);
+  }
+  app.refresh();
 }
