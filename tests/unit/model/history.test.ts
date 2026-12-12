@@ -1,0 +1,71 @@
+import { expect, test } from 'vitest';
+import { addObject } from '../../../src/model/commands';
+import { History } from '../../../src/model/history';
+import { createMap } from '../../../src/model/mapDoc';
+import type { PlacedObject } from '../../../src/model/types';
+
+const obj = (id: string): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+
+test('undo/redo add object', () => {
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(addObject(obj('a')));
+  expect(d.objects).toHaveLength(1);
+  expect(h.undo()).toBe(true);
+  expect(d.objects).toHaveLength(0);
+  expect(h.redo()).toBe(true);
+  expect(d.objects).toHaveLength(1);
+});
+
+test('undo and redo return false when there is nothing to do', () => {
+  const h = new History(createMap({}));
+  expect(h.canUndo()).toBe(false);
+  expect(h.undo()).toBe(false);
+  expect(h.redo()).toBe(false);
+});
+
+test('new command clears redo stack', () => {
+  const h = new History(createMap({}));
+  h.apply(addObject(obj('a')));
+  h.undo();
+  expect(h.canRedo()).toBe(true);
+  h.apply(addObject(obj('b')));
+  expect(h.canRedo()).toBe(false);
+});
+
+test('history limit drops oldest', () => {
+  const d = createMap({});
+  const h = new History(d, 3);
+  for (const id of ['a', 'b', 'c', 'd', 'e']) h.apply(addObject(obj(id)));
+  expect(h.undo()).toBe(true);
+  expect(h.undo()).toBe(true);
+  expect(h.undo()).toBe(true);
+  expect(h.undo()).toBe(false);
+  expect(d.objects.map((o) => o.id)).toEqual(['a', 'b']);
+});
+
+test('dirty tracks markSaved', () => {
+  const h = new History(createMap({}));
+  expect(h.dirty).toBe(false);
+  h.apply(addObject(obj('a')));
+  expect(h.dirty).toBe(true);
+  h.markSaved();
+  expect(h.dirty).toBe(false);
+  h.undo();
+  expect(h.dirty).toBe(true);
+  h.redo();
+  expect(h.dirty).toBe(false);
+});
+
+test('onChange fires on apply, undo and redo and can unsubscribe', () => {
+  const h = new History(createMap({}));
+  let n = 0;
+  const off = h.onChange(() => n++);
+  h.apply(addObject(obj('a')));
+  h.undo();
+  h.redo();
+  expect(n).toBe(3);
+  off();
+  h.undo();
+  expect(n).toBe(3);
+});

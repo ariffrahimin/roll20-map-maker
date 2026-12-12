@@ -1,0 +1,112 @@
+import { expect, test } from 'vitest';
+import {
+  addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
+  reorderObject, setSegmentKind, updateLight, updateObject,
+} from '../../../src/model/commands';
+import { History } from '../../../src/model/history';
+import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
+import type { MapDoc, PlacedObject } from '../../../src/model/types';
+
+const obj = (id: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z });
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+const snapshot = (d: MapDoc) => JSON.stringify(d, (_k, v) => (v instanceof Uint8ClampedArray ? Array.from(v) : v));
+
+test('paintWeights keeps sum 255 and moves toward slot', () => {
+  const r = paintWeights([255, 0, 0, 0, 0, 0, 0, 0], 2, 0.5);
+  expect(sum(r)).toBe(255);
+  expect(r[2]).toBe(128);
+  expect(r[0]).toBe(127);
+  expect(paintWeights([0, 0, 255, 0, 0, 0, 0, 0], 2, 1)).toEqual([0, 0, 255, 0, 0, 0, 0, 0]);
+  expect(paintWeights([255, 0, 0, 0, 0, 0, 0, 0], 7, 1)).toEqual([0, 0, 0, 0, 0, 0, 0, 255]);
+});
+
+test('paintWeights scales other slots proportionally', () => {
+  const r = paintWeights([100, 100, 55, 0, 0, 0, 0, 0], 3, 0.2);
+  expect(sum(r)).toBe(255);
+  expect(r[3]).toBe(51);
+  expect(r[0]).toBe(r[1]);
+  expect(r[0]).toBeGreaterThan(r[2]);
+});
+
+test('paintWeights with amount 0 changes nothing', () => {
+  expect(paintWeights([200, 55, 0, 0, 0, 0, 0, 0], 1, 0)).toEqual([200, 55, 0, 0, 0, 0, 0, 0]);
+});
+
+test('paintGround undo restores exact bytes', () => {
+  const d = createMap({ width: 2, height: 2 });
+  const original = snapshot(d);
+  const rect = { mx: 3, my: 4, w: 5, h: 2 };
+  const before = readGroundRect(d, rect);
+  const work = createMap({ width: 2, height: 2 });
+  for (let y = 4; y < 6; y++) for (let x = 3; x < 8; x++) setWeights(work, x, y, [0, 255, 0, 0, 0, 0, 0, 0]);
+  const after = readGroundRect(work, rect);
+  const h = new History(d);
+  h.apply(paintGround(rect, before, after));
+  expect(getWeight(d, 1, 3, 4)).toBe(255);
+  expect(getWeight(d, 0, 7, 5)).toBe(0);
+  expect(getWeight(d, 0, 2, 4)).toBe(255);
+  h.undo();
+  expect(snapshot(d)).toBe(original);
+});
+
+test('object commands: update, reorder, delete with undo', () => {
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(addObject(obj('a', 0)));
+  h.apply(addObject(obj('b', 1)));
+  h.apply(addObject(obj('c', 2)));
+  h.apply(updateObject('a', { rotation: 45, pos: { x: 3, y: 3 } }));
+  expect(d.objects[0]).toMatchObject({ rotation: 45, pos: { x: 3, y: 3 } });
+  h.undo();
+  expect(d.objects[0]).toMatchObject({ rotation: 0, pos: { x: 1, y: 1 } });
+  h.apply(reorderObject('a', 'top'));
+  expect(d.objects.find((o) => o.id === 'a')!.z).toBeGreaterThan(2);
+  h.undo();
+  expect(d.objects.find((o) => o.id === 'a')!.z).toBe(0);
+  h.apply(reorderObject('c', 'down'));
+  const byZ = [...d.objects].sort((p, q) => p.z - q.z).map((o) => o.id);
+  expect(byZ).toEqual(['a', 'c', 'b']);
+  h.apply(deleteObjects(['a', 'b']));
+  expect(d.objects.map((o) => o.id)).toEqual(['c']);
+  h.undo();
+  expect(d.objects.map((o) => o.id)).toEqual(['a', 'b', 'c']);
+});
+
+test('setSegmentKind changes one segment and undo restores', () => {
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(addWall({ id: 'w', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }], kinds: ['wall', 'wall', 'wall'] }));
+  h.apply(setSegmentKind('w', 1, 'door'));
+  expect(d.walls[0].kinds).toEqual(['wall', 'door', 'wall']);
+  h.undo();
+  expect(d.walls[0].kinds).toEqual(['wall', 'wall', 'wall']);
+  h.apply(deleteWall('w'));
+  expect(d.walls).toEqual([]);
+  h.undo();
+  expect(d.walls).toHaveLength(1);
+});
+
+test('light commands with undo', () => {
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(addLight({ id: 'l', pos: { x: 1, y: 1 }, radius: 6, color: '#ffd9a0', intensity: 0.8 }));
+  h.apply(updateLight('l', { radius: 3 }));
+  expect(d.lights[0].radius).toBe(3);
+  h.undo();
+  expect(d.lights[0].radius).toBe(6);
+  h.apply(deleteLight('l'));
+  expect(d.lights).toEqual([]);
+  h.undo();
+  expect(d.lights[0].id).toBe('l');
+});
+
+test('reorder up/down works when objects share the same z', () => {
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(addObject(obj('a', 0)));
+  h.apply(addObject(obj('b', 0)));
+  h.apply(reorderObject('a', 'up'));
+  expect(d.objects.find((o) => o.id === 'a')!.z).toBeGreaterThan(d.objects.find((o) => o.id === 'b')!.z);
+  h.apply(reorderObject('a', 'down'));
+  expect(d.objects.find((o) => o.id === 'a')!.z).toBeLessThan(d.objects.find((o) => o.id === 'b')!.z);
+});

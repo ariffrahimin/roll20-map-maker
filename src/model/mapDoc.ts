@@ -64,3 +64,35 @@ export function setWeights(doc: MapDoc, mx: number, my: number, weights: number[
     doc.ground.weights[map][i] = weights[s];
   }
 }
+
+/** A rectangle of ground mask pixels. */
+export interface GroundRect {
+  mx: number;
+  my: number;
+  w: number;
+  h: number;
+}
+
+/** Weights inside a rect: one RGBA array per splat map, each w*h*4. */
+export type GroundPatch = [Uint8ClampedArray, Uint8ClampedArray];
+
+export function readGroundRect(doc: MapDoc, r: GroundRect): GroundPatch {
+  const { w: mw } = maskSize(doc);
+  const out: GroundPatch = [new Uint8ClampedArray(r.w * r.h * 4), new Uint8ClampedArray(r.w * r.h * 4)];
+  for (let m = 0; m < 2; m++) {
+    for (let y = 0; y < r.h; y++) {
+      const src = ((r.my + y) * mw + r.mx) * 4;
+      out[m].set(doc.ground.weights[m].subarray(src, src + r.w * 4), y * r.w * 4);
+    }
+  }
+  return out;
+}
+
+export function writeGroundRect(doc: MapDoc, r: GroundRect, patch: GroundPatch): void {
+  const { w: mw } = maskSize(doc);
+  for (let m = 0; m < 2; m++) {
+    for (let y = 0; y < r.h; y++) {
+      doc.ground.weights[m].set(patch[m].subarray(y * r.w * 4, (y + 1) * r.w * 4), ((r.my + y) * mw + r.mx) * 4);
+    }
+  }
+}
