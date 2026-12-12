@@ -5,12 +5,13 @@ import { openApp } from './helpers';
 // software (SwiftShader): there, just drawing a 50x50 map takes ~28 ms with no input at all
 // (mostly the 8-texture ground shader), so a whole move can't fit 16 ms.
 // Two checks instead:
-//  - what a move adds on top of an idle frame (input, brush/drag, splat upload) must be
-//    under 16 ms: this is the part the app controls, and it catches real slowdowns;
-//  - the whole move must be under BUDGET_MS: 50 ms by default for software rendering;
-//    run with PERF_BUDGET_MS=16 on a machine with a GPU to check the real target.
+//  - always: what a move adds on top of an idle frame (input, brush/drag, splat upload) must be
+//    under 16 ms. This is the part the app controls, and it catches real slowdowns on any machine;
+//  - only when PERF_BUDGET_MS is set: the whole move must be under that budget. Software
+//    rendering speed varies too much between machines for a fixed default (an idle frame is
+//    ~28 ms in this dev container, ~100 ms on GitHub's runners). Use PERF_BUDGET_MS=16 on a GPU machine.
 const ADDED_MS = 16;
-const BUDGET_MS = Number(process.env.PERF_BUDGET_MS ?? 50);
+const BUDGET_MS = process.env.PERF_BUDGET_MS ? Number(process.env.PERF_BUDGET_MS) : Infinity;
 
 async function measure(page: import('@playwright/test').Page, setup: string, moves: number) {
   return page.evaluate(async ([setup, moves]) => {
