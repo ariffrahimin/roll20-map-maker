@@ -60,8 +60,10 @@ export class WallTool implements Tool {
     this.ctx.setPreviewWall(null, this.kind);
   }
 
-  commitPending(): void {
+  commitPending(): boolean {
+    const dropped = this.points.length > 0;
     this.cancel();
+    return dropped;
   }
 
   private finish(): void {

@@ -124,3 +124,11 @@ test('setGroundSlot assigns a texture and undo restores it', async () => {
   expect(d.ground.slots[0]).toBe('starter:grass');
   expect(d.ground.slots[2]).toBe(null);
 });
+
+test('paintGround reports the memory its before/after copies hold', async () => {
+  const { paintGround } = await import('../../../src/model/commands');
+  const d = createMap({ width: 4, height: 4 });
+  const rect = { mx: 0, my: 0, w: 8, h: 8 };
+  const c = paintGround(rect, readGroundRect(d, rect), readGroundRect(d, rect));
+  expect(c.bytes).toBe(8 * 8 * 4 * 2 * 2);
+});

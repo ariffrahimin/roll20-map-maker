@@ -80,10 +80,10 @@ export class SelectTool implements Tool {
     this.commitPending();
   }
 
-  commitPending(): void {
+  commitPending(): boolean {
     const d = this.drag;
     this.drag = null;
-    if (!d || !d.moved) return;
+    if (!d || !d.moved) return false;
     const cmds = [];
     for (const o of this.ctx.doc.objects) {
       const from = d.origin.get(o.id);
@@ -94,6 +94,7 @@ export class SelectTool implements Tool {
     }
     this.ctx.history.apply(batch('Move objects', cmds));
     this.ctx.refresh();
+    return false;
   }
 
   cancel(): void {

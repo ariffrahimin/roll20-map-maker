@@ -37,7 +37,8 @@ export interface Tool {
   /** Abandon any in-progress action without touching history. */
   cancel(): void;
   /** Called before undo/redo/save: finish (brush) or drop (wall) any in-progress action. */
-  commitPending(): void;
+  /** Finish or drop in-progress work before undo/save/tool switch. Returns true if it dropped unfinished work. */
+  commitPending(): boolean;
 }
 
 export const newId = (): string => crypto.randomUUID();

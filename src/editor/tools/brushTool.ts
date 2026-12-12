@@ -40,15 +40,16 @@ export class BrushTool implements Tool {
     this.commitPending();
   }
 
-  commitPending(): void {
+  commitPending(): boolean {
     const s = this.stroke;
     this.stroke = null;
-    if (!s || !s.bounds) return;
+    if (!s || !s.bounds) return false;
     const doc = this.ctx.doc;
     const beforeDoc = { ...doc, ground: { ...doc.ground, weights: s.before } } as MapDoc;
     const before = readGroundRect(beforeDoc, s.bounds);
     const after = readGroundRect(doc, s.bounds);
     this.ctx.history.apply(paintGround(s.bounds, before, after));
+    return false;
   }
 
   cancel(): void {

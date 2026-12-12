@@ -39,16 +39,17 @@ export class LightTool implements Tool {
     this.commitPending();
   }
 
-  commitPending(): void {
+  commitPending(): boolean {
     const d = this.drag;
     this.drag = null;
-    if (!d || !d.moved) return;
+    if (!d || !d.moved) return false;
     const l = this.ctx.doc.lights.find((x) => x.id === d.id);
-    if (!l) return;
+    if (!l) return false;
     const to = l.pos;
     l.pos = d.from;
     this.ctx.history.apply(updateLight(d.id, { pos: to }));
     this.ctx.refresh();
+    return false;
   }
 
   cancel(): void {

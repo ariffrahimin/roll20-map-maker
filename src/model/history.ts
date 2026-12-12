@@ -4,7 +4,12 @@ export interface Command {
   label: string;
   do(doc: MapDoc): void;
   undo(doc: MapDoc): void;
+  /** Memory this step holds (e.g. paint before/after copies), counted against the history's byte budget. */
+  bytes?: number;
 }
+
+/** Undo memory budget: big paint strokes on large maps can hold tens of MB each. */
+export const HISTORY_MAX_BYTES = 256 * 1024 * 1024;
 
 /** Undo/redo stack over one map. Commands mutate the map in place. */
 export class History {
@@ -14,15 +19,16 @@ export class History {
   private savedAt = 0;
   private listeners = new Set<() => void>();
 
-  constructor(private doc: MapDoc, private limit = 200) {}
+  constructor(private doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
 
   apply(c: Command): void {
     c.do(this.doc);
     if (this.savedAt > this.done.length) this.savedAt = -1;
     this.done.push(c);
     this.undone = [];
-    if (this.done.length > this.limit) {
-      this.done.shift();
+    let bytes = this.done.reduce((n, x) => n + (x.bytes ?? 0), 0);
+    while (this.done.length > 1 && (this.done.length > this.limit || bytes > this.maxBytes)) {
+      bytes -= this.done.shift()!.bytes ?? 0;
       this.savedAt = this.savedAt > 0 ? this.savedAt - 1 : -1;
     }
     this.emit();
@@ -56,6 +62,12 @@ export class History {
 
   get dirty(): boolean {
     return this.savedAt !== this.done.length;
+  }
+
+  /** Marks the current state as never saved (e.g. a restored autosave), so no undo makes it look saved. */
+  markUnsaved(): void {
+    this.savedAt = -1;
+    this.emit();
   }
 
   markSaved(): void {

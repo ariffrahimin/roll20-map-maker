@@ -1,15 +1,17 @@
 import type { App } from '../app';
 import { batch, deleteLight, deleteObjects, deleteWall, reorderObject, updateLight, updateObject } from '../model/commands';
-import type { WallKind } from '../model/types';
+import type { Light, WallKind } from '../model/types';
 import { h } from './dom';
 
-function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = (v: number) => v.toFixed(2)) {
+/** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
+function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = (v: number) => v.toFixed(2), oncommit?: (v: number) => void) {
   const out = h('output', {}, fmt(value));
   const input = h('input', { type: 'range', min, max, step, value: String(value) });
   input.addEventListener('input', () => {
     out.textContent = fmt(Number(input.value));
     onchange(Number(input.value));
   });
+  if (oncommit) input.addEventListener('change', () => oncommit(Number(input.value)));
   return h('label.field', {}, h('span', {}, label), input, out);
 }
 
@@ -31,6 +33,15 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     app.refresh();
     render();
   };
+
+  /** Previews intensity live while dragging, then records one undoable step on release. */
+  function intensitySlider(light: Light): HTMLElement {
+    const start = light.intensity;
+    return slider('Intensity', start, 0.05, 1, 0.05, (v) => { light.intensity = v; app.refresh(); }, undefined, (v) => {
+      light.intensity = start;
+      if (v !== start) apply(updateLight(light.id, { intensity: v }));
+    });
+  }
 
   function toolSection(): HTMLElement {
     const t = app.activeTool.id;
@@ -82,7 +93,7 @@ export function buildPropertiesPanel(app: App): HTMLElement {
       return h('section', {}, h('h2', {}, 'Light'),
         numberInput('Radius (squares)', light.radius, 0.5, 100, 0.5, (v) => apply(updateLight(light.id, { radius: v }))),
         h('label.field', {}, h('span', {}, 'Colour'), color),
-        slider('Intensity', light.intensity, 0.05, 1, 0.05, (v) => { light.intensity = v; app.refresh(); }),
+        intensitySlider(light),
         h('button.danger', { type: 'button', onclick: () => { apply(deleteLight(light.id)); app.select([]); } }, 'Delete'));
     }
     if (walls.length) {

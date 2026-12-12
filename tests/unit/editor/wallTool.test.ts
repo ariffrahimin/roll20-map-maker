@@ -83,3 +83,12 @@ test('clicking an existing segment with door kind converts it', async () => {
   expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'door']);
   expect(ctx.doc.walls).toHaveLength(1);
 });
+
+test('commitPending reports whether it threw away an unfinished wall', async () => {
+  const ctx = await fakeCtx();
+  const t = new WallTool(ctx);
+  expect(t.commitPending()).toBe(false);
+  t.onPointerDown(ptr(1, 1));
+  expect(t.commitPending()).toBe(true);
+  expect(t.commitPending()).toBe(false);
+});

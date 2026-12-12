@@ -97,7 +97,8 @@ export class App implements ToolContext {
   }
 
   undo(): void {
-    this.activeTool.commitPending();
+    // Undo while drawing a wall drops that wall only; it doesn't also undo the step before it.
+    if (this.activeTool.commitPending()) return;
     if (this.history.undo()) this.afterHistory();
   }
 

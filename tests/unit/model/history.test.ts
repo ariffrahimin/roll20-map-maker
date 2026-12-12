@@ -69,3 +69,34 @@ test('onChange fires on apply, undo and redo and can unsubscribe', () => {
   h.undo();
   expect(n).toBe(3);
 });
+
+test('markUnsaved keeps the map dirty even after undoing back to the start', () => {
+  // Restored autosaves: the recovered map must stay "unsaved" whatever the user undoes.
+  const h = new History(createMap({}));
+  h.markUnsaved();
+  expect(h.dirty).toBe(true);
+  h.apply(addObject(obj('a')));
+  h.undo();
+  expect(h.dirty).toBe(true);
+  h.markSaved();
+  expect(h.dirty).toBe(false);
+});
+
+test('history drops the oldest steps once their memory passes the byte budget', () => {
+  const d = createMap({});
+  const h = new History(d, 200, 1000);
+  const big = (id: string) => ({ ...addObject(obj(id)), bytes: 400 });
+  h.apply(big('a'));
+  h.apply(big('b'));
+  h.apply(big('c')); // 1200 bytes > 1000: 'a' can no longer be undone
+  expect(h.undo()).toBe(true);
+  expect(h.undo()).toBe(true);
+  expect(h.undo()).toBe(false);
+  expect(d.objects.map((o) => o.id)).toEqual(['a']);
+});
+
+test('the newest step is kept even if it alone is over the byte budget', () => {
+  const h = new History(createMap({}), 200, 100);
+  h.apply({ ...addObject(obj('a')), bytes: 500 });
+  expect(h.canUndo()).toBe(true);
+});

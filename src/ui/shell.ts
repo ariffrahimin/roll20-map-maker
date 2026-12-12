@@ -18,7 +18,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const stage = h('main.stage');
   root.append(stage);
   const app = await App.create(stage, platform);
-  if (import.meta.env.DEV || import.meta.env.MODE === 'test') Object.assign(window, { __export: { prepareExport, runExport } });
+  if (import.meta.env.DEV || import.meta.env.MODE === 'test') Object.assign(window, { __export: { prepareExport, runExport }, __project: { saveProject } });
 
   const snapshot = () => saveProject(app.doc, app.library.userAssets());
   const autosaver = new Autosaver(platform, snapshot, () => app.history.dirty);
@@ -83,7 +83,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const restored = await Autosaver.restore(platform);
   if (restored && (await confirmDialog('Restore unsaved map?', 'The app closed with unsaved changes last time. Restore that map?', 'Restore'))) {
     await loadBytes(restored, 'The autosave');
-    app.history.apply({ label: 'Restored', do: () => {}, undo: () => {} });
+    app.history.markUnsaved();
   } else if (restored) await autosaver.clear();
   autosaver.start();
   return app;

@@ -33,6 +33,7 @@ export function paintWeights(px: number[], slot: number, amount: number): number
 export function paintGround(rect: GroundRect, before: GroundPatch, after: GroundPatch): Command {
   return {
     label: 'Paint ground',
+    bytes: before[0].byteLength + before[1].byteLength + after[0].byteLength + after[1].byteLength,
     do: (d) => writeGroundRect(d, rect, after),
     undo: (d) => writeGroundRect(d, rect, before),
   };
