@@ -1,0 +1,45 @@
+import type { MapDoc, Vec2 } from '../model/types';
+
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 8;
+
+/** Maps grid units to screen pixels: screen = grid * basePx * zoom + offset. */
+export class Viewport {
+  zoom = 1;
+  offset: Vec2 = { x: 0, y: 0 };
+
+  constructor(readonly screenPxPerSquare = 70) {}
+
+  /** Screen pixels per square at the current zoom. */
+  get pxPerSquare(): number {
+    return this.screenPxPerSquare * this.zoom;
+  }
+
+  gridToScreen(p: Vec2): Vec2 {
+    return { x: p.x * this.pxPerSquare + this.offset.x, y: p.y * this.pxPerSquare + this.offset.y };
+  }
+
+  screenToGrid(p: Vec2): Vec2 {
+    return { x: (p.x - this.offset.x) / this.pxPerSquare, y: (p.y - this.offset.y) / this.pxPerSquare };
+  }
+
+  zoomAt(screen: Vec2, factor: number): void {
+    const g = this.screenToGrid(screen);
+    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
+    this.offset = { x: screen.x - g.x * this.pxPerSquare, y: screen.y - g.y * this.pxPerSquare };
+  }
+
+  panBy(dx: number, dy: number): void {
+    this.offset = { x: this.offset.x + dx, y: this.offset.y + dy };
+  }
+
+  /** Zoom and centre so the whole map fits the screen with a small margin. */
+  fit(doc: MapDoc, screenW: number, screenH: number): void {
+    const z = 0.92 * Math.min(screenW / (doc.width * this.screenPxPerSquare), screenH / (doc.height * this.screenPxPerSquare));
+    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+    this.offset = {
+      x: (screenW - doc.width * this.pxPerSquare) / 2,
+      y: (screenH - doc.height * this.pxPerSquare) / 2,
+    };
+  }
+}

@@ -1,0 +1,4 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1e1e22; color: #e8e6e3;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#app { position: fixed; inset: 0; }
+#app canvas { display: block; }
