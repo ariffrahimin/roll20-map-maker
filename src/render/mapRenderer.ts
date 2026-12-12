@@ -1,9 +1,12 @@
-import { Application, Container } from 'pixi.js';
+import { Application, Container, Graphics } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
-import type { MapDoc } from '../model/types';
+import type { MapDoc, Vec2, WallKind } from '../model/types';
 import { GridOverlay } from './gridOverlay';
 import { GroundLayer } from './groundLayer';
+import { LightLayer } from './lightLayer';
+import { ObjectLayer, objectFootprint } from './objectLayer';
+import { WallLayer } from './wallLayer';
 import { TextureCache } from './textures';
 import { Viewport } from './viewport';
 
@@ -14,11 +17,19 @@ export class MapRenderer {
   private world = new Container();
   private ground!: GroundLayer;
   private grid = new GridOverlay();
+  private objects: ObjectLayer;
+  private lights = new LightLayer();
+  private walls = new WallLayer();
+  private selection = new Graphics();
+  private selectedIds: string[] = [];
+  private preview: { points: Vec2[]; kind: WallKind } | null = null;
+  private doc!: MapDoc;
 
   private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
     this.textures = new TextureCache(lib);
+    this.objects = new ObjectLayer(lib, this.textures);
     app.stage.addChild(this.world);
-    this.world.addChild(this.grid);
+    this.world.addChild(this.objects, this.lights, this.walls, this.selection, this.grid);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -41,6 +52,7 @@ export class MapRenderer {
   }
 
   setDoc(doc: MapDoc): void {
+    this.doc = doc;
     if (this.ground) {
       this.world.removeChild(this.ground);
       this.ground.destroy();
@@ -48,6 +60,7 @@ export class MapRenderer {
     this.ground = new GroundLayer(doc, this.lib, this.textures);
     this.world.addChildAt(this.ground, 0);
     this.grid.draw(doc);
+    this.refresh();
   }
 
   /** The ground weights changed. The whole mask is re-uploaded once per frame; `rect` is accepted for future partial uploads. */
@@ -58,6 +71,50 @@ export class MapRenderer {
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
     this.ground.syncSlots();
+    this.objects.sync(this.doc);
+    this.lights.sync(this.doc);
+    this.walls.draw(this.doc, this.preview);
+    this.drawSelection();
+  }
+
+  /** Resolves when every texture the map needs has loaded. */
+  settled(): Promise<void> {
+    return this.objects.settled();
+  }
+
+  setSelection(ids: string[]): void {
+    this.selectedIds = ids;
+    this.drawSelection();
+  }
+
+  /** Show an in-progress wall (or null to clear it). */
+  setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
+    this.preview = points ? { points, kind } : null;
+    this.walls.draw(this.doc, this.preview);
+  }
+
+  setLightsVisible(v: boolean): void {
+    this.lights.visible = v;
+  }
+
+  private drawSelection(): void {
+    this.selection.clear();
+    for (const id of this.selectedIds) {
+      const o = this.doc.objects.find((x) => x.id === id);
+      if (o) {
+        const { w, h } = objectFootprint(o, this.lib);
+        const a = (o.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+        const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => ({
+          x: o.pos.x + x * cos - y * sin, y: o.pos.y + x * sin + y * cos,
+        }));
+        this.selection.poly(pts.flatMap((p) => [p.x, p.y])).stroke({ width: 2, color: 0x4da3ff, pixelLine: true });
+        continue;
+      }
+      const l = this.doc.lights.find((x) => x.id === id);
+      if (l) this.selection.circle(l.pos.x, l.pos.y, 0.3).stroke({ width: 2, color: 0x4da3ff, pixelLine: true });
+      const w = this.doc.walls.find((x) => x.id === id);
+      if (w) this.selection.poly(w.points.flatMap((p) => [p.x, p.y]), false).stroke({ width: 0.2, color: 0x4da3ff, alpha: 0.6 });
+    }
   }
 
   setGridVisible(v: boolean): void {

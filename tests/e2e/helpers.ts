@@ -33,3 +33,29 @@ export async function pixelAtGrid(page: Page, gx: number, gy: number): Promise<R
 }
 
 export const decodePng = (buf: Buffer) => PNG.sync.read(buf);
+
+/** Register a solid-colour 256x256 PNG as a user asset with the given id, inside the page. */
+export async function addSolidAsset(page: Page, id: string, color: string): Promise<void> {
+  await page.evaluate(async ([id, color]) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 256, 256);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    (window as any).__app.library.addEmbedded(id, { id, name: id, category: 'object', group: '', pxPerSquare: 256, width: 256, height: 256 }, bytes);
+  }, [id, color]);
+}
+
+/** Put the map's origin at the canvas's top-left with one square = 70 px, and wait for textures. */
+export async function resetView(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    app.renderer.viewport.zoom = 1;
+    app.renderer.viewport.offset = { x: 0, y: 0 };
+    app.renderer.refresh();
+    await app.renderer.settled();
+  });
+  await frames(page);
+}
