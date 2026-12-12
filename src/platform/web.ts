@@ -102,4 +102,11 @@ export class WebPlatform implements Platform {
       req.onerror = () => reject(req.error);
     });
   }
+
+  guardClose(isDirty: () => boolean): void {
+    // Browsers only allow their own "Leave site?" prompt here.
+    window.addEventListener('beforeunload', (e) => {
+      if (isDirty()) e.preventDefault();
+    });
+  }
 }

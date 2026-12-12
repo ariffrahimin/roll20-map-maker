@@ -13,6 +13,7 @@ function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }
     openFile: async () => null,
     appDataWrite: async (k, d) => void store.set(k, d),
     appDataRead: async (k) => store.get(k) ?? null,
+    guardClose: () => {},
   };
 }
 const b = (...n: number[]) => new Uint8Array(n);

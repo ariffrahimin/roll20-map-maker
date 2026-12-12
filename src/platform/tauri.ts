@@ -1,3 +1,4 @@
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { BaseDirectory, exists, mkdir, readDir, readFile, writeFile } from '@tauri-apps/plugin-fs';
 import type { FileFilter, FolderRef, ImageEntry, Platform } from './types';
@@ -58,5 +59,12 @@ export class TauriPlatform implements Platform {
   async appDataRead(key: string): Promise<Uint8Array | null> {
     if (!(await exists(key, { baseDir: BaseDirectory.AppData }))) return null;
     return readFile(key, { baseDir: BaseDirectory.AppData });
+  }
+
+  guardClose(isDirty: () => boolean, confirmClose: () => Promise<boolean>): void {
+    // Webviews don't show beforeunload prompts on window close, so ask with the app's own dialog.
+    void getCurrentWindow().onCloseRequested(async (e) => {
+      if (isDirty() && !(await confirmClose())) e.preventDefault();
+    });
   }
 }

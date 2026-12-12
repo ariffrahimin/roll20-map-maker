@@ -24,4 +24,9 @@ export interface Platform {
   openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array } | null>;
   appDataWrite(key: string, data: Uint8Array): Promise<void>;
   appDataRead(key: string): Promise<Uint8Array | null>;
+  /**
+   * Called once at startup: when the user tries to close the window or leave the page while
+   * `isDirty()` is true, ask with `confirmClose()` (desktop) or the browser's own prompt (web).
+   */
+  guardClose(isDirty: () => boolean, confirmClose: () => Promise<boolean>): void;
 }

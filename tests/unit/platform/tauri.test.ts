@@ -18,6 +18,11 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   mkdir: async () => {},
 }));
 
+let closeHandler: ((e: { preventDefault: () => void }) => Promise<void>) | null = null;
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ onCloseRequested: async (h: typeof closeHandler) => { closeHandler = h; return () => {}; } }),
+}));
+
 const { TauriPlatform } = await import('../../../src/platform/tauri');
 const entry = (name: string, dir = false) => ({ name, isDirectory: dir, isFile: !dir, isSymlink: false });
 
@@ -78,4 +83,29 @@ test('app data round-trips and is null when absent', async () => {
   expect(await p.appDataRead('folders.json')).toBe(null);
   await p.appDataWrite('folders.json', new Uint8Array([3]));
   expect(await p.appDataRead('folders.json')).toEqual(new Uint8Array([3]));
+});
+
+test('closing the window with unsaved changes asks first, and stays open if the user says no', async () => {
+  const p = new TauriPlatform();
+  let dirty = true;
+  const confirm = vi.fn(async () => false);
+  p.guardClose(() => dirty, confirm);
+  await vi.waitFor(() => expect(closeHandler).not.toBeNull());
+  const ev = () => ({ preventDefault: vi.fn() });
+
+  const e1 = ev();
+  await closeHandler!(e1);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(e1.preventDefault).toHaveBeenCalled();
+
+  confirm.mockResolvedValueOnce(true);
+  const e2 = ev();
+  await closeHandler!(e2);
+  expect(e2.preventDefault).not.toHaveBeenCalled();
+
+  dirty = false;
+  const e3 = ev();
+  await closeHandler!(e3);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(e3.preventDefault).not.toHaveBeenCalled();
 });

@@ -79,9 +79,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   app.on('history', syncTitle);
   app.on('doc', syncTitle);
   syncTitle();
-  window.addEventListener('beforeunload', (e) => {
-    if (app.history.dirty) e.preventDefault();
-  });
+  platform.guardClose(() => app.history.dirty, () => confirmDialog('Unsaved changes', 'This map has changes that are not saved. Close without saving?', 'Close without saving'));
 
   const restored = await Autosaver.restore(platform);
   if (restored && (await confirmDialog('Restore unsaved map?', 'The app closed with unsaved changes last time. Restore that map?', 'Restore'))) {
