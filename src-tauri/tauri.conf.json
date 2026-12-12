@@ -18,7 +18,9 @@
         "resizable": true,
         "fullscreen": false,
         "minWidth": 1024,
-        "minHeight": 700
+        "minHeight": 700,
+        "label": "main",
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -27,7 +29,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "dmg",
+      "app",
+      "msi",
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -37,6 +44,8 @@
     ],
     "android": {
       "debugApplicationIdSuffix": ".debug"
-    }
+    },
+    "shortDescription": "Battle map painter with Roll20 export",
+    "category": "Game"
   }
 }
