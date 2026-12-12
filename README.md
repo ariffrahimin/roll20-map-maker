@@ -38,11 +38,11 @@ GitHub release.
 | Tool | Key | What it does |
 |---|---|---|
 | Select | V | Pick, move, rotate (R / Shift+R), resize (`]` / `[`), flip (F) and delete objects, walls and lights |
-| Brush | B | Paint the ground. Pick a ground slot on the left, then a texture for it |
-| Wall | W | Click to add points, Enter or double-click to finish, Esc to cancel. In Door or Window mode, click an existing wall segment to change it |
-| Light | L | Click to add a light, drag to move it |
+| Paint | B | Paint the ground. Pick a ground slot on the left, then a texture for it |
+| Walls | W | Click to add points, Enter or double-click to finish, Esc to cancel. To make a door or window, pick **Door** or **Window** on the right, then click a wall segment (or draw a new one) |
+| Lights | L | Click to add a light, drag to move it |
 
-Other keys: G toggles the grid. Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
+Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
 Cmd+Shift+Z or Cmd+Y. New, Open, Save and Export are Cmd+N, Cmd+O, Cmd+S and Cmd+E. Scroll to
 zoom, and middle-drag or Space-drag to pan.
 
@@ -54,11 +54,11 @@ Maps can be from 1 × 1 up to 100 × 100 squares.
 
 ## Putting a map into Roll20
 
-Press **Export** (Cmd+E / Ctrl+E) and choose one of these:
+Press **Export for Roll20** (Cmd+E / Ctrl+E) and choose one of these:
 
 - **Roll20 map file (.uvtt)**: the image plus the grid size, walls, doors, windows and lights.
   In your Roll20 game, open the **Page Menu** and upload the file as a **Universal VTT** file.
-- **Image only (.png or .webp)**: just the picture. Upload it to Roll20, put it on the map
+- **Image only**: just the picture, as PNG or WebP. Upload it to Roll20, put it on the map
   layer, and set the page size to the number of squares the app tells you.
 
 **Pixels per square:** 70 is Roll20's own grid size and keeps files small. Pick 140 or 175 for
