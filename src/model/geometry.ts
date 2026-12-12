@@ -1,0 +1,39 @@
+import type { MapDoc, Vec2, Wall, WallKind } from './types';
+
+/** Points this close (in squares) to a grid vertex snap to it. */
+export const VERTEX_SNAP_RADIUS = 0.2;
+
+/**
+ * Snap a point for wall drawing: to the nearest grid vertex when close to one,
+ * otherwise to the nearest point on the nearest grid line.
+ */
+export function snapPoint(p: Vec2, opts: { free: boolean }): Vec2 {
+  if (opts.free) return { x: p.x, y: p.y };
+  const vx = Math.round(p.x);
+  const vy = Math.round(p.y);
+  if (Math.hypot(p.x - vx, p.y - vy) <= VERTEX_SNAP_RADIUS) return { x: vx, y: vy };
+  // Distance to the nearest vertical line vs nearest horizontal line.
+  if (Math.abs(p.x - vx) <= Math.abs(p.y - vy)) return { x: vx, y: p.y };
+  return { x: p.x, y: vy };
+}
+
+export function clampToMap(p: Vec2, doc: MapDoc): Vec2 {
+  return {
+    x: Math.min(doc.width, Math.max(0, p.x)),
+    y: Math.min(doc.height, Math.max(0, p.y)),
+  };
+}
+
+export interface WallSegment {
+  a: Vec2;
+  b: Vec2;
+  kind: WallKind;
+}
+
+export function segmentsOf(w: Wall): WallSegment[] {
+  const out: WallSegment[] = [];
+  for (let i = 0; i < w.points.length - 1; i++) {
+    out.push({ a: w.points[i], b: w.points[i + 1], kind: w.kinds[i] });
+  }
+  return out;
+}
