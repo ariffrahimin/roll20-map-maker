@@ -6,9 +6,6 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    # TEMPORARY: verify installers build from this branch; remove before merging.
-    branches: [roll20-map-maker-v1]
-    paths: ['.github/workflows/build.yml']
 
 jobs:
   build:
