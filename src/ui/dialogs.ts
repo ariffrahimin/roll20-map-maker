@@ -1,0 +1,117 @@
+import { MAX_MAP_SIDE, MIN_MAP_SIDE } from '../model/types';
+import { h } from './dom';
+
+export interface DialogButton<T> {
+  label: string;
+  value: T;
+  primary?: boolean;
+}
+
+/** Modal dialog. Resolves with the clicked button's value, or null if dismissed with Esc. */
+export function showDialog<T extends string>(opts: {
+  title: string;
+  body: Node | string;
+  buttons: DialogButton<T>[];
+  validate?: (value: T) => string | null;
+}): Promise<T | null> {
+  return new Promise((resolve) => {
+    const error = h('div.error');
+    const dlg = h('dialog.modal', {},
+      h('h2', {}, opts.title),
+      typeof opts.body === 'string' ? h('p', {}, opts.body) : opts.body,
+      error,
+      h('div.buttons', {}, ...opts.buttons.map((b) => h(b.primary ? 'button.primary' : 'button', {
+        type: 'button',
+        dataset: { value: b.value },
+        onclick: () => {
+          const msg = opts.validate?.(b.value) ?? null;
+          if (msg) {
+            error.textContent = msg;
+            return;
+          }
+          close(b.value);
+        },
+      }, b.label))),
+    );
+    const close = (v: T | null) => {
+      dlg.close();
+      dlg.remove();
+      resolve(v);
+    };
+    dlg.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      close(null);
+    });
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+        e.preventDefault();
+        (dlg.querySelector('button.primary') as HTMLButtonElement | null)?.click();
+      }
+      e.stopPropagation();
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    (dlg.querySelector('input') as HTMLInputElement | null)?.select();
+  });
+}
+
+export async function confirmDialog(title: string, message: string, ok = 'OK'): Promise<boolean> {
+  return (await showDialog({ title, body: message, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: ok, value: 'ok', primary: true }] })) === 'ok';
+}
+
+export async function messageDialog(title: string, message: Node | string): Promise<void> {
+  await showDialog({ title, body: message, buttons: [{ label: 'OK', value: 'ok', primary: true }] });
+}
+
+function numberField(label: string, name: string, value: number, min: number, max: number, step = 1): HTMLLabelElement {
+  return h('label.field', {}, h('span', {}, label), h('input', { type: 'number', name, value: String(value), min, max, step }));
+}
+
+export async function showNewMapDialog(): Promise<{ name: string; width: number; height: number } | null> {
+  const body = h('div.form', {},
+    h('label.field', {}, h('span', {}, 'Name'), h('input', { type: 'text', name: 'name', value: 'Untitled map' })),
+    numberField('Width (squares)', 'width', 30, MIN_MAP_SIDE, MAX_MAP_SIDE),
+    numberField('Height (squares)', 'height', 20, MIN_MAP_SIDE, MAX_MAP_SIDE),
+  );
+  const read = () => ({
+    name: (body.querySelector('[name=name]') as HTMLInputElement).value.trim() || 'Untitled map',
+    width: Number((body.querySelector('[name=width]') as HTMLInputElement).value),
+    height: Number((body.querySelector('[name=height]') as HTMLInputElement).value),
+  });
+  const res = await showDialog({
+    title: 'New map',
+    body,
+    buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', primary: true }],
+    validate: (v) => {
+      if (v !== 'ok') return null;
+      const { width, height } = read();
+      const ok = (n: number) => Number.isInteger(n) && n >= MIN_MAP_SIDE && n <= MAX_MAP_SIDE;
+      return ok(width) && ok(height) ? null : `Width and height must be whole numbers from ${MIN_MAP_SIDE} to ${MAX_MAP_SIDE}.`;
+    },
+  });
+  return res === 'ok' ? read() : null;
+}
+
+/** Asks which kind of art a folder holds and how big one square is in its images. */
+export async function showImportFolderDialog(label: string): Promise<{ category: 'ground' | 'object'; pxPerSquare: number } | null> {
+  const body = h('div.form', {},
+    h('p', {}, `Add images from “${label}”.`),
+    h('label.field', {}, h('span', {}, 'These images are'),
+      h('select', { name: 'category' }, h('option', { value: 'object' }, 'Objects (props, furniture, trees)'), h('option', { value: 'ground' }, 'Ground textures (tileable)'))),
+    numberField('Pixels per square in this art', 'pxPerSquare', 256, 8, 2048),
+    h('p.hint', {}, 'Most battle-map art packs use 256 or 300 pixels per square. Check the pack’s readme if unsure.'),
+  );
+  const res = await showDialog({
+    title: 'Add art folder', body,
+    buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Add', value: 'ok', primary: true }],
+    validate: (v) => {
+      const px = Number((body.querySelector('[name=pxPerSquare]') as HTMLInputElement).value);
+      return v === 'ok' && !(px >= 8 && px <= 2048) ? 'Pixels per square must be between 8 and 2048.' : null;
+    },
+  });
+  if (res !== 'ok') return null;
+  return {
+    category: (body.querySelector('[name=category]') as HTMLSelectElement).value as 'ground' | 'object',
+    pxPerSquare: Number((body.querySelector('[name=pxPerSquare]') as HTMLInputElement).value),
+  };
+}

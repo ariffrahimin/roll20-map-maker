@@ -1,6 +1,6 @@
 import type { Command } from './history';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
-import { GROUND_SLOTS, type Light, type MapDoc, type PlacedObject, type Wall, type WallKind } from './types';
+import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type PlacedObject, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -172,5 +172,17 @@ export function batch(label: string, commands: Command[]): Command {
     label,
     do: (d) => commands.forEach((c) => c.do(d)),
     undo: (d) => [...commands].reverse().forEach((c) => c.undo(d)),
+  };
+}
+
+export function setGroundSlot(slot: number, asset: AssetId | null): Command {
+  let prev: AssetId | null = null;
+  return {
+    label: 'Change ground texture',
+    do: (d) => {
+      prev = d.ground.slots[slot];
+      d.ground.slots[slot] = asset;
+    },
+    undo: (d) => void (d.ground.slots[slot] = prev),
   };
 }

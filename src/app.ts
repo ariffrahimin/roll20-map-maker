@@ -24,7 +24,8 @@ export class App implements ToolContext {
   actions: Partial<Record<ShortcutAction, () => void>> = {};
 
   private selection: string[] = [];
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>() };
+  private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   private spaceDown = false;
 
@@ -35,6 +36,7 @@ export class App implements ToolContext {
     readonly renderer: MapRenderer,
   ) {
     this.history = new History(doc);
+    this.watchHistory();
     this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), light: new LightTool(this) };
     this.activeTool = this.tools.select;
     this.bindInput();
@@ -46,7 +48,9 @@ export class App implements ToolContext {
     const doc = createMap({});
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer);
-    if (import.meta.env.DEV || import.meta.env.MODE === 'test') (window as unknown as { __app: App }).__app = app;
+    if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+      Object.assign(window, { __app: app, __mapDoc: { createMap } });
+    }
     app.ready = true;
     return app;
   }
@@ -84,6 +88,7 @@ export class App implements ToolContext {
     this.activeTool.cancel();
     this.doc = doc;
     this.history = new History(doc);
+    this.watchHistory();
     this.select([]);
     this.renderer.setDoc(doc);
     const { width, height } = this.renderer.screenSize;
@@ -104,6 +109,11 @@ export class App implements ToolContext {
   on(event: keyof App['listeners'], cb: Listener): () => void {
     this.listeners[event].add(cb);
     return () => this.listeners[event].delete(cb);
+  }
+
+  private watchHistory(): void {
+    this.unsubHistory();
+    this.unsubHistory = this.history.onChange(() => this.emit('history'));
   }
 
   private emit(event: keyof App['listeners']): void {

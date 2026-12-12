@@ -110,3 +110,17 @@ test('reorder up/down works when objects share the same z', () => {
   h.apply(reorderObject('a', 'down'));
   expect(d.objects.find((o) => o.id === 'a')!.z).toBeLessThan(d.objects.find((o) => o.id === 'b')!.z);
 });
+
+test('setGroundSlot assigns a texture and undo restores it', async () => {
+  const { setGroundSlot } = await import('../../../src/model/commands');
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(setGroundSlot(2, 'starter:water'));
+  expect(d.ground.slots[2]).toBe('starter:water');
+  h.apply(setGroundSlot(0, 'starter:dirt'));
+  expect(d.ground.slots[0]).toBe('starter:dirt');
+  h.undo();
+  h.undo();
+  expect(d.ground.slots[0]).toBe('starter:grass');
+  expect(d.ground.slots[2]).toBe(null);
+});
