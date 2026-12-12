@@ -2,7 +2,7 @@ import type { App } from '../app';
 import type { AssetCategory } from '../assets/types';
 import { setGroundSlot } from '../model/commands';
 import { GROUND_SLOTS, type AssetId } from '../model/types';
-import { confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
+import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
 import { h } from './dom';
 import { thumbnailUrl } from './thumbnails';
 
@@ -82,7 +82,7 @@ export function buildAssetPanel(app: App): HTMLElement {
     renderList(tab);
   }
 
-  const addFolder = async () => {
+  const addFolder = actionGuard()('Could not add the art folder', async () => {
     const folder = await app.platform.pickFolder();
     if (!folder) return;
     const opts = await showImportFolderDialog(folder.label);
@@ -91,7 +91,7 @@ export function buildAssetPanel(app: App): HTMLElement {
     tab = opts.category;
     render();
     await messageDialog('Art folder added', `Added ${res.added} image${res.added === 1 ? '' : 's'}${res.skipped ? `, skipped ${res.skipped} file${res.skipped === 1 ? '' : 's'} that could not be used (not an image, unreadable, or larger than 8192 px)` : ''}.`);
-  };
+  });
 
   app.on('doc', render);
   app.on('tool', render);

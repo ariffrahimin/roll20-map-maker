@@ -115,3 +115,24 @@ export async function showImportFolderDialog(label: string): Promise<{ category:
     pxPerSquare: Number((body.querySelector('[name=pxPerSquare]') as HTMLInputElement).value),
   };
 }
+
+/**
+ * Wraps user actions (save, open, export, import…) so that only one runs at a time —
+ * a second click while one is running does nothing — and any failure is shown in a
+ * dialog instead of being lost.
+ */
+export function actionGuard(): (title: string, fn: () => Promise<void>) => () => Promise<void> {
+  let busy = false;
+  return (title, fn) => async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await fn();
+    } catch (e) {
+      const why = e instanceof Error && e.message ? e.message : String(e);
+      await messageDialog(title, why);
+    } finally {
+      busy = false;
+    }
+  };
+}

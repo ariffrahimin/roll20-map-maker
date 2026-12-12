@@ -6,7 +6,7 @@ import { ProjectFormatError, loadProject, saveProject } from '../project/project
 import { prepareExport, runExport } from '../export/exportFlow';
 import { buildAssetPanel } from './assetPanel';
 import { exportWithDialog } from './exportDialog';
-import { confirmDialog, messageDialog, showNewMapDialog } from './dialogs';
+import { actionGuard, confirmDialog, messageDialog, showNewMapDialog } from './dialogs';
 import { h } from './dom';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildToolbar } from './toolbar';
@@ -43,30 +43,31 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     return true;
   };
 
+  const guard = actionGuard();
   const actions = {
-    async newMap() {
+    newMap: guard('Could not start a new map', async () => {
       if (!(await discardOk())) return;
       const r = await showNewMapDialog();
       if (!r) return;
       app.setDoc(createMap(r));
       await autosaver.clear();
-    },
-    async open() {
+    }),
+    open: guard('Could not open the map', async () => {
       if (!(await discardOk())) return;
       const f = await platform.openFile(PROJECT_FILTER);
       if (f && (await loadBytes(f.data, f.name))) await autosaver.clear();
-    },
-    async save() {
+    }),
+    save: guard('Could not save the map', async () => {
       app.activeTool.commitPending();
       const where = await platform.saveFile(`${app.doc.name}.battlemap`, snapshot(), PROJECT_FILTER);
       if (!where) return;
       app.history.markSaved();
       await autosaver.clear();
-    },
-    exportMap() {
+    }),
+    exportMap: guard('Export failed', async () => {
       app.activeTool.commitPending();
-      void exportWithDialog(app);
-    },
+      await exportWithDialog(app);
+    }),
   };
   app.actions = { new: actions.newMap, open: actions.open, save: actions.save, export: actions.exportMap };
 

@@ -82,3 +82,38 @@ test('opening a map with a missing and an unreadable image names both', async ({
   await expect(dialog).toContainText('Broken barrel');
   expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(2);
 });
+
+test('a failed save says why and leaves the map unsaved', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const a = (window as any).__app;
+    a.doc.lights.push({ id: 'L', pos: { x: 3, y: 3 }, radius: 4, color: '#ffd9a0', intensity: 0.8 });
+    a.history.markUnsaved();
+    a.platform.saveFile = async () => { throw new Error('The disk is full.'); };
+  });
+  await page.click('[data-action="save"]');
+  await expect(page.locator('dialog')).toContainText('The disk is full.');
+  expect((await app(page)).dirty).toBe(true);
+});
+
+test('a failed art-folder import says why', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    (window as any).__app.platform.pickFolder = async () => { throw new Error('Permission denied.'); };
+  });
+  await page.click('button.add-folder');
+  await expect(page.locator('dialog')).toContainText('Permission denied.');
+});
+
+test('clicking Save again while a save is running does not save twice', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const a = (window as any).__app;
+    (window as any).__saves = 0;
+    a.platform.saveFile = () => { (window as any).__saves++; return new Promise((res) => setTimeout(() => res('x.battlemap'), 500)); };
+  });
+  await page.click('[data-action="save"]');
+  await page.click('[data-action="save"]');
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => (window as any).__saves)).toBe(1);
+});
