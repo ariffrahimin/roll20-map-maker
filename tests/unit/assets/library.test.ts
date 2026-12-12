@@ -1,0 +1,70 @@
+import { expect, test } from 'vitest';
+import { AssetLibrary } from '../../../src/assets/library';
+import type { FolderRef, Platform } from '../../../src/platform/types';
+
+function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }>): Platform {
+  const store = new Map<string, Uint8Array>();
+  return {
+    isMac: false,
+    pickFolder: async () => null,
+    listImages: async () => Object.entries(files).map(([path, f]) => ({ path, group: f.group, name: path.split('/').pop()! })),
+    readFile: async (p) => files[p].bytes,
+    saveFile: async () => null,
+    openFile: async () => null,
+    appDataWrite: async (k, d) => void store.set(k, d),
+    appDataRead: async (k) => store.get(k) ?? null,
+  };
+}
+const b = (...n: number[]) => new Uint8Array(n);
+const sizes: Record<number, { width: number; height: number } | null> = { 1: { width: 256, height: 256 }, 2: { width: 512, height: 256 }, 3: null, 4: { width: 9000, height: 10 }, 5: null };
+const decode = async (bytes: Uint8Array) => sizes[bytes[0]] ?? null;
+const folder: FolderRef = { id: '/art', label: 'art' };
+
+test('importFolder skips bad and oversized images and groups by subfolder', async () => {
+  const lib = new AssetLibrary(fakePlatform({
+    '/art/ok.png': { group: '', bytes: b(1) },
+    '/art/sub/ok2.png': { group: 'sub', bytes: b(2) },
+    '/art/notes.txt': { group: '', bytes: b(3) },
+    '/art/huge.png': { group: '', bytes: b(4) },
+    '/art/broken.png': { group: '', bytes: b(5) },
+  }), decode);
+  expect(await lib.importFolder(folder, 'object')).toEqual({ added: 2, skipped: 3 });
+  expect(lib.groups('object')).toEqual(['', 'sub']);
+  const ok2 = lib.list('object').find((m) => m.name === 'ok2.png')!;
+  expect(ok2).toMatchObject({ category: 'object', group: 'sub', pxPerSquare: 256, width: 512, height: 256 });
+  expect(ok2.id).toMatch(/^user:[0-9a-f]{64}$/);
+  expect(lib.bytes(ok2.id)).toEqual(b(2));
+  expect(lib.list('ground')).toEqual([]);
+});
+
+test('identical bytes dedupe to one asset id', async () => {
+  const lib = new AssetLibrary(fakePlatform({ '/art/a.png': { group: '', bytes: b(1) }, '/art/b.png': { group: '', bytes: b(1) } }), decode);
+  expect((await lib.importFolder(folder, 'object')).added).toBe(1);
+  expect(lib.list('object')).toHaveLength(1);
+});
+
+test('importFolder records pxPerSquare and remembers the folder', async () => {
+  const lib = new AssetLibrary(fakePlatform({ '/art/a.png': { group: '', bytes: b(1) } }), decode);
+  await lib.importFolder(folder, 'ground', 128);
+  expect(lib.list('ground')[0].pxPerSquare).toBe(128);
+  expect(await lib.rememberedFolders()).toEqual([{ folder, category: 'ground', pxPerSquare: 128 }]);
+});
+
+test('loadStarter registers 10 ground textures and 15 props', async () => {
+  const lib = new AssetLibrary(fakePlatform({}), decode);
+  await lib.loadStarter();
+  expect(lib.list('ground')).toHaveLength(10);
+  expect(lib.list('object')).toHaveLength(15);
+  expect(lib.get('starter:grass')).toMatchObject({ category: 'ground', group: 'Starter' });
+  expect(lib.get('starter:table')).toMatchObject({ width: 512, height: 256, pxPerSquare: 256 });
+  expect(lib.get('starter:tree')).toMatchObject({ width: 512, height: 512 });
+});
+
+test('addEmbedded makes a project asset available', () => {
+  const lib = new AssetLibrary(fakePlatform({}), decode);
+  const meta = { id: 'user:abc', name: 'x.png', category: 'object' as const, group: '', pxPerSquare: 256, width: 256, height: 256 };
+  lib.addEmbedded('user:abc', meta, b(9));
+  expect(lib.get('user:abc')).toEqual(meta);
+  expect(lib.bytes('user:abc')).toEqual(b(9));
+  expect(lib.userAssets().get('user:abc')).toEqual({ meta, bytes: b(9) });
+});
