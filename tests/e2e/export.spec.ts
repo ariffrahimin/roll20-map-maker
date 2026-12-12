@@ -1,0 +1,150 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addSolidAsset, decodePng, openApp } from './helpers';
+
+type Prepared = { width: number; height: number; bytes: number; issues: { kind: string; blocking: boolean }[]; filename: string; base64: string | null };
+
+async function prepare(page: Page, opts: { kind: 'uvtt' | 'image'; ppg: number; format?: 'png' | 'webp' }): Promise<Prepared> {
+  return page.evaluate(async (o) => {
+    const r = await (window as any).__export.prepareExport((window as any).__app, { format: 'png', ...o });
+    let base64: string | null = null;
+    if (r.data) {
+      let s = '';
+      for (let i = 0; i < r.data.length; i += 0x8000) s += String.fromCharCode(...r.data.subarray(i, i + 0x8000));
+      base64 = btoa(s);
+    }
+    return { width: r.width, height: r.height, bytes: r.bytes, issues: r.issues, filename: r.filename, base64 };
+  }, opts);
+}
+
+const png = (p: Prepared) => decodePng(Buffer.from(p.base64!, 'base64'));
+const uvtt = (p: Prepared) => JSON.parse(Buffer.from(p.base64!, 'base64').toString('utf8'));
+
+async function newMap(page: Page, width: number, height: number) {
+  await page.evaluate(([w, h]) => (window as any).__app.setDoc((window as any).__mapDoc.createMap({ name: 'Test', width: w, height: h })), [width, height]);
+}
+
+test('exported image is exactly width×ppg by height×ppg', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  for (const ppg of [70, 140, 175]) {
+    const p = await prepare(page, { kind: 'image', ppg });
+    const img = png(p);
+    expect([img.width, img.height]).toEqual([6 * ppg, 4 * ppg]);
+    expect([p.width, p.height]).toEqual([6 * ppg, 4 * ppg]);
+    expect(p.filename).toBe('Test.png');
+  }
+});
+
+test('object lands on its exact pixels at every resolution', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await addSolidAsset(page, 'user:red', '#ff0000');
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.objects.push({ id: 'o', asset: 'user:red', pos: { x: 3.5, y: 2.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.refresh();
+  });
+  for (const ppg of [70, 140, 175]) {
+    const img = png(await prepare(page, { kind: 'image', ppg }));
+    const at = (x: number, y: number) => { const i = (y * img.width + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2]]; };
+    const inside = at(3 * ppg + 2, 2 * ppg + 2), outside = at(3 * ppg - 2, 2 * ppg + 2);
+    const insideEnd = at(4 * ppg - 3, 3 * ppg - 3), after = at(4 * ppg + 2, 2 * ppg + 2);
+    expect(inside[0] > 200 && inside[1] < 60, `inside @${ppg}`).toBe(true);
+    expect(insideEnd[0] > 200 && insideEnd[1] < 60, `inside end @${ppg}`).toBe(true);
+    expect(outside[0] > 200 && outside[1] < 60, `outside @${ppg}`).toBe(false);
+    expect(after[0] > 200 && after[1] < 60, `after @${ppg}`).toBe(false);
+  }
+});
+
+test('grid and lights are not baked into the image', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await page.evaluate(() => (window as any).__app.renderer.setGridVisible(false));
+  const plain = png(await prepare(page, { kind: 'image', ppg: 70 }));
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.lights.push({ id: 'l', pos: { x: 3, y: 2 }, radius: 3, color: '#ffffff', intensity: 1 });
+    app.renderer.setGridVisible(true);
+    app.refresh();
+  });
+  const withExtras = png(await prepare(page, { kind: 'image', ppg: 70 }));
+  expect(Buffer.compare(plain.data, withExtras.data)).toBe(0);
+});
+
+test('walls, doors and windows are drawn into the image where they are', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.walls.push({ id: 'w', points: [{ x: 3, y: 0 }, { x: 3, y: 2 }, { x: 3, y: 3 }, { x: 3, y: 4 }], kinds: ['wall', 'door', 'window'] });
+    app.refresh();
+  });
+  for (const ppg of [70, 140]) {
+    const img = png(await prepare(page, { kind: 'image', ppg }));
+    const at = (x: number, y: number) => { const i = (Math.round(y) * img.width + Math.round(x)) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2]]; };
+    const lum = (c: number[]) => c[0] + c[1] + c[2];
+    const wall = at(3 * ppg, 1 * ppg), beside = at(3.5 * ppg, 1 * ppg);
+    expect(lum(wall), `wall dark @${ppg}`).toBeLessThan(lum(beside) * 0.7);
+    const door = at(3 * ppg, 2.5 * ppg);
+    expect(door[0], `door brown @${ppg}`).toBeGreaterThan(door[2] + 30);
+    const glass = at(3 * ppg, 3.5 * ppg);
+    expect(glass[2], `window blue @${ppg}`).toBeGreaterThan(glass[0] + 20);
+  }
+});
+
+test('uvtt export embeds the same image and the walls in grid units', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 3 }], kinds: ['wall', 'wall'] });
+    app.doc.walls.push({ id: 'd', points: [{ x: 1, y: 3 }, { x: 2, y: 3 }], kinds: ['door'] });
+    app.doc.lights.push({ id: 'l', pos: { x: 3, y: 2 }, radius: 3, color: '#ffcc00', intensity: 0.5 });
+  });
+  const p = await prepare(page, { kind: 'uvtt', ppg: 140 });
+  expect(p.filename).toBe('Test.uvtt');
+  const u = uvtt(p);
+  expect(u.resolution).toEqual({ map_origin: { x: 0, y: 0 }, map_size: { x: 6, y: 4 }, pixels_per_grid: 140 });
+  expect(u.line_of_sight).toEqual([[{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 3 }]]);
+  expect(u.portals).toHaveLength(1);
+  expect(u.lights[0].color).toBe('ffffcc00');
+  const img = decodePng(Buffer.from(u.image, 'base64'));
+  expect([img.width, img.height]).toEqual([840, 560]);
+  expect(p.bytes).toBe(Buffer.from(p.base64!, 'base64').length);
+});
+
+test('100×100 at 175 is blocked with an offer of 140', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 100, 100);
+  const p = await prepare(page, { kind: 'image', ppg: 175 });
+  expect(p.base64).toBe(null);
+  expect(p.issues.some((i) => i.blocking && i.kind === 'side-over-canvas-limit')).toBe(true);
+  await page.click('[data-action="export"]');
+  await page.selectOption('dialog select[name="ppg"]', '175');
+  await expect(page.locator('dialog button[data-value="ok"]')).toBeDisabled();
+  await page.click('dialog button[data-fix="ppg"]');
+  await expect(page.locator('dialog select[name="ppg"]')).toHaveValue('140');
+  await expect(page.locator('dialog button[data-value="ok"]')).toBeEnabled();
+  await expect(page.locator('dialog .size')).toContainText('14000 × 14000');
+});
+
+test('export dialog saves a .uvtt file by default', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await page.click('[data-action="export"]');
+  await expect(page.locator('dialog select[name="ppg"]')).toHaveValue('70');
+  await expect(page.locator('dialog .size')).toContainText('420 × 280');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('dialog button[data-value="ok"]')]);
+  expect(download.suggestedFilename()).toBe('Test.uvtt');
+  await expect(page.locator('dialog')).toContainText('Roll20');
+});
+
+test('image-only export tells you the page size in squares', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await page.click('[data-action="export"]');
+  await page.check('dialog input[value="image"]');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('dialog button[data-value="ok"]')]);
+  expect(download.suggestedFilename()).toBe('Test.png');
+  await expect(page.locator('dialog')).toContainText('6 × 4 squares');
+});

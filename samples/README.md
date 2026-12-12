@@ -26,6 +26,12 @@ Regenerate them with `npm run sample:uvtt`.
    6. **Light:** is there a light source at the yellow dot? Drop a token in the room with vision and see whether the room lights up.
 5. Report the six answers (screenshots help).
 
+## Second test: a file exported by the app
+
+`app-export.uvtt` was exported by the app itself. It's a 12 × 10 map with a stone room, a door (bottom), a window (top), a table, a chest, a tree and one light over the table. Upload it the same way and check the same six things. Walls are drawn in the image and also come in as Dynamic Lighting walls, so the two should sit exactly on top of each other.
+
+Regenerate it with the test build running (`npx vite build --mode test && npx vite preview --mode test`), then run `node tools/make-app-export.mjs`.
+
 ## Results
 
 _Not tested yet._

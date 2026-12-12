@@ -1,0 +1,68 @@
+import { Container, Rectangle, RenderTexture } from 'pixi.js';
+import type { AssetLibrary } from '../assets/library';
+import type { MapDoc } from '../model/types';
+import { GroundLayer } from '../render/groundLayer';
+import type { MapRenderer } from '../render/mapRenderer';
+import { ObjectLayer } from '../render/objectLayer';
+import { WallLayer } from '../render/wallLayer';
+import { exportPixelSize } from './sizing';
+
+/** GPU tile size for export rendering; the final image is stitched from tiles. */
+export const EXPORT_TILE_PX = 4096;
+
+/**
+ * Render the map's ground, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
+ * The result is exactly doc.width*ppg x doc.height*ppg.
+ */
+export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
+  const { width, height } = exportPixelSize(doc, ppg);
+  const root = new Container();
+  const ground = new GroundLayer(doc, lib, r.textures);
+  const objects = new ObjectLayer(lib, r.textures);
+  const walls = new WallLayer();
+  walls.draw(doc);
+  root.addChild(ground, objects, walls);
+  objects.sync(doc);
+  await Promise.all([ground.settled(), objects.settled()]);
+  ground.markDirty();
+  ground.flush();
+  root.scale.set(ppg);
+
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext('2d')!;
+  const rt = RenderTexture.create({ width: Math.min(EXPORT_TILE_PX, width), height: Math.min(EXPORT_TILE_PX, height), resolution: 1 });
+  try {
+    for (let ty = 0; ty < height; ty += EXPORT_TILE_PX) {
+      for (let tx = 0; tx < width; tx += EXPORT_TILE_PX) {
+        const tw = Math.min(EXPORT_TILE_PX, width - tx), th = Math.min(EXPORT_TILE_PX, height - ty);
+        root.position.set(-tx, -ty);
+        r.pixi.render({ container: root, target: rt, clear: true, clearColor: [0, 0, 0, 0] });
+        const tile = r.pixi.extract.canvas({ target: rt, frame: new Rectangle(0, 0, tw, th) }) as HTMLCanvasElement;
+        ctx.drawImage(tile, tx, ty);
+      }
+    }
+  } finally {
+    rt.destroy(true);
+    root.destroy({ children: true });
+  }
+  return out;
+}
+
+export type ImageFormat = 'png' | 'webp';
+
+/** Encode a canvas. If the browser can't write WebP (e.g. Safari), it falls back to PNG and says so. */
+export async function encodeImage(canvas: HTMLCanvasElement, format: ImageFormat, quality = 0.9): Promise<{ data: Uint8Array; format: ImageFormat }> {
+  const mime = `image/${format}`;
+  const blob: Blob = await new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The image could not be encoded.'))), mime, quality));
+  const actual: ImageFormat = blob.type === 'image/webp' ? 'webp' : 'png';
+  return { data: new Uint8Array(await blob.arrayBuffer()), format: actual };
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}

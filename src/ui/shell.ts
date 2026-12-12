@@ -3,7 +3,9 @@ import { createMap } from '../model/mapDoc';
 import type { Platform } from '../platform/types';
 import { Autosaver } from '../project/autosave';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
+import { prepareExport, runExport } from '../export/exportFlow';
 import { buildAssetPanel } from './assetPanel';
+import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog, showNewMapDialog } from './dialogs';
 import { h } from './dom';
 import { buildPropertiesPanel } from './propertiesPanel';
@@ -12,10 +14,11 @@ import { buildToolbar } from './toolbar';
 const PROJECT_FILTER = { name: 'Map project', extensions: ['battlemap'] };
 
 /** Builds the window layout around the canvas and wires file actions. */
-export async function startShell(root: HTMLElement, platform: Platform, opts: { exportMap?: (app: App) => void } = {}): Promise<App> {
+export async function startShell(root: HTMLElement, platform: Platform): Promise<App> {
   const stage = h('main.stage');
   root.append(stage);
   const app = await App.create(stage, platform);
+  if (import.meta.env.DEV || import.meta.env.MODE === 'test') Object.assign(window, { __export: { prepareExport, runExport } });
 
   const snapshot = () => saveProject(app.doc, app.library.userAssets());
   const autosaver = new Autosaver(platform, snapshot, () => app.history.dirty);
@@ -60,7 +63,7 @@ export async function startShell(root: HTMLElement, platform: Platform, opts: { 
     },
     exportMap() {
       app.activeTool.commitPending();
-      opts.exportMap?.(app);
+      void exportWithDialog(app);
     },
   };
   app.actions = { new: actions.newMap, open: actions.open, save: actions.save, export: actions.exportMap };

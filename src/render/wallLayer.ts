@@ -2,41 +2,55 @@ import { Graphics } from 'pixi.js';
 import { segmentsOf, type WallSegment } from '../model/geometry';
 import type { MapDoc, Vec2, WallKind } from '../model/types';
 
-export const WALL_WIDTH = 0.12;
-const COLOURS: Record<WallKind, number> = { wall: 0x1c1c1f, door: 0x8a5228, window: 0x8fc8ee };
+/** Wall thickness in squares. */
+export const WALL_WIDTH = 0.24;
 
-/** Walls, doors and windows as editor lines (never exported in the image). */
+const STONE_EDGE = 0x5a544c, STONE = 0x2f2b27;
+const DOOR_EDGE = 0x3e2410, DOOR = 0x8a5228;
+const GLASS = 0x9fd4f0;
+
+/**
+ * Walls, doors and windows as map art. The same drawing is used in the editor and baked into exports,
+ * so what you see is what Roll20 shows. The walls' line-of-sight data is exported separately.
+ */
 export class WallLayer extends Graphics {
-  draw(doc: MapDoc, preview: { points: Vec2[]; kind: WallKind } | null): void {
+  draw(doc: MapDoc, preview: { points: Vec2[]; kind: WallKind } | null = null, opts: { editor?: boolean } = {}): void {
     this.clear();
-    for (const w of doc.walls) for (const seg of segmentsOf(w)) this.segment(seg, 1);
+    const segs = doc.walls.flatMap((w) => segmentsOf(w));
+    // Stone first so doors and windows sit on top of the wall ends they meet.
+    for (const s of segs) if (s.kind === 'wall') this.line(s.a, s.b, WALL_WIDTH + 0.04, STONE_EDGE, 1, 'round');
+    for (const s of segs) if (s.kind === 'wall') this.line(s.a, s.b, WALL_WIDTH - 0.04, STONE, 1, 'round');
+    for (const s of segs) if (s.kind !== 'wall') this.opening(s, 1);
     if (preview && preview.points.length > 1) {
       for (let i = 0; i < preview.points.length - 1; i++) {
-        this.segment({ a: preview.points[i], b: preview.points[i + 1], kind: preview.kind }, 0.6);
+        const s = { a: preview.points[i], b: preview.points[i + 1], kind: preview.kind };
+        if (s.kind === 'wall') this.stone(s, 0.6);
+        else this.opening(s, 0.6);
       }
     }
-    for (const w of doc.walls) {
-      for (const p of w.points) this.circle(p.x, p.y, WALL_WIDTH * 0.7).fill({ color: 0x1c1c1f });
+    if (opts.editor) {
+      for (const w of doc.walls) for (const p of w.points) this.circle(p.x, p.y, 0.05).fill({ color: 0xffffff, alpha: 0.5 });
     }
   }
 
-  private segment({ a, b, kind }: WallSegment, alpha: number): void {
-    if (kind === 'window') {
-      const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const dashes = Math.max(1, Math.round(len / 0.25));
-      for (let i = 0; i < dashes; i += 2) {
-        const t0 = i / dashes, t1 = Math.min(1, (i + 1) / dashes);
-        this.moveTo(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0).lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
-      }
-      this.stroke({ width: WALL_WIDTH, color: COLOURS.window, alpha, cap: 'butt' });
-      return;
-    }
+  private line(a: Vec2, b: Vec2, width: number, color: number, alpha: number, cap: 'round' | 'butt'): void {
+    this.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap, join: 'round' });
+  }
+
+  private stone({ a, b }: WallSegment, alpha: number): void {
+    this.line(a, b, WALL_WIDTH + 0.04, STONE_EDGE, alpha, 'round');
+    this.line(a, b, WALL_WIDTH - 0.04, STONE, alpha, 'round');
+  }
+
+  private opening({ a, b, kind }: WallSegment, alpha: number): void {
     if (kind === 'door') {
-      this.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: WALL_WIDTH * 2, color: COLOURS.door, alpha, cap: 'butt' });
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      this.circle(mx, my, WALL_WIDTH * 0.9).fill({ color: 0xf0d090, alpha });
-      return;
+      this.line(a, b, WALL_WIDTH * 0.8, DOOR_EDGE, alpha, 'butt');
+      this.line(a, b, WALL_WIDTH * 0.55, DOOR, alpha, 'butt');
+    } else {
+      this.line(a, b, WALL_WIDTH * 0.8, STONE, alpha, 'butt');
+      this.line(a, b, WALL_WIDTH * 0.4, GLASS, alpha, 'butt');
     }
-    this.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: WALL_WIDTH, color: COLOURS.wall, alpha, cap: 'round' });
+    // Jambs at both ends.
+    for (const p of [a, b]) this.circle(p.x, p.y, WALL_WIDTH * 0.55).fill({ color: STONE, alpha });
   }
 }

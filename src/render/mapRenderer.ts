@@ -1,4 +1,4 @@
-import { Application, Container, Graphics } from 'pixi.js';
+import { Application, Container, Graphics, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import type { MapDoc, Vec2, WallKind } from '../model/types';
@@ -43,6 +43,11 @@ export class MapRenderer {
     return r;
   }
 
+  /** The GPU renderer, for offscreen export rendering. */
+  get pixi(): Renderer {
+    return this.app.renderer;
+  }
+
   get canvas(): HTMLCanvasElement {
     return this.app.canvas;
   }
@@ -73,13 +78,13 @@ export class MapRenderer {
     this.ground.syncSlots();
     this.objects.sync(this.doc);
     this.lights.sync(this.doc);
-    this.walls.draw(this.doc, this.preview);
+    this.walls.draw(this.doc, this.preview, { editor: true });
     this.drawSelection();
   }
 
   /** Resolves when every texture the map needs has loaded. */
-  settled(): Promise<void> {
-    return this.objects.settled();
+  async settled(): Promise<void> {
+    await Promise.all([this.objects.settled(), this.ground.settled()]);
   }
 
   setSelection(ids: string[]): void {
@@ -90,7 +95,7 @@ export class MapRenderer {
   /** Show an in-progress wall (or null to clear it). */
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.preview = points ? { points, kind } : null;
-    this.walls.draw(this.doc, this.preview);
+    this.walls.draw(this.doc, this.preview, { editor: true });
   }
 
   setLightsVisible(v: boolean): void {

@@ -56,6 +56,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   private uniforms: UniformGroup;
   private dirty = false;
   private slotIds: (string | null)[] = [];
+  private pending = new Set<Promise<unknown>>();
 
   constructor(private doc: MapDoc, private lib: AssetLibrary, private textures: TextureCache) {
     const { w, h } = maskSize(doc);
@@ -92,15 +93,22 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
         return;
       }
       res[`uTex${i}`] = this.textures.blank;
-      void this.textures.get(id).then((t) => {
+      const p = this.textures.get(id).then((t) => {
         if (this.slotIds[i] !== id) return;
         if (!this.textures.isMissing(t)) t.source.style.addressMode = 'repeat';
         res[`uTex${i}`] = t.source as TextureSource;
       });
+      this.pending.add(p);
+      void p.finally(() => this.pending.delete(p));
     });
     (this.uniforms.uniforms.uTileA as Float32Array).set(tiles.subarray(0, 4));
     (this.uniforms.uniforms.uTileB as Float32Array).set(tiles.subarray(4, 8));
     this.uniforms.update();
+  }
+
+  /** Resolves once every slot texture requested so far has loaded. */
+  async settled(): Promise<void> {
+    while (this.pending.size) await Promise.all([...this.pending]);
   }
 
   /** Mark the weights as changed; they are re-uploaded once before the next frame. */

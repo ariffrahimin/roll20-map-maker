@@ -65,7 +65,7 @@ test('walls and lights draw', async ({ page }) => {
   });
   await resetView(page);
   const wall = await pixelAtGrid(page, 4, 2.5);
-  expect(wall.r + wall.g + wall.b).toBeLessThan((floor.r + floor.g + floor.b) * 0.6);
+  expect(wall.r + wall.g + wall.b).toBeLessThan((floor.r + floor.g + floor.b) * 0.7);
   const lit = await pixelAtGrid(page, 8.6, 2.5);
   expect(lit.r + lit.g + lit.b).toBeGreaterThan(nearLight.r + nearLight.g + nearLight.b + 30);
 });
