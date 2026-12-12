@@ -1,0 +1,120 @@
+# Map Maker
+
+A desktop app for painting battle maps for tabletop games, made to drop straight into Roll20.
+
+Paint ground textures, place props, draw walls, doors and windows, add lights, then export one
+file that Roll20 can load with the image, grid size, walls and lights already set up.
+Runs on Mac and Windows. Android is planned for later.
+
+It ships with 10 starter ground textures and 15 starter props, all drawn by the app itself, and
+you can add your own art packs (see [Adding your own art](#adding-your-own-art)).
+
+## Installing
+
+The installers are built by GitHub Actions. They are not signed yet, so your computer will warn
+you the first time you open the app.
+
+1. On GitHub, open the **Actions** tab, then **Build installers** in the list on the left.
+2. To make a fresh build, press **Run workflow** (pick the branch, then **Run workflow** again).
+   It takes about 15–25 minutes.
+3. Open the finished run. Under **Artifacts** at the bottom, download:
+   - **map-maker-mac**: a `.dmg` that works on both Apple silicon and Intel Macs.
+   - **map-maker-windows**: a `.msi` installer and a setup `.exe`. Either one works.
+4. Unzip the download and install.
+
+**First launch on a Mac:** double-clicking shows "can't be opened because Apple cannot check it".
+Instead, right-click (or Control-click) **Map Maker** in Applications, choose **Open**, then
+**Open** again. You only need to do this once. On newer macOS versions, if there's no Open
+button, go to **System Settings → Privacy & Security**, scroll down, and press **Open Anyway**.
+
+**First launch on Windows:** if SmartScreen says "Windows protected your PC", click
+**More info**, then **Run anyway**.
+
+Pushing a tag such as `v0.1.0` also builds both installers and attaches them to a draft
+GitHub release.
+
+## Making a map
+
+| Tool | Key | What it does |
+|---|---|---|
+| Select | V | Pick, move, rotate (R / Shift+R), resize (`]` / `[`), flip (F) and delete objects, walls and lights |
+| Brush | B | Paint the ground. Pick a ground slot on the left, then a texture for it |
+| Wall | W | Click to add points, Enter or double-click to finish, Esc to cancel. In Door or Window mode, click an existing wall segment to change it |
+| Light | L | Click to add a light, drag to move it |
+
+Other keys: G toggles the grid. Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
+Cmd+Shift+Z or Cmd+Y. New, Open, Save and Export are Cmd+N, Cmd+O, Cmd+S and Cmd+E. Scroll to
+zoom, and middle-drag or Space-drag to pan.
+
+Maps save as `.battlemap` files. A `.battlemap` keeps any of your own art it uses, so it opens
+on another computer even without your art folders. The app also autosaves every minute, and
+offers to restore your work if it closed unexpectedly.
+
+Maps can be from 1 × 1 up to 100 × 100 squares.
+
+## Putting a map into Roll20
+
+Press **Export** (Cmd+E / Ctrl+E) and choose one of these:
+
+- **Roll20 map file (.uvtt)**: the image plus the grid size, walls, doors, windows and lights.
+  In your Roll20 game, open the **Page Menu** and upload the file as a **Universal VTT** file.
+- **Image only (.png or .webp)**: just the picture. Upload it to Roll20, put it on the map
+  layer, and set the page size to the number of squares the app tells you.
+
+**Pixels per square:** 70 is Roll20's own grid size and keeps files small. Pick 140 or 175 for
+sharper maps. The export window shows the image size, and warns you before you make a file
+bigger than a free Roll20 account can upload (20 MB). If that happens it offers to switch to
+WebP or 70 pixels per square. Very large maps at high detail are blocked, and the window offers a
+size that fits.
+
+> **Still being checked:** Roll20's Universal VTT upload has not yet been tested on a free
+> Roll20 account. `samples/README.md` has the test steps and two test files. Until that's
+> confirmed, the image-only export always works on any account.
+
+## Adding your own art
+
+1. In the panel on the left, press **Add art folder…** and pick a folder of images
+   (PNG, WebP or JPEG). Folders inside it are included too.
+2. Say whether the images are **Objects** (props, furniture, trees) or **Ground textures**
+   (tileable images to paint with).
+3. Enter the art's **pixels per square**. Most battle-map art packs use 256 or 300; check the
+   pack's readme. This is what makes a 1-square crate come out 1 square big.
+
+Images that can't be read, or that are larger than 8192 pixels on a side, are skipped, and the
+app tells you how many.
+
+## For developers
+
+Needs Node.js 22. For the desktop app you also need Rust and
+[Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+
+```bash
+npm install
+npm run dev          # the editor in a browser, at http://localhost:5173
+npm run tauri dev    # the desktop app
+npm run tauri build  # build an installer for this computer
+```
+
+Checks:
+
+```bash
+npm run typecheck
+npm test             # unit tests (Vitest)
+npm run test:e2e     # browser tests (Playwright, headless Chromium)
+```
+
+The speed checks in `tests/e2e/perf.spec.ts` run with software WebGL in headless Chromium. To
+check the real target of 16 ms per brush move on a machine with a GPU, run
+`PERF_BUDGET_MS=16 npm run test:e2e -- perf`.
+
+Project layout:
+
+- `src/model`: the map document, undoable commands and history
+- `src/render`: PixiJS (WebGL) layers for the ground, objects, walls, lights and grid
+- `src/editor`: tools and keyboard shortcuts
+- `src/export`: the Universal VTT and image exports, and Roll20 size limits
+- `src/project`: `.battlemap` files and autosave
+- `src/assets`: the starter art and the art library
+- `src/platform`: file access, both in the browser and in the desktop app
+- `src-tauri`: the desktop shell
+- `docs/specs` and `docs/superpowers/plans`: the design and the implementation plan

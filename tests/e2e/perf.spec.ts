@@ -1,0 +1,90 @@
+import { expect, test } from '@playwright/test';
+import { openApp } from './helpers';
+
+// Goal: under 16 ms of work per move (one 60 fps frame). Headless CI draws WebGL in
+// software (SwiftShader): there, just drawing a 50x50 map takes ~28 ms with no input at all
+// (mostly the 8-texture ground shader), so a whole move can't fit 16 ms.
+// Two checks instead:
+//  - what a move adds on top of an idle frame (input, brush/drag, splat upload) must be
+//    under 16 ms: this is the part the app controls, and it catches real slowdowns;
+//  - the whole move must be under BUDGET_MS: 50 ms by default for software rendering;
+//    run with PERF_BUDGET_MS=16 on a machine with a GPU to check the real target.
+const ADDED_MS = 16;
+const BUDGET_MS = Number(process.env.PERF_BUDGET_MS ?? 50);
+
+async function measure(page: import('@playwright/test').Page, setup: string, moves: number) {
+  return page.evaluate(async ([setup, moves]) => {
+    const app = (window as any).__app;
+    const canvas: HTMLCanvasElement = app.renderer.canvas;
+    const r = canvas.getBoundingClientRect();
+    const ev = (type: string, gx: number, gy: number) => {
+      const s = app.renderer.viewport.gridToScreen({ x: gx, y: gy });
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+    };
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    // Time the real work of one move: input handling, the frame's layer updates, the draw,
+    // and a one-pixel read so the GPU has actually finished. Not the display's frame cadence.
+    const r20 = app.renderer as any;
+    const gl: WebGL2RenderingContext = r20.pixi.gl;
+    const px = new Uint8Array(4);
+    const start = (new Function('app', setup) as (a: any) => [number, number])(app);
+    ev('pointerdown', start[0], start[1]);
+    await frame();
+    r20.app.ticker.stop(); // we draw each frame ourselves below, so nothing is counted twice
+    const times: number[] = [];
+    for (let i = 0; i < moves; i++) {
+      const t0 = performance.now();
+      ev('pointermove', start[0] + (i % 40) * 0.5, start[1] + Math.floor(i / 40) * 0.5);
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      times.push(performance.now() - t0);
+      await frame();
+    }
+    ev('pointerup', start[0], start[1]);
+    // The same frames with no input: what drawing this scene costs on this machine.
+    const idle: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      idle.push(performance.now() - t0);
+      await frame();
+    }
+    r20.app.ticker.start();
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    times.sort((a, b) => a - b);
+    return { avg: mean(times), p95: times[Math.floor(times.length * 0.95)], idle: mean(idle) };
+  }, [setup, moves] as const);
+}
+
+test('painting on a 50x50 map stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+    app.doc.ground.slots[1] = 'starter:dirt';
+    app.refresh();
+  });
+  const r = await measure(page, "app.setTool('brush'); app.tools.brush.slot = 1; return [5, 5];", 200);
+  console.log(`brush 50x50: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.avg).toBeLessThan(BUDGET_MS);
+});
+
+test('dragging an object with 300 placed stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+    const kinds = ['crate', 'barrel', 'rock', 'bush', 'chest'];
+    for (let i = 0; i < 300; i++) app.doc.objects.push({ id: 'o' + i, asset: 'starter:' + kinds[i % 5], pos: { x: 0.5 + (i % 30) * 1.6, y: 0.5 + Math.floor(i / 30) * 4 }, rotation: (i * 37) % 360, scale: 1, flipX: false, z: i });
+    app.refresh();
+  });
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const r = await measure(page, "app.setTool('select'); return [0.5, 0.5];", 120);
+  console.log(`drag with 300 objects: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.avg).toBeLessThan(BUDGET_MS);
+});
