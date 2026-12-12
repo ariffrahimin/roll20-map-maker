@@ -63,3 +63,12 @@ test('rejects unknown version', () => {
   files['map.json'] = strToU8(JSON.stringify(map));
   expect(() => loadProject(zipSync(files))).toThrow(ProjectFormatError);
 });
+
+test('names of embedded assets are returned, even when their image is missing', () => {
+  const d = createMap({ width: 1, height: 1 });
+  d.objects.push(obj('o1', 'user:aaa'));
+  const files = unzipSync(saveProject(d, new Map([['user:aaa', ua('aaa')]])));
+  delete files['assets/aaa.png'];
+  const out = loadProject(zipSync(files));
+  expect(out.names.get('user:aaa')).toBe(ua('aaa').meta.name);
+});

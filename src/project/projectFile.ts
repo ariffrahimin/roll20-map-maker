@@ -15,6 +15,8 @@ export interface LoadedProject {
   userAssets: Map<AssetId, StoredAsset>;
   /** User assets the map uses that the file does not contain. */
   missing: AssetId[];
+  /** Display names of the user assets listed in the file, including ones whose image is missing. */
+  names: Map<AssetId, string>;
 }
 
 const hashOf = (id: AssetId) => id.slice('user:'.length);
@@ -88,5 +90,6 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     if (name && files[name].length > 0) userAssets.set(meta.id, { meta, bytes: files[name] });
   }
   const missing = referencedUserAssets(doc).filter((id) => !userAssets.has(id));
-  return { doc, userAssets, missing };
+  const names = new Map(index.map((m) => [m.id, m.name] as const));
+  return { doc, userAssets, missing, names };
 }

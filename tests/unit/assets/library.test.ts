@@ -68,3 +68,12 @@ test('addEmbedded makes a project asset available', () => {
   expect(lib.bytes('user:abc')).toEqual(b(9));
   expect(lib.userAssets().get('user:abc')).toEqual({ meta, bytes: b(9) });
 });
+
+test('addEmbeddedIfReadable rejects an embedded image that cannot be decoded', async () => {
+  const lib = new AssetLibrary(fakePlatform({}), decode);
+  const meta = (id: string) => ({ id, name: id, category: 'object' as const, group: '', pxPerSquare: 256, width: 256, height: 256 });
+  expect(await lib.addEmbeddedIfReadable('user:bad', meta('user:bad'), b(3))).toBe(false);
+  expect(lib.get('user:bad')).toBeUndefined();
+  expect(await lib.addEmbeddedIfReadable('user:ok', meta('user:ok'), b(1))).toBe(true);
+  expect(lib.bytes('user:ok')).toEqual(b(1));
+});

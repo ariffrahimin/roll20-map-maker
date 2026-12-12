@@ -77,6 +77,13 @@ export class AssetLibrary {
     return { added, skipped };
   }
 
+  /** Adds a project's embedded image only if it decodes; returns false (and adds nothing) if it doesn't. */
+  async addEmbeddedIfReadable(id: AssetId, meta: AssetMeta, bytes: Uint8Array): Promise<boolean> {
+    if (!(await this.decode(bytes))) return false;
+    this.addEmbedded(id, meta, bytes);
+    return true;
+  }
+
   addEmbedded(id: AssetId, meta: AssetMeta, bytes: Uint8Array): void {
     this.metas.set(id, meta);
     this.data.set(id, bytes);

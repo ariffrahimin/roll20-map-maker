@@ -60,3 +60,25 @@ test('a restored autosave stays unsaved after undo', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+z');
   expect((await app(page)).dirty).toBe(true);
 });
+
+test('opening a map with a missing and an unreadable image names both', async ({ page }) => {
+  const { unzipSync, zipSync } = await import('fflate');
+  await openApp(page);
+  const zip = await page.evaluate(async () => {
+    const doc = (window as any).__mapDoc.createMap({ name: 'Broken art', width: 4, height: 4 });
+    doc.objects.push({ id: 'o1', asset: 'user:aaa', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    doc.objects.push({ id: 'o2', asset: 'user:bbb', pos: { x: 2, y: 2 }, rotation: 0, scale: 1, flipX: false, z: 1 });
+    const meta = (id: string, name: string) => ({ id, name, category: 'object', group: '', pxPerSquare: 256, width: 256, height: 256 });
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]); // a PNG header followed by junk
+    const assets = new Map([['user:aaa', { meta: meta('user:aaa', 'Goblin statue'), bytes: png }], ['user:bbb', { meta: meta('user:bbb', 'Broken barrel'), bytes: png }]]);
+    return Array.from((window as any).__project.saveProject(doc, assets) as Uint8Array);
+  });
+  const files = unzipSync(Uint8Array.from(zip));
+  delete files['assets/aaa.png'];
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
+  await chooser.setFiles({ name: 'broken.battlemap', mimeType: 'application/zip', buffer: Buffer.from(zipSync(files)) });
+  const dialog = page.locator('dialog');
+  await expect(dialog).toContainText('Goblin statue');
+  await expect(dialog).toContainText('Broken barrel');
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(2);
+});

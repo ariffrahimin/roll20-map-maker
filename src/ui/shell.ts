@@ -33,10 +33,12 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
       await messageDialog('Could not open map', e instanceof ProjectFormatError ? e.message : `${label} could not be read.`);
       return false;
     }
-    for (const [id, a] of loaded.userAssets) app.library.addEmbedded(id, a.meta, a.bytes);
+    const missing = [...loaded.missing];
+    for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes))) missing.push(id);
     app.setDoc(loaded.doc);
-    if (loaded.missing.length) {
-      await messageDialog('Some images are missing', `${loaded.missing.length} image(s) used by this map were not in the file. They show as magenta squares; replace or delete them.`);
+    if (missing.length) {
+      const names = missing.map((id) => loaded.names.get(id) ?? 'an unnamed image');
+      await messageDialog('Some images are missing', `This map uses ${missing.length === 1 ? 'an image' : `${missing.length} images`} that ${missing.length === 1 ? 'is' : 'are'} missing from the file or can't be read: ${names.join(', ')}. ${missing.length === 1 ? 'It shows' : 'They show'} as magenta squares; replace or delete ${missing.length === 1 ? 'it' : 'them'}.`);
     }
     return true;
   };
