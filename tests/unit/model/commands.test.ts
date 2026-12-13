@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import {
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
-  reorderObject, setSegmentKind, updateLight, updateObject,
+  reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
 } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
-import type { MapDoc, PlacedObject } from '../../../src/model/types';
+import type { MapDoc, PlacedObject, Wall } from '../../../src/model/types';
 
 const obj = (id: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z });
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
@@ -146,4 +146,25 @@ test('setBorders turns borders off and undo brings back the missing key', async 
   expect(bordersOn(d)).toBe(true);
   h.redo();
   expect(d.ground.borders).toBe(false);
+});
+
+test('setRooms is one undo step and restores walls and missing rooms', () => {
+  const d = createMap({ width: 4, height: 4 });
+  const w0: Wall = { id: 'a', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], kinds: ['wall'] };
+  d.walls = [w0];
+  const next = { ids: new Uint16Array(16), h: new Uint8Array(20), v: new Uint8Array(20) };
+  const w1: Wall = { id: 'b', points: [{ x: 1, y: 1 }, { x: 2, y: 1 }], kinds: ['wall'], room: true };
+  const h = new History(d);
+  const c = setRooms(next, [w0, w1]);
+  expect(c.label).toBe('Change rooms');
+  expect(c.bytes).toBe(2 * (16 * 2 + 20 + 20) + 64 * 2);
+  h.apply(c);
+  expect(d.rooms).toBe(next);
+  expect(d.walls).toEqual([w0, w1]);
+  h.undo();
+  expect('rooms' in d).toBe(false);
+  expect(d.walls).toEqual([w0]);
+  h.redo();
+  expect(d.rooms).toBe(next);
+  expect(d.walls).toHaveLength(2);
 });

@@ -1,6 +1,6 @@
 import type { Command } from './history';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
-import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type PlacedObject, type Vec2, type Wall, type WallKind } from './types';
+import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -229,6 +229,26 @@ export function setBorders(on: boolean): Command {
     undo: (d) => {
       if (had) d.ground.borders = prev;
       else delete d.ground.borders;
+    },
+  };
+}
+
+const roomBytes = (r: RoomState | undefined) => (r ? r.ids.byteLength + r.h.byteLength + r.v.byteLength : 0);
+
+/** One undo step for a room change: the new room state and the reconciled wall list. */
+export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
+  let prev: { rooms: RoomState | undefined; had: boolean; walls: Wall[] } | null = null;
+  return {
+    label: 'Change rooms',
+    bytes: 2 * roomBytes(next) + 64 * walls.length,
+    do: (d) => {
+      prev = { rooms: d.rooms, had: 'rooms' in d, walls: d.walls };
+      d.rooms = next;
+      d.walls = walls;
+    },
+    undo: (d) => {
+      if (prev!.had) d.rooms = prev!.rooms; else delete d.rooms;
+      d.walls = prev!.walls;
     },
   };
 }
