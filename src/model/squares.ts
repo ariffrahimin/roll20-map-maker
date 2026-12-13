@@ -1,0 +1,105 @@
+import { maskSize, type GroundRect } from './mapDoc';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type Vec2 } from './types';
+
+/** A whole grid square: x is the column, y the row. */
+export type Square = { x: number; y: number };
+
+export const squareAt = (p: Vec2): Square => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
+
+export const inMap = (doc: MapDoc, s: Square): boolean => s.x >= 0 && s.y >= 0 && s.x < doc.width && s.y < doc.height;
+
+/** The size × size block of squares whose top-left is `s`, row by row. */
+export function blockSquares(s: Square, size: number): Square[] {
+  return rectSquares(s, { x: s.x + size - 1, y: s.y + size - 1 });
+}
+
+/** Every square of the box spanned by `a` and `b` (both included, any corner order), row by row. */
+export function rectSquares(a: Square, b: Square): Square[] {
+  const out: Square[] = [];
+  for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) {
+    for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) out.push({ x, y });
+  }
+  return out;
+}
+
+/** Squares on the straight line from `a` to `b`, both included (Bresenham). */
+export function lineSquares(a: Square, b: Square): Square[] {
+  const out: Square[] = [];
+  const dx = Math.abs(b.x - a.x), dy = -Math.abs(b.y - a.y);
+  const sx = a.x < b.x ? 1 : -1, sy = a.y < b.y ? 1 : -1;
+  let err = dx + dy, x = a.x, y = a.y;
+  for (;;) {
+    out.push({ x, y });
+    if (x === b.x && y === b.y) return out;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x += sx; }
+    if (e2 <= dx) { err += dx; y += sy; }
+  }
+}
+
+/** The ground slot with the most weight in a square (ties: the lowest slot). */
+export function dominantSlot(doc: MapDoc, s: Square): number {
+  const { w: mw } = maskSize(doc);
+  const totals = new Array<number>(GROUND_SLOTS).fill(0);
+  const [w0, w1] = doc.ground.weights;
+  for (let my = s.y * MASK_PX_PER_SQUARE; my < (s.y + 1) * MASK_PX_PER_SQUARE; my++) {
+    for (let mx = s.x * MASK_PX_PER_SQUARE; mx < (s.x + 1) * MASK_PX_PER_SQUARE; mx++) {
+      const i = (my * mw + mx) * 4;
+      for (let c = 0; c < 4; c++) {
+        totals[c] += w0[i + c];
+        totals[c + 4] += w1[i + c];
+      }
+    }
+  }
+  let best = 0;
+  for (let k = 1; k < GROUND_SLOTS; k++) if (totals[k] > totals[best]) best = k;
+  return best;
+}
+
+/** Squares connected to `start` (up, down, left, right) that have the same texture. */
+export function floodSquares(doc: MapDoc, start: Square): Square[] {
+  if (!inMap(doc, start)) return [];
+  const slots = new Int8Array(doc.width * doc.height).fill(-1);
+  const slotOf = (s: Square) => {
+    const i = s.y * doc.width + s.x;
+    if (slots[i] < 0) slots[i] = dominantSlot(doc, s);
+    return slots[i];
+  };
+  const target = slotOf(start);
+  const seen = new Uint8Array(doc.width * doc.height);
+  const out: Square[] = [];
+  const stack: Square[] = [start];
+  seen[start.y * doc.width + start.x] = 1;
+  while (stack.length) {
+    const s = stack.pop()!;
+    out.push(s);
+    for (const n of [{ x: s.x + 1, y: s.y }, { x: s.x - 1, y: s.y }, { x: s.x, y: s.y + 1 }, { x: s.x, y: s.y - 1 }]) {
+      if (!inMap(doc, n) || seen[n.y * doc.width + n.x]) continue;
+      seen[n.y * doc.width + n.x] = 1;
+      if (slotOf(n) === target) stack.push(n);
+    }
+  }
+  return out;
+}
+
+/** Makes each in-map square solid in `slot`. Returns the mask area written, or null if no square was in the map. */
+export function fillSquares(doc: MapDoc, squares: Square[], slot: number): GroundRect | null {
+  const { w: mw } = maskSize(doc);
+  const [w0, w1] = doc.ground.weights;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of squares) {
+    if (!inMap(doc, s)) continue;
+    x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y); x1 = Math.max(x1, s.x); y1 = Math.max(y1, s.y);
+    for (let my = s.y * MASK_PX_PER_SQUARE; my < (s.y + 1) * MASK_PX_PER_SQUARE; my++) {
+      for (let mx = s.x * MASK_PX_PER_SQUARE; mx < (s.x + 1) * MASK_PX_PER_SQUARE; mx++) {
+        const i = (my * mw + mx) * 4;
+        for (let c = 0; c < 4; c++) {
+          w0[i + c] = c === slot ? 255 : 0;
+          w1[i + c] = c + 4 === slot ? 255 : 0;
+        }
+      }
+    }
+  }
+  if (x0 === Infinity) return null;
+  return { mx: x0 * MASK_PX_PER_SQUARE, my: y0 * MASK_PX_PER_SQUARE, w: (x1 - x0 + 1) * MASK_PX_PER_SQUARE, h: (y1 - y0 + 1) * MASK_PX_PER_SQUARE };
+}

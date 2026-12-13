@@ -1,0 +1,51 @@
+import { expect, test } from 'vitest';
+import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
+import { blockSquares, dominantSlot, fillSquares, floodSquares, lineSquares, rectSquares, squareAt } from '../../../src/model/squares';
+
+test('fillSquares makes each square solid in the slot and returns its mask rect', () => {
+  const d = createMap({ width: 4, height: 3 });           // all slot 0 (grass)
+  const r = fillSquares(d, [{ x: 1, y: 1 }], 2);
+  expect(r).toEqual({ mx: 16, my: 16, w: 16, h: 16 });
+  expect(getWeight(d, 2, 16, 16)).toBe(255);
+  expect(getWeight(d, 2, 31, 31)).toBe(255);
+  expect(getWeight(d, 0, 31, 31)).toBe(0);
+  expect(getWeight(d, 2, 32, 16)).toBe(0);                 // the next square is untouched
+  expect(getWeight(d, 0, 15, 16)).toBe(255);
+});
+
+test('fillSquares skips squares outside the map and returns null when none are inside', () => {
+  const d = createMap({ width: 4, height: 3 });
+  expect(fillSquares(d, [{ x: -1, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 3 }], 1)).toBeNull();
+  expect(fillSquares(d, blockSquares({ x: 3, y: 2 }, 3), 1)).toEqual({ mx: 48, my: 32, w: 16, h: 16 });
+});
+
+test('blockSquares, rectSquares and lineSquares', () => {
+  expect(blockSquares({ x: 2, y: 5 }, 2)).toEqual([{ x: 2, y: 5 }, { x: 3, y: 5 }, { x: 2, y: 6 }, { x: 3, y: 6 }]);
+  expect(rectSquares({ x: 3, y: 2 }, { x: 2, y: 3 })).toEqual([{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }]);
+  expect(lineSquares({ x: 0, y: 0 }, { x: 3, y: 1 })).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 1 }, { x: 3, y: 1 }]);
+  expect(lineSquares({ x: 2, y: 2 }, { x: 2, y: 2 })).toEqual([{ x: 2, y: 2 }]);
+  expect(squareAt({ x: 2.99, y: 0.01 })).toEqual({ x: 2, y: 0 });
+});
+
+test('floodSquares stops at a different texture and the map edge', () => {
+  const d = createMap({ width: 5, height: 3 });
+  fillSquares(d, rectSquares({ x: 2, y: 0 }, { x: 2, y: 2 }), 1);   // a column of slot 1 splits the map
+  const left = floodSquares(d, { x: 0, y: 1 });
+  expect(left).toHaveLength(6);
+  expect(left.every((s) => s.x < 2)).toBe(true);
+  expect(floodSquares(d, { x: -1, y: 0 })).toEqual([]);
+});
+
+test('dominantSlot picks the slot with the most weight in a blended square', () => {
+  const d = createMap({ width: 2, height: 1 });
+  for (let my = 0; my < 16; my++) for (let mx = 0; mx < 16; mx++) {
+    setWeights(d, mx, my, mx < 10 ? [0, 0, 255, 0, 0, 0, 0, 0] : [255, 0, 0, 0, 0, 0, 0, 0]);
+  }
+  expect(dominantSlot(d, { x: 0, y: 0 })).toBe(2);
+  expect(floodSquares(d, { x: 0, y: 0 })).toEqual([{ x: 0, y: 0 }]);
+});
+
+test('flood fill covers a whole 100 x 100 map', () => {
+  const d = createMap({ width: 100, height: 100 });
+  expect(floodSquares(d, { x: 50, y: 50 })).toHaveLength(10000);
+});
