@@ -56,9 +56,11 @@ async function measure(page: import('@playwright/test').Page, setup: string, mov
       await frame();
     }
     r20.app.ticker.start();
-    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    // Medians, not means: a slow software-rendered CI frame (~200 ms) swings by tens of ms, and a
+    // few stray slow frames shouldn't decide a 16 ms check.
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
     times.sort((a, b) => a - b);
-    return { avg: mean(times), p95: times[Math.floor(times.length * 0.95)], idle: mean(idle) };
+    return { median: median(times), p95: times[Math.floor(times.length * 0.95)], idle: median(idle) };
   }, [setup, moves] as const);
 }
 
@@ -71,9 +73,9 @@ test('painting on a 50x50 map stays responsive', async ({ page }) => {
     app.refresh();
   });
   const r = await measure(page, "app.setTool('brush'); app.tools.brush.mode = 'soft'; app.tools.brush.slot = 1; return [5, 5];", 200);
-  console.log(`brush 50x50: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
-  expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
-  expect(r.avg).toBeLessThan(BUDGET_MS);
+  console.log(`brush 50x50: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
 test('dragging an object with 300 placed stays responsive', async ({ page }) => {
@@ -87,9 +89,9 @@ test('dragging an object with 300 placed stays responsive', async ({ page }) => 
   });
   await page.evaluate(() => (window as any).__app.renderer.settled());
   const r = await measure(page, "app.setTool('select'); return [0.5, 0.5];", 120);
-  console.log(`drag with 300 objects: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
-  expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
-  expect(r.avg).toBeLessThan(BUDGET_MS);
+  console.log(`drag with 300 objects: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
 test('painting squares with borders on a 50x50 map stays responsive', async ({ page }) => {
@@ -101,9 +103,9 @@ test('painting squares with borders on a 50x50 map stays responsive', async ({ p
     app.refresh();
   });
   const r = await measure(page, "app.setTool('brush'); Object.assign(app.tools.brush, { mode: 'squares', shape: 'pencil', squareSize: 1, slot: 1 }); return [5, 5];", 200);
-  console.log(`squares 50x50: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
-  expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
-  expect(r.avg).toBeLessThan(BUDGET_MS);
+  console.log(`squares 50x50: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
 test('borders add little to a frame where no textures meet', async ({ page }) => {
