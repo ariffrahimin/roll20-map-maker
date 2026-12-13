@@ -53,3 +53,14 @@ describe('weights', () => {
     expect(getWeight(d, 0, 0, 1)).toBe(255);
   });
 });
+
+test('bordersOn is true for a new map and when borders is missing, false only for false', async () => {
+  const { bordersOn } = await import('../../../src/model/mapDoc');
+  const d = createMap({});
+  expect('borders' in d.ground).toBe(false);
+  expect(bordersOn(d)).toBe(true);
+  d.ground.borders = true;
+  expect(bordersOn(d)).toBe(true);
+  d.ground.borders = false;
+  expect(bordersOn(d)).toBe(false);
+});

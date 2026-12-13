@@ -132,3 +132,18 @@ test('paintGround reports the memory its before/after copies hold', async () => 
   const c = paintGround(rect, readGroundRect(d, rect), readGroundRect(d, rect));
   expect(c.bytes).toBe(8 * 8 * 4 * 2 * 2);
 });
+
+test('setBorders turns borders off and undo brings back the missing key', async () => {
+  const { setBorders } = await import('../../../src/model/commands');
+  const { bordersOn } = await import('../../../src/model/mapDoc');
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(setBorders(false));
+  expect(bordersOn(d)).toBe(false);
+  expect(h.dirty).toBe(true);
+  h.undo();
+  expect('borders' in d.ground).toBe(false);
+  expect(bordersOn(d)).toBe(true);
+  h.redo();
+  expect(d.ground.borders).toBe(false);
+});

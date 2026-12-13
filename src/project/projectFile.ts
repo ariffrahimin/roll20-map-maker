@@ -60,7 +60,7 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     throw new ProjectFormatError('This file is not a map project.');
   }
   if (!files['map.json']) throw new ProjectFormatError('This file is not a map project (map.json is missing).');
-  let raw: Omit<MapDoc, 'ground'> & { ground: { slots: MapDoc['ground']['slots'] } };
+  let raw: Omit<MapDoc, 'ground'> & { ground: { slots: MapDoc['ground']['slots']; borders?: unknown } };
   try {
     raw = JSON.parse(strFromU8(files['map.json']));
   } catch {
@@ -69,6 +69,7 @@ export function loadProject(zip: Uint8Array): LoadedProject {
   if (raw.version !== 1) throw new ProjectFormatError(`This map was made by a newer version of the app (format ${raw.version}).`);
 
   const doc = { ...raw, ground: { slots: raw.ground.slots, weights: [new Uint8ClampedArray(0), new Uint8ClampedArray(0)] } } as MapDoc;
+  if (typeof raw.ground.borders === 'boolean') doc.ground.borders = raw.ground.borders;
   const { w, h } = maskSize(doc);
   const expected = w * h * 4;
   for (const m of [0, 1] as const) {

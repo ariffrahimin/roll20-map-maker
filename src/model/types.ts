@@ -21,6 +21,8 @@ export interface GroundState {
    * Invariant: the 8 weights of every mask pixel sum to 255.
    */
   weights: [Uint8ClampedArray, Uint8ClampedArray];
+  /** Ragged borders where solid squares of different textures meet. Missing means on. */
+  borders?: boolean;
 }
 
 export interface PlacedObject {

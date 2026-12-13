@@ -42,6 +42,9 @@ export function createMap(opts: CreateMapOptions): MapDoc {
   };
 }
 
+/** Whether texture borders are drawn (on unless explicitly turned off). */
+export const bordersOn = (doc: MapDoc): boolean => doc.ground.borders !== false;
+
 /** Size of the ground masks in mask pixels. */
 export function maskSize(doc: MapDoc): { w: number; h: number } {
   return { w: doc.width * MASK_PX_PER_SQUARE, h: doc.height * MASK_PX_PER_SQUARE };

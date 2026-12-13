@@ -214,3 +214,21 @@ export function setGroundSlot(slot: number, asset: AssetId | null): Command {
     undo: (d) => void (d.ground.slots[slot] = prev),
   };
 }
+
+/** Turn texture borders on or off. Undo restores the previous value, including "not set". */
+export function setBorders(on: boolean): Command {
+  let had = false;
+  let prev: boolean | undefined;
+  return {
+    label: on ? 'Turn texture borders on' : 'Turn texture borders off',
+    do: (d) => {
+      had = 'borders' in d.ground;
+      prev = d.ground.borders;
+      d.ground.borders = on;
+    },
+    undo: (d) => {
+      if (had) d.ground.borders = prev;
+      else delete d.ground.borders;
+    },
+  };
+}

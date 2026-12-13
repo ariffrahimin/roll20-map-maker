@@ -72,3 +72,32 @@ test('names of embedded assets are returned, even when their image is missing', 
   const out = loadProject(zipSync(files));
   expect(out.names.get('user:aaa')).toBe(ua('aaa').meta.name);
 });
+
+const withMapJson = (zip: Uint8Array, edit: (map: any) => void) => {
+  const files = unzipSync(zip);
+  const map = JSON.parse(new TextDecoder().decode(files['map.json']));
+  edit(map);
+  files['map.json'] = strToU8(JSON.stringify(map));
+  return zipSync(files);
+};
+
+test('borders off survives save and load', () => {
+  const d = createMap({ width: 2, height: 2 });
+  d.ground.borders = false;
+  expect(loadProject(saveProject(d, new Map())).doc.ground.borders).toBe(false);
+});
+
+test('a map saved without borders opens with borders on', async () => {
+  const { bordersOn } = await import('../../../src/model/mapDoc');
+  const d = createMap({ width: 2, height: 2 });
+  d.ground.borders = false;
+  const out = loadProject(withMapJson(saveProject(d, new Map()), (m) => delete m.ground.borders)).doc;
+  expect(bordersOn(out)).toBe(true);
+});
+
+test('a non-boolean borders value is ignored', async () => {
+  const { bordersOn } = await import('../../../src/model/mapDoc');
+  const out = loadProject(withMapJson(saveProject(createMap({ width: 2, height: 2 }), new Map()), (m) => (m.ground.borders = 'no'))).doc;
+  expect(bordersOn(out)).toBe(true);
+  expect('borders' in out.ground).toBe(false);
+});
