@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, pixelAtGrid, pushForest, resetView, type RGB } from './helpers';
+import { addSolidAsset, openApp, pixelAtGrid, pushForest, resetView, type RGB } from './helpers';
 
 type Inst = { key: string; asset: string; pos: { x: number; y: number } };
 const instances = (page: Page, id: string): Promise<Inst[]> =>
@@ -125,6 +125,7 @@ test('the density slider thins the forest in one undo step', async ({ page }) =>
 
 test('alt-drag cuts a road through the forest', async ({ page }) => {
   const id = await paintForest(page);
+  await page.evaluate(() => { (window as any).__app.tools.scatter.brush = 1; });
   const before = await instances(page, id);
   expect(before.some((i) => Math.abs(i.pos.x - 5.5) < 0.5)).toBe(true);
   await page.keyboard.down('Alt');
@@ -132,6 +133,7 @@ test('alt-drag cuts a road through the forest', async ({ page }) => {
   await page.keyboard.up('Alt');
   const after = await instances(page, id);
   expect(after.length).toBeLessThan(before.length);
+  expect(after.length).toBeGreaterThan(before.length / 2);
   expect(after.every((i) => Math.abs(i.pos.x - 5.5) >= 0.5)).toBe(true);
 });
 
@@ -182,7 +184,64 @@ test('with nothing selected the Scatter panel edits the settings for the next ar
   expect(await page.evaluate(() => (window as any).__app.tools.scatter.brush)).toBe(4);
   await drag(page, [3, 5.5], [8, 5.5]);
   expect(await page.evaluate(() => (window as any).__app.doc.scatter[0].preset)).toBe('scrub');
-  // the shared defaults are untouched
   await page.keyboard.press('Escape');
   await expect(page.locator('select[data-scatter-preset]')).toHaveValue('scrub');
+});
+
+test('editing the New scatter area panel never touches the shared defaults', async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press('t');
+  await page.locator('[data-scatter-pick="starter:bush"]').uncheck();
+  await page.locator('[data-scatter-more="starter:tree"]').click();
+  await page.locator('select[data-scatter-preset]').selectOption('rocky');
+  await page.locator('[data-scatter-pick="starter:tree"]').check();
+  await slide(page, '[data-scatter-density]', '0.3');
+  await slide(page, '[data-scatter-size-min]', '0.6');
+  await slide(page, '[data-scatter-size-max]', '1.4');
+  const tool = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__app.tools.scatter.settings)));
+  expect(tool.density).toBe(0.3);
+  expect(tool.sizeMin).toBe(0.6);
+  const defaults = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__scatterDefaults)));
+  expect(defaults).toEqual({
+    preset: 'forest',
+    picks: [{ asset: 'starter:tree', more: true }, { asset: 'starter:bush', more: false }, { asset: 'starter:rock', more: false }],
+    density: 0.6, sizeMin: 0.8, sizeMax: 1.2,
+  });
+});
+
+test('a size slider dragged past the other end shows and keeps the clamped value', async ({ page }) => {
+  await paintForest(page);
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.scatter[0] = { ...app.doc.scatter[0], sizeMin: 0.8, sizeMax: 0.8 }; app.select([]); app.select([app.doc.scatter[0].id]); });
+  await slide(page, '[data-scatter-size-min]', '1.2');
+  await expect(page.locator('[data-scatter-size-min]')).toHaveValue('0.8');
+  await expect(page.locator('[data-scatter-size-min] ~ output')).toHaveText('80%');
+  const a = await page.evaluate(() => { const s = (window as any).__app.doc.scatter[0]; return [s.sizeMin, s.sizeMax]; });
+  expect(a).toEqual([0.8, 0.8]);
+});
+
+test('the Props list picks up art imported while an area is selected', async ({ page }) => {
+  await paintForest(page);
+  await expect(page.locator('[data-scatter-pick="user:new"]')).toHaveCount(0);
+  await addSolidAsset(page, 'user:new', '#f00');
+  await page.evaluate(() => { for (const cb of (window as any).__app.library.listeners) cb(); });
+  await expect(page.locator('[data-scatter-pick="user:new"]')).toHaveCount(1);
+});
+
+test('New scatter area shows only when nothing is selected', async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press('t');
+  const heading = page.locator('.props h2', { hasText: 'New scatter area' });
+  await expect(heading).toBeVisible();
+  await pushForest(page, 'a1', 1, 1, 4, 4);
+  await pushForest(page, 'a2', 5, 5, 8, 8);
+  await page.evaluate(() => (window as any).__app.select(['a1', 'a2']));
+  await expect(heading).toHaveCount(0);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 5, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.select(['crate']);
+  });
+  await expect(heading).toHaveCount(0);
+  await page.evaluate(() => (window as any).__app.select([]));
+  await expect(heading).toBeVisible();
 });

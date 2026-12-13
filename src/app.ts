@@ -6,6 +6,7 @@ import { LightTool } from './editor/tools/lightTool';
 import { SelectTool } from './editor/tools/selectTool';
 import type { Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
+import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
 import { History } from './model/history';
@@ -53,7 +54,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap } });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __scatterDefaults: DEFAULT_SETTINGS });
     }
     app.ready = true;
     return app;

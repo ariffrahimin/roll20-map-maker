@@ -48,6 +48,17 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     });
   }
 
+  /** A slider is mid-drag; a library change then waits for the release before redrawing the panel. */
+  let sliding = false;
+  let staleAfterSlide = false;
+  const endSlide = () => {
+    sliding = false;
+    if (staleAfterSlide) {
+      staleAfterSlide = false;
+      render();
+    }
+  };
+
   /** A row of buttons, one active; `key` becomes the data attribute (e.g. paintMode → data-paint-mode). */
   function segmented<T extends string>(key: string, options: [T, string][], current: T, pick: (v: T) => void): HTMLElement {
     return h('div.segmented', {}, ...options.map(([v, label]) => h('button', {
@@ -75,12 +86,14 @@ export function buildPropertiesPanel(app: App): HTMLElement {
       commit: (patch) => apply(updateArea(area.id, patch)),
       // The renderer re-places an area whose object is new, so a preview swaps in a copy and never edits the area.
       preview: (patch) => {
+        sliding = true;
         original ??= app.doc.scatter?.find((a) => a.id === area.id) ?? null;
         if (original) swapArea(area.id, { ...original, ...patch });
       },
       endPreview: () => {
         if (original) swapArea(area.id, original);
         original = null;
+        endSlide();
       },
     };
   }
@@ -98,8 +111,8 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     return {
       values: tool.settings,
       commit: (patch) => { tool.settings = { ...tool.settings, ...patch }; render(); },
-      preview: (patch) => { tool.settings = { ...tool.settings, ...patch }; },
-      endPreview: () => {},
+      preview: (patch) => { sliding = true; tool.settings = { ...tool.settings, ...patch }; },
+      endPreview: endSlide,
     };
   }
 
@@ -133,7 +146,15 @@ export function buildPropertiesPanel(app: App): HTMLElement {
         t.endPreview();
         if (fit(x) !== start) t.commit({ [key]: fit(x) });
       });
-      s.querySelector('input')!.setAttribute(attr, '');
+      const input = s.querySelector('input')!;
+      input.setAttribute(attr, '');
+      // The thumb and the label always show the value the area gets, even when nothing is recorded.
+      const sync = () => {
+        input.value = String(fit(Number(input.value)));
+        s.querySelector('output')!.textContent = `${Math.round(Number(input.value) * 100)}%`;
+      };
+      input.addEventListener('input', sync);
+      input.addEventListener('change', sync);
       return s;
     };
     const density = slider('Density', v.density, DENSITY_RANGE[0], DENSITY_RANGE[1], 0.05, (x) => t.preview({ density: x }), undefined, (x) => {
@@ -142,7 +163,7 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     });
     density.querySelector('input')!.setAttribute('data-scatter-density', '');
     const brush = app.tools.scatter;
-    const brushSlider = slider('Brush', brush.brush, 0.5, 10, 0.5, (x) => (brush.brush = x), (x) => `${x} squares`);
+    const brushSlider = slider('Brush', brush.brush, 0.5, 10, 0.5, (x) => { sliding = true; brush.brush = x; }, (x) => `${x} squares`, endSlide);
     brushSlider.querySelector('input')!.setAttribute('data-scatter-brush', '');
     const all: (HTMLElement | null)[] = [
       h('label.field', {}, h('span', {}, 'Preset'), preset),
@@ -172,7 +193,7 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   function toolSection(): HTMLElement | null {
     const t = app.activeTool.id;
     if (t === 'scatter') {
-      if (selectedArea()) return null;
+      if (app.selected().length) return null;
       return h('section', {}, h('h2', {}, 'New scatter area'), ...scatterControls(newAreaTarget()),
         h('p.hint', {}, 'Drag to paint an area. Click an area to select it. Alt-drag cuts. Esc deselects.'));
     }
@@ -287,6 +308,7 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   app.on('tool', render);
   app.on('selection', render);
   app.on('doc', render);
+  app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
   return h('aside.panel.properties', {}, body);
 }
