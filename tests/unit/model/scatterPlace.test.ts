@@ -80,6 +80,19 @@ test('density changes only add or remove props', () => {
   expectSubset(sparse, low);
 });
 
+test('density scales the number of props', () => {
+  const doc = map20();
+  const high = placeArea(doc, makeArea(doc, { density: 1 }), lib).length;
+  const low = placeArea(doc, makeArea(doc, { density: 0.3 }), lib).length;
+  expect(low).toBeGreaterThan(0);
+  expect(high).toBeGreaterThanOrEqual(3 * low);
+});
+
+test('the default prop list is a copy of the forest preset', () => {
+  expect(DEFAULT_SETTINGS.picks).not.toBe(PRESETS.forest);
+  expect(DEFAULT_SETTINGS.picks).toEqual(PRESETS.forest);
+});
+
 test('cutting only removes props', () => {
   const doc = map20();
   const full = rectMask(doc, 2, 2, 18, 18);
@@ -117,14 +130,16 @@ test("props don't stack", () => {
 
 test('no bald patches in the interior', () => {
   const doc = map20();
-  const xs = placeArea(doc, makeArea(doc, { density: 1 }), lib);
-  // 3x3-square blocks, not 2x2: two 2x2-square trees legitimately leave a 2x2 gap between them
-  // (spec: "no odd bald patches" means gaps larger than a big prop). See the task 2 report.
+  // 3x3-square windows, not 2x2: two 2x2-square trees legitimately leave a 2x2 gap between them
+  // (spec: "no odd bald patches" means gaps larger than a big prop).
   const B = 3;
-  for (let y0 = 2; y0 + B <= doc.height - 2; y0 += B) {
-    for (let x0 = 2; x0 + B <= doc.width - 2; x0 += B) {
-      const hit = xs.some((p) => p.pos.x >= x0 && p.pos.x < x0 + B && p.pos.y >= y0 && p.pos.y < y0 + B);
-      expect(hit, `block at ${x0},${y0}`).toBe(true);
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const xs = placeArea(doc, makeArea(doc, { density: 1, seed }), lib);
+    for (let y0 = 2; y0 + B <= doc.height - 2; y0++) {
+      for (let x0 = 2; x0 + B <= doc.width - 2; x0++) {
+        const hit = xs.some((p) => p.pos.x >= x0 && p.pos.x < x0 + B && p.pos.y >= y0 && p.pos.y < y0 + B);
+        expect(hit, `seed ${seed}, window at ${x0},${y0}`).toBe(true);
+      }
     }
   }
 });
@@ -133,16 +148,17 @@ test('edge props thin out', () => {
   const doc = map20();
   const mask = rectMask(doc, 5, 5, 15, 15);
   let edge = 0, inner = 0;
-  for (const seed of [1, 2, 3, 4, 5]) {
+  // 40 seeds, not 10: the expected ratio is about 0.74, and seeds 1..10 alone sample 0.815.
+  for (let seed = 1; seed <= 40; seed++) {
     for (const p of placeArea(doc, makeArea(doc, { mask, density: 1, seed }), lib)) {
       const d = Math.min(p.pos.x - 5, 15 - p.pos.x, p.pos.y - 5, 15 - p.pos.y);
-      if (d < 0.75) edge++;
+      if (d < 1) edge++;
       else inner++;
     }
   }
-  const edgeArea = 100 - 8.5 * 8.5;
-  const innerArea = 8.5 * 8.5;
-  expect(edge / edgeArea).toBeLessThan(inner / innerArea);
+  const edgeArea = 100 - 8 * 8;
+  const innerArea = 8 * 8;
+  expect(edge / edgeArea).toBeLessThanOrEqual(0.8 * (inner / innerArea));
 });
 
 test("props keep clear of walls, and deleting the wall brings them back", () => {

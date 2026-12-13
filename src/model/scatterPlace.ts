@@ -1,6 +1,6 @@
 import type { AssetLibrary } from '../assets/library';
 import { distToSegment, segmentsOf, type WallSegment } from './geometry';
-import { CELLS_PER_SQUARE, maskAt, maskBounds } from './scatterMask';
+import { maskAt, maskBounds } from './scatterMask';
 import { MORE_WEIGHT } from './scatterPresets';
 import type { AssetId, MapDoc, ScatterArea, Vec2 } from './types';
 
@@ -20,16 +20,16 @@ export type ScatterInstance = {
 /** Squares between candidate spots. */
 export const CANDIDATE_SPACING = 0.5;
 
-/** Candidate cells looked at, in each direction, by the stacking rule. */
-const SUPPRESS_REACH = 6;
 /** Two props stack when closer than this times the sum of their radii. */
 const STACK_FACTOR = 0.7;
 /** Radius (squares) of the ring sampled for edge thinning. */
-const EDGE_RING = 0.75;
+const EDGE_RING = 1;
 const RING: Vec2[] = Array.from({ length: 8 }, (_, k) => ({
   x: EDGE_RING * Math.cos((k * Math.PI) / 4),
   y: EDGE_RING * Math.sin((k * Math.PI) / 4),
 }));
+/** Stacking passes kept, most recently used last. */
+const CACHE_SIZE = 6;
 
 function fmix32(h: number): number {
   h ^= h >>> 16;
@@ -51,58 +51,100 @@ export function hash01(seed: number, i: number, j: number, k: number): number {
 
 type Prop = { asset: AssetId; weight: number; size: number };
 
+/** The stacking survivors of a whole map; depends only on seed, props, size range and map size. */
+type Field = {
+  /** Candidates per row. */
+  ni: number;
+  /** Survivor candidate indices (j * ni + i). */
+  survivors: Int32Array;
+  px: Float64Array;
+  py: Float64Array;
+  rad: Float64Array;
+  scale: Float64Array;
+  prop: Int32Array;
+};
+
+const cache = new Map<string, Field>();
+
 /**
  * The props an area shows. Pure and seeded: the same doc, area and library always give the
- * same result. Stacking ignores the mask and walls, so painting, cutting and walls only add or
- * remove props, never move them. Sorted by key.
+ * same result. Stacking ignores the mask, density and walls, so painting, cutting, density and
+ * walls only add or remove props, never move them. Sorted by key.
  */
 export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): ScatterInstance[] {
   const props: Prop[] = [];
-  let totalWeight = 0;
   for (const p of area.picks) {
     const meta = lib.get(p.asset);
     if (!meta) continue;
-    const weight = p.more ? MORE_WEIGHT : 1;
-    props.push({ asset: p.asset, weight, size: Math.max(meta.width, meta.height) / meta.pxPerSquare });
-    totalWeight += weight;
+    props.push({ asset: p.asset, weight: p.more ? MORE_WEIGHT : 1, size: Math.max(meta.width, meta.height) / meta.pxPerSquare });
   }
-  if (!props.length) return [];
-  const bounds = maskBounds(doc, area.mask);
-  if (!bounds) return [];
+  if (!props.length || !maskBounds(doc, area.mask)) return [];
 
+  const f = field(doc.width, doc.height, area.seed, area.sizeMin, area.sizeMax, props);
+  const segs: WallSegment[] = [];
+  for (const w of doc.walls) segs.push(...segmentsOf(w));
+
+  const { seed, density } = area;
+  const out: ScatterInstance[] = [];
+  for (const c of f.survivors) {
+    const pos = { x: f.px[c], y: f.py[c] };
+    if (!maskAt(doc, area.mask, pos)) continue;
+    const i = c % f.ni;
+    const j = (c - i) / f.ni;
+    let inside = 0;
+    for (const d of RING) if (maskAt(doc, area.mask, { x: pos.x + d.x, y: pos.y + d.y })) inside++;
+    if (!(hash01(seed, i, j, 7) < density * (0.2 + 0.8 * (inside / RING.length)))) continue;
+    const radius = f.rad[c];
+    if (segs.some((s) => distToSegment(pos, s.a, s.b) < radius)) continue;
+    out.push({
+      key: `${i},${j}`,
+      asset: props[f.prop[c]].asset,
+      pos,
+      rotation: 360 * hash01(seed, i, j, 5),
+      scale: f.scale[c],
+      flipX: hash01(seed, i, j, 6) < 0.5,
+      radius,
+    });
+  }
+  return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+function field(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
+  const key = [width, height, seed, sizeMin, sizeMax, ...props.map((p) => `${p.asset}*${p.weight}@${p.size}`)].join('|');
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const made = stack(width, height, seed, sizeMin, sizeMax, props);
+  cache.set(key, made);
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+  return made;
+}
+
+/**
+ * Greedy stacking over every candidate of the map, in rank order (ties by key): a candidate
+ * survives unless an earlier survivor lies closer than STACK_FACTOR * (ra + rb).
+ */
+function stack(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
   const S = CANDIDATE_SPACING;
-  const ni = Math.floor(doc.width / S);
-  const nj = Math.floor(doc.height / S);
-  // Candidates that might be shown: the mask bounds grown by 1 square.
-  const ei0 = Math.max(0, Math.floor((bounds.x / CELLS_PER_SQUARE - 1) / S));
-  const ej0 = Math.max(0, Math.floor((bounds.y / CELLS_PER_SQUARE - 1) / S));
-  const ei1 = Math.min(ni, Math.ceil(((bounds.x + bounds.w) / CELLS_PER_SQUARE + 1) / S));
-  const ej1 = Math.min(nj, Math.ceil(((bounds.y + bounds.h) / CELLS_PER_SQUARE + 1) / S));
-  if (ei1 <= ei0 || ej1 <= ej0) return [];
-  // Plus the margin the stacking rule reads.
-  const gi0 = Math.max(0, ei0 - SUPPRESS_REACH);
-  const gj0 = Math.max(0, ej0 - SUPPRESS_REACH);
-  const gi1 = Math.min(ni, ei1 + SUPPRESS_REACH);
-  const gj1 = Math.min(nj, ej1 + SUPPRESS_REACH);
-  const gw = gi1 - gi0;
-  const gh = gj1 - gj0;
-  const n = gw * gh;
+  const ni = Math.floor(width / S);
+  const nj = Math.floor(height / S);
+  const n = ni * nj;
+  const totalWeight = props.reduce((t, p) => t + p.weight, 0);
+  const maxRadius = (Math.max(...props.map((p) => p.size)) * Math.max(sizeMin, sizeMax)) / 2;
 
-  const { seed, density, sizeMin, sizeMax } = area;
   const rank = new Float64Array(n);
   const px = new Float64Array(n);
   const py = new Float64Array(n);
   const rad = new Float64Array(n);
-  /** Index into props, or -1 when the candidate is not eligible. */
-  const prop = new Int32Array(n).fill(-1);
   const scale = new Float64Array(n);
-
-  for (let j = gj0; j < gj1; j++) {
-    for (let i = gi0; i < gi1; i++) {
-      const c = (j - gj0) * gw + (i - gi0);
-      const r = hash01(seed, i, j, 0);
-      rank[c] = r;
-      if (!(r < density)) continue;
+  const prop = new Int32Array(n);
+  for (let j = 0; j < nj; j++) {
+    for (let i = 0; i < ni; i++) {
+      const c = j * ni + i;
+      rank[c] = hash01(seed, i, j, 0);
       px[c] = (i + 0.1 + 0.8 * hash01(seed, i, j, 1)) * S;
       py[c] = (j + 0.1 + 0.8 * hash01(seed, i, j, 2)) * S;
       let w = hash01(seed, i, j, 3) * totalWeight;
@@ -115,53 +157,38 @@ export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): Sc
     }
   }
 
-  const segs: WallSegment[] = [];
-  for (const w of doc.walls) segs.push(...segmentsOf(w));
+  const order = new Int32Array(n);
+  for (let c = 0; c < n; c++) order[c] = c;
+  const keyOf = (c: number) => `${c % ni},${Math.floor(c / ni)}`;
+  order.sort((a, b) => rank[a] - rank[b] || (keyOf(a) < keyOf(b) ? -1 : 1));
 
-  const out: ScatterInstance[] = [];
-  for (let j = ej0; j < ej1; j++) {
-    for (let i = ei0; i < ei1; i++) {
-      const c = (j - gj0) * gw + (i - gi0);
-      if (prop[c] < 0) continue;
-      const pos = { x: px[c], y: py[c] };
-      if (!maskAt(doc, area.mask, pos)) continue;
-      let inside = 0;
-      for (const d of RING) if (maskAt(doc, area.mask, { x: pos.x + d.x, y: pos.y + d.y })) inside++;
-      const r = rank[c];
-      if (!(r < density * (0.5 + 0.5 * (inside / RING.length)))) continue;
-      if (suppressed(i, j)) continue;
-      const radius = rad[c];
-      if (segs.some((s) => distToSegment(pos, s.a, s.b) < radius)) continue;
-      out.push({
-        key: `${i},${j}`,
-        asset: props[prop[c]].asset,
-        pos,
-        rotation: 360 * hash01(seed, i, j, 5),
-        scale: scale[c],
-        flipX: hash01(seed, i, j, 6) < 0.5,
-        radius,
-      });
-    }
-  }
-  return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-
-  /** True when an eligible neighbour with a lower rank sits too close. Ignores mask and walls. */
-  function suppressed(i: number, j: number): boolean {
-    const c = (j - gj0) * gw + (i - gi0);
-    const r = rank[c], x = px[c], y = py[c], ra = rad[c];
-    const j0 = Math.max(gj0, j - SUPPRESS_REACH), j1 = Math.min(gj1 - 1, j + SUPPRESS_REACH);
-    const i0 = Math.max(gi0, i - SUPPRESS_REACH), i1 = Math.min(gi1 - 1, i + SUPPRESS_REACH);
-    for (let nj2 = j0; nj2 <= j1; nj2++) {
-      for (let ni2 = i0; ni2 <= i1; ni2++) {
-        const o = (nj2 - gj0) * gw + (ni2 - gi0);
-        if (o === c || prop[o] < 0) continue;
-        const ro = rank[o];
-        if (ro > r || (ro === r && !(`${ni2},${nj2}` < `${i},${j}`))) continue;
+  // Each candidate owns one grid cell, so the candidate grid doubles as the spatial grid.
+  const accepted = new Uint8Array(n);
+  const survivors: number[] = [];
+  for (const c of order) {
+    const i = c % ni;
+    const j = (c - i) / ni;
+    const x = px[c], y = py[c], ra = rad[c];
+    // Any blocker lies within STACK_FACTOR * (ra + maxRadius); +1 cell for in-cell jitter.
+    const reach = Math.ceil((STACK_FACTOR * (ra + maxRadius)) / S) + 1;
+    let ok = true;
+    for (let bj = Math.max(0, j - reach), j1 = Math.min(nj - 1, j + reach); ok && bj <= j1; bj++) {
+      for (let bi = Math.max(0, i - reach), i1 = Math.min(ni - 1, i + reach); bi <= i1; bi++) {
+        const o = bj * ni + bi;
+        if (!accepted[o]) continue;
         const lim = STACK_FACTOR * (ra + rad[o]);
         const dx = px[o] - x, dy = py[o] - y;
-        if (dx * dx + dy * dy < lim * lim) return true;
+        if (dx * dx + dy * dy < lim * lim) {
+          ok = false;
+          break;
+        }
       }
     }
-    return false;
+    if (ok) {
+      accepted[c] = 1;
+      survivors.push(c);
+    }
   }
+  survivors.sort((a, b) => a - b);
+  return { ni, survivors: Int32Array.from(survivors), px, py, rad, scale, prop };
 }

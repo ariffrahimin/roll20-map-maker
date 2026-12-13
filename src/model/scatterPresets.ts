@@ -31,4 +31,4 @@ export const PRESET_LABELS: Record<ScatterPreset, string> = {
 
 export const DEFAULT_SETTINGS: {
   preset: ScatterPreset; picks: ScatterPick[]; density: number; sizeMin: number; sizeMax: number;
-} = { preset: 'forest', picks: PRESETS.forest, density: 0.6, sizeMin: 0.8, sizeMax: 1.2 };
+} = { preset: 'forest', picks: PRESETS.forest.map((p) => ({ ...p })), density: 0.6, sizeMin: 0.8, sizeMax: 1.2 };
