@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { SelectTool } from '../../../src/editor/tools/selectTool';
+import { SelectTool, hitAreaProp } from '../../../src/editor/tools/selectTool';
+import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
+import { PRESETS } from '../../../src/model/scatterPresets';
 import { LightTool } from '../../../src/editor/tools/lightTool';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
@@ -99,4 +101,48 @@ test('light tool adds, selects, drags and deletes lights', async () => {
   expect(ctx.doc.lights[0].pos.y).toBeCloseTo(4, 5);
   t.onKey(key('Delete'));
   expect(ctx.doc.lights).toEqual([]);
+});
+
+/** A forest area over squares 2..7 x 2..7 at density 1. */
+function forestArea(doc: import('../../../src/model/types').MapDoc): import('../../../src/model/types').ScatterArea {
+  const cols = doc.width * CELLS_PER_SQUARE;
+  const mask = emptyMask(doc);
+  for (let cy = 2 * CELLS_PER_SQUARE; cy < 8 * CELLS_PER_SQUARE; cy++) for (let cx = 2 * CELLS_PER_SQUARE; cx < 8 * CELLS_PER_SQUARE; cx++) mask[cy * cols + cx] = 1;
+  return { id: 'area', preset: 'forest', picks: PRESETS.forest.map((p) => ({ ...p })), density: 1, sizeMin: 0.8, sizeMax: 1.2, seed: 1, mask };
+}
+
+test('clicking an area prop selects the area', async () => {
+  const ctx = await fakeCtx();
+  const area = forestArea(ctx.doc);
+  ctx.doc.scatter = [area];
+  const inst = ctx.instancesOf('area');
+  expect(inst.length).toBeGreaterThan(0);
+  const p = inst[0].pos;
+  expect(hitAreaProp(ctx, p, (id) => ctx.instancesOf(id))?.id).toBe('area');
+  expect(hitAreaProp(ctx, { x: 9.5, y: 9.5 }, (id) => ctx.instancesOf(id))).toBe(null);
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(p.x, p.y)); t.onPointerUp(ptr(p.x, p.y));
+  expect(ctx.calls.selected).toEqual(['area']);
+  // Areas don't move, rotate or flip.
+  t.onPointerDown(ptr(p.x, p.y));
+  t.onPointerMove(ptr(p.x + 2, p.y + 1));
+  t.onPointerUp(ptr(p.x + 2, p.y + 1));
+  expect(t.onKey(key('r'))).toBe(false);
+  expect(t.onKey(key('f'))).toBe(false);
+  expect(ctx.doc.scatter![0]).toBe(area);
+  expect(ctx.history.canUndo()).toBe(false);
+  t.onPointerDown(ptr(9.5, 9.5)); t.onPointerUp(ptr(9.5, 9.5));
+  expect(ctx.calls.selected).toEqual([]);
+});
+
+test('delete removes a selected area', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.scatter = [forestArea(ctx.doc)];
+  const t = new SelectTool(ctx);
+  ctx.select(['area']);
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(ctx.doc.scatter ?? []).toEqual([]);
+  expect(ctx.calls.selected).toEqual([]);
+  ctx.history.undo();
+  expect(ctx.doc.scatter!.map((a) => a.id)).toEqual(['area']);
 });

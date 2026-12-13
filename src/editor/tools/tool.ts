@@ -1,6 +1,7 @@
 import type { AssetLibrary } from '../../assets/library';
 import type { History } from '../../model/history';
 import type { GroundRect } from '../../model/mapDoc';
+import type { ScatterInstance } from '../../model/scatterPlace';
 import type { MapDoc, Vec2, WallKind } from '../../model/types';
 
 /** What tools may touch. The App implements this; tests use a fake. */
@@ -17,6 +18,8 @@ export interface ToolContext {
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
   select(ids: string[]): void;
   selected(): string[];
+  /** The props an area shows now (empty for an unknown area). */
+  instancesOf(areaId: string): ScatterInstance[];
 }
 
 export interface ToolPointer {
@@ -28,7 +31,7 @@ export interface ToolPointer {
   mod: boolean;
 }
 
-export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'pan';
+export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'scatter' | 'pan';
 
 export interface Tool {
   readonly id: ToolId;

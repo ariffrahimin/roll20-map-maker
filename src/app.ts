@@ -6,9 +6,12 @@ import { LightTool } from './editor/tools/lightTool';
 import { SelectTool } from './editor/tools/selectTool';
 import type { Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
+import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
 import { History } from './model/history';
 import { createMap, type GroundRect } from './model/mapDoc';
+import type { ScatterInstance } from './model/scatterPlace';
+import { pruneSelection } from './model/selection';
 import type { MapDoc, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
@@ -19,7 +22,7 @@ type Listener = () => void;
 export class App implements ToolContext {
   ready = false;
   history: History;
-  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool };
+  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool };
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
   actions: Partial<Record<ShortcutAction, () => void>> = {};
@@ -38,7 +41,7 @@ export class App implements ToolContext {
   ) {
     this.history = new History(doc);
     this.watchHistory();
-    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this) };
+    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this) };
     this.activeTool = this.tools.select;
     this.bindInput();
   }
@@ -82,6 +85,9 @@ export class App implements ToolContext {
   }
   selected(): string[] {
     return this.selection;
+  }
+  instancesOf(areaId: string): ScatterInstance[] {
+    return this.renderer.scatter.instancesOf(areaId);
   }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
@@ -129,8 +135,8 @@ export class App implements ToolContext {
   }
 
   private afterHistory(): void {
-    const exists = (id: string) => [...this.doc.objects, ...this.doc.walls, ...this.doc.lights].some((x) => x.id === id);
-    if (this.selection.some((id) => !exists(id))) this.select(this.selection.filter(exists));
+    const kept = pruneSelection(this.doc, this.selection);
+    if (kept.length !== this.selection.length) this.select(kept);
     this.renderer.refresh();
     this.renderer.markGroundDirty();
   }
@@ -151,6 +157,7 @@ export class App implements ToolContext {
       case 'tool:wall': return this.setTool('wall');
       case 'tool:room': return this.setTool('room');
       case 'tool:light': return this.setTool('light');
+      case 'tool:scatter': return this.setTool('scatter');
       case 'grid': return this.renderer.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();
       case 'redo': return this.redo();

@@ -1,6 +1,7 @@
-import { addObject, batch, deleteLight, deleteObjects, deleteWall, reorderObject, updateObject } from '../../model/commands';
+import { addObject, batch, deleteArea, deleteLight, deleteObjects, deleteWall, reorderObject, updateObject } from '../../model/commands';
 import { segmentsOf } from '../../model/geometry';
-import type { AssetId, PlacedObject, Vec2 } from '../../model/types';
+import type { ScatterInstance } from '../../model/scatterPlace';
+import type { AssetId, PlacedObject, ScatterArea, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
@@ -8,21 +9,35 @@ const snapHalf = (v: number) => Math.round(v * 2) / 2;
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
 
 /** Size in squares of an object, from its asset metadata (1 square if unknown). */
-function footprint(ctx: ToolContext, o: PlacedObject): { w: number; h: number } {
+function footprint(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale'>): { w: number; h: number } {
   const m = ctx.lib.get(o.asset);
   return m ? { w: (m.width / m.pxPerSquare) * o.scale, h: (m.height / m.pxPerSquare) * o.scale } : { w: o.scale, h: o.scale };
+}
+
+/** True when `p` lies inside the object's rotated footprint. */
+function covers(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale' | 'pos' | 'rotation'>, p: Vec2): boolean {
+  const { w, h } = footprint(ctx, o);
+  const a = (-o.rotation * Math.PI) / 180;
+  const dx = p.x - o.pos.x, dy = p.y - o.pos.y;
+  const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+  return Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2;
 }
 
 export function hitObject(ctx: ToolContext, p: Vec2): PlacedObject | null {
   let best: PlacedObject | null = null;
   ctx.doc.objects.forEach((o) => {
-    const { w, h } = footprint(ctx, o);
-    const a = (-o.rotation * Math.PI) / 180;
-    const dx = p.x - o.pos.x, dy = p.y - o.pos.y;
-    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
-    if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2 && (!best || o.z >= best.z)) best = o;
+    if (covers(ctx, o, p) && (!best || o.z >= best.z)) best = o;
   });
   return best;
+}
+
+/** The area owning a prop under `p` (later areas draw on top, so they win), or null. */
+export function hitAreaProp(ctx: ToolContext, p: Vec2, instancesOf: (areaId: string) => ScatterInstance[]): ScatterArea | null {
+  const areas = ctx.doc.scatter ?? [];
+  for (let i = areas.length - 1; i >= 0; i--) {
+    if (instancesOf(areas[i].id).some((inst) => covers(ctx, inst, p))) return areas[i];
+  }
+  return null;
 }
 
 /** Place objects from the asset panel, or select, move, rotate, scale, flip, reorder and delete them. */
@@ -58,6 +73,12 @@ export class SelectTool implements Tool {
     const wall = this.ctx.doc.walls.find((w) => segmentsOf(w).some((s) => distToSegment(e.grid, s.a, s.b) <= SEGMENT_HIT));
     if (wall) {
       this.ctx.select([wall.id]);
+      return;
+    }
+    // Area props draw below objects and walls, so they are hit last. Areas never move.
+    const area = hitAreaProp(this.ctx, e.grid, (id) => this.ctx.instancesOf(id));
+    if (area) {
+      this.ctx.select(e.shift ? (cur.includes(area.id) ? cur.filter((i) => i !== area.id) : [...cur, area.id]) : [area.id]);
       return;
     }
     if (!e.shift) this.ctx.select([]);
@@ -141,6 +162,7 @@ export class SelectTool implements Tool {
         if (objs.length) cmds.push(deleteObjects(objs.map((o) => o.id)));
         for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) cmds.push(deleteWall(w.id));
         for (const l of this.ctx.doc.lights) if (ids.includes(l.id)) cmds.push(deleteLight(l.id));
+        for (const a of this.ctx.doc.scatter ?? []) if (ids.includes(a.id)) cmds.push(deleteArea(a.id));
         if (!cmds.length) return false;
         this.ctx.history.apply(batch('Delete', cmds));
         this.ctx.select([]);

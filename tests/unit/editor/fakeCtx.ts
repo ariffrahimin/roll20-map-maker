@@ -2,6 +2,7 @@ import { AssetLibrary } from '../../../src/assets/library';
 import type { ToolContext } from '../../../src/editor/tools/tool';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import { placeArea } from '../../../src/model/scatterPlace';
 import type { MapDoc, Vec2, WallKind } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
 
@@ -23,6 +24,10 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     setPreviewCircle: (c) => void (calls.previewCircle = c),
     select: (ids: string[]) => void (calls.selected = ids),
     selected: () => calls.selected,
+    instancesOf: (id: string) => {
+      const a = doc.scatter?.find((x) => x.id === id);
+      return a ? placeArea(doc, a, lib) : [];
+    },
   };
   return ctx;
 }

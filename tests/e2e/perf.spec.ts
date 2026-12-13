@@ -180,3 +180,20 @@ test('a full-map forest adds little to an idle frame', async ({ page }) => {
   expect(props).toBeGreaterThan(1000);
   expect(idleForest - idleEmpty).toBeLessThan(ADDED_MS);
 });
+
+test('painting a scatter stroke on a 50x50 forest stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+  });
+  // A forest over the top half; the stroke grows it (selected, so its outline is redrawn too).
+  await pushForest(page, 'forest', 0, 0, 50, 25);
+  const before: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  const r = await measure(page, "app.setTool('scatter'); app.select(['forest']); return [5, 30];", 200);
+  const after: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  console.log(`scatter stroke 50x50: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, props ${before} -> ${after}`);
+  expect(after).toBeGreaterThan(before);
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
