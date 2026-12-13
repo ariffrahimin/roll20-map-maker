@@ -26,7 +26,7 @@ export interface ToolPointer {
   mod: boolean;
 }
 
-export type ToolId = 'brush' | 'select' | 'wall' | 'light' | 'pan';
+export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'pan';
 
 export interface Tool {
   readonly id: ToolId;

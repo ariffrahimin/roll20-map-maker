@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
-import { SOLID_MIN, blockSquares, dominantSlot, fillSquares, floodSquares, lineSquares, rectSquares, solidSlot, squareAt } from '../../../src/model/squares';
+import { SOLID_MIN, blockSquares, dominantSlot, fillSquares, floodSquares, lineSquares, polygonSquares, rectSquares, solidSlot, squareAt } from '../../../src/model/squares';
 
 test('fillSquares makes each square solid in the slot and returns its mask rect', () => {
   const d = createMap({ width: 4, height: 3 });           // all slot 0 (grass)
@@ -82,4 +82,10 @@ describe('solidSlot', () => {
     expect(solidSlot(d, { x: -1, y: 0 })).toBe(-1);
     expect(solidSlot(d, { x: 5, y: 0 })).toBe(-1);
   });
+});
+
+test('polygonSquares fills an L shape by square centres', () => {
+  const d = createMap({ width: 5, height: 5 });
+  const corners = [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 3 }, { x: 0, y: 3 }];
+  expect(polygonSquares(d, corners)).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 0, y: 1 }, { x: 0, y: 2 }]);
 });

@@ -1,0 +1,182 @@
+import { batch, paintGround, setGroundSlot, setRooms } from '../../model/commands';
+import { clampToMap } from '../../model/geometry';
+import { readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
+import { planRoomChange, roomsOf } from '../../model/rooms';
+import { applyEdgeChanges } from '../../model/roomWalls';
+import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square } from '../../model/squares';
+import type { Command } from '../../model/history';
+import { MASK_PX_PER_SQUARE, type AssetId, type MapDoc, type Vec2 } from '../../model/types';
+import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
+
+/** The ground slot to paint a room floor with: one already holding `asset`, else the first empty one, else null. */
+export function floorSlotFor(doc: MapDoc, asset: AssetId): { slot: number; assign: boolean } | null {
+  const have = doc.ground.slots.indexOf(asset);
+  if (have >= 0) return { slot: have, assign: false };
+  const empty = doc.ground.slots.indexOf(null);
+  return empty >= 0 ? { slot: empty, assign: true } : null;
+}
+
+const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+
+/** Drag a box or click an orthogonal outline to make a room: floor plus walls. Alt-drag erases. */
+export class RoomTool implements Tool {
+  readonly id = 'room';
+  shape: 'box' | 'shape' = 'box';
+  floor: AssetId | null = 'starter:flagstone';
+  /** True when the last room couldn't get its floor because all ground slots were in use. */
+  floorBlocked = false;
+
+  private box: { start: Square; erase: boolean } | null = null;
+  private points: Vec2[] = [];
+
+  constructor(private ctx: ToolContext) {}
+
+  onPointerDown(e: ToolPointer): void {
+    if (e.button !== 0) return;
+    if (this.shape === 'box' || e.alt) {
+      this.cancel();
+      this.box = { start: squareAt(e.grid), erase: e.alt };
+      this.showBox(this.box.start);
+      return;
+    }
+    const p = this.snap(e.grid);
+    const first = this.points[0];
+    if (this.points.length >= 3 && first && p.x === first.x && p.y === first.y) {
+      this.finish();
+      return;
+    }
+    const q = this.orthogonal(p);
+    const last = this.points[this.points.length - 1];
+    if (last && last.x === q.x && last.y === q.y) return;
+    this.points.push(q);
+    this.ctx.setPreviewWall(this.points, 'wall');
+  }
+
+  onPointerMove(e: ToolPointer): void {
+    if (this.box) this.showBox(squareAt(e.grid));
+    else if (this.points.length) this.ctx.setPreviewWall([...this.points, this.orthogonal(this.snap(e.grid))], 'wall');
+  }
+
+  onPointerUp(e: ToolPointer): void {
+    const b = this.box;
+    if (!b) return;
+    this.box = null;
+    this.ctx.setPreviewRect(null);
+    this.apply(rectSquares(b.start, squareAt(e.grid)), b.erase ? 'erase' : 'add');
+  }
+
+  onDoubleClick(): void {
+    this.finish();
+  }
+
+  onKey(k: KeyboardEvent): boolean {
+    if (k.key === 'Enter' && this.points.length) {
+      this.finish();
+      return true;
+    }
+    if (k.key === 'Escape' && (this.box || this.points.length)) {
+      this.cancel();
+      return true;
+    }
+    return false;
+  }
+
+  cancel(): void {
+    this.box = null;
+    this.points = [];
+    this.ctx.setPreviewRect(null);
+    this.ctx.setPreviewWall(null, 'wall');
+  }
+
+  commitPending(): boolean {
+    const dropped = this.box !== null || this.points.length > 0;
+    this.cancel();
+    return dropped;
+  }
+
+  private snap(p: Vec2): Vec2 {
+    return clampToMap({ x: Math.round(p.x), y: Math.round(p.y) }, this.ctx.doc);
+  }
+
+  /** From the second corner on, keeps only the axis with the larger movement. */
+  private orthogonal(p: Vec2): Vec2 {
+    const last = this.points[this.points.length - 1];
+    if (!last) return p;
+    return Math.abs(p.x - last.x) >= Math.abs(p.y - last.y) ? { x: p.x, y: last.y } : { x: last.x, y: p.y };
+  }
+
+  private showBox(end: Square): void {
+    const doc = this.ctx.doc, a = this.box!.start;
+    const x0 = Math.max(0, Math.min(a.x, end.x)), y0 = Math.max(0, Math.min(a.y, end.y));
+    const x1 = Math.min(doc.width - 1, Math.max(a.x, end.x)), y1 = Math.min(doc.height - 1, Math.max(a.y, end.y));
+    this.ctx.setPreviewRect(x0 > x1 || y0 > y1 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  }
+
+  private finish(): void {
+    const pts = [...this.points];
+    this.cancel();
+    const distinct = pts.filter((p, i) => pts.findIndex((q) => q.x === p.x && q.y === p.y) === i);
+    if (distinct.length < 3) return;
+    const first = pts[0], last = pts[pts.length - 1];
+    if (first.x !== last.x && first.y !== last.y) pts.push({ x: first.x, y: last.y });
+    this.apply(polygonSquares(this.ctx.doc, pts), 'add');
+  }
+
+  /** One undo step: floor, slot and room change together. Nothing is recorded when nothing changes. */
+  private apply(squares: Square[], mode: 'add' | 'erase'): void {
+    const doc = this.ctx.doc;
+    if (!squares.some((s) => inMap(doc, s))) return;
+    const { next, added, removed } = planRoomChange(doc, squares, mode);
+    const old = roomsOf(doc);
+    const roomsChanged = !same(next.ids, old.ids) || !same(next.h, old.h) || !same(next.v, old.v);
+    const cmds: Command[] = [];
+    let rect: GroundRect | null = null;
+    if (mode === 'add') {
+      this.floorBlocked = false;
+      const f = this.floor ? floorSlotFor(doc, this.floor) : null;
+      if (this.floor && !f) this.floorBlocked = true;
+      if (this.floor && f) {
+        // Paint on the map to learn what changes, then put it back: the command redoes it.
+        const bounds = this.boundsOf(squares);
+        if (bounds) {
+          const before = readGroundRect(doc, bounds);
+          fillSquares(doc, squares, f.slot);
+          const after = readGroundRect(doc, bounds);
+          writeGroundRect(doc, bounds, before);
+          if (!same(before[0], after[0]) || !same(before[1], after[1])) {
+            rect = bounds;
+            if (f.assign) cmds.push(setGroundSlot(f.slot, this.floor));
+            cmds.push(paintGround(bounds, before, after));
+          } else if (f.assign) {
+            cmds.push(setGroundSlot(f.slot, this.floor));
+          }
+        }
+      }
+    }
+    if (!roomsChanged && cmds.length === 0) return;
+    cmds.push(setRooms(next, applyEdgeChanges(doc.walls, added, removed, newId)));
+    this.ctx.history.apply(batch(mode === 'add' ? 'Make room' : 'Erase rooms', cmds));
+    if (rect) this.ctx.markGroundDirty(rect);
+    this.ctx.refresh();
+  }
+
+  /** Mask area covering the in-map squares, or null if none. */
+  private boundsOf(squares: Square[]): GroundRect | null {
+    const doc = this.ctx.doc;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of squares) {
+      if (!inMap(doc, s)) continue;
+      if (s.x < x0) x0 = s.x;
+      if (s.x > x1) x1 = s.x;
+      if (s.y < y0) y0 = s.y;
+      if (s.y > y1) y1 = s.y;
+    }
+    if (x0 === Infinity) return null;
+    const px = MASK_PX_PER_SQUARE;
+    return { mx: x0 * px, my: y0 * px, w: (x1 - x0 + 1) * px, h: (y1 - y0 + 1) * px };
+  }
+}

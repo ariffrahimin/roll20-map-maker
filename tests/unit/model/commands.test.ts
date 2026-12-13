@@ -169,3 +169,16 @@ test('setRooms is one undo step and restores walls and missing rooms', () => {
   expect(d.rooms).toBe(next);
   expect(d.walls).toHaveLength(2);
 });
+
+test("batch reports the sum of its commands' bytes", async () => {
+  const { batch } = await import('../../../src/model/commands');
+  const d = createMap({ width: 4, height: 4 });
+  const rect = { mx: 0, my: 0, w: 8, h: 8 };
+  const p = paintGround(rect, readGroundRect(d, rect), readGroundRect(d, rect));
+  const next = { ids: new Uint16Array(16), h: new Uint8Array(20), v: new Uint8Array(20) };
+  const r = setRooms(next, []);
+  const b = batch('x', [p, r]);
+  new History(d).apply(b);
+  expect(b.bytes).toBe((p.bytes ?? 0) + (r.bytes ?? 0));
+  expect(r.bytes).toBeGreaterThan(0);
+});

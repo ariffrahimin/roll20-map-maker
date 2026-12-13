@@ -4,10 +4,10 @@ export function isModKey(e: KeyboardEvent, isMac: boolean): boolean {
 }
 
 export type ShortcutAction =
-  | 'tool:brush' | 'tool:select' | 'tool:wall' | 'tool:light'
+  | 'tool:brush' | 'tool:select' | 'tool:wall' | 'tool:room' | 'tool:light'
   | 'grid' | 'undo' | 'redo' | 'save' | 'open' | 'new' | 'export';
 
-const PLAIN: Record<string, ShortcutAction> = { b: 'tool:brush', v: 'tool:select', w: 'tool:wall', l: 'tool:light', g: 'grid' };
+const PLAIN: Record<string, ShortcutAction> = { b: 'tool:brush', v: 'tool:select', w: 'tool:wall', o: 'tool:room', l: 'tool:light', g: 'grid' };
 const WITH_MOD: Record<string, ShortcutAction> = { z: 'undo', y: 'redo', s: 'save', o: 'open', n: 'new', e: 'export' };
 
 /** App-level shortcut for a key press, or null if the active tool should handle it. */

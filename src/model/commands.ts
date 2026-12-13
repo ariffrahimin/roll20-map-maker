@@ -198,6 +198,8 @@ export function deleteLight(id: string): Command {
 export function batch(label: string, commands: Command[]): Command {
   return {
     label,
+    /** Read after `do`: some commands only know their size then. */
+    get bytes() { return commands.reduce((n, c) => n + (c.bytes ?? 0), 0); },
     do: (d) => commands.forEach((c) => c.do(d)),
     undo: (d) => [...commands].reverse().forEach((c) => c.undo(d)),
   };

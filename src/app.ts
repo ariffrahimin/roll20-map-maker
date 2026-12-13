@@ -5,6 +5,7 @@ import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { SelectTool } from './editor/tools/selectTool';
 import type { Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
+import { RoomTool } from './editor/tools/roomTool';
 import { WallTool } from './editor/tools/wallTool';
 import { History } from './model/history';
 import { createMap, type GroundRect } from './model/mapDoc';
@@ -18,7 +19,7 @@ type Listener = () => void;
 export class App implements ToolContext {
   ready = false;
   history: History;
-  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; light: LightTool };
+  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool };
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
   actions: Partial<Record<ShortcutAction, () => void>> = {};
@@ -37,7 +38,7 @@ export class App implements ToolContext {
   ) {
     this.history = new History(doc);
     this.watchHistory();
-    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), light: new LightTool(this) };
+    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this) };
     this.activeTool = this.tools.select;
     this.bindInput();
   }
@@ -145,6 +146,7 @@ export class App implements ToolContext {
       case 'tool:brush': return this.setTool('brush');
       case 'tool:select': return this.setTool('select');
       case 'tool:wall': return this.setTool('wall');
+      case 'tool:room': return this.setTool('room');
       case 'tool:light': return this.setTool('light');
       case 'grid': return this.renderer.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();

@@ -122,3 +122,25 @@ export function solidSlot(doc: MapDoc, s: Square): number {
   }
   return slot;
 }
+
+/** The in-map squares whose centres lie inside the closed polygon (even-odd rule), row by row. */
+export function polygonSquares(doc: MapDoc, corners: Vec2[]): Square[] {
+  const out: Square[] = [];
+  const n = corners.length;
+  if (n < 3) return out;
+  for (let y = 0; y < doc.height; y++) {
+    const cy = y + 0.5;
+    const xs: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = corners[i], b = corners[(i + 1) % n];
+      if ((a.y <= cy) === (b.y <= cy)) continue;
+      xs.push(a.x + ((cy - a.y) / (b.y - a.y)) * (b.x - a.x));
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const x0 = Math.max(0, Math.ceil(xs[k] - 0.5)), x1 = Math.min(doc.width - 1, Math.ceil(xs[k + 1] - 0.5) - 1);
+      for (let x = x0; x <= x1; x++) out.push({ x, y });
+    }
+  }
+  return out;
+}
