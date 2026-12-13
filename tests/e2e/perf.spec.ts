@@ -11,6 +11,8 @@ import { openApp } from './helpers';
 //    rendering speed varies too much between machines for a fixed default (an idle frame is
 //    ~28 ms in this dev container, ~100 ms on GitHub's runners). Use PERF_BUDGET_MS=16 on a GPU machine.
 const ADDED_MS = 16;
+// Each check draws ~240 frames; a software-rendered frame on a slow CI runner can take ~250 ms.
+test.describe.configure({ timeout: 120_000 });
 const BUDGET_MS = process.env.PERF_BUDGET_MS ? Number(process.env.PERF_BUDGET_MS) : Infinity;
 
 async function measure(page: import('@playwright/test').Page, setup: string, moves: number) {
@@ -102,4 +104,38 @@ test('painting squares with borders on a 50x50 map stays responsive', async ({ p
   console.log(`squares 50x50: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
   expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
   expect(r.avg).toBeLessThan(BUDGET_MS);
+});
+
+test('borders add little to a frame where no textures meet', async ({ page }) => {
+  await openApp(page);
+  const idle = (borders: boolean) => page.evaluate(async (borders) => {
+    const app = (window as any).__app;
+    app.doc.ground.borders = borders;
+    app.refresh();
+    const r20 = app.renderer as any;
+    const gl: WebGL2RenderingContext = r20.pixi.gl;
+    const px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    await frame();
+    r20.app.ticker.stop();
+    const t: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      t.push(performance.now() - t0);
+      await frame();
+    }
+    r20.app.ticker.start();
+    t.sort((a, b) => a - b);
+    return t[20];
+  }, borders);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+  });
+  const off = await idle(false), on = await idle(true);
+  console.log(`idle frame 50x50 grass: borders off ${off.toFixed(1)} ms, on ${on.toFixed(1)} ms`);
+  expect(on).toBeLessThan(off * 1.25 + 2);
 });

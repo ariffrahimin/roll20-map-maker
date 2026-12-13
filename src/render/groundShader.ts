@@ -33,7 +33,7 @@ in vec2 vUV;
 out vec4 finalColor;
 uniform sampler2D uSplat0;
 uniform sampler2D uSplat1;
-uniform sampler2D uSolid;  // per square: R = solid slot + 1, or 0 when the square is mixed
+uniform sampler2D uSolid;  // per square: R = solid slot + 1 (0 = mixed); G = 1 when a neighbour has a higher solid slot
 uniform sampler2D uTex0; uniform sampler2D uTex1; uniform sampler2D uTex2; uniform sampler2D uTex3;
 uniform sampler2D uTex4; uniform sampler2D uTex5; uniform sampler2D uTex6; uniform sampler2D uTex7;
 uniform vec2 uMapSize;   // squares
@@ -106,10 +106,12 @@ void main() {
   vec2 cellF = floor(sq);
   ivec2 cell = ivec2(cellF);
   vec2 f = sq - cellF;
-  int S = solidAt(cell);
+  vec4 own = texelFetch(uSolid, cell, 0);
+  int S = int(own.r * 255.0 + 0.5) - 1;
   if (S < 0) return;
   color = col[S];
   finalColor = vec4(color, 1.0);
+  if (own.g < 0.5) return;   // no higher texture next to this square: nothing to draw
 
   vec2 off[8];
   off[0] = vec2(-1.0, 0.0); off[1] = vec2(1.0, 0.0); off[2] = vec2(0.0, -1.0); off[3] = vec2(0.0, 1.0);

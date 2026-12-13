@@ -1,13 +1,11 @@
 import { BufferImageSource, Mesh, MeshGeometry, Shader, UniformGroup, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { bordersOn, maskSize, type GroundRect } from '../model/mapDoc';
-import { solidSlot } from '../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc } from '../model/types';
 import { groundFragment, groundVertex } from './groundShader';
+import { updateSolidMap, type SquareSpan } from './solidMap';
 import type { TextureCache } from './textures';
 
-/** Squares x0..x1 × y0..y1, inclusive. */
-type SquareSpan = { x0: number; y0: number; x1: number; y1: number };
 
 function splatSource(data: Uint8ClampedArray, w: number, h: number): BufferImageSource {
   return new BufferImageSource({
@@ -22,7 +20,7 @@ function splatSource(data: Uint8ClampedArray, w: number, h: number): BufferImage
  */
 export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   private splats: [BufferImageSource, BufferImageSource];
-  /** Per square, RGBA: R = solid slot + 1, or 0 when the square is mixed. */
+  /** Per-square border data for the shader; see updateSolidMap. */
   private solid: Uint8Array;
   private solidSource: BufferImageSource;
   private solidDirty: SquareSpan | null = null;
@@ -128,9 +126,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   }
 
   private updateSolid(span: SquareSpan): void {
-    for (let y = span.y0; y <= span.y1; y++) {
-      for (let x = span.x0; x <= span.x1; x++) this.solid[(y * this.doc.width + x) * 4] = solidSlot(this.doc, { x, y }) + 1;
-    }
+    updateSolidMap(this.doc, this.solid, span);
     this.solidSource.update();
   }
 }
