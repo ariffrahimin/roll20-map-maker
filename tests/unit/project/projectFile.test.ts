@@ -204,3 +204,24 @@ test('a full-map area saves compactly', () => {
   d.scatter = [area(d, 'a1', { x: 0, y: 0, w: 800, h: 800 })];
   expect(saveProject(d, new Map()).length - base).toBeLessThan(64 * 1024);
 });
+
+test('user art used only by a scatter area is embedded', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.scatter = [area(d, 'a1', { x: 0, y: 0, w: 8, h: 8 }, { picks: [{ asset: 'user:aaa', more: false }, { asset: 'starter:rock', more: true }] })];
+  const assets = new Map([['user:aaa', ua('aaa')], ['user:bbb', ua('bbb')]]);
+  const out = loadProject(saveProject(d, assets));
+  expect([...out.userAssets.keys()]).toEqual(['user:aaa']);
+  expect(out.userAssets.get('user:aaa')).toEqual(assets.get('user:aaa'));
+  expect(out.missing).toEqual([]);
+  expect(out.doc.scatter).toEqual(d.scatter);
+});
+
+test('scatter-only user art missing at save or load is reported like objects', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.scatter = [area(d, 'a1', { x: 0, y: 0, w: 8, h: 8 }, { picks: [{ asset: 'user:zzz', more: false }] })];
+  expect(loadProject(saveProject(d, new Map())).missing).toEqual(['user:zzz']);
+  d.scatter[0].picks = [{ asset: 'user:aaa', more: false }];
+  const files = unzipSync(saveProject(d, new Map([['user:aaa', ua('aaa')]])));
+  delete files['assets/aaa.png'];
+  expect(loadProject(zipSync(files)).missing).toEqual(['user:aaa']);
+});

@@ -38,7 +38,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     app.setDoc(loaded.doc);
     if (missing.length) {
       const names = missing.map((id) => loaded.names.get(id) ?? 'an unnamed image');
-      await messageDialog('Some images are missing', `This map uses ${missing.length === 1 ? 'an image' : `${missing.length} images`} that ${missing.length === 1 ? 'is' : 'are'} missing from the file or can't be read: ${names.join(', ')}. ${missing.length === 1 ? 'It shows' : 'They show'} as magenta squares; replace or delete ${missing.length === 1 ? 'it' : 'them'}.`);
+      await messageDialog('Some images are missing', `This map uses ${missing.length === 1 ? 'an image' : `${missing.length} images`} that ${missing.length === 1 ? 'is' : 'are'} missing from the file or can't be read: ${names.join(', ')}. Objects using ${missing.length === 1 ? 'it' : 'them'} show as magenta squares and scatter areas leave ${missing.length === 1 ? 'it' : 'them'} out; replace or delete ${missing.length === 1 ? 'it' : 'them'}.`);
     }
     return true;
   };

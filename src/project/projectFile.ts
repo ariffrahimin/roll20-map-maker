@@ -30,9 +30,9 @@ function extFor(bytes: Uint8Array): string {
   return 'bin';
 }
 
-/** User assets the map refers to, in first-use order. */
+/** User assets the map refers to (ground slots, objects, scatter area props), in first-use order. */
 function referencedUserAssets(doc: MapDoc): AssetId[] {
-  const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset)];
+  const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset))];
   return [...new Set(ids.filter((id): id is AssetId => !!id && id.startsWith('user:')))];
 }
 
