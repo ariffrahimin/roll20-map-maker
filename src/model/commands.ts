@@ -238,11 +238,13 @@ const roomBytes = (r: RoomState | undefined) => (r ? r.ids.byteLength + r.h.byte
 /** One undo step for a room change: the new room state and the reconciled wall list. */
 export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
   let prev: { rooms: RoomState | undefined; had: boolean; walls: Wall[] } | null = null;
-  return {
+  const c: Command = {
     label: 'Change rooms',
-    bytes: 2 * roomBytes(next) + 64 * walls.length,
+    bytes: roomBytes(next) + 64 * walls.length,
     do: (d) => {
       prev = { rooms: d.rooms, had: 'rooms' in d, walls: d.walls };
+      // Counts what the step holds: both room states and both wall lists.
+      c.bytes = roomBytes(prev.rooms) + roomBytes(next) + 64 * (prev.walls.length + walls.length);
       d.rooms = next;
       d.walls = walls;
     },
@@ -251,4 +253,5 @@ export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
       d.walls = prev!.walls;
     },
   };
+  return c;
 }

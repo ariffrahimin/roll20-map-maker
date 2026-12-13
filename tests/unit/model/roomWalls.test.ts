@@ -94,3 +94,29 @@ test("applying a 100x100 room's edges takes under 1000 ms", () => {
   expect(performance.now() - t).toBeLessThan(1000);
   expect(walls).toHaveLength(4);
 });
+
+test('a hand-drawn wall with a vertex mid-edge still covers the edge', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  const h1: Wall = { id: 'h1', points: [{ x: 2, y: 1 }, { x: 3.5, y: 1 }, { x: 5, y: 1 }], kinds: ['wall', 'wall'] };
+  const { added, removed } = planRoomChange(doc, box(2, 1, 4, 2), 'add');
+  const walls = applyEdgeChanges([h1], added, removed, ids());
+  expect(walls.filter((w) => w.room && w.points.every((p) => p.y === 1))).toHaveLength(0);
+});
+
+test('a hand-drawn wall with an off-grid door covers the room side', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  const h1: Wall = { id: 'h1', points: [{ x: 1.6, y: 1 }, { x: 2.6, y: 1 }, { x: 3.6, y: 1 }, { x: 5, y: 1 }], kinds: ['wall', 'door', 'wall'] };
+  const { added, removed } = planRoomChange(doc, box(2, 1, 4, 2), 'add');
+  const walls = applyEdgeChanges([h1], added, removed, ids());
+  expect(walls.filter((w) => w.room && w.points.every((p) => p.y === 1))).toHaveLength(0);
+});
+
+test("erasing a 100x100 room's edges takes under 1000 ms", () => {
+  const doc = createMap({ width: 100, height: 100 });
+  make(doc, box(0, 0, 99, 99));
+  const { added, removed } = planRoomChange(doc, box(0, 0, 99, 99), 'erase');
+  const t = performance.now();
+  const walls = applyEdgeChanges(doc.walls, added, removed, ids());
+  expect(performance.now() - t).toBeLessThan(1000);
+  expect(walls).toHaveLength(0);
+});

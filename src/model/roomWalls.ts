@@ -20,14 +20,38 @@ function unitEdges(w: Wall): { dir: 'h' | 'v'; x: number; y: number; kind: WallK
   return out;
 }
 
-/** Does segment a→b lie along, and cover, the unit edge? */
-function covers(a: Vec2, b: Vec2, e: Edge): boolean {
-  if (e.dir === 'h') {
-    return Math.abs(a.y - e.y) < EPS && Math.abs(b.y - e.y) < EPS
-      && Math.min(a.x, b.x) <= e.x + EPS && Math.max(a.x, b.x) >= e.x + 1 - EPS;
+const lineKey = (dir: 'h' | 'v', c: number) => `${dir}:${Math.round(c * 1e6)}`;
+
+/** Per grid line, the merged intervals covered by hand-drawn segments (any kind). */
+function coverage(hand: Wall[]): Map<string, [number, number][]> {
+  const raw = new Map<string, [number, number][]>();
+  const push = (k: string, lo: number, hi: number) => { const l = raw.get(k); if (l) l.push([lo, hi]); else raw.set(k, [[lo, hi]]); };
+  for (const w of hand) {
+    for (let i = 0; i < w.points.length - 1; i++) {
+      const a = w.points[i], b = w.points[i + 1];
+      if (Math.abs(a.y - b.y) < EPS) push(lineKey('h', a.y), Math.min(a.x, b.x), Math.max(a.x, b.x));
+      else if (Math.abs(a.x - b.x) < EPS) push(lineKey('v', a.x), Math.min(a.y, b.y), Math.max(a.y, b.y));
+    }
   }
-  return Math.abs(a.x - e.x) < EPS && Math.abs(b.x - e.x) < EPS
-    && Math.min(a.y, b.y) <= e.y + EPS && Math.max(a.y, b.y) >= e.y + 1 - EPS;
+  for (const [k, list] of raw) {
+    list.sort((p, q) => p[0] - q[0]);
+    const merged: [number, number][] = [];
+    for (const iv of list) {
+      const last = merged[merged.length - 1];
+      if (last && iv[0] <= last[1] + EPS) last[1] = Math.max(last[1], iv[1]);
+      else merged.push([iv[0], iv[1]]);
+    }
+    raw.set(k, merged);
+  }
+  return raw;
+}
+
+/** Is the unit edge inside the union of hand-drawn segments on its line? */
+function covered(cov: Map<string, [number, number][]>, e: Edge): boolean {
+  const list = cov.get(e.dir === 'h' ? lineKey('h', e.y) : lineKey('v', e.x));
+  if (!list) return false;
+  const lo = e.dir === 'h' ? e.x : e.y;
+  return list.some(([a, b]) => a <= lo + EPS && b >= lo + 1 - EPS);
 }
 
 /**
@@ -46,10 +70,9 @@ export function applyEdgeChanges(walls: Wall[], added: Edge[], removed: Edge[], 
     for (const e of edges) room.set(key(e.dir, e.x, e.y), e);
   }
   for (const e of removed) room.delete(key(e.dir, e.x, e.y));
-  const handSegs: [Vec2, Vec2][] = [];
-  for (const w of hand) for (let i = 0; i < w.points.length - 1; i++) handSegs.push([w.points[i], w.points[i + 1]]);
+  const cov = coverage(hand);
   for (const e of added) {
-    if (handSegs.some(([a, b]) => covers(a, b, e))) continue;
+    if (covered(cov, e)) continue;
     room.set(key(e.dir, e.x, e.y), { dir: e.dir, x: e.x, y: e.y, kind: 'wall' });
   }
 

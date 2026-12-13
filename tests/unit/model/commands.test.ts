@@ -157,8 +157,9 @@ test('setRooms is one undo step and restores walls and missing rooms', () => {
   const h = new History(d);
   const c = setRooms(next, [w0, w1]);
   expect(c.label).toBe('Change rooms');
-  expect(c.bytes).toBe(2 * (16 * 2 + 20 + 20) + 64 * 2);
   h.apply(c);
+  // first room: previous rooms undefined counts 0; 64 per wall in both the old (1) and new (2) lists
+  expect(c.bytes).toBe(16 * 2 + 20 + 20 + 64 * 3);
   expect(d.rooms).toBe(next);
   expect(d.walls).toEqual([w0, w1]);
   h.undo();
