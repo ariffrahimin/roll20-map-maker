@@ -26,11 +26,16 @@ The audience is GMs building dungeons and buildings fast. Success means a GM can
   - With "No floor", the ground is left alone.
   - The room's walls appear on its outline.
 - **Rooms that touch** share a single wall along the touching edge, with no doubled wall.
-- **A room drawn overlapping existing rooms merges with all of them** into one room: the walls that were inside the merged area disappear.
-- **Alt-drag a box** (in either shape mode) to erase room squares. Those squares stop being part of any room and the walls follow: walls appear where a room now ends and disappear where nothing borders anymore. The floor painting stays. This is how you remove or trim a room, along with undo.
+- **A room drawn overlapping existing rooms merges with them, but walls change only where the new room is.** The user chose this ("Option B").
+  - Inside the new outline, room walls disappear.
+  - On the new outline, there is no wall where it borders a room it overlaps, so they open into each other.
+  - There is one shared wall where it borders a room it only touches.
+  - There is a wall where it borders squares outside any room.
+  - Everything else is untouched. *Example:* two side-by-side rooms with a door between them, then a corridor drawn across both. The corridor opens into both rooms, and the dividing wall and its door stay wherever the corridor doesn't cross them.
+- **Alt-drag a box** (in either shape mode) to erase room squares. Those squares stop being part of any room, and walls change only on the edges of the erased area: a wall appears where a room now ends, and room walls disappear where no room borders anymore. The floor painting stays. This is how you remove or trim a room, along with undo.
 - **Room walls are ordinary walls.**
   - The Walls tool turns a piece into a door or window, exactly as today.
-  - Select can pick them and Delete removes them.
+  - Select can pick them. Delete removes one straight side of a room, from corner to corner, or the piece between a corner and a door or window. For a smaller gap, use a door.
   - They draw and export to Roll20 like any wall.
 - **Your edits are kept.** A door, a window or a deleted wall piece stays as you left it. It only changes when a later room change makes that exact edge start or stop being a room edge.
 - **Hand-drawn walls are never removed or changed by rooms.** A room edge that a hand-drawn wall already covers is not doubled. Hand-drawn walls inside a room stay where they are.
@@ -77,11 +82,16 @@ The audience is GMs building dungeons and buildings fast. Success means a GM can
 
 ## Approaches considered
 
-1. **Remember which room each square belongs to; derive walls from changes (picked).**
-   - Keep a per-square room id (0 = no room).
-   - A room's edges are grid edges between squares with different ids, where at least one side is a room; the map's outer edge counts when a room touches it.
-   - Making, merging or erasing rooms changes ids. The walls change only on edges whose room-edge status changed: added where an edge became a room edge, removed where it stopped being one, and untouched everywhere else, which keeps user edits.
+1. **Remember the rooms and their edges; change walls only around what changed (picked).**
+   - Keep a per-square room id (0 = no room) and the set of grid edges that are currently room edges.
+   - Making a room assigns its squares, and the squares of every room it overlaps, one id. Then it decides each edge that touches the new room's squares by the rules above:
+     - inside → not a room edge;
+     - next to an overlapped room → not a room edge;
+     - next to a touched room, outside, or the map's outer edge → a room edge.
+   - Erasing sets its squares to 0. For each edge touching an erased square, it is a room edge exactly when the other side is in a room.
+   - Only edges whose room-edge status flips change the walls: a wall piece is added where an edge became a room edge (unless a hand-drawn wall already covers it), and the room-wall piece is removed where it stopped being one. Edges that keep their status are untouched, which preserves doors, windows and deleted pieces.
    - Room walls are stored as ordinary `Wall`s marked as room walls, so doors, select, delete, render and export all work unchanged.
+   - A pure "room edge = squares with different ids" rule was rejected: it would delete the whole wall between two rooms that a later room overlaps (Option A, declined by the user).
 2. **Don't remember rooms; each room just adds its outline as walls.**
    - The simplest, but merging is impossible.
    - An overlapping room draws walls straight through the existing room, and erasing can't work.
@@ -91,7 +101,8 @@ The audience is GMs building dungeons and buildings fast. Success means a GM can
 
 ## Decided (my calls, stated in the conversation or here)
 
-- Approach 1.
+- Approach 1, with Option B's local merge (the user's choice).
+- Room walls are grouped as one `Wall` per straight side from corner to corner, split at doors and windows, so Delete removes a side.
 - Box and Shape modes, with Shape edges straight across or down only.
 - Shortcut O.
 - Floor picker over all ground textures, with automatic slot assignment and Flagstone as the default.
@@ -104,7 +115,8 @@ The audience is GMs building dungeons and buildings fast. Success means a GM can
   - How they are stored in memory and in the file. A per-square `Uint16Array` in the doc is suggested, saved as a binary file in the project zip next to the ground weights.
   - How ids are allocated and how merging renumbers them.
 - **Room walls:**
-  - Turning room walls into unit grid edges and back into polylines, for example merging straight runs of the same kind into one segment.
+  - Turning room walls into unit grid edges and back into walls, grouped as decided above.
+  - The storage format of the room-edge set.
   - The marker on room walls, for example `room?: true` on `Wall`.
 - **How "borders don't cross walls" reaches the shader.** One option is per-square bits for a wall on the left, top, right or bottom edge, kept up to date like the solid-square flags. Another is a check on the CPU folded into the existing neighbour flag.
   - A diagonal neighbour is ignored when any of the four grid edges meeting at the corner the two squares share has a wall.
