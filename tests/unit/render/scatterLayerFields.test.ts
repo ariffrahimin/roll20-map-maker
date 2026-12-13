@@ -1,0 +1,45 @@
+import { Texture } from 'pixi.js';
+import { beforeAll, expect, test } from 'vitest';
+import { AssetLibrary } from '../../../src/assets/library';
+import { createMap } from '../../../src/model/mapDoc';
+import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
+import { fieldBuilds } from '../../../src/model/scatterPlace';
+import { PRESETS } from '../../../src/model/scatterPresets';
+import type { ScatterArea } from '../../../src/model/types';
+import type { Platform } from '../../../src/platform/types';
+import { ScatterLayer } from '../../../src/render/scatterLayer';
+
+let lib: AssetLibrary;
+beforeAll(async () => {
+  lib = new AssetLibrary({} as Platform, async () => null);
+  await lib.loadStarter();
+});
+
+const textures = { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY } as never;
+
+test('re-placing many areas after a wall change rebuilds no stacking field', () => {
+  const doc = createMap({ width: 100, height: 100 });
+  const cols = doc.width * CELLS_PER_SQUARE;
+  // Ten small patches with distinct seeds: ten distinct fields, more than a small shared cache holds.
+  doc.scatter = Array.from({ length: 10 }, (_, k): ScatterArea => {
+    const mask = emptyMask(doc);
+    for (let cy = 0; cy < 4 * CELLS_PER_SQUARE; cy++) {
+      for (let cx = 0; cx < 4 * CELLS_PER_SQUARE; cx++) mask[(cy + 8 * k * CELLS_PER_SQUARE) * cols + cx + 8 * k * CELLS_PER_SQUARE] = 1;
+    }
+    return { id: `a${k}`, preset: 'forest', picks: [...PRESETS.forest], density: 0.6, sizeMin: 0.8, sizeMax: 1.2, seed: 1000 + k, mask };
+  });
+  const layer = new ScatterLayer(lib, textures);
+  layer.sync(doc);
+  for (let k = 0; k < 10; k++) expect(layer.instancesOf(`a${k}`).length, `a${k}`).toBeGreaterThan(0);
+
+  const built = fieldBuilds();
+  doc.walls.push({ id: 'w1', points: [{ x: 50, y: 0 }, { x: 50, y: 100 }], kinds: ['wall'] });
+  const t0 = performance.now();
+  layer.sync(doc);
+  const ms = performance.now() - t0;
+  doc.walls.pop(); // undo
+  layer.sync(doc);
+  console.log(`re-placing 10 areas after a wall change: ${ms.toFixed(1)} ms`);
+  expect(fieldBuilds()).toBe(built);
+  layer.destroy();
+});

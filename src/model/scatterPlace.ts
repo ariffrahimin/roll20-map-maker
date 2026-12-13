@@ -1,6 +1,6 @@
 import type { AssetLibrary } from '../assets/library';
 import { distToSegment, segmentsOf, type WallSegment } from './geometry';
-import { maskAt, maskBounds } from './scatterMask';
+import { isEmpty, maskAt } from './scatterMask';
 import { MORE_WEIGHT } from './scatterPresets';
 import type { AssetId, MapDoc, ScatterArea, Vec2 } from './types';
 
@@ -76,7 +76,20 @@ type Field = {
   prop: Int32Array;
 };
 
+/**
+ * What a caller keeps between placements of one area: the field it was last placed with. With
+ * it, re-placing the area (after a wall edit, say) never waits on the small shared cache, however
+ * many areas there are. Opaque to callers; areas that share a field share one object.
+ */
+export type FieldHold = { key?: string; field?: Field };
+
 const cache = new Map<string, Field>();
+let builds = 0;
+
+/** How many stacking fields have been built so far (for tests). */
+export function fieldBuilds(): number {
+  return builds;
+}
 
 /**
  * The props an area shows. Pure and seeded: the same doc, area and library always give the
@@ -87,16 +100,16 @@ const cache = new Map<string, Field>();
  * best-placed prop, the candidate spot in the mask with the lowest density hash. That prop may
  * change as the tiny area is grown, cut or its density changed; walls only hide it.
  */
-export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): ScatterInstance[] {
+export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hold?: FieldHold): ScatterInstance[] {
   const props: Prop[] = [];
   for (const p of area.picks) {
     const meta = lib.get(p.asset);
     if (!meta) continue;
     props.push({ asset: p.asset, weight: p.more ? MORE_WEIGHT : 1, size: Math.max(meta.width, meta.height) / meta.pxPerSquare });
   }
-  if (!props.length || !maskBounds(doc, area.mask)) return [];
+  if (!props.length || isEmpty(area.mask)) return [];
 
-  const f = field(doc.width, doc.height, area.seed, area.sizeMin, area.sizeMax, props);
+  const f = field(doc.width, doc.height, area.seed, area.sizeMin, area.sizeMax, props, hold);
   const segs: WallSegment[] = [];
   for (const w of doc.walls) segs.push(...segmentsOf(w));
 
@@ -155,18 +168,24 @@ function edgeFactor(doc: MapDoc, mask: Uint8Array, pos: Vec2): number {
   return inside / RING.length;
 }
 
-function field(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
+function field(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[], hold?: FieldHold): Field {
   const key = [width, height, seed, sizeMin, sizeMax, ...props.map((p) => `${p.asset}*${p.weight}@${p.size}`)].join('|');
-  const hit = cache.get(key);
-  if (hit) {
+  if (hold?.field && hold.key === key) return hold.field;
+  let f = cache.get(key);
+  if (f) {
     cache.delete(key);
-    cache.set(key, hit);
-    return hit;
+    cache.set(key, f);
+  } else {
+    builds++;
+    f = stack(width, height, seed, sizeMin, sizeMax, props);
+    cache.set(key, f);
+    if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
   }
-  const made = stack(width, height, seed, sizeMin, sizeMax, props);
-  cache.set(key, made);
-  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
-  return made;
+  if (hold) {
+    hold.key = key;
+    hold.field = f;
+  }
+  return f;
 }
 
 /**

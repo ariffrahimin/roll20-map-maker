@@ -1,6 +1,6 @@
 import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
-import { drawZ, placeArea, type ScatterInstance } from '../model/scatterPlace';
+import { drawZ, placeArea, type FieldHold, type ScatterInstance } from '../model/scatterPlace';
 import type { MapDoc, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
 import { dressSprite } from './objectLayer';
@@ -10,6 +10,8 @@ type Placed = {
   /** The area object these instances were placed from; a new object means "place again". */
   area: ScatterArea;
   instances: ScatterInstance[];
+  /** The stacking field the area was last placed with, so re-placing it never rebuilds one. */
+  hold: FieldHold;
   container: Container;
   /** Keyed by `areaId + ':' + key`. */
   sprites: Map<string, Sprite>;
@@ -69,7 +71,7 @@ export class ScatterLayer extends Container {
     for (const area of areas) {
       let p = this.placed.get(area.id);
       if (!p) {
-        p = { area, instances: [], container: new Container({ sortableChildren: true }), sprites: new Map(), extentW: 0, extentH: 0, cachedAt: 0 };
+        p = { area, instances: [], hold: {}, container: new Container({ sortableChildren: true }), sprites: new Map(), extentW: 0, extentH: 0, cachedAt: 0 };
         this.placed.set(area.id, p);
         this.place(doc, p);
       } else if (wallsChanged || p.area !== area) {
@@ -122,7 +124,7 @@ export class ScatterLayer extends Container {
 
   private place(doc: MapDoc, p: Placed): void {
     const id = p.area.id;
-    p.instances = placeArea(doc, p.area, this.lib);
+    p.instances = placeArea(doc, p.area, this.lib, p.hold);
     const live = new Set<string>();
     for (const inst of p.instances) {
       const sid = `${id}:${inst.key}`;
