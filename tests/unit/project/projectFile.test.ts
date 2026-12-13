@@ -1,7 +1,8 @@
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, test } from 'vitest';
 import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
+import { planRoomChange } from '../../../src/model/rooms';
 import type { PlacedObject } from '../../../src/model/types';
 import { ProjectFormatError, loadProject, saveProject } from '../../../src/project/projectFile';
 
@@ -100,4 +101,36 @@ test('a non-boolean borders value is ignored', async () => {
   const out = loadProject(withMapJson(saveProject(createMap({ width: 2, height: 2 }), new Map()), (m) => (m.ground.borders = 'no'))).doc;
   expect(bordersOn(out)).toBe(true);
   expect('borders' in out.ground).toBe(false);
+});
+
+test('rooms survive save and load', () => {
+  const d = createMap({ width: 6, height: 5 });
+  const plan = planRoomChange(d, [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 2, y: 2 }], 'add');
+  d.rooms = plan.next;
+  d.walls.push({ id: 'rw', points: [{ x: 1, y: 1 }, { x: 3, y: 1 }], kinds: ['wall'], room: true });
+  const files = unzipSync(saveProject(d, new Map()));
+  expect(JSON.parse(strFromU8(files['map.json'])).rooms).toBeUndefined();
+  const out = loadProject(saveProject(d, new Map()));
+  expect(out.doc.rooms).toBeDefined();
+  expect(out.doc.rooms!.ids).toEqual(d.rooms.ids);
+  expect(out.doc.rooms!.h).toEqual(d.rooms.h);
+  expect(out.doc.rooms!.v).toEqual(d.rooms.v);
+  expect(out.doc.rooms!.ids.some((n) => n > 0)).toBe(true);
+  expect(out.doc.walls[0].room).toBe(true);
+});
+
+test('a map without rooms loads with no rooms', () => {
+  const out = loadProject(saveProject(createMap({ width: 3, height: 3 }), new Map()));
+  expect(out.doc.rooms).toBeUndefined();
+});
+
+test('damaged room data is reported', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.rooms = planRoomChange(d, [{ x: 1, y: 1 }], 'add').next;
+  const files = unzipSync(saveProject(d, new Map()));
+  delete files['rooms/h.bin'];
+  expect(() => loadProject(zipSync(files))).toThrow('The rooms in this file are damaged.');
+  const f2 = unzipSync(saveProject(d, new Map()));
+  f2['rooms/v.bin'] = new Uint8Array(3);
+  expect(() => loadProject(zipSync(f2))).toThrow(ProjectFormatError);
 });

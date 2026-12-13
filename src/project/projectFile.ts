@@ -36,11 +36,18 @@ function referencedUserAssets(doc: MapDoc): AssetId[] {
 
 export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
   const { weights, ...ground } = doc.ground;
+  const { rooms, ...rest } = doc;
   const files: Zippable = {
-    'map.json': strToU8(JSON.stringify({ ...doc, ground })),
+    'map.json': strToU8(JSON.stringify({ ...rest, ground })),
     'ground/weights-0.bin': new Uint8Array(weights[0].buffer, weights[0].byteOffset, weights[0].byteLength),
     'ground/weights-1.bin': new Uint8Array(weights[1].buffer, weights[1].byteOffset, weights[1].byteLength),
   };
+  if (rooms) {
+    const bytes = (a: Uint16Array | Uint8Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    files['rooms/ids.bin'] = bytes(rooms.ids);
+    files['rooms/h.bin'] = bytes(rooms.h);
+    files['rooms/v.bin'] = bytes(rooms.v);
+  }
   const index: AssetMeta[] = [];
   for (const id of referencedUserAssets(doc)) {
     const a = userAssets.get(id);
@@ -76,6 +83,18 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     const bin = files[`ground/weights-${m}.bin`];
     if (!bin || bin.length !== expected) throw new ProjectFormatError('The ground painting in this file is damaged.');
     doc.ground.weights[m] = new Uint8ClampedArray(bin.buffer, bin.byteOffset, bin.byteLength);
+  }
+
+  const rIds = files['rooms/ids.bin'], rH = files['rooms/h.bin'], rV = files['rooms/v.bin'];
+  if (rIds || rH || rV) {
+    const w = doc.width, ht = doc.height;
+    if (!rIds || !rH || !rV || rIds.length !== w * ht * 2 || rH.length !== w * (ht + 1) || rV.length !== (w + 1) * ht) {
+      throw new ProjectFormatError('The rooms in this file are damaged.');
+    }
+    // Copy: zip entries may be unaligned for a Uint16Array view.
+    doc.rooms = { ids: new Uint16Array(rIds.slice().buffer), h: rH.slice(), v: rV.slice() };
+  } else {
+    delete doc.rooms;
   }
 
   const userAssets = new Map<AssetId, StoredAsset>();
