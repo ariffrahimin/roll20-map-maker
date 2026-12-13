@@ -69,9 +69,9 @@ export class MapRenderer {
     this.refresh();
   }
 
-  /** The ground weights changed. The whole mask is re-uploaded once per frame; `rect` is accepted for future partial uploads. */
-  markGroundDirty(_rect?: GroundRect): void {
-    this.ground.markDirty();
+  /** The ground weights changed. The whole mask is re-uploaded once per frame; borders are re-checked inside `rect` (everywhere without it). */
+  markGroundDirty(rect?: GroundRect): void {
+    this.ground.markDirty(rect);
   }
 
   /** Re-read the map after any change other than ground painting. */

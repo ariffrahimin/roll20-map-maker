@@ -110,6 +110,7 @@ test('painting by squares through the panel gives hard edges on the grid', async
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.doc.ground.slots[1] = 'starter:water';
+    app.doc.ground.borders = false;   // straight cuts are the Borders-off look
     app.renderer.refresh();
     app.tools.brush.slot = 1;
   });

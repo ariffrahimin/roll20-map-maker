@@ -148,3 +148,29 @@ test('image-only export tells you the page size in squares', async ({ page }) =>
   expect(download.suggestedFilename()).toBe('Test.png');
   await expect(page.locator('dialog')).toContainText('6 × 4 squares');
 });
+
+test('exported image includes the texture borders', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 12, 12);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    const doc = app.doc;
+    doc.ground.slots[1] = 'starter:water';
+    const mw = doc.width * 16;
+    for (let my = 2 * 16; my < 10 * 16; my++) for (let mx = 3 * 16; mx < 7 * 16; mx++) {
+      const i = (my * mw + mx) * 4;
+      doc.ground.weights[0][i] = 0;
+      doc.ground.weights[0][i + 1] = 255;
+    }
+    app.refresh();
+  });
+  const at = (img: ReturnType<typeof png>) => {
+    const i = (Math.floor(4.5 * 70) * img.width + Math.floor(7.05 * 70)) * 4;
+    return { r: img.data[i], g: img.data[i + 1], b: img.data[i + 2] };
+  };
+  const on = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
+  expect(on.b).toBeGreaterThan(on.r);
+  await page.evaluate(() => { (window as any).__app.doc.ground.borders = false; });
+  const off = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
+  expect(off.g).toBeGreaterThan(off.b);
+});

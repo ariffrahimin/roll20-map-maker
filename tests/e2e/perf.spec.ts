@@ -89,3 +89,17 @@ test('dragging an object with 300 placed stays responsive', async ({ page }) => 
   expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
   expect(r.avg).toBeLessThan(BUDGET_MS);
 });
+
+test('painting squares with borders on a 50x50 map stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+    app.doc.ground.slots[1] = 'starter:dirt';
+    app.refresh();
+  });
+  const r = await measure(page, "app.setTool('brush'); Object.assign(app.tools.brush, { mode: 'squares', shape: 'pencil', squareSize: 1, slot: 1 }); return [5, 5];", 200);
+  console.log(`squares 50x50: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.avg).toBeLessThan(BUDGET_MS);
+});
