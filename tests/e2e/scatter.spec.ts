@@ -62,3 +62,127 @@ test('a selected area is outlined', async ({ page }) => {
   const c = await pixelAtGrid(page, 4.5, 2.0);
   expect(c.b > c.r + 40, JSON.stringify(c)).toBe(true);
 });
+
+async function at(page: Page, gx: number, gy: number) {
+  return page.evaluate(([x, y]) => {
+    const app = (window as any).__app;
+    const s = app.renderer.viewport.gridToScreen({ x, y });
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [gx, gy]);
+}
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  const a = await at(page, ...from), b = await at(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+}
+const areaIds = (page: Page): Promise<string[]> => page.evaluate(() => ((window as any).__app.doc.scatter ?? []).map((a: any) => a.id));
+const slide = (page: Page, sel: string, v: string) => page.locator(sel).evaluate((el: HTMLInputElement, v) => {
+  el.value = v;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}, v);
+
+/** Paints one area along row 5 (squares 3..8) with the Scatter tool and returns its id. */
+async function paintForest(page: Page, brush = 6): Promise<string> {
+  await setup(page);
+  await page.keyboard.press('t');
+  await page.evaluate((b) => { (window as any).__app.tools.scatter.brush = b; }, brush);
+  await drag(page, [3, 5.5], [8, 5.5]);
+  const ids = await areaIds(page);
+  expect(ids.length).toBe(1);
+  // A fixed seed, so the arrangement is the same on every run.
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.scatter[0] = { ...app.doc.scatter[0], seed: 7 }; app.refresh(); });
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  return ids[0];
+}
+
+test('painting with the Scatter tool makes a forest', async ({ page }) => {
+  const id = await paintForest(page);
+  expect((await instances(page, id)).length).toBeGreaterThan(0);
+  await expect(page.locator('.props h2', { hasText: 'Scatter area' })).toBeVisible();
+  await expect(page.locator('select[data-scatter-preset]')).toHaveValue('forest');
+  await expect(page.locator('[data-tool="scatter"]')).toHaveAttribute('title', 'Scatter (T)');
+});
+
+test('the density slider thins the forest in one undo step', async ({ page }) => {
+  const id = await paintForest(page);
+  const before = await instances(page, id);
+  await slide(page, '[data-scatter-density]', '0.2');
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const after = await instances(page, id);
+  expect(after.length).toBeLessThan(before.length);
+  const keys = new Set(before.map((i) => i.key));
+  expect(after.every((i) => keys.has(i.key))).toBe(true);
+  await page.evaluate(() => (window as any).__app.undo());
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  expect((await instances(page, id)).length).toBe(before.length);
+  expect(await page.evaluate(() => (window as any).__app.doc.scatter[0].density)).toBe(0.6);
+});
+
+test('alt-drag cuts a road through the forest', async ({ page }) => {
+  const id = await paintForest(page);
+  const before = await instances(page, id);
+  expect(before.some((i) => Math.abs(i.pos.x - 5.5) < 0.5)).toBe(true);
+  await page.keyboard.down('Alt');
+  await drag(page, [5.5, 3], [5.5, 8]);
+  await page.keyboard.up('Alt');
+  const after = await instances(page, id);
+  expect(after.length).toBeLessThan(before.length);
+  expect(after.every((i) => Math.abs(i.pos.x - 5.5) >= 0.5)).toBe(true);
+});
+
+test('break apart makes ordinary props', async ({ page }) => {
+  const id = await paintForest(page);
+  const n = (await instances(page, id)).length;
+  await page.locator('[data-scatter-break]').click();
+  const r = await page.evaluate(() => {
+    const d = (window as any).__app.doc;
+    return { objects: d.objects.length, scatter: (d.scatter ?? []).length };
+  });
+  expect(r).toEqual({ objects: n, scatter: 0 });
+});
+
+test('reshuffle changes the arrangement', async ({ page }) => {
+  const id = await paintForest(page);
+  const sig = async () => (await instances(page, id)).map((i) => `${i.key}@${i.pos.x.toFixed(2)},${i.pos.y.toFixed(2)}`).join('|');
+  const before = await sig();
+  await page.locator('[data-scatter-reshuffle]').click();
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  expect(await sig()).not.toBe(before);
+});
+
+test('preset, prop ticks, "more" and delete each record one undo step', async ({ page }) => {
+  await paintForest(page);
+  const area = () => page.evaluate(() => { const a = (window as any).__app.doc.scatter?.[0]; return a && { preset: a.preset, picks: a.picks.map((p: any) => `${p.asset}${p.more ? '+' : ''}`) }; });
+  await page.locator('select[data-scatter-preset]').selectOption('rocky');
+  expect(await area()).toEqual({ preset: 'rocky', picks: ['starter:rock+', 'starter:bush'] });
+  await page.locator('[data-scatter-pick="starter:bush"]').uncheck();
+  expect(await area()).toEqual({ preset: 'custom', picks: ['starter:rock+'] });
+  await page.locator('[data-scatter-more="starter:rock"]').click();
+  expect(await area()).toEqual({ preset: 'custom', picks: ['starter:rock'] });
+  await page.evaluate(() => (window as any).__app.undo());
+  expect((await area())!.picks).toEqual(['starter:rock+']);
+  await page.evaluate(() => (window as any).__app.undo());
+  expect(await area()).toEqual({ preset: 'rocky', picks: ['starter:rock+', 'starter:bush'] });
+  await page.locator('[data-scatter-delete]').click();
+  expect(await areaIds(page)).toEqual([]);
+});
+
+test('with nothing selected the Scatter panel edits the settings for the next area', async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press('t');
+  await expect(page.locator('.props h2', { hasText: 'New scatter area' })).toBeVisible();
+  await expect(page.getByText('Drag to paint an area. Click an area to select it. Alt-drag cuts. Esc deselects.')).toBeVisible();
+  await page.locator('select[data-scatter-preset]').selectOption('scrub');
+  await slide(page, '[data-scatter-brush]', '4');
+  expect(await page.evaluate(() => (window as any).__app.tools.scatter.brush)).toBe(4);
+  await drag(page, [3, 5.5], [8, 5.5]);
+  expect(await page.evaluate(() => (window as any).__app.doc.scatter[0].preset)).toBe('scrub');
+  // the shared defaults are untouched
+  await page.keyboard.press('Escape');
+  await expect(page.locator('select[data-scatter-preset]')).toHaveValue('scrub');
+});

@@ -1,9 +1,11 @@
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteLight, deleteObjects, deleteWall, reorderObject, setBorders, updateLight, updateObject } from '../model/commands';
+import { batch, deleteArea, deleteLight, deleteObjects, deleteWall, reorderObject, setBorders, updateArea, updateLight, updateObject } from '../model/commands';
 import { bordersOn } from '../model/mapDoc';
 import { floorSlotFor } from '../editor/tools/roomTool';
-import type { Light, WallKind } from '../model/types';
+import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
+import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
+import type { Light, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
 import { h } from './dom';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
@@ -54,8 +56,126 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     }, label)));
   }
 
-  function toolSection(): HTMLElement {
+  /** Where scatter controls read from and write to: a selected area (with history) or the tool's settings for the next one. */
+  interface ScatterTarget {
+    values: ScatterSettings;
+    /** Records one change. */
+    commit(patch: Partial<ScatterSettings>): void;
+    /** Shows a slider value while it is being dragged. */
+    preview(patch: Partial<ScatterSettings>): void;
+    /** Undoes the preview, just before `commit`. */
+    endPreview(): void;
+  }
+
+  function areaTarget(area: ScatterArea): ScatterTarget {
+    /** The area as it was when the preview began (the panel may have been drawn before a later change). */
+    let original: ScatterArea | null = null;
+    return {
+      values: area,
+      commit: (patch) => apply(updateArea(area.id, patch)),
+      // The renderer re-places an area whose object is new, so a preview swaps in a copy and never edits the area.
+      preview: (patch) => {
+        original ??= app.doc.scatter?.find((a) => a.id === area.id) ?? null;
+        if (original) swapArea(area.id, { ...original, ...patch });
+      },
+      endPreview: () => {
+        if (original) swapArea(area.id, original);
+        original = null;
+      },
+    };
+  }
+
+  function swapArea(id: string, to: ScatterArea): void {
+    const areas = app.doc.scatter;
+    const i = areas?.findIndex((a) => a.id === id) ?? -1;
+    if (!areas || i < 0) return;
+    areas[i] = to;
+    app.refresh();
+  }
+
+  function newAreaTarget(): ScatterTarget {
+    const tool = app.tools.scatter;
+    return {
+      values: tool.settings,
+      commit: (patch) => { tool.settings = { ...tool.settings, ...patch }; render(); },
+      preview: (patch) => { tool.settings = { ...tool.settings, ...patch }; },
+      endPreview: () => {},
+    };
+  }
+
+  function scatterControls(t: ScatterTarget): HTMLElement[] {
+    const v = t.values;
+    const preset = h('select', { dataset: { scatterPreset: '' } },
+      ...(Object.keys(PRESET_LABELS) as ScatterPreset[]).map((k) => h('option', { value: k }, PRESET_LABELS[k])));
+    preset.value = v.preset;
+    preset.addEventListener('change', () => {
+      const k = preset.value as ScatterPreset;
+      t.commit(k === 'custom' ? { preset: k } : { preset: k, picks: PRESETS[k].map((p) => ({ ...p })) });
+    });
+    const edit = (picks: ScatterPick[]) => t.commit({ preset: 'custom', picks });
+    const rows = app.library.list('object').slice().sort((a, b) => a.name.localeCompare(b.name)).map((m) => {
+      const pick = v.picks.find((p) => p.asset === m.id);
+      const box = h('input', { type: 'checkbox', checked: !!pick, dataset: { scatterPick: m.id } });
+      box.addEventListener('change', () => edit(box.checked
+        ? [...v.picks.map((p) => ({ ...p })), { asset: m.id, more: false }]
+        : v.picks.filter((p) => p.asset !== m.id).map((p) => ({ ...p }))));
+      const more = h('button', {
+        type: 'button', className: pick?.more ? 'active' : '', disabled: !pick, title: 'More: about three times as common',
+        dataset: { scatterMore: m.id },
+        onclick: () => edit(v.picks.map((p) => (p.asset === m.id ? { ...p, more: !p.more } : { ...p }))),
+      }, 'more');
+      return h('div.row', {}, h('label.field', {}, box, h('span', {}, m.name)), more);
+    });
+    const sizeSlider = (label: string, key: 'sizeMin' | 'sizeMax', attr: string) => {
+      const start = v[key];
+      const fit = (x: number) => (key === 'sizeMin' ? Math.min(x, v.sizeMax) : Math.max(x, v.sizeMin));
+      const s = slider(label, start, SIZE_RANGE[0], SIZE_RANGE[1], 0.05, (x) => t.preview({ [key]: fit(x) }), (x) => `${Math.round(x * 100)}%`, (x) => {
+        t.endPreview();
+        if (fit(x) !== start) t.commit({ [key]: fit(x) });
+      });
+      s.querySelector('input')!.setAttribute(attr, '');
+      return s;
+    };
+    const density = slider('Density', v.density, DENSITY_RANGE[0], DENSITY_RANGE[1], 0.05, (x) => t.preview({ density: x }), undefined, (x) => {
+      t.endPreview();
+      if (x !== v.density) t.commit({ density: x });
+    });
+    density.querySelector('input')!.setAttribute('data-scatter-density', '');
+    const brush = app.tools.scatter;
+    const brushSlider = slider('Brush', brush.brush, 0.5, 10, 0.5, (x) => (brush.brush = x), (x) => `${x} squares`);
+    brushSlider.querySelector('input')!.setAttribute('data-scatter-brush', '');
+    const all: (HTMLElement | null)[] = [
+      h('label.field', {}, h('span', {}, 'Preset'), preset),
+      h('div.field', {}, h('span', {}, 'Props'), ...rows),
+      density,
+      sizeSlider('Size min', 'sizeMin', 'data-scatter-size-min'),
+      sizeSlider('Size max', 'sizeMax', 'data-scatter-size-max'),
+      app.activeTool.id === 'scatter' ? brushSlider : null,
+    ];
+    return all.filter((x): x is HTMLElement => !!x);
+  }
+
+  function scatterAreaSection(area: ScatterArea): HTMLElement {
+    return h('section', {}, h('h2', {}, 'Scatter area'), ...scatterControls(areaTarget(area)),
+      h('div.row', {},
+        h('button', { type: 'button', dataset: { scatterReshuffle: '' }, onclick: () => apply(updateArea(area.id, { seed: crypto.getRandomValues(new Uint32Array(1))[0] })) }, 'Reshuffle'),
+        h('button', { type: 'button', dataset: { scatterBreak: '' }, onclick: () => { apply(breakApart(app.doc, area, app.instancesOf(area.id))); app.select([]); } }, 'Break apart'),
+        h('button.danger', { type: 'button', dataset: { scatterDelete: '' }, onclick: () => { apply(deleteArea(area.id)); app.select([]); } }, 'Delete area')));
+  }
+
+  /** The one selected area, if the selection is exactly one id and it is an area. */
+  function selectedArea(): ScatterArea | null {
+    const ids = app.selected();
+    return ids.length === 1 ? app.doc.scatter?.find((a) => a.id === ids[0]) ?? null : null;
+  }
+
+  function toolSection(): HTMLElement | null {
     const t = app.activeTool.id;
+    if (t === 'scatter') {
+      if (selectedArea()) return null;
+      return h('section', {}, h('h2', {}, 'New scatter area'), ...scatterControls(newAreaTarget()),
+        h('p.hint', {}, 'Drag to paint an area. Click an area to select it. Alt-drag cuts. Esc deselects.'));
+    }
     if (t === 'brush') {
       const b = app.tools.brush;
       const slotName = app.doc.ground.slots[b.slot] ? app.library.get(app.doc.ground.slots[b.slot]!)?.name : null;
@@ -117,6 +237,8 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   function selectionSection(): HTMLElement | null {
     const ids = app.selected();
     if (!ids.length) return null;
+    const area = selectedArea();
+    if (area) return scatterAreaSection(area);
     const objs = app.doc.objects.filter((o) => ids.includes(o.id));
     const light = app.doc.lights.find((l) => ids.includes(l.id));
     const walls = app.doc.walls.filter((w) => ids.includes(w.id));
