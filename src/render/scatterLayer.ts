@@ -6,25 +6,48 @@ import { shouldCache } from './cacheLimit';
 import { dressSprite } from './objectLayer';
 import type { TextureCache } from './textures';
 
+/**
+ * Candidate rows per strip (24 squares). An area's sprites are split into full-width horizontal
+ * strips so a cached area redraws only the strips an edit touched. Strips hold whole candidate
+ * rows and draw in row order, so the draw order is the same as one container sorted by `drawZ`.
+ * Each cached strip costs a little every frame (more strips made a full-map forest's idle frame
+ * slower in software rendering), so strips are tall.
+ */
+const STRIP_ROWS = 48;
+
+const stripOf = (zIndex: number) => Math.floor(Math.floor(zIndex / 65536) / STRIP_ROWS);
+
+type Strip = {
+  container: Container;
+  /** Zoom (px per square) the strip is cached as a texture at, or 0 when drawn sprite by sprite. */
+  cachedAt: number;
+};
+
 type Placed = {
   /** The area object these instances were placed from; a new object means "place again". */
   area: ScatterArea;
   instances: ScatterInstance[];
   /** The stacking field the area was last placed with, so re-placing it never rebuilds one. */
   hold: FieldHold;
+  /** Holds the strips, in row order. */
   container: Container;
-  /** Keyed by `areaId + ':' + key`. */
-  sprites: Map<string, Sprite>;
+  /** Strip index -> strip. */
+  strips: Map<number, Strip>;
+  /** The sprite of each instance, in the same order. */
+  sprites: Sprite[];
   /** Size of the props' bounding box, in squares. */
   extentW: number;
   extentH: number;
-  /** Zoom (px per square) the area is cached as a texture at, or 0 when drawn sprite by sprite. */
-  cachedAt: number;
 };
 
+/** Whether two instances of the same spot look the same. */
+function sameLook(a: ScatterInstance, b: ScatterInstance): boolean {
+  return a.asset === b.asset && a.pos.x === b.pos.x && a.pos.y === b.pos.y && a.rotation === b.rotation && a.scale === b.scale && a.flipX === b.flipX;
+}
+
 /** What placement reads besides the area itself: library revision, map size and wall segments. */
-function wallSignature(doc: MapDoc, libRevision: number): string {
-  const parts: number[] = [libRevision, doc.width, doc.height];
+function wallSignature(doc: MapDoc): string {
+  const parts: number[] = [doc.width, doc.height];
   for (const w of doc.walls) {
     parts.push(w.points.length);
     for (const p of w.points) parts.push(p.x, p.y);
@@ -38,12 +61,14 @@ function wallSignature(doc: MapDoc, libRevision: number): string {
  * object changed, or for every area when the walls or the asset library changed.
  *
  * Zoomed out, thousands of small sprites cost the GPU far more than their pixels do, so an
- * area whose whole picture fits in the screen's pixel count is drawn once into a texture
- * (see `cacheFor`) and redrawn only when its props change.
+ * area whose whole picture fits in the screen's pixel count is drawn once into textures, one per
+ * strip of rows (see `cacheFor`), and a strip is redrawn only when its props change. Re-placing
+ * an area touches only the sprites whose prop appeared, changed or went.
  */
 export class ScatterLayer extends Container {
   private placed = new Map<string, Placed>();
   private walls = '';
+  private placedRevision = -1;
   private pending = new Set<Promise<unknown>>();
   /** The instance each sprite shows now, for dressing it again once its texture loads. */
   private shown = new WeakMap<Sprite, ScatterInstance>();
@@ -54,6 +79,9 @@ export class ScatterLayer extends Container {
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ isRenderGroup: true });
+    // Never hit-tested: thousands of props would make every pointer move walk them.
+    this.eventMode = 'none';
+    this.interactiveChildren = false;
     this.unsubLib = lib.onChange(() => this.libRevision++);
   }
 
@@ -64,19 +92,22 @@ export class ScatterLayer extends Container {
 
   sync(doc: MapDoc): void {
     const areas = doc.scatter ?? [];
-    const sig = wallSignature(doc, this.libRevision);
-    const wallsChanged = sig !== this.walls;
+    const sig = wallSignature(doc);
+    const libChanged = this.libRevision !== this.placedRevision;
+    const wallsChanged = sig !== this.walls || libChanged;
     this.walls = sig;
+    this.placedRevision = this.libRevision;
     const order: Container[] = [];
     for (const area of areas) {
       let p = this.placed.get(area.id);
       if (!p) {
-        p = { area, instances: [], hold: {}, container: new Container({ sortableChildren: true }), sprites: new Map(), extentW: 0, extentH: 0, cachedAt: 0 };
+        p = { area, instances: [], hold: {}, container: new Container({ sortableChildren: true }), strips: new Map(), sprites: [], extentW: 0, extentH: 0 };
         this.placed.set(area.id, p);
-        this.place(doc, p);
+        this.place(doc, p, true);
       } else if (wallsChanged || p.area !== area) {
         p.area = area;
-        this.place(doc, p);
+        // A library change may change a prop's texture or size: dress every sprite again.
+        this.place(doc, p, libChanged);
       }
       order.push(p.container);
     }
@@ -109,11 +140,13 @@ export class ScatterLayer extends Container {
       return;
     }
     for (const p of this.placed.values()) {
-      const want = p.sprites.size > 0 && shouldCache({ width: p.extentW, height: p.extentH, zoom, resolution, screenPixels, maxTextureSize });
-      if (want && p.cachedAt !== zoom && !this.pending.size) {
-        p.container.cacheAsTexture({ resolution: zoom, antialias: false });
-        p.cachedAt = zoom;
-      } else if (!want && p.cachedAt) this.uncache(p);
+      const want = p.sprites.length > 0 && shouldCache({ width: p.extentW, height: p.extentH, zoom, resolution, screenPixels, maxTextureSize });
+      for (const st of p.strips.values()) {
+        if (want && st.cachedAt !== zoom && !this.pending.size) {
+          st.container.cacheAsTexture({ resolution: zoom, antialias: false });
+          st.cachedAt = zoom;
+        } else if (!want && st.cachedAt) this.uncache(st);
+      }
     }
   }
 
@@ -122,27 +155,50 @@ export class ScatterLayer extends Container {
     while (this.pending.size) await Promise.all([...this.pending]);
   }
 
-  private place(doc: MapDoc, p: Placed): void {
-    const id = p.area.id;
-    p.instances = placeArea(doc, p.area, this.lib, p.hold);
-    const live = new Set<string>();
-    for (const inst of p.instances) {
-      const sid = `${id}:${inst.key}`;
-      live.add(sid);
-      let s = p.sprites.get(sid);
-      if (!s) {
+  /** Places the area again; only sprites whose prop appeared, changed or went are touched (all are dressed with `redressAll`). */
+  private place(doc: MapDoc, p: Placed, redressAll: boolean): void {
+    const was = p.instances;
+    const old = p.sprites;
+    const now = placeArea(doc, p.area, this.lib, p.hold);
+    const next: Sprite[] = new Array(now.length);
+    const dirty = new Set<Strip>();
+    const drop = (s: Sprite) => {
+      dirty.add(p.strips.get(stripOf(s.zIndex))!);
+      s.destroy();
+    };
+    // Both lists are sorted by key: walk them together.
+    let a = 0;
+    for (let b = 0; b < now.length; b++) {
+      const inst = now[b];
+      while (a < was.length && was[a].key < inst.key) drop(old[a++]);
+      let s: Sprite;
+      if (a < was.length && was[a].key === inst.key) {
+        s = old[a];
+        const same = !redressAll && sameLook(was[a], inst);
+        a++;
+        if (same) {
+          next[b] = s;
+          continue;
+        }
+      } else {
         s = new Sprite();
         s.anchor.set(0.5);
         s.zIndex = drawZ(inst.key);
-        p.sprites.set(sid, s);
-        p.container.addChild(s);
+        this.stripFor(p, s.zIndex).container.addChild(s);
       }
+      next[b] = s;
+      dirty.add(p.strips.get(stripOf(s.zIndex))!);
       this.dress(s, inst, p);
     }
-    for (const [sid, s] of p.sprites) {
-      if (live.has(sid)) continue;
-      s.destroy();
-      p.sprites.delete(sid);
+    while (a < was.length) drop(old[a++]);
+    p.instances = now;
+    p.sprites = next;
+    for (const st of dirty) {
+      if (st.container.children.length === 0) {
+        this.uncache(st);
+        st.container.destroy();
+        for (const [k, v] of p.strips) if (v === st) p.strips.delete(k);
+      } else if (st.cachedAt) st.container.updateCacheTexture();
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const i of p.instances) {
@@ -155,14 +211,25 @@ export class ScatterLayer extends Container {
     }
     p.extentW = p.instances.length ? x1 - x0 : 0;
     p.extentH = p.instances.length ? y1 - y0 : 0;
-    if (!p.sprites.size) this.uncache(p);
-    else if (p.cachedAt) p.container.updateCacheTexture();
   }
 
-  private uncache(p: Placed): void {
-    if (!p.cachedAt) return;
-    p.container.cacheAsTexture(false);
-    p.cachedAt = 0;
+  /** The strip a sprite with this draw order goes in, made (uncached) if new. */
+  private stripFor(p: Placed, zIndex: number): Strip {
+    const k = stripOf(zIndex);
+    let st = p.strips.get(k);
+    if (!st) {
+      st = { container: new Container({ sortableChildren: true }), cachedAt: 0 };
+      st.container.zIndex = k;
+      p.strips.set(k, st);
+      p.container.addChild(st.container);
+    }
+    return st;
+  }
+
+  private uncache(st: Strip): void {
+    if (!st.cachedAt) return;
+    st.container.cacheAsTexture(false);
+    st.cachedAt = 0;
   }
 
   private dress(s: Sprite, inst: ScatterInstance, area: Placed): void {
@@ -173,7 +240,8 @@ export class ScatterLayer extends Container {
       const now = this.shown.get(s);
       if (!now || s.destroyed) return;
       this.dress(s, now, area);
-      if (area.cachedAt) area.container.updateCacheTexture();
+      const st = area.strips.get(stripOf(s.zIndex));
+      if (st?.cachedAt) st.container.updateCacheTexture();
     });
     this.pending.add(p);
     void p.finally(() => this.pending.delete(p));

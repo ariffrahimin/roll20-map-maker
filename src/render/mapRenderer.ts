@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
-import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
+import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import type { MapDoc, ScatterArea, Vec2, WallKind } from '../model/types';
 import { GridOverlay } from './gridOverlay';
 import { GroundLayer } from './groundLayer';
@@ -184,45 +184,95 @@ export class MapRenderer {
 
 const outlines = new WeakMap<ScatterArea, Float32Array>();
 
+/** Four mask cells read as one word: all empty or all set. */
+const EMPTY4 = 0;
+const FULL4 = 0x01010101;
+
 /**
  * The boundary of an area's mask as cell-edge runs merged along rows and columns:
- * x0, y0, x1, y1 per run, in squares. Cached per area object.
+ * x0, y0, x1, y1 per run, in squares. Cached per area object. Painting re-outlines a selected
+ * area on every move, so both passes go row by row and skip four uniform cells at a time
+ * (a row is a whole number of squares, CELLS_PER_SQUARE cells each, so words never straddle rows).
  */
 export function outlineRuns(doc: Pick<MapDoc, 'width' | 'height'>, area: ScatterArea): Float32Array {
   const hit = outlines.get(area);
   if (hit) return hit;
   const out: number[] = [];
-  const b = maskBounds(doc, area.mask);
-  if (b) {
-    const cols = doc.width * CELLS_PER_SQUARE;
-    const m = area.mask;
-    // Inside the bounds, plus one cell around them, which is always empty (or off the map).
-    const at = (x: number, y: number) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && m[y * cols + x] === 1;
-    const S = 1 / CELLS_PER_SQUARE;
-    // Horizontal edges between row y-1 and row y.
-    for (let y = b.y; y <= b.y + b.h; y++) {
-      let start = -1;
-      for (let x = b.x; x <= b.x + b.w; x++) {
-        const edge = x < b.x + b.w && at(x, y - 1) !== at(x, y);
-        if (edge && start < 0) start = x;
-        if (!edge && start >= 0) {
+  const cols = doc.width * CELLS_PER_SQUARE;
+  const rows = doc.height * CELLS_PER_SQUARE;
+  const m = area.mask;
+  const w = m.byteOffset % 4 === 0 ? new Uint32Array(m.buffer, m.byteOffset, m.length >> 2) : new Uint32Array(m.slice().buffer);
+  const wc = cols >> 2;
+  const S = 1 / CELLS_PER_SQUARE;
+  // Horizontal edges between row y-1 and row y (rows outside the map count as empty).
+  for (let y = 0; y <= rows; y++) {
+    const a = (y - 1) * cols, b = y * cols;
+    const hasA = y > 0, hasB = y < rows;
+    let start = -1;
+    for (let x = 0; x < cols; x += 4) {
+      const wa = hasA ? w[(a + x) >> 2] : EMPTY4;
+      const wb = hasB ? w[(b + x) >> 2] : EMPTY4;
+      if (wa === wb && (wa === EMPTY4 || wa === FULL4)) {
+        // No edge in these four cells.
+        if (start >= 0) {
           out.push(start * S, y * S, x * S, y * S);
           start = -1;
         }
+        continue;
       }
-    }
-    // Vertical edges between column x-1 and column x.
-    for (let x = b.x; x <= b.x + b.w; x++) {
-      let start = -1;
-      for (let y = b.y; y <= b.y + b.h; y++) {
-        const edge = y < b.y + b.h && at(x - 1, y) !== at(x, y);
-        if (edge && start < 0) start = y;
-        if (!edge && start >= 0) {
-          out.push(x * S, start * S, x * S, y * S);
+      for (let k = x; k < x + 4; k++) {
+        const edge = (hasA && m[a + k] === 1) !== (hasB && m[b + k] === 1);
+        if (edge) {
+          if (start < 0) start = k;
+        } else if (start >= 0) {
+          out.push(start * S, y * S, k * S, y * S);
           start = -1;
         }
       }
     }
+    if (start >= 0) out.push(start * S, y * S, cols * S, y * S);
+  }
+  // Vertical edges between column x-1 and column x. Each row lists its edge columns; a run stays
+  // open (from row open[x]) while the next rows have an edge at x too.
+  const open = new Int32Array(cols + 1);
+  let openXs: number[] = [], nextXs: number[] = [];
+  const edges: number[] = [];
+  for (let y = 0; y <= rows; y++) {
+    edges.length = 0;
+    if (y < rows) {
+      const row = y * cols;
+      let left = false;
+      for (let i = 0; i < wc; i++) {
+        const v = w[(row >> 2) + i];
+        // Same as the cell to the left all the way: no edges in these four cells.
+        if ((v === EMPTY4 && !left) || (v === FULL4 && left)) continue;
+        for (let k = i << 2, k1 = k + 4; k < k1; k++) {
+          const here = m[row + k] === 1;
+          if (here !== left) edges.push(k);
+          left = here;
+        }
+      }
+      if (left) edges.push(cols);
+    }
+    nextXs.length = 0;
+    let i = 0, j = 0;
+    while (i < openXs.length || j < edges.length) {
+      const ox = i < openXs.length ? openXs[i] : Infinity;
+      const ex = j < edges.length ? edges[j] : Infinity;
+      if (ox === ex) {
+        nextXs.push(ox);
+        i++;
+        j++;
+      } else if (ox < ex) {
+        out.push(ox * S, open[ox] * S, ox * S, y * S);
+        i++;
+      } else {
+        open[ex] = y;
+        nextXs.push(ex);
+        j++;
+      }
+    }
+    [openXs, nextXs] = [nextXs, openXs];
   }
   const runs = Float32Array.from(out);
   outlines.set(area, runs);

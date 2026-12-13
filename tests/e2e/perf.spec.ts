@@ -15,14 +15,14 @@ const ADDED_MS = 16;
 test.describe.configure({ timeout: 120_000 });
 const BUDGET_MS = process.env.PERF_BUDGET_MS ? Number(process.env.PERF_BUDGET_MS) : Infinity;
 
-async function measure(page: import('@playwright/test').Page, setup: string, moves: number) {
-  return page.evaluate(async ([setup, moves]) => {
+async function measure(page: import('@playwright/test').Page, setup: string, moves: number, alt = false) {
+  return page.evaluate(async ([setup, moves, alt]) => {
     const app = (window as any).__app;
     const canvas: HTMLCanvasElement = app.renderer.canvas;
     const r = canvas.getBoundingClientRect();
     const ev = (type: string, gx: number, gy: number) => {
       const s = app.renderer.viewport.gridToScreen({ x: gx, y: gy });
-      canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true, altKey: alt }));
     };
     const frame = () => new Promise((res) => requestAnimationFrame(res));
     // Time the real work of one move: input handling, the frame's layer updates, the draw,
@@ -61,7 +61,7 @@ async function measure(page: import('@playwright/test').Page, setup: string, mov
     const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
     times.sort((a, b) => a - b);
     return { median: median(times), p95: times[Math.floor(times.length * 0.95)], idle: median(idle) };
-  }, [setup, moves] as const);
+  }, [setup, moves, alt] as const);
 }
 
 test('painting on a 50x50 map stays responsive', async ({ page }) => {
@@ -194,6 +194,23 @@ test('painting a scatter stroke on a 50x50 forest stays responsive', async ({ pa
   const after: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
   console.log(`scatter stroke 50x50: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, props ${before} -> ${after}`);
   expect(after).toBeGreaterThan(before);
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
+test('cutting through a selected full-map forest on a 100x100 map stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+  });
+  // Density 1 over the whole map; an Alt stroke cuts it, with the forest selected so its outline is redrawn too.
+  await pushForest(page, 'forest', 0, 0, 100, 100);
+  const before: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  const r = await measure(page, "app.setTool('scatter'); app.select(['forest']); return [40, 40];", 200, true);
+  const after: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  console.log(`scatter cut 100x100 full forest: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, props ${before} -> ${after}`);
+  expect(after).toBeLessThan(before);
   expect(r.median - r.idle).toBeLessThan(ADDED_MS);
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
