@@ -193,7 +193,9 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   function toolSection(): HTMLElement | null {
     const t = app.activeTool.id;
     if (t === 'scatter') {
-      if (app.selected().length) return null;
+      // Shown with no area selected (an object, wall or light may be); a drag then paints a new area.
+      const areaIds = new Set((app.doc.scatter ?? []).map((a) => a.id));
+      if (app.selected().some((id) => areaIds.has(id))) return null;
       return h('section', {}, h('h2', {}, 'New scatter area'), ...scatterControls(newAreaTarget()),
         h('p.hint', {}, 'Drag to paint an area. Click an area to select it. Alt-drag cuts. Esc deselects.'));
     }

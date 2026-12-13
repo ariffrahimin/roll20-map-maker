@@ -227,7 +227,7 @@ test('the Props list picks up art imported while an area is selected', async ({ 
   await expect(page.locator('[data-scatter-pick="user:new"]')).toHaveCount(1);
 });
 
-test('New scatter area shows only when nothing is selected', async ({ page }) => {
+test('New scatter area shows whenever no area is selected', async ({ page }) => {
   await setup(page);
   await page.keyboard.press('t');
   const heading = page.locator('.props h2', { hasText: 'New scatter area' });
@@ -236,12 +236,17 @@ test('New scatter area shows only when nothing is selected', async ({ page }) =>
   await pushForest(page, 'a2', 5, 5, 8, 8);
   await page.evaluate(() => (window as any).__app.select(['a1', 'a2']));
   await expect(heading).toHaveCount(0);
+  await page.evaluate(() => (window as any).__app.select(['a1']));
+  await expect(heading).toHaveCount(0);
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 5, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
-    app.select(['crate']);
+    app.select(['crate', 'a2']);
   });
   await expect(heading).toHaveCount(0);
+  // An object (no area) selected: the spec's "with no area selected" holds.
+  await page.evaluate(() => (window as any).__app.select(['crate']));
+  await expect(heading).toBeVisible();
   await page.evaluate(() => (window as any).__app.select([]));
   await expect(heading).toBeVisible();
 });
