@@ -13,6 +13,8 @@ export interface ToolContext {
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void;
   /** Outline of a rectangle being dragged, in grid squares (or null to clear it). */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void;
+  /** Outline of the brush, centre and radius in grid squares (or null to clear it). */
+  setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
   select(ids: string[]): void;
   selected(): string[];
 }

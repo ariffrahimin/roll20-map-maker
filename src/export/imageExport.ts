@@ -4,6 +4,7 @@ import type { MapDoc } from '../model/types';
 import { GroundLayer } from '../render/groundLayer';
 import type { MapRenderer } from '../render/mapRenderer';
 import { ObjectLayer } from '../render/objectLayer';
+import { ScatterLayer } from '../render/scatterLayer';
 import { WallLayer } from '../render/wallLayer';
 import { exportPixelSize } from './sizing';
 
@@ -11,19 +12,21 @@ import { exportPixelSize } from './sizing';
 export const EXPORT_TILE_PX = 4096;
 
 /**
- * Render the map's ground, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
+ * Render the map's ground, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
  * The result is exactly doc.width*ppg x doc.height*ppg.
  */
 export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
   const { width, height } = exportPixelSize(doc, ppg);
   const root = new Container();
   const ground = new GroundLayer(doc, lib, r.textures);
+  const scatter = new ScatterLayer(lib, r.textures);
   const objects = new ObjectLayer(lib, r.textures);
   const walls = new WallLayer();
   walls.draw(doc);
-  root.addChild(ground, objects, walls);
+  root.addChild(ground, scatter, objects, walls);
+  scatter.sync(doc);
   objects.sync(doc);
-  await Promise.all([ground.settled(), objects.settled()]);
+  await Promise.all([ground.settled(), scatter.settled(), objects.settled()]);
   ground.markDirty();
   ground.flush();
   root.scale.set(ppg);

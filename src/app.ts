@@ -72,6 +72,9 @@ export class App implements ToolContext {
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
     this.renderer.setPreviewRect(r);
   }
+  setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
+    this.renderer.setPreviewCircle(c);
+  }
   select(ids: string[]): void {
     this.selection = ids;
     this.renderer.setSelection(ids);

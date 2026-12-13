@@ -1,11 +1,13 @@
 import { Application, Container, Graphics, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
-import type { MapDoc, Vec2, WallKind } from '../model/types';
+import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
+import type { MapDoc, ScatterArea, Vec2, WallKind } from '../model/types';
 import { GridOverlay } from './gridOverlay';
 import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
 import { ObjectLayer, objectFootprint } from './objectLayer';
+import { ScatterLayer } from './scatterLayer';
 import { WallLayer } from './wallLayer';
 import { TextureCache } from './textures';
 import { Viewport } from './viewport';
@@ -17,20 +19,26 @@ export class MapRenderer {
   private world = new Container();
   private ground!: GroundLayer;
   private grid = new GridOverlay();
+  /** Scatter area props, below hand-placed objects. Public so tools can read placed instances. */
+  readonly scatter: ScatterLayer;
   private objects: ObjectLayer;
   private lights = new LightLayer();
   private walls = new WallLayer();
   private selection = new Graphics();
   private previewRect = new Graphics();
+  private previewCircle = new Graphics();
+  /** Zoom the selection was last stroked at; area outlines are stroked in screen pixels. */
+  private selectionZoom = 0;
   private selectedIds: string[] = [];
   private preview: { points: Vec2[]; kind: WallKind } | null = null;
   private doc!: MapDoc;
 
   private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
     this.textures = new TextureCache(lib);
+    this.scatter = new ScatterLayer(lib, this.textures);
     this.objects = new ObjectLayer(lib, this.textures);
     app.stage.addChild(this.world);
-    this.world.addChild(this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect);
+    this.world.addChild(this.scatter, this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect, this.previewCircle);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -77,6 +85,7 @@ export class MapRenderer {
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
     this.ground.syncSlots();
+    this.scatter.sync(this.doc);
     this.objects.sync(this.doc);
     this.lights.sync(this.doc);
     this.walls.draw(this.doc, this.preview, { editor: true });
@@ -85,7 +94,7 @@ export class MapRenderer {
 
   /** Resolves when every texture the map needs has loaded. */
   async settled(): Promise<void> {
-    await Promise.all([this.objects.settled(), this.ground.settled()]);
+    await Promise.all([this.scatter.settled(), this.objects.settled(), this.ground.settled()]);
   }
 
   setSelection(ids: string[]): void {
@@ -106,13 +115,28 @@ export class MapRenderer {
     if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: 0x4da3ff, alpha: 0.25 }).stroke({ width: 0.08, color: 0x4da3ff, alignment: 1 });
   }
 
+  /** Show the brush circle (grid squares), or null to clear it. */
+  setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
+    this.previewCircle.clear();
+    if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: 1, color: 0x4da3ff, pixelLine: true });
+  }
+
   setLightsVisible(v: boolean): void {
     this.lights.visible = v;
   }
 
   private drawSelection(): void {
     this.selection.clear();
+    this.selectionZoom = this.viewport.pxPerSquare;
     for (const id of this.selectedIds) {
+      const area = this.doc.scatter?.find((x) => x.id === id);
+      if (area) {
+        const runs = outlineRuns(this.doc, area);
+        for (let i = 0; i < runs.length; i += 4) this.selection.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
+        // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.
+        if (runs.length) this.selection.stroke({ width: 2 / this.selectionZoom, color: 0x4da3ff, cap: 'square' });
+        continue;
+      }
       const o = this.doc.objects.find((x) => x.id === id);
       if (o) {
         const { w, h } = objectFootprint(o, this.lib);
@@ -145,6 +169,57 @@ export class MapRenderer {
   private tick(): void {
     this.world.position.set(this.viewport.offset.x, this.viewport.offset.y);
     this.world.scale.set(this.viewport.pxPerSquare);
+    this.scatter.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height);
+    if (this.selectionZoom !== this.viewport.pxPerSquare && this.selectedIds.some((id) => this.doc.scatter?.some((a) => a.id === id))) {
+      this.drawSelection();
+    }
     this.ground.flush();
   }
+}
+
+const outlines = new WeakMap<ScatterArea, Float32Array>();
+
+/**
+ * The boundary of an area's mask as cell-edge runs merged along rows and columns:
+ * x0, y0, x1, y1 per run, in squares. Cached per area object.
+ */
+export function outlineRuns(doc: Pick<MapDoc, 'width' | 'height'>, area: ScatterArea): Float32Array {
+  const hit = outlines.get(area);
+  if (hit) return hit;
+  const out: number[] = [];
+  const b = maskBounds(doc, area.mask);
+  if (b) {
+    const cols = doc.width * CELLS_PER_SQUARE;
+    const m = area.mask;
+    // Inside the bounds, plus one cell around them, which is always empty (or off the map).
+    const at = (x: number, y: number) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && m[y * cols + x] === 1;
+    const S = 1 / CELLS_PER_SQUARE;
+    // Horizontal edges between row y-1 and row y.
+    for (let y = b.y; y <= b.y + b.h; y++) {
+      let start = -1;
+      for (let x = b.x; x <= b.x + b.w; x++) {
+        const edge = x < b.x + b.w && at(x, y - 1) !== at(x, y);
+        if (edge && start < 0) start = x;
+        if (!edge && start >= 0) {
+          out.push(start * S, y * S, x * S, y * S);
+          start = -1;
+        }
+      }
+    }
+    // Vertical edges between column x-1 and column x.
+    for (let x = b.x; x <= b.x + b.w; x++) {
+      let start = -1;
+      for (let y = b.y; y <= b.y + b.h; y++) {
+        const edge = y < b.y + b.h && at(x - 1, y) !== at(x, y);
+        if (edge && start < 0) start = y;
+        if (!edge && start >= 0) {
+          out.push(x * S, start * S, x * S, y * S);
+          start = -1;
+        }
+      }
+    }
+  }
+  const runs = Float32Array.from(out);
+  outlines.set(area, runs);
+  return runs;
 }

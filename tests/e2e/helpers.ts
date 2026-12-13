@@ -59,3 +59,21 @@ export async function resetView(page: Page): Promise<void> {
   });
   await frames(page);
 }
+
+/** Push a forest area painted over squares x0..x1-1, y0..y1-1 (density 1, seed 1) and refresh. */
+export async function pushForest(page: Page, id: string, x0: number, y0: number, x1: number, y1: number): Promise<void> {
+  await page.evaluate(([id, x0, y0, x1, y1]) => {
+    const app = (window as any).__app;
+    const doc = app.doc;
+    const N = 8; // mask cells per square
+    const cols = doc.width * N;
+    const mask = new Uint8Array(cols * doc.height * N);
+    for (let cy = (y0 as number) * N; cy < (y1 as number) * N; cy++) {
+      for (let cx = (x0 as number) * N; cx < (x1 as number) * N; cx++) mask[cy * cols + cx] = 1;
+    }
+    const picks = [{ asset: 'starter:tree', more: true }, { asset: 'starter:bush', more: false }, { asset: 'starter:rock', more: false }];
+    doc.scatter = [...(doc.scatter ?? []), { id, preset: 'forest', picks, density: 1, sizeMin: 0.8, sizeMax: 1.2, seed: 1, mask }];
+    app.refresh();
+  }, [id, x0, y0, x1, y1] as const);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+}

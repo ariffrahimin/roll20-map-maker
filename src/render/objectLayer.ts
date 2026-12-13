@@ -3,11 +3,30 @@ import type { AssetLibrary } from '../assets/library';
 import type { MapDoc, PlacedObject } from '../model/types';
 import type { TextureCache } from './textures';
 
-/** Size in squares of an object at scale 1; unknown assets are one square. */
-export function objectFootprint(o: PlacedObject, lib: AssetLibrary): { w: number; h: number } {
+/** Size in squares of an object at its scale; unknown assets are `scale` squares. */
+export function objectFootprint(o: Pick<PlacedObject, 'asset' | 'scale'>, lib: AssetLibrary): { w: number; h: number } {
   const meta = lib.get(o.asset);
   if (!meta) return { w: o.scale, h: o.scale };
   return { w: (meta.width / meta.pxPerSquare) * o.scale, h: (meta.height / meta.pxPerSquare) * o.scale };
+}
+
+/**
+ * Point a sprite (anchored at its centre) at a prop's texture and size, position and angle.
+ * Unknown assets show the magenta "missing" texture. Returns a promise when the texture is still
+ * loading: the sprite stays hidden until the caller dresses it again once that resolves.
+ */
+export function dressSprite(
+  s: Sprite, o: Pick<PlacedObject, 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>, lib: AssetLibrary, textures: TextureCache,
+): Promise<unknown> | null {
+  const known = lib.get(o.asset) !== undefined;
+  const tex = known ? textures.peek(o.asset) : textures.missing;
+  s.texture = tex ?? textures.missing;
+  s.visible = tex !== undefined;
+  const { w, h } = objectFootprint(o, lib);
+  s.scale.set((w / s.texture.width) * (o.flipX ? -1 : 1), h / s.texture.height);
+  s.position.set(o.pos.x, o.pos.y);
+  s.angle = o.rotation;
+  return tex ? null : textures.get(o.asset);
 }
 
 /** Placed objects as sprites, drawn in grid units and sorted by z. */
@@ -30,21 +49,12 @@ export class ObjectLayer extends Container {
         this.sprites.set(o.id, s);
         this.addChild(s);
       }
-      const known = this.lib.get(o.asset) !== undefined;
-      const tex = known ? this.textures.peek(o.asset) : this.textures.missing;
-      if (tex) s.texture = tex;
-      else {
-        s.texture = this.textures.missing;
-        s.visible = false;
-        const p = this.textures.get(o.asset).then(() => this.sync(doc));
+      const loading = dressSprite(s, o, this.lib, this.textures);
+      if (loading) {
+        const p = loading.then(() => this.sync(doc));
         this.pending.add(p);
         void p.finally(() => this.pending.delete(p));
       }
-      if (tex) s.visible = true;
-      const { w, h } = objectFootprint(o, this.lib);
-      s.scale.set((w / s.texture.width) * (o.flipX ? -1 : 1), h / s.texture.height);
-      s.position.set(o.pos.x, o.pos.y);
-      s.angle = o.rotation;
       s.zIndex = o.z;
     }
     for (const [id, s] of this.sprites) {

@@ -10,7 +10,7 @@ const noPlatform = {} as Platform;
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { groundDirty: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null };
+  const calls = { groundDirty: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewCircle: null as { x: number; y: number; r: number } | null };
   const ctx: ToolContext & { calls: typeof calls } = {
     doc,
     history: new History(doc),
@@ -20,6 +20,7 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     refresh: () => void calls.refresh++,
     setPreviewWall: (pts: Vec2[] | null, _k: WallKind) => void (calls.preview = pts),
     setPreviewRect: (r) => void (calls.previewRect = r),
+    setPreviewCircle: (c) => void (calls.previewCircle = c),
     select: (ids: string[]) => void (calls.selected = ids),
     selected: () => calls.selected,
   };

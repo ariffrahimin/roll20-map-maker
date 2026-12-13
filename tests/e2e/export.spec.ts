@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, decodePng, openApp } from './helpers';
+import { addSolidAsset, decodePng, openApp, pushForest } from './helpers';
 
 type Prepared = { width: number; height: number; bytes: number; issues: { kind: string; blocking: boolean }[]; filename: string; base64: string | null };
 
@@ -173,4 +173,20 @@ test('exported image includes the texture borders', async ({ page }) => {
   await page.evaluate(() => { (window as any).__app.doc.ground.borders = false; });
   const off = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
   expect(off.g).toBeGreaterThan(off.b);
+});
+
+test('exported image includes scatter areas', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 10, 10);
+  const plain = png(await prepare(page, { kind: 'image', ppg: 70 }));
+  await pushForest(page, 'a1', 2, 2, 8, 8);
+  const inst: { pos: { x: number; y: number } }[] = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('a1'));
+  expect(inst.length).toBeGreaterThan(0);
+  const forest = png(await prepare(page, { kind: 'image', ppg: 70 }));
+  const at = (img: ReturnType<typeof png>, gx: number, gy: number) => {
+    const i = (Math.floor(gy * 70) * img.width + Math.floor(gx * 70)) * 4;
+    return [img.data[i], img.data[i + 1], img.data[i + 2]];
+  };
+  const { x, y } = inst[0].pos;
+  expect(at(forest, x, y)).not.toEqual(at(plain, x, y));
 });

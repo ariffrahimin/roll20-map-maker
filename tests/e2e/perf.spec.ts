@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openApp } from './helpers';
+import { openApp, pushForest } from './helpers';
 
 // Goal: under 16 ms of work per move (one 60 fps frame). Headless CI draws WebGL in
 // software (SwiftShader): there, just drawing a 50x50 map takes ~28 ms with no input at all
@@ -140,4 +140,43 @@ test('borders add little to a frame where no textures meet', async ({ page }) =>
   const off = await idle(false), on = await idle(true);
   console.log(`idle frame 50x50 grass: borders off ${off.toFixed(1)} ms, on ${on.toFixed(1)} ms`);
   expect(on).toBeLessThan(off * 1.25 + 2);
+});
+
+/** Median time of an idle frame (tick, draw, one-pixel read) over 40 frames. */
+async function idleFrame(page: import('@playwright/test').Page): Promise<number> {
+  return page.evaluate(async () => {
+    const r20 = (window as any).__app.renderer as any;
+    const gl: WebGL2RenderingContext = r20.pixi.gl;
+    const px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    await frame();
+    r20.app.ticker.stop();
+    const t: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      t.push(performance.now() - t0);
+      await frame();
+    }
+    r20.app.ticker.start();
+    t.sort((a, b) => a - b);
+    return t[20];
+  });
+}
+
+test('a full-map forest adds little to an idle frame', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+  });
+  const idleEmpty = await idleFrame(page);
+  await pushForest(page, 'forest', 0, 0, 100, 100);
+  const props: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  const idleForest = await idleFrame(page);
+  console.log(`idle frame 100x100: empty ${idleEmpty.toFixed(1)} ms, forest (${props} props) ${idleForest.toFixed(1)} ms`);
+  expect(props).toBeGreaterThan(1000);
+  expect(idleForest - idleEmpty).toBeLessThan(ADDED_MS);
 });
