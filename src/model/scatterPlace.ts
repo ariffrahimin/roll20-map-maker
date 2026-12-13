@@ -60,11 +60,14 @@ export function hash01(seed: number, i: number, j: number, k: number): number {
 
 type Prop = { asset: AssetId; weight: number; size: number };
 
-/** The stacking survivors of a whole map; depends only on seed, props, size range and map size. */
+/**
+ * Every candidate spot of a whole map (position, size, prop, indexed j * ni + i) and which of
+ * them survive stacking. Depends only on seed, props, size range and map size.
+ */
 type Field = {
   /** Candidates per row. */
   ni: number;
-  /** Survivor candidate indices (j * ni + i). */
+  /** Survivor candidate indices (j * ni + i), ascending. */
   survivors: Int32Array;
   px: Float64Array;
   py: Float64Array;
@@ -80,9 +83,9 @@ const cache = new Map<string, Field>();
  * same result. Stacking ignores the mask, density and walls, so painting, cutting, density and
  * walls only add or remove props, never move them. Sorted by key.
  *
- * One exception: an area that would show nothing (a tiny patch) shows its single best-placed
- * prop, the candidate spot in the mask and clear of walls with the lowest density hash. That
- * prop may move as the tiny area grows.
+ * One exception: an area that would show nothing before walls (a tiny patch) shows its single
+ * best-placed prop, the candidate spot in the mask with the lowest density hash. That prop may
+ * change as the tiny area is grown, cut or its density changed; walls only hide it.
  */
 export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): ScatterInstance[] {
   const props: Prop[] = [];
@@ -113,30 +116,34 @@ export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): Sc
   };
   const blocked = (c: number) => segs.some((s) => distToSegment({ x: f.px[c], y: f.py[c] }, s.a, s.b) < f.rad[c]);
   const out: ScatterInstance[] = [];
+  /** Props that would show if there were no walls. */
+  let wouldShow = 0;
   for (const c of f.survivors) {
     const pos = { x: f.px[c], y: f.py[c] };
     if (!maskAt(doc, area.mask, pos)) continue;
     const i = c % f.ni;
     if (!(hash01(seed, i, (c - i) / f.ni, 7) < density * (0.2 + 0.8 * edgeFactor(doc, area.mask, pos)))) continue;
+    wouldShow++;
     if (blocked(c)) continue;
     out.push(instance(c));
   }
-  if (!out.length) {
-    // An area that would show nothing shows one prop: the candidate spot in the mask and clear of
-    // walls with the lowest density hash. Any candidate, not only stacking survivors: a lone prop
-    // has nothing to stack against, and a tiny patch may hold no survivor at all.
+  if (!wouldShow) {
+    // An area that would show nothing, walls aside, shows one prop: the candidate spot in the mask
+    // with the lowest density hash. Any candidate, not only stacking survivors: a lone prop has
+    // nothing to stack against, and a tiny patch may hold no survivor at all. It is chosen without
+    // walls, so a wall only hides it and never moves it.
     let best = -1;
     let bestHash = Infinity;
     for (let c = 0; c < f.px.length; c++) {
       if (!maskAt(doc, area.mask, { x: f.px[c], y: f.py[c] })) continue;
       const i = c % f.ni;
       const h = hash01(seed, i, (c - i) / f.ni, 7);
-      if (h < bestHash && !blocked(c)) {
+      if (h < bestHash) {
         best = c;
         bestHash = h;
       }
     }
-    if (best >= 0) out.push(instance(best));
+    if (best >= 0 && !blocked(best)) out.push(instance(best));
   }
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }

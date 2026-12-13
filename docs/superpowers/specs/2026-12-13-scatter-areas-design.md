@@ -50,7 +50,7 @@ The audience is GMs building outdoor and overgrown maps fast: forests, rocky fie
   - Each prop gets a random turn, a size within the range, and a 50% chance of being flipped.
   - Near the edge of the area, props thin out a little, so the border looks natural rather than cut out.
 - **Stability:** painting more of an area keeps the props already there where they are, and so does lowering or raising density; props are only added or removed. The same goes for cutting with Alt, apart from the props that were cut away. Only Reshuffle, or changing the prop list or size range, rearranges what's there.
-  - An area that would otherwise show nothing shows its single best-placed prop; that one prop may move as a tiny area grows.
+  - An area that would otherwise show nothing (before walls) shows its single best-placed prop; that one prop may change as a tiny area is grown, cut or its density changed. Walls still only hide it.
 - **Walls:** props don't land on top of walls. A prop's centre stays at least half the prop's size away from any wall, of any kind, whether a room wall or a hand-drawn one. So a prop's edge may touch a wall but never covers it, and there's no bald ring around buildings. *(My call, from the builder check.)* A wall drawn later makes props in its way disappear; deleting the wall brings them back.
 - **Rooms** don't block scattering, so a ruined chapel can be full of bushes.
 - **Layering:** area props draw above the ground and below hand-placed props, so a hut placed on top of a forest covers it. Areas painted later draw above earlier ones.

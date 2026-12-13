@@ -241,31 +241,67 @@ test('a small new patch always shows a prop', () => {
   expect(emptyStrip).toEqual([]);
 });
 
+/** The edge factor placement uses: share of 8 ring points (radius 1 square) inside the mask. */
+function ringShare(doc: MapDoc, mask: Uint8Array, x: number, y: number): number {
+  const cols = doc.width * CELLS_PER_SQUARE;
+  let n = 0;
+  for (let k = 0; k < 8; k++) {
+    const px = x + Math.cos((k * Math.PI) / 4), py = y + Math.sin((k * Math.PI) / 4);
+    if (px >= 0 && py >= 0 && px < doc.width && py < doc.height && mask[Math.floor(py * CELLS_PER_SQUARE) * cols + Math.floor(px * CELLS_PER_SQUARE)] === 1) n++;
+  }
+  return n / 8;
+}
+
+/** True when a prop passes the normal rule: density hash under density x edge factor. */
+const showsNormally = (doc: MapDoc, area: ScatterArea, p: ScatterInstance) => {
+  const [i, j] = p.key.split(',').map(Number);
+  return hash01(area.seed, i, j, 7) < area.density * (0.2 + 0.8 * ringShare(doc, area.mask, p.pos.x, p.pos.y));
+};
+
+/** A short wall across `p`: it blocks a prop centred there and little else. */
+const wallAt = (p: { x: number; y: number }, id: string) => ({ id, points: [{ x: p.x - 0.05, y: p.y }, { x: p.x + 0.05, y: p.y }], kinds: ['wall' as const] });
+
 test('the fallback adds nothing when props show normally', () => {
   const doc = map20();
   const mask = rectMask(doc, 4, 4, 12, 10);
-  const ring = Array.from({ length: 8 }, (_, k) => ({ x: Math.cos((k * Math.PI) / 4), y: Math.sin((k * Math.PI) / 4) }));
-  const cols = doc.width * CELLS_PER_SQUARE;
-  const inMask = (x: number, y: number) => x >= 0 && y >= 0 && x < doc.width && y < doc.height && mask[Math.floor(y * CELLS_PER_SQUARE) * cols + Math.floor(x * CELLS_PER_SQUARE)] === 1;
   for (const seed of [1, 2, 3]) {
     const area = makeArea(doc, { mask, seed });
     const xs = placeArea(doc, area, lib);
     expect(xs.length).toBeGreaterThan(1);
-    // Every prop passes the normal rule: density hash under density x edge factor.
-    for (const p of xs) {
-      const [i, j] = p.key.split(',').map(Number);
-      const f = ring.filter((d) => inMask(p.pos.x + d.x, p.pos.y + d.y)).length / ring.length;
-      expect(hash01(seed, i, j, 7), p.key).toBeLessThan(area.density * (0.2 + 0.8 * f));
-    }
+    expect(new Set(xs.map((p) => p.key)).size).toBe(xs.length);
+    for (const p of xs) expect(showsNormally(doc, area, p), p.key).toBe(true);
+    // The rect is interior, so a full mask at density 1 shows every stacking survivor in it.
+    expectSubset(xs, placeArea(doc, makeArea(doc, { seed, density: 1 }), lib));
   }
 });
 
-test('the fallback keeps clear of walls', () => {
+test('walls only hide the fallback prop', () => {
   const doc = map20();
-  const area = makeArea(doc, { mask: dotMask(doc), seed: 3 });
-  expect(placeArea(doc, area, lib).length).toBeGreaterThan(0);
-  // Walls every 0.25 squares across the dot: no spot in it is a prop's radius from a wall.
+  // A sparse dot whose only prop is the fallback (it doesn't pass the normal rule).
+  const seed = Array.from({ length: 50 }, (_, k) => k + 1).find((seed) => {
+    const a = makeArea(doc, { mask: dotMask(doc), seed, density: 0.05 });
+    const xs = placeArea(doc, a, lib);
+    return xs.length === 1 && !showsNormally(doc, a, xs[0]);
+  })!;
+  expect(seed).toBeDefined();
+  const area = makeArea(doc, { mask: dotMask(doc), seed, density: 0.05 });
+  const [lone] = placeArea(doc, area, lib);
+  // A wall over it hides it; no other prop takes its place.
+  doc.walls.push(wallAt(lone.pos, 'w'));
+  expect(placeArea(doc, area, lib)).toEqual([]);
+  doc.walls = [];
+  expect(placeArea(doc, area, lib)).toEqual([lone]);
+  // Walls every 0.25 squares across the dot: still nothing.
   for (let y = 8.5; y <= 11.5; y += 0.25) doc.walls.push({ id: `w${y}`, points: [{ x: 8, y }, { x: 12, y }], kinds: ['wall'] });
+  expect(placeArea(doc, area, lib)).toEqual([]);
+});
+
+test('an area whose props are all behind walls shows nothing', () => {
+  const doc = map20();
+  const area = makeArea(doc, { mask: rectMask(doc, 4, 4, 8, 8), seed: 1 });
+  const xs = placeArea(doc, area, lib);
+  expect(xs.length).toBeGreaterThan(0);
+  xs.forEach((p, k) => doc.walls.push(wallAt(p.pos, `w${k}`)));
   expect(placeArea(doc, area, lib)).toEqual([]);
 });
 
