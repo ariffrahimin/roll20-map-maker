@@ -3,7 +3,8 @@ import { expect, test } from 'vitest';
 import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
 import { planRoomChange } from '../../../src/model/rooms';
-import type { PlacedObject } from '../../../src/model/types';
+import { emptyMask, writeCells } from '../../../src/model/scatterMask';
+import type { PlacedObject, ScatterArea } from '../../../src/model/types';
 import { ProjectFormatError, loadProject, saveProject } from '../../../src/project/projectFile';
 
 const obj = (id: string, asset: string): PlacedObject => ({ id, asset, pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
@@ -133,4 +134,73 @@ test('damaged room data is reported', () => {
   const f2 = unzipSync(saveProject(d, new Map()));
   f2['rooms/v.bin'] = new Uint8Array(3);
   expect(() => loadProject(zipSync(f2))).toThrow(ProjectFormatError);
+});
+
+const area = (doc: ReturnType<typeof createMap>, id: string, rect: { x: number; y: number; w: number; h: number }, extra: Partial<ScatterArea> = {}): ScatterArea => {
+  const mask = emptyMask(doc);
+  writeCells(doc, mask, rect, new Uint8Array(rect.w * rect.h).fill(1));
+  return { id, preset: 'forest', picks: [{ asset: 'starter:tree', more: true }, { asset: 'starter:rock', more: false }], density: 0.4, sizeMin: 0.7, sizeMax: 1.3, seed: 4000000000, mask, ...extra };
+};
+
+test('scatter areas survive save and load', () => {
+  const d = createMap({ width: 6, height: 5 });
+  d.scatter = [area(d, 'a1', { x: 3, y: 4, w: 10, h: 7 }), area(d, 'a2', { x: 0, y: 0, w: 48, h: 40 }, { preset: 'custom', seed: 7 })];
+  const files = unzipSync(saveProject(d, new Map()));
+  const json = JSON.parse(strFromU8(files['map.json']));
+  expect(json.scatter[0].mask).toBeUndefined();
+  expect(json.scatter[0].maskBox).toEqual({ x: 3, y: 4, w: 10, h: 7 });
+  expect(files['scatter/area-0.bin'].length).toBe(70);
+  const out = loadProject(saveProject(d, new Map()));
+  expect(out.doc.scatter).toEqual(d.scatter);
+  expect(out.doc).toEqual(d);
+});
+
+test('a map without areas loads with none', () => {
+  const d = createMap({ width: 3, height: 3 });
+  expect('scatter' in loadProject(saveProject(d, new Map())).doc).toBe(false);
+  d.scatter = [];
+  expect('scatter' in loadProject(saveProject(d, new Map())).doc).toBe(false);
+});
+
+test('damaged scatter data is reported', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.scatter = [area(d, 'a1', { x: 2, y: 2, w: 5, h: 5 })];
+  const msg = 'The scatter areas in this file are damaged.';
+  const f1 = unzipSync(saveProject(d, new Map()));
+  delete f1['scatter/area-0.bin'];
+  expect(() => loadProject(zipSync(f1))).toThrow(msg);
+  const f2 = unzipSync(saveProject(d, new Map()));
+  f2['scatter/area-0.bin'] = new Uint8Array(3);
+  expect(() => loadProject(zipSync(f2))).toThrow(ProjectFormatError);
+  expect(() => loadProject(withMapJson(saveProject(d, new Map()), (m) => (m.scatter[0].maskBox = { x: 30, y: 2, w: 5, h: 5 })))).toThrow(msg);
+  expect(() => loadProject(withMapJson(saveProject(d, new Map()), (m) => delete m.scatter[0].id))).toThrow(msg);
+});
+
+test('scatter settings are sanitised on load', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.scatter = [area(d, 'a1', { x: 0, y: 0, w: 2, h: 2 })];
+  const out = loadProject(withMapJson(saveProject(d, new Map()), (m) => {
+    Object.assign(m.scatter[0], { preset: 'bogus', density: 9, sizeMin: 0, sizeMax: 'x', seed: null, picks: [{ asset: 'starter:bush', more: 1, extra: 1 }, { asset: 5, more: true }, 'x'] });
+  })).doc.scatter![0];
+  expect(out.preset).toBe('custom');
+  expect(out.density).toBe(1);
+  expect(out.sizeMin).toBe(0.5);
+  expect(out.seed).toBe(0);
+  expect(out.sizeMax).toBeGreaterThanOrEqual(out.sizeMin);
+  expect(out.picks).toEqual([{ asset: 'starter:bush', more: true }]);
+});
+
+test('an empty-mask area is not saved', () => {
+  const d = createMap({ width: 2, height: 2 });
+  d.scatter = [{ ...area(d, 'a1', { x: 0, y: 0, w: 1, h: 1 }), mask: emptyMask(d) }];
+  const files = unzipSync(saveProject(d, new Map()));
+  expect(Object.keys(files).some((f) => f.startsWith('scatter/'))).toBe(false);
+  expect('scatter' in loadProject(saveProject(d, new Map())).doc).toBe(false);
+});
+
+test('a full-map area saves compactly', () => {
+  const d = createMap({ width: 100, height: 100 });
+  const base = saveProject(d, new Map()).length;
+  d.scatter = [area(d, 'a1', { x: 0, y: 0, w: 800, h: 800 })];
+  expect(saveProject(d, new Map()).length - base).toBeLessThan(64 * 1024);
 });
