@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest';
 import {
+  addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
   reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
 } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
-import type { MapDoc, PlacedObject, Wall } from '../../../src/model/types';
+import { brushCells, emptyMask, readCells, stamp } from '../../../src/model/scatterMask';
+import type { MapDoc, PlacedObject, ScatterArea, Wall } from '../../../src/model/types';
 
 const obj = (id: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z });
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-const snapshot = (d: MapDoc) => JSON.stringify(d, (_k, v) => (v instanceof Uint8ClampedArray ? Array.from(v) : v));
+const snapshot = (d: MapDoc) => JSON.stringify(d, (_k, v) => (v instanceof Uint8ClampedArray || v instanceof Uint8Array ? Array.from(v) : v));
 
 test('paintWeights keeps sum 255 and moves toward slot', () => {
   const r = paintWeights([255, 0, 0, 0, 0, 0, 0, 0], 2, 0.5);
@@ -181,4 +183,79 @@ test("batch reports the sum of its commands' bytes", async () => {
   new History(d).apply(b);
   expect(b.bytes).toBe((p.bytes ?? 0) + (r.bytes ?? 0));
   expect(r.bytes).toBeGreaterThan(0);
+});
+
+const area = (d: MapDoc): ScatterArea => ({
+  id: 'a1', preset: 'forest', picks: [{ asset: 'starter:tree', more: true }], density: 0.6,
+  sizeMin: 0.8, sizeMax: 1.2, seed: 7, mask: emptyMask(d),
+});
+
+function stroke(d: MapDoc, id: string) {
+  const a = d.scatter!.find((x) => x.id === id)!;
+  const r = brushCells(d, { x: 5, y: 5 }, 2)!;
+  const before = readCells(d, a.mask, r);
+  const work = new Uint8Array(a.mask);
+  stamp(d, work, { x: 5, y: 5 }, 2, 1);
+  const after = readCells(d, work, r);
+  return paintArea(id, r, before, after);
+}
+
+test('addArea, paintArea and deleteArea undo exactly', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const h = new History(d);
+  const s0 = snapshot(d);
+  expect('scatter' in d).toBe(false);
+  h.apply(addArea(area(d)));
+  const s1 = snapshot(d);
+  h.apply(stroke(d, 'a1'));
+  const s2 = snapshot(d);
+  expect(s2).not.toBe(s1);
+  h.apply(deleteArea('a1'));
+  expect('scatter' in d).toBe(false);
+  h.undo();
+  expect(snapshot(d)).toBe(s2);
+  h.undo();
+  expect(snapshot(d)).toBe(s1);
+  h.undo();
+  expect(snapshot(d)).toBe(s0);
+  expect('scatter' in d).toBe(false);
+  h.redo();
+  h.redo();
+  expect(snapshot(d)).toBe(s2);
+});
+
+test('deleteArea undo re-inserts at the same index', () => {
+  const d = createMap({ width: 4, height: 4 });
+  const h = new History(d);
+  for (const id of ['a', 'b', 'c']) h.apply(addArea({ ...area(d), id }));
+  h.apply(deleteArea('b'));
+  expect(d.scatter!.map((x) => x.id)).toEqual(['a', 'c']);
+  h.undo();
+  expect(d.scatter!.map((x) => x.id)).toEqual(['a', 'b', 'c']);
+});
+
+test('area commands replace the area object', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const h = new History(d);
+  h.apply(addArea(area(d)));
+  const a0 = d.scatter![0];
+  h.apply(stroke(d, 'a1'));
+  const a1 = d.scatter![0];
+  expect(a1).not.toBe(a0);
+  h.apply(updateArea('a1', { density: 0.9, preset: 'custom' }));
+  const a2 = d.scatter![0];
+  expect(a2).not.toBe(a1);
+  expect(a2.density).toBe(0.9);
+  h.undo();
+  expect(d.scatter![0]).not.toBe(a2);
+  expect(d.scatter![0].density).toBe(0.6);
+  expect(d.scatter![0].preset).toBe('forest');
+});
+
+test('paintArea bytes count only the rect', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const r = { x: 0, y: 0, w: 16, h: 16 };
+  const c = paintArea('a1', r, new Uint8Array(256), new Uint8Array(256));
+  expect(c.bytes).toBe(512);
+  expect(addArea(area(d)).bytes).toBe(80 * 80);
 });

@@ -81,4 +81,27 @@ export interface MapDoc {
   lights: Light[];
   /** Missing means no rooms. */
   rooms?: RoomState;
+  /** Missing means no scatter areas. Later areas draw above earlier ones. */
+  scatter?: ScatterArea[];
+}
+
+export interface ScatterPick {
+  asset: AssetId;
+  /** Weighted 3 instead of 1. */
+  more: boolean;
+}
+
+export type ScatterPreset = 'forest' | 'rocky' | 'scrub' | 'custom';
+
+export interface ScatterArea {
+  id: string;
+  preset: ScatterPreset;
+  picks: ScatterPick[];
+  density: number;
+  sizeMin: number;
+  sizeMax: number;
+  /** uint32. */
+  seed: number;
+  /** Full map size, (width*8) x (height*8), row-major; 1 means in the area. */
+  mask: Uint8Array;
 }

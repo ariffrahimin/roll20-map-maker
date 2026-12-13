@@ -1,6 +1,7 @@
 import type { Command } from './history';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
-import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
+import { writeCells, type CellRect } from './scatterMask';
+import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -256,4 +257,84 @@ export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
     },
   };
   return c;
+}
+
+/** Replaces the area at `id` with a shallow copy so renderers can detect the change by reference. */
+function touchArea(d: MapDoc, id: string, patch?: Partial<ScatterArea>): ScatterArea {
+  const i = d.scatter?.findIndex((a) => a.id === id) ?? -1;
+  if (i < 0) throw new Error(`No scatter area ${id}`);
+  const next = { ...d.scatter![i], ...patch };
+  d.scatter![i] = next;
+  return next;
+}
+
+export function addArea(a: ScatterArea): Command {
+  let had = false;
+  return {
+    label: 'Add scatter area',
+    bytes: a.mask.length,
+    do: (d) => {
+      had = 'scatter' in d;
+      (d.scatter ??= []).push(a);
+    },
+    undo: (d) => {
+      d.scatter = d.scatter!.filter((x) => x.id !== a.id);
+      if (!had && d.scatter.length === 0) delete d.scatter;
+    },
+  };
+}
+
+export function deleteArea(id: string): Command {
+  let removed: { index: number; area: ScatterArea; had: boolean } | null = null;
+  const c: Command = {
+    label: 'Delete scatter area',
+    do: (d) => {
+      const index = d.scatter?.findIndex((a) => a.id === id) ?? -1;
+      if (index < 0) throw new Error(`No scatter area ${id}`);
+      removed = { index, area: d.scatter![index], had: 'scatter' in d };
+      c.bytes = removed.area.mask.length;
+      d.scatter!.splice(index, 1);
+      if (d.scatter!.length === 0) delete d.scatter;
+    },
+    undo: (d) => {
+      (d.scatter ??= []).splice(removed!.index, 0, removed!.area);
+    },
+  };
+  return c;
+}
+
+export function updateArea(
+  id: string,
+  patch: Partial<Pick<ScatterArea, 'preset' | 'picks' | 'density' | 'sizeMin' | 'sizeMax' | 'seed'>>,
+): Command {
+  let prev: Partial<ScatterArea> = {};
+  return {
+    label: 'Change scatter area',
+    do: (d) => {
+      const cur = d.scatter?.find((a) => a.id === id);
+      if (!cur) throw new Error(`No scatter area ${id}`);
+      prev = {};
+      for (const k of Object.keys(patch) as (keyof typeof patch)[]) (prev as Record<string, unknown>)[k] = cur[k];
+      touchArea(d, id, patch);
+    },
+    undo: (d) => {
+      touchArea(d, id, prev);
+    },
+  };
+}
+
+/** One brush stroke: only the changed cell rectangle is stored (before and after). */
+export function paintArea(id: string, r: CellRect, before: Uint8Array, after: Uint8Array): Command {
+  return {
+    label: 'Paint scatter area',
+    bytes: before.length + after.length,
+    do: (d) => {
+      const a = touchArea(d, id);
+      writeCells(d, a.mask, r, after);
+    },
+    undo: (d) => {
+      const a = touchArea(d, id);
+      writeCells(d, a.mask, r, before);
+    },
+  };
 }
