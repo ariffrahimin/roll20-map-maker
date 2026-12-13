@@ -103,3 +103,22 @@ export function fillSquares(doc: MapDoc, squares: Square[], slot: number): Groun
   if (x0 === Infinity) return null;
   return { mx: x0 * MASK_PX_PER_SQUARE, my: y0 * MASK_PX_PER_SQUARE, w: (x1 - x0 + 1) * MASK_PX_PER_SQUARE, h: (y1 - y0 + 1) * MASK_PX_PER_SQUARE };
 }
+
+/** A square counts as solidly one texture when that slot's weight is at least this at every mask pixel. */
+export const SOLID_MIN = 250;
+
+/** The slot that solidly fills square `s` (weight ≥ SOLID_MIN at all its mask pixels), or -1 if none or outside the map. */
+export function solidSlot(doc: MapDoc, s: Square): number {
+  if (!inMap(doc, s)) return -1;
+  const { w: mw } = maskSize(doc);
+  const x0 = s.x * MASK_PX_PER_SQUARE, y0 = s.y * MASK_PX_PER_SQUARE;
+  const first = (y0 * mw + x0) * 4;
+  let slot = -1;
+  for (let k = 0; k < GROUND_SLOTS; k++) if (doc.ground.weights[k >> 2][first + (k & 3)] >= SOLID_MIN) slot = k;
+  if (slot < 0) return -1;
+  const map = doc.ground.weights[slot >> 2], ch = slot & 3;
+  for (let my = y0; my < y0 + MASK_PX_PER_SQUARE; my++) {
+    for (let i = (my * mw + x0) * 4 + ch, end = i + MASK_PX_PER_SQUARE * 4; i < end; i += 4) if (map[i] < SOLID_MIN) return -1;
+  }
+  return slot;
+}

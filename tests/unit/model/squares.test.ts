@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
-import { blockSquares, dominantSlot, fillSquares, floodSquares, lineSquares, rectSquares, squareAt } from '../../../src/model/squares';
+import { SOLID_MIN, blockSquares, dominantSlot, fillSquares, floodSquares, lineSquares, rectSquares, solidSlot, squareAt } from '../../../src/model/squares';
 
 test('fillSquares makes each square solid in the slot and returns its mask rect', () => {
   const d = createMap({ width: 4, height: 3 });           // all slot 0 (grass)
@@ -48,4 +48,38 @@ test('dominantSlot picks the slot with the most weight in a blended square', () 
 test('flood fill covers a whole 100 x 100 map', () => {
   const d = createMap({ width: 100, height: 100 });
   expect(floodSquares(d, { x: 50, y: 50 })).toHaveLength(10000);
+});
+
+describe('solidSlot', () => {
+  const pixel = (slot: number, w: number, rest: number) => {
+    const ws = new Array(8).fill(0);
+    ws[slot] = w;
+    ws[0] += rest;
+    return ws;
+  };
+
+  test('solidSlot is 0 on a fresh map and the filled slot after fillSquares', () => {
+    const d = createMap({ width: 5, height: 4 });
+    expect(solidSlot(d, { x: 2, y: 1 })).toBe(0);
+    fillSquares(d, [{ x: 2, y: 1 }], 3);
+    expect(solidSlot(d, { x: 2, y: 1 })).toBe(3);
+    expect(solidSlot(d, { x: 1, y: 1 })).toBe(0);
+  });
+
+  test('solidSlot is -1 when any pixel of the square is blended', () => {
+    const d = createMap({ width: 5, height: 4 });
+    fillSquares(d, [{ x: 2, y: 1 }], 3);
+    setWeights(d, 2 * 16 + 15, 1 * 16 + 15, pixel(3, 200, 55));
+    expect(solidSlot(d, { x: 2, y: 1 })).toBe(-1);
+  });
+
+  test('solidSlot accepts small rounding (weight 250) and is -1 outside the map', () => {
+    const d = createMap({ width: 5, height: 4 });
+    fillSquares(d, [{ x: 0, y: 0 }], 2);
+    for (let my = 0; my < 16; my++) for (let mx = 0; mx < 16; mx++) if ((mx + my) % 2) setWeights(d, mx, my, pixel(2, SOLID_MIN, 255 - SOLID_MIN));
+    expect(SOLID_MIN).toBe(250);
+    expect(solidSlot(d, { x: 0, y: 0 })).toBe(2);
+    expect(solidSlot(d, { x: -1, y: 0 })).toBe(-1);
+    expect(solidSlot(d, { x: 5, y: 0 })).toBe(-1);
+  });
 });
