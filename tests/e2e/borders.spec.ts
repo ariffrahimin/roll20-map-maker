@@ -190,3 +190,19 @@ test('the border tapers off next to a soft-brushed square instead of ending in a
     expect(p.g, `at ${x},${y}`).toBeGreaterThan(p.r);          // none right next to it
   }
 });
+
+test('borders stop at a wall', async ({ page }) => {
+  await setup(page);
+  await paint(page, 3, 2, 6, 9, 1);
+  expect(waterish((await shot(page))(7.05, 3.5))).toBe(true);    // precondition: without the wall the water spills over x=7
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.walls.push({ id: 'w', points: [{ x: 7, y: 2 }, { x: 7, y: 10 }], kinds: ['wall'] });
+    app.renderer.refresh();
+    app.renderer.walls.visible = false;   // sample the ground under the wall, not the wall art
+  });
+  const on = await shot(page);
+  for (const y of [3.5, 6.5]) {
+    for (const x of [7.05, 7.2]) expect(grassy(on(x, y)), `at ${x},${y}`).toBe(true);
+  }
+});

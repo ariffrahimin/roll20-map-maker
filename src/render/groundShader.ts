@@ -25,6 +25,8 @@ void main() {
  * stay straight. Mixed (soft-brushed) squares and the outside of the map take no part; next to a
  * mixed square the border tapers to nothing instead of ending in a hard notch. A solid square uses
  * its own texture outright, so the linear splat lookup doesn't tint it along the old square edge.
+ * Walls on grid lines stop borders: a neighbour across a walled edge, or a diagonal one whose shared
+ * corner has a walled edge, is treated like the outside of the map.
  */
 export const groundFragment = /* glsl */ `#version 300 es
 precision highp float;
@@ -33,7 +35,8 @@ in vec2 vUV;
 out vec4 finalColor;
 uniform sampler2D uSplat0;
 uniform sampler2D uSplat1;
-uniform sampler2D uSolid;  // per square: R = solid slot + 1 (0 = mixed); G = 1 when a neighbour has a higher solid slot
+uniform sampler2D uSolid;  // per square: R = solid slot + 1 (0 = mixed); G = 1 when a neighbour across no wall has a higher solid slot;
+                           // B = walled edges (1 left, 2 top, 4 right, 8 bottom)
 uniform sampler2D uTex0; uniform sampler2D uTex1; uniform sampler2D uTex2; uniform sampler2D uTex3;
 uniform sampler2D uTex4; uniform sampler2D uTex5; uniform sampler2D uTex6; uniform sampler2D uTex7;
 uniform vec2 uMapSize;   // squares
@@ -46,6 +49,10 @@ const float WOBBLE = 0.12;      // +/- variation of that reach (so 0.10 - 0.34)
 const float K = 0.3;            // inner-corner rounding
 const float SHADOW_W = 0.12;    // squares
 const float SHADOW_DARK = 0.35;
+// Per neighbour (left, right, top, bottom, then the diagonals TL, TR, BL, BR): the square's own wall
+// bits that cut it off, and the neighbour's wall bits that do (those meeting the shared corner).
+const int OWN_WALLS[8] = int[8](1, 4, 2, 8, 3, 6, 9, 12);
+const int FAR_WALLS[8] = int[8](0, 0, 0, 0, 12, 9, 6, 3);
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -65,10 +72,8 @@ float edgeNoise(vec2 p) {
   return 0.65 * vnoise(p * 3.0) + 0.35 * vnoise(p * 7.0 + 31.7);
 }
 
-// Slot that solidly fills square c; -1 for a mixed square, -2 outside the map.
-int solidAt(ivec2 c) {
-  if (c.x < 0 || c.y < 0 || c.x >= int(uMapSize.x) || c.y >= int(uMapSize.y)) return -2;
-  return int(texelFetch(uSolid, c, 0).r * 255.0 + 0.5) - 1;
+bool inMap(ivec2 c) {
+  return c.x >= 0 && c.y >= 0 && c.x < int(uMapSize.x) && c.y < int(uMapSize.y);
 }
 
 // Distance from f (inside the unit square at 0,0) to the unit square at offset o.
@@ -119,8 +124,15 @@ void main() {
   int nb[8];
   int top = S;
   float dMixed = 1000.0;  // distance to the nearest mixed (soft-brushed) square
+  int ownWalls = int(own.b * 255.0 + 0.5);
   for (int i = 0; i < 8; i++) {
-    nb[i] = solidAt(cell + ivec2(off[i]));
+    // Slot that solidly fills the neighbour; -1 for a mixed square, -2 outside the map or behind a wall.
+    ivec2 c = cell + ivec2(off[i]);
+    nb[i] = -2;
+    if (inMap(c) && (ownWalls & OWN_WALLS[i]) == 0) {
+      vec4 n = texelFetch(uSolid, c, 0);
+      if ((int(n.b * 255.0 + 0.5) & FAR_WALLS[i]) == 0) nb[i] = int(n.r * 255.0 + 0.5) - 1;
+    }
     top = max(top, nb[i]);
     if (nb[i] == -1) dMixed = min(dMixed, boxDist(f, off[i]));
   }

@@ -3,7 +3,7 @@ import type { AssetLibrary } from '../assets/library';
 import { bordersOn, maskSize, type GroundRect } from '../model/mapDoc';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc } from '../model/types';
 import { groundFragment, groundVertex } from './groundShader';
-import { updateSolidMap, type SquareSpan } from './solidMap';
+import { updateSolidMap, wallEdges, type SquareSpan, type WallEdges } from './solidMap';
 import type { TextureCache } from './textures';
 
 
@@ -12,6 +12,12 @@ function splatSource(data: Uint8ClampedArray, w: number, h: number): BufferImage
     resource: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: w, height: h,
     format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', addressMode: 'clamp-to-edge',
   });
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /**
@@ -24,6 +30,8 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   private solid: Uint8Array;
   private solidSource: BufferImageSource;
   private solidDirty: SquareSpan | null = null;
+  /** Walled grid edges the solid map was last computed with. */
+  private walls: WallEdges;
   private uniforms: UniformGroup;
   private dirty = false;
   private slotIds: (string | null)[] = [];
@@ -55,12 +63,18 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
     this.uniforms = uniforms;
     this.solid = solid;
     this.solidSource = solidSource;
+    this.walls = wallEdges(doc);
     this.updateSolid({ x0: 0, y0: 0, x1: doc.width - 1, y1: doc.height - 1 });
     this.syncSlots();
   }
 
-  /** Re-read which textures the slots use and whether borders are on (call after either changes). */
+  /** Re-read which textures the slots use, whether borders are on, and where walls cut borders off (call after any of them changes). */
   syncSlots(): void {
+    const walls = wallEdges(this.doc);
+    if (!sameBytes(walls.h, this.walls.h) || !sameBytes(walls.v, this.walls.v)) {
+      this.walls = walls;
+      this.updateSolid({ x0: 0, y0: 0, x1: this.doc.width - 1, y1: this.doc.height - 1 });
+    }
     const tiles = new Float32Array(GROUND_SLOTS).fill(2);
     this.doc.ground.slots.forEach((id, i) => {
       const meta = id ? this.lib.get(id) : undefined;
@@ -126,7 +140,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   }
 
   private updateSolid(span: SquareSpan): void {
-    updateSolidMap(this.doc, this.solid, span);
+    updateSolidMap(this.doc, this.solid, span, this.walls);
     this.solidSource.update();
   }
 }
