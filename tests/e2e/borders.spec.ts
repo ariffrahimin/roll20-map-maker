@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { decodePng, frames, openApp, resetView, type RGB } from './helpers';
+import { addSolidAsset, decodePng, frames, openApp, pixelAtGrid, resetView, type RGB } from './helpers';
 
 // Water (slot 1) on the grass base (slot 0). "Water-ish" means more blue than red.
 const waterish = (p: RGB) => p.b > p.r;
@@ -147,4 +147,46 @@ test('undoing a painted square removes its border', async ({ page }) => {
   expect(waterish((await shot(page))(6.05, 4.5))).toBe(true);
   await page.evaluate(() => (window as any).__app.undo());
   expect(grassy((await shot(page))(6.05, 4.5))).toBe(true);
+});
+
+/** Solid red (slot 1) on solid green (slot 0), so colours can be checked exactly. */
+async function setupSolid(page: Page) {
+  await openApp(page);
+  await addSolidAsset(page, 'user:green', '#00c800');
+  await addSolidAsset(page, 'user:red', '#ff0000');
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.ground.slots[0] = 'user:green';
+    app.doc.ground.slots[1] = 'user:red';
+    app.renderer.refresh();
+  });
+  await resetView(page);
+}
+
+test('the top texture is not tinted along the old square edge', async ({ page }) => {
+  await setupSolid(page);
+  await paint(page, 0, 0, 1, 2, 1);
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    app.renderer.viewport.zoom = 4;
+    app.renderer.refresh();
+    await app.renderer.settled();
+  });
+  for (const y of [0.5, 1.5, 2.5]) {
+    const p = await pixelAtGrid(page, 1.99, y);
+    expect(p.r, `at 1.99,${y}`).toBeGreaterThan(240);
+    expect(p.g, `at 1.99,${y}`).toBeLessThan(20);
+  }
+});
+
+test('the border tapers off next to a soft-brushed square instead of ending in a notch', async ({ page }) => {
+  await setupSolid(page);
+  await paint(page, 3, 2, 6, 9, 1);
+  await paint(page, 7, 5, 7, 5, 1, true);
+  const on = await shot(page);
+  expect(on(7.05, 4.5).r).toBeGreaterThan(on(7.05, 4.5).g);    // full spill away from the soft square
+  for (const [x, y] of [[7.05, 4.97], [7.05, 6.03]]) {
+    const p = on(x, y);
+    expect(p.g, `at ${x},${y}`).toBeGreaterThan(p.r);          // none right next to it
+  }
 });

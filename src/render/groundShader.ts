@@ -22,7 +22,9 @@ void main() {
  * higher slot T, T reaches into the S square by a noise-wobbled distance, with a soft shadow
  * just beyond its edge. Edge neighbours are joined with a smooth minimum, so inner corners fill
  * in; diagonal neighbours with a plain minimum, so outer corners round off and straight edges
- * stay straight. Mixed (soft-brushed) squares and the outside of the map take no part.
+ * stay straight. Mixed (soft-brushed) squares and the outside of the map take no part; next to a
+ * mixed square the border tapers to nothing instead of ending in a hard notch. A solid square uses
+ * its own texture outright, so the linear splat lookup doesn't tint it along the old square edge.
  */
 export const groundFragment = /* glsl */ `#version 300 es
 precision highp float;
@@ -63,8 +65,9 @@ float edgeNoise(vec2 p) {
   return 0.65 * vnoise(p * 3.0) + 0.35 * vnoise(p * 7.0 + 31.7);
 }
 
+// Slot that solidly fills square c; -1 for a mixed square, -2 outside the map.
 int solidAt(ivec2 c) {
-  if (c.x < 0 || c.y < 0 || c.x >= int(uMapSize.x) || c.y >= int(uMapSize.y)) return -1;
+  if (c.x < 0 || c.y < 0 || c.x >= int(uMapSize.x) || c.y >= int(uMapSize.y)) return -2;
   return int(texelFetch(uSolid, c, 0).r * 255.0 + 0.5) - 1;
 }
 
@@ -105,17 +108,22 @@ void main() {
   vec2 f = sq - cellF;
   int S = solidAt(cell);
   if (S < 0) return;
+  color = col[S];
+  finalColor = vec4(color, 1.0);
 
   vec2 off[8];
   off[0] = vec2(-1.0, 0.0); off[1] = vec2(1.0, 0.0); off[2] = vec2(0.0, -1.0); off[3] = vec2(0.0, 1.0);
   off[4] = vec2(-1.0, -1.0); off[5] = vec2(1.0, -1.0); off[6] = vec2(-1.0, 1.0); off[7] = vec2(1.0, 1.0);
   int nb[8];
   int top = S;
+  float dMixed = 1000.0;  // distance to the nearest mixed (soft-brushed) square
   for (int i = 0; i < 8; i++) {
     nb[i] = solidAt(cell + ivec2(off[i]));
     top = max(top, nb[i]);
+    if (nb[i] == -1) dMixed = min(dMixed, boxDist(f, off[i]));
   }
   if (top == S) return;
+  float taper = smoothstep(0.0, REACH, dMixed);
 
   for (int t = 0; t < 8; t++) {
     if (t <= S) continue;
@@ -123,8 +131,8 @@ void main() {
     for (int i = 0; i < 4; i++) if (nb[i] == t) d = smin(d, boxDist(f, off[i]));
     for (int i = 4; i < 8; i++) if (nb[i] == t) d = min(d, boxDist(f, off[i]));
     if (d > 100.0) continue;
-    float r = REACH + WOBBLE * (2.0 * edgeNoise(sq + float(t) * vec2(17.3, 9.1)) - 1.0);
-    float shadow = 1.0 - smoothstep(0.0, SHADOW_W, d - r);
+    float r = taper * (REACH + WOBBLE * (2.0 * edgeNoise(sq + float(t) * vec2(17.3, 9.1)) - 1.0));
+    float shadow = taper * (1.0 - smoothstep(0.0, SHADOW_W, d - r));
     color *= 1.0 - SHADOW_DARK * shadow;
     float alpha = 1.0 - smoothstep(-aa, aa, d - r);
     color = mix(color, col[t], alpha);
