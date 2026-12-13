@@ -68,6 +68,9 @@ export class App implements ToolContext {
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.renderer.setPreviewWall(points, kind);
   }
+  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
+    this.renderer.setPreviewRect(r);
+  }
   select(ids: string[]): void {
     this.selection = ids;
     this.renderer.setSelection(ids);

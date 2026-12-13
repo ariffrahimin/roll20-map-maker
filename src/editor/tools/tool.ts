@@ -11,6 +11,8 @@ export interface ToolContext {
   markGroundDirty(rect?: GroundRect): void;
   refresh(): void;
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void;
+  /** Outline of a rectangle being dragged, in grid squares (or null to clear it). */
+  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void;
   select(ids: string[]): void;
   selected(): string[];
 }

@@ -18,7 +18,7 @@ test('drag-painting water turns the ground blue and undo reverts it', async ({ p
     app.doc.ground.slots[1] = 'starter:water';
     app.renderer.refresh();
     app.setTool('brush');
-    Object.assign(app.tools.brush, { slot: 1, radius: 1.5, strength: 1, hardness: 0.5 });
+    Object.assign(app.tools.brush, { mode: 'soft', slot: 1, radius: 1.5, strength: 1, hardness: 0.5 });
   });
   await resetView(page);
   const a = await screenOf(page, 3, 5), b = await screenOf(page, 8, 5);

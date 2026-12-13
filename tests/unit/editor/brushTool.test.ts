@@ -1,13 +1,14 @@
 import { expect, test } from 'vitest';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
-import { fakeCtx, ptr } from './fakeCtx';
+import { fakeCtx, key, ptr } from './fakeCtx';
 
 const snapshot = (d: ReturnType<typeof createMap>) => [Array.from(d.ground.weights[0]), Array.from(d.ground.weights[1])];
 
 test('brush paints only within radius', async () => {
   const ctx = await fakeCtx();
   const t = new BrushTool(ctx);
+  t.mode = 'soft';
   t.slot = 2; t.radius = 1; t.strength = 1; t.hardness = 1;
   t.onPointerDown(ptr(5, 5));
   t.onPointerUp(ptr(5, 5));
@@ -19,6 +20,7 @@ test('brush paints only within radius', async () => {
 test('soft brush fades toward the edge', async () => {
   const ctx = await fakeCtx();
   const t = new BrushTool(ctx);
+  t.mode = 'soft';
   t.slot = 1; t.radius = 2; t.strength = 1; t.hardness = 0;
   t.onPointerDown(ptr(5, 5));
   t.onPointerUp(ptr(5, 5));
@@ -31,6 +33,7 @@ test('one stroke = one undo step', async () => {
   const ctx = await fakeCtx();
   const before = snapshot(ctx.doc);
   const t = new BrushTool(ctx);
+  t.mode = 'soft';
   t.slot = 1;
   t.onPointerDown(ptr(2, 2));
   for (let i = 1; i <= 5; i++) t.onPointerMove(ptr(2 + i, 2));
@@ -44,6 +47,7 @@ test('one stroke = one undo step', async () => {
 test('drag fills the gap between distant pointer events', async () => {
   const ctx = await fakeCtx();
   const t = new BrushTool(ctx);
+  t.mode = 'soft';
   t.slot = 1; t.radius = 0.5; t.strength = 1; t.hardness = 1;
   t.onPointerDown(ptr(1, 5));
   t.onPointerMove(ptr(8, 5));
@@ -55,6 +59,7 @@ test('commitPending mid-stroke commits so undo removes the stroke', async () => 
   const ctx = await fakeCtx();
   const before = snapshot(ctx.doc);
   const t = new BrushTool(ctx);
+  t.mode = 'soft';
   t.slot = 3;
   t.onPointerDown(ptr(4, 4));
   t.onPointerMove(ptr(5, 4));
@@ -70,8 +75,103 @@ test('commitPending mid-stroke commits so undo removes the stroke', async () => 
 test('weights at the map edge stay in range', async () => {
   const ctx = await fakeCtx();
   const t = new BrushTool(ctx);
+  t.mode = 'soft';
   t.slot = 1; t.radius = 3;
   t.onPointerDown(ptr(0, 0));
   t.onPointerUp(ptr(0, 0));
   expect(getWeight(ctx.doc, 1, 0, 0)).toBeGreaterThan(0);
+});
+
+
+test('the Paint tool starts in Squares mode with the pencil at size 1', async () => {
+  const t = new BrushTool(await fakeCtx());
+  expect([t.mode, t.shape, t.squareSize]).toEqual(['squares', 'pencil', 1]);
+});
+
+test('pencil paints whole squares, one undo step per stroke', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 3;
+  t.onPointerDown(ptr(2.5, 2.5));
+  t.onPointerMove(ptr(5.9, 2.1));                  // fast drag: squares 3 and 4 must not be skipped
+  t.onPointerUp(ptr(5.9, 2.1));
+  for (const x of [2, 3, 4, 5]) expect(getWeight(ctx.doc, 3, x * 16 + 8, 2 * 16 + 8)).toBe(255);
+  expect(getWeight(ctx.doc, 3, 6 * 16 + 8, 40)).toBe(0);
+  expect(getWeight(ctx.doc, 3, 2 * 16, 2 * 16)).toBe(255);   // square corners are solid too: hard edges
+  ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(getWeight(ctx.doc, 3, 40, 40)).toBe(0);
+});
+
+test('pencil size 3 at the map edge paints only the squares inside the map', async () => {
+  const ctx = await fakeCtx();                     // 10 x 10
+  const t = new BrushTool(ctx);
+  t.slot = 1; t.squareSize = 3;
+  t.onPointerDown(ptr(9.5, 9.5));
+  t.onPointerUp(ptr(9.5, 9.5));
+  expect(getWeight(ctx.doc, 1, 9 * 16 + 8, 9 * 16 + 8)).toBe(255);
+  expect(ctx.history.canUndo()).toBe(true);
+  t.onPointerDown(ptr(-3, 4));                     // in the margin
+  t.onPointerUp(ptr(-3, 4));
+  ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);       // the margin click recorded nothing
+});
+
+test('shift-click draws a straight line of squares from the last square painted', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 1;
+  t.onPointerDown(ptr(1.5, 1.5)); t.onPointerUp(ptr(1.5, 1.5));
+  t.onPointerDown(ptr(4.5, 1.5, { shift: true })); t.onPointerUp(ptr(4.5, 1.5, { shift: true }));
+  for (const x of [1, 2, 3, 4]) expect(getWeight(ctx.doc, 1, x * 16 + 8, 24)).toBe(255);
+});
+
+test('rectangle shows a preview while dragging and fills on release', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 2; t.shape = 'rect';
+  t.onPointerDown(ptr(1.2, 1.2));
+  t.onPointerMove(ptr(3.7, 2.4));
+  expect(ctx.calls.previewRect).toEqual({ x: 1, y: 1, w: 3, h: 2 });
+  expect(getWeight(ctx.doc, 2, 24, 24)).toBe(0);  // nothing painted until release
+  t.onPointerUp(ptr(3.7, 2.4));
+  expect(ctx.calls.previewRect).toBeNull();
+  for (const [x, y] of [[1, 1], [3, 1], [1, 2], [3, 2]]) expect(getWeight(ctx.doc, 2, x * 16 + 8, y * 16 + 8)).toBe(255);
+  expect(getWeight(ctx.doc, 2, 4 * 16 + 8, 24)).toBe(0);
+});
+
+test('Escape or undo during a rectangle drag drops it without recording anything', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 2; t.shape = 'rect';
+  t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(3, 3));
+  expect(t.onKey!(key('Escape'))).toBe(true);
+  expect(ctx.calls.previewRect).toBeNull();
+  t.onPointerUp(ptr(3, 3));
+  expect(ctx.history.canUndo()).toBe(false);
+  t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(3, 3));
+  expect(t.commitPending()).toBe(true);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('fill changes the connected area of the same texture in one step', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 1; t.shape = 'fill';
+  t.onPointerDown(ptr(4.5, 4.5)); t.onPointerUp(ptr(4.5, 4.5));
+  expect(getWeight(ctx.doc, 1, 8, 8)).toBe(255);
+  expect(getWeight(ctx.doc, 1, 159 - 8, 159 - 8)).toBe(255);
+  ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('painting squares that already have the texture records no undo step', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 0;                                      // the map is already all slot 0
+  t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
+  t.shape = 'fill';
+  t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(ctx.history.dirty).toBe(false);
 });

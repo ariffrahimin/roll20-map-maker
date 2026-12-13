@@ -1,18 +1,32 @@
 import { paintGround, paintWeights } from '../../model/commands';
 import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
+import { blockSquares, fillSquares, floodSquares, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type Vec2 } from '../../model/types';
 import type { Tool, ToolContext, ToolPointer } from './tool';
 
-/** Paints a ground slot with a soft round brush. One stroke is one undo step. */
+export type PaintMode = 'squares' | 'soft';
+export type SquareShape = 'pencil' | 'rect' | 'fill';
+
+/**
+ * Paints a ground slot, either by whole grid squares (pencil, rectangle, fill) or with a soft
+ * round brush. One stroke, rectangle or fill is one undo step.
+ */
 export class BrushTool implements Tool {
   readonly id = 'brush';
   slot = 1;
+  mode: PaintMode = 'squares';
+  shape: SquareShape = 'pencil';
+  squareSize: 1 | 2 | 3 = 1;
   /** Squares, 0.25..10. */
   radius = 1.5;
   strength = 0.5;
   hardness = 0.3;
 
   private stroke: { before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2 } | null = null;
+  /** Start square of a rectangle being dragged. */
+  private rectStart: Square | null = null;
+  /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on. */
+  private lastSquare: { doc: MapDoc; square: Square } | null = null;
 
   constructor(private ctx: ToolContext) {}
 
@@ -20,11 +34,36 @@ export class BrushTool implements Tool {
     if (e.button !== 0) return;
     const w = this.ctx.doc.ground.weights;
     this.stroke = { before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };
-    this.dab(e.grid);
+    if (this.mode === 'soft') {
+      this.dab(e.grid);
+      return;
+    }
+    const sq = squareAt(e.grid);
+    if (this.shape === 'pencil') {
+      const last = this.lastSquare?.doc === this.ctx.doc ? this.lastSquare.square : null;
+      this.pencilLine(e.shift && last ? last : sq, sq);
+    } else if (this.shape === 'rect') {
+      this.rectStart = sq;
+      this.showRect(sq);
+    } else {
+      this.paintSquares(floodSquares(this.ctx.doc, sq));
+      this.commitPending();
+    }
   }
 
   onPointerMove(e: ToolPointer): void {
     if (!this.stroke) return;
+    if (this.mode === 'squares') {
+      const sq = squareAt(e.grid);
+      if (this.shape === 'pencil') {
+        const from = squareAt(this.stroke.last);
+        if (from.x !== sq.x || from.y !== sq.y) this.pencilLine(from, sq);
+        this.stroke.last = e.grid;
+      } else if (this.shape === 'rect' && this.rectStart) {
+        this.showRect(sq);
+      }
+      return;
+    }
     const { last } = this.stroke;
     const dist = Math.hypot(e.grid.x - last.x, e.grid.y - last.y);
     const spacing = Math.max(0.05, this.radius * 0.25);
@@ -36,11 +75,29 @@ export class BrushTool implements Tool {
     if (steps > 0) this.stroke.last = { x: last.x + ((e.grid.x - last.x) * steps * spacing) / dist, y: last.y + ((e.grid.y - last.y) * steps * spacing) / dist };
   }
 
-  onPointerUp(_e: ToolPointer): void {
+  onPointerUp(e: ToolPointer): void {
+    if (this.rectStart && this.stroke) {
+      this.paintSquares(rectSquares(this.rectStart, squareAt(e.grid)));
+      this.rectStart = null;
+      this.ctx.setPreviewRect(null);
+    }
     this.commitPending();
   }
 
+  onKey(k: KeyboardEvent): boolean {
+    if (k.key === 'Escape' && this.rectStart) {
+      this.dropRect();
+      return true;
+    }
+    return false;
+  }
+
+  /** Records the stroke as one undo step (nothing if it changed nothing). A rectangle still being dragged is dropped instead. */
   commitPending(): boolean {
+    if (this.rectStart) {
+      this.dropRect();
+      return true;
+    }
     const s = this.stroke;
     this.stroke = null;
     if (!s || !s.bounds) return false;
@@ -48,12 +105,49 @@ export class BrushTool implements Tool {
     const beforeDoc = { ...doc, ground: { ...doc.ground, weights: s.before } } as MapDoc;
     const before = readGroundRect(beforeDoc, s.bounds);
     const after = readGroundRect(doc, s.bounds);
+    if (sameBytes(before[0], after[0]) && sameBytes(before[1], after[1])) return false;
     this.ctx.history.apply(paintGround(s.bounds, before, after));
     return false;
   }
 
   cancel(): void {
     this.commitPending();
+  }
+
+  /** Paints the pencil block at every square on the line from `a` to `b`. */
+  private pencilLine(a: Square, b: Square): void {
+    const squares = lineSquares(a, b).flatMap((s) => blockSquares(s, this.squareSize));
+    this.paintSquares(squares);
+    this.lastSquare = { doc: this.ctx.doc, square: b };
+  }
+
+  private paintSquares(squares: Square[]): void {
+    const r = fillSquares(this.ctx.doc, squares, this.slot);
+    if (!r) return;
+    this.growBounds(r);
+    this.ctx.markGroundDirty(r);
+  }
+
+  /** Shows the rectangle from the start square to `end`, clipped to the map. */
+  private showRect(end: Square): void {
+    const doc = this.ctx.doc, a = this.rectStart!;
+    const x0 = Math.max(0, Math.min(a.x, end.x)), y0 = Math.max(0, Math.min(a.y, end.y));
+    const x1 = Math.min(doc.width - 1, Math.max(a.x, end.x)), y1 = Math.min(doc.height - 1, Math.max(a.y, end.y));
+    this.ctx.setPreviewRect(x0 > x1 || y0 > y1 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  }
+
+  private dropRect(): void {
+    this.rectStart = null;
+    this.stroke = null; // a rectangle paints nothing until release
+    this.ctx.setPreviewRect(null);
+  }
+
+  private growBounds(r: GroundRect): void {
+    const s = this.stroke!;
+    const b = s.bounds;
+    s.bounds = b
+      ? { mx: Math.min(b.mx, r.mx), my: Math.min(b.my, r.my), w: Math.max(b.mx + b.w, r.mx + r.w) - Math.min(b.mx, r.mx), h: Math.max(b.my + b.h, r.my + r.h) - Math.min(b.my, r.my) }
+      : r;
   }
 
   private dab(p: Vec2): void {
@@ -91,12 +185,14 @@ export class BrushTool implements Tool {
         }
       }
     }
-    const s = this.stroke!;
-    const b = s.bounds;
-    const nb = b
-      ? { mx: Math.min(b.mx, x0), my: Math.min(b.my, y0), w: Math.max(b.mx + b.w, x1 + 1) - Math.min(b.mx, x0), h: Math.max(b.my + b.h, y1 + 1) - Math.min(b.my, y0) }
-      : { mx: x0, my: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
-    s.bounds = nb;
-    this.ctx.markGroundDirty({ mx: x0, my: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    const area = { mx: x0, my: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    this.growBounds(area);
+    this.ctx.markGroundDirty(area);
   }
+}
+
+function sameBytes(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }

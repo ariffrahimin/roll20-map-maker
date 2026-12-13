@@ -68,7 +68,7 @@ test('painting on a 50x50 map stays responsive', async ({ page }) => {
     app.doc.ground.slots[1] = 'starter:dirt';
     app.refresh();
   });
-  const r = await measure(page, "app.setTool('brush'); app.tools.brush.slot = 1; return [5, 5];", 200);
+  const r = await measure(page, "app.setTool('brush'); app.tools.brush.mode = 'soft'; app.tools.brush.slot = 1; return [5, 5];", 200);
   console.log(`brush 50x50: avg ${r.avg.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
   expect(r.avg - r.idle).toBeLessThan(ADDED_MS);
   expect(r.avg).toBeLessThan(BUDGET_MS);

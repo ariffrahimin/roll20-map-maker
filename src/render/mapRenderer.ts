@@ -21,6 +21,7 @@ export class MapRenderer {
   private lights = new LightLayer();
   private walls = new WallLayer();
   private selection = new Graphics();
+  private previewRect = new Graphics();
   private selectedIds: string[] = [];
   private preview: { points: Vec2[]; kind: WallKind } | null = null;
   private doc!: MapDoc;
@@ -29,7 +30,7 @@ export class MapRenderer {
     this.textures = new TextureCache(lib);
     this.objects = new ObjectLayer(lib, this.textures);
     app.stage.addChild(this.world);
-    this.world.addChild(this.objects, this.lights, this.walls, this.selection, this.grid);
+    this.world.addChild(this.objects, this.lights, this.walls, this.selection, this.previewRect, this.grid);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -96,6 +97,12 @@ export class MapRenderer {
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.preview = points ? { points, kind } : null;
     this.walls.draw(this.doc, this.preview, { editor: true });
+  }
+
+  /** Show the outline of a rectangle being painted (grid squares), or null to clear it. */
+  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
+    this.previewRect.clear();
+    if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).stroke({ width: 2, color: 0x4da3ff, pixelLine: true });
   }
 
   setLightsVisible(v: boolean): void {
