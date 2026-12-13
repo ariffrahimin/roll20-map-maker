@@ -91,6 +91,23 @@ export function buildPropertiesPanel(app: App): HTMLElement {
         }, label))),
         h('p.hint', {}, 'Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to place freely. With Door or Window chosen, click an existing wall segment to convert it.'));
     }
+    if (t === 'room') {
+      const r = app.tools.room;
+      const floors = app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name));
+      const floor = h('select', { dataset: { roomFloor: '' } },
+        h('option', { value: '' }, 'No floor'),
+        ...floors.map((m) => h('option', { value: m.id }, m.name)));
+      floor.value = r.floor ?? '';
+      floor.addEventListener('change', () => { r.floor = floor.value || null; render(); });
+      const hint = r.shape === 'box'
+        ? 'Drag a box to make a room. Alt-drag to erase room area.'
+        : 'Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish. Esc cancels.';
+      return h('section', {}, h('h2', {}, 'Rooms'),
+        segmented<'box' | 'shape'>('roomShape', [['box', 'Box'], ['shape', 'Shape']], r.shape, (v) => (r.shape = v)),
+        h('label.field', {}, h('span', {}, 'Floor'), floor),
+        h('p.hint', {}, hint),
+        r.floorBlocked ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
+    }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
       app.tools.select.placeAsset ? 'Click the map to place the object. Esc to stop placing.' : 'Click an object or wall to select it. Drag to move. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
