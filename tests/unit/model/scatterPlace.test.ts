@@ -2,8 +2,8 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
 import { distToSegment } from '../../../src/model/geometry';
 import { createMap } from '../../../src/model/mapDoc';
-import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
-import { placeArea, type ScatterInstance } from '../../../src/model/scatterPlace';
+import { CELLS_PER_SQUARE, emptyMask, stamp } from '../../../src/model/scatterMask';
+import { hash01, placeArea, type ScatterInstance } from '../../../src/model/scatterPlace';
 import { DEFAULT_SETTINGS, PRESETS } from '../../../src/model/scatterPresets';
 import type { MapDoc, ScatterArea } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
@@ -213,4 +213,68 @@ test('a full 100x100 forest is placed in under 500 ms', () => {
   console.log(`placeArea 100x100 forest: ${xs.length} instances in ${ms.toFixed(1)} ms`);
   expect(xs.length).toBeGreaterThan(1000);
   expect(ms).toBeLessThan(500);
+});
+
+/** A single brush-2 stamp at (10, 10). */
+function dotMask(doc: MapDoc): Uint8Array {
+  const m = emptyMask(doc);
+  stamp(doc, m, { x: 10, y: 10 }, 2, 1);
+  return m;
+}
+
+/** A 3-square brush-2 stroke along y = 10, stamped every 0.5 squares as the Scatter tool does. */
+function stripMask(doc: MapDoc): Uint8Array {
+  const m = emptyMask(doc);
+  for (let x = 8.5; x <= 11.5; x += 0.5) stamp(doc, m, { x, y: 10 }, 2, 1);
+  return m;
+}
+
+test('a small new patch always shows a prop', () => {
+  const doc = map20();
+  const dot = dotMask(doc), strip = stripMask(doc);
+  const emptyDot: number[] = [], emptyStrip: number[] = [];
+  for (let seed = 1; seed <= 300; seed++) {
+    if (!placeArea(doc, makeArea(doc, { mask: dot, seed }), lib).length) emptyDot.push(seed);
+    if (!placeArea(doc, makeArea(doc, { mask: strip, seed }), lib).length) emptyStrip.push(seed);
+  }
+  expect(emptyDot).toEqual([]);
+  expect(emptyStrip).toEqual([]);
+});
+
+test('the fallback adds nothing when props show normally', () => {
+  const doc = map20();
+  const mask = rectMask(doc, 4, 4, 12, 10);
+  const ring = Array.from({ length: 8 }, (_, k) => ({ x: Math.cos((k * Math.PI) / 4), y: Math.sin((k * Math.PI) / 4) }));
+  const cols = doc.width * CELLS_PER_SQUARE;
+  const inMask = (x: number, y: number) => x >= 0 && y >= 0 && x < doc.width && y < doc.height && mask[Math.floor(y * CELLS_PER_SQUARE) * cols + Math.floor(x * CELLS_PER_SQUARE)] === 1;
+  for (const seed of [1, 2, 3]) {
+    const area = makeArea(doc, { mask, seed });
+    const xs = placeArea(doc, area, lib);
+    expect(xs.length).toBeGreaterThan(1);
+    // Every prop passes the normal rule: density hash under density x edge factor.
+    for (const p of xs) {
+      const [i, j] = p.key.split(',').map(Number);
+      const f = ring.filter((d) => inMask(p.pos.x + d.x, p.pos.y + d.y)).length / ring.length;
+      expect(hash01(seed, i, j, 7), p.key).toBeLessThan(area.density * (0.2 + 0.8 * f));
+    }
+  }
+});
+
+test('the fallback keeps clear of walls', () => {
+  const doc = map20();
+  const area = makeArea(doc, { mask: dotMask(doc), seed: 3 });
+  expect(placeArea(doc, area, lib).length).toBeGreaterThan(0);
+  // Walls every 0.25 squares across the dot: no spot in it is a prop's radius from a wall.
+  for (let y = 8.5; y <= 11.5; y += 0.25) doc.walls.push({ id: `w${y}`, points: [{ x: 8, y }, { x: 12, y }], kinds: ['wall'] });
+  expect(placeArea(doc, area, lib)).toEqual([]);
+});
+
+test('the fallback is deterministic', () => {
+  const doc = map20();
+  for (let seed = 1; seed <= 20; seed++) {
+    const area = makeArea(doc, { mask: dotMask(doc), seed });
+    const a = placeArea(doc, area, lib);
+    expect(a.length).toBeGreaterThan(0);
+    expect(placeArea(doc, { ...area, mask: area.mask.slice() }, lib)).toEqual(a);
+  }
 });

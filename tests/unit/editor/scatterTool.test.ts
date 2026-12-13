@@ -254,7 +254,6 @@ test('break apart turns props into ordinary objects below existing ones, in draw
   const { ctx, t } = await setup();
   ctx.doc.objects.push({ id: 'o1', asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 5 });
   ctx.doc.objects.push({ id: 'o2', asset: 'starter:crate', pos: { x: 2, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 2 });
-  fixSeed(7);
   t.brush = 4;
   drag(t, [3, 5], [10, 5]);
   const area = ctx.doc.scatter![0];

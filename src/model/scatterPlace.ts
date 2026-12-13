@@ -79,6 +79,10 @@ const cache = new Map<string, Field>();
  * The props an area shows. Pure and seeded: the same doc, area and library always give the
  * same result. Stacking ignores the mask, density and walls, so painting, cutting, density and
  * walls only add or remove props, never move them. Sorted by key.
+ *
+ * One exception: an area that would show nothing (a tiny patch) shows its single best-placed
+ * prop, the candidate spot in the mask and clear of walls with the lowest density hash. That
+ * prop may move as the tiny area grows.
  */
 export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): ScatterInstance[] {
   const props: Prop[] = [];
@@ -94,28 +98,54 @@ export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): Sc
   for (const w of doc.walls) segs.push(...segmentsOf(w));
 
   const { seed, density } = area;
+  const instance = (c: number): ScatterInstance => {
+    const i = c % f.ni;
+    const j = (c - i) / f.ni;
+    return {
+      key: `${i},${j}`,
+      asset: props[f.prop[c]].asset,
+      pos: { x: f.px[c], y: f.py[c] },
+      rotation: 360 * hash01(seed, i, j, 5),
+      scale: f.scale[c],
+      flipX: hash01(seed, i, j, 6) < 0.5,
+      radius: f.rad[c],
+    };
+  };
+  const blocked = (c: number) => segs.some((s) => distToSegment({ x: f.px[c], y: f.py[c] }, s.a, s.b) < f.rad[c]);
   const out: ScatterInstance[] = [];
   for (const c of f.survivors) {
     const pos = { x: f.px[c], y: f.py[c] };
     if (!maskAt(doc, area.mask, pos)) continue;
     const i = c % f.ni;
-    const j = (c - i) / f.ni;
-    let inside = 0;
-    for (const d of RING) if (maskAt(doc, area.mask, { x: pos.x + d.x, y: pos.y + d.y })) inside++;
-    if (!(hash01(seed, i, j, 7) < density * (0.2 + 0.8 * (inside / RING.length)))) continue;
-    const radius = f.rad[c];
-    if (segs.some((s) => distToSegment(pos, s.a, s.b) < radius)) continue;
-    out.push({
-      key: `${i},${j}`,
-      asset: props[f.prop[c]].asset,
-      pos,
-      rotation: 360 * hash01(seed, i, j, 5),
-      scale: f.scale[c],
-      flipX: hash01(seed, i, j, 6) < 0.5,
-      radius,
-    });
+    if (!(hash01(seed, i, (c - i) / f.ni, 7) < density * (0.2 + 0.8 * edgeFactor(doc, area.mask, pos)))) continue;
+    if (blocked(c)) continue;
+    out.push(instance(c));
+  }
+  if (!out.length) {
+    // An area that would show nothing shows one prop: the candidate spot in the mask and clear of
+    // walls with the lowest density hash. Any candidate, not only stacking survivors: a lone prop
+    // has nothing to stack against, and a tiny patch may hold no survivor at all.
+    let best = -1;
+    let bestHash = Infinity;
+    for (let c = 0; c < f.px.length; c++) {
+      if (!maskAt(doc, area.mask, { x: f.px[c], y: f.py[c] })) continue;
+      const i = c % f.ni;
+      const h = hash01(seed, i, (c - i) / f.ni, 7);
+      if (h < bestHash && !blocked(c)) {
+        best = c;
+        bestHash = h;
+      }
+    }
+    if (best >= 0) out.push(instance(best));
   }
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+/** Share of the ring around `pos` that lies inside the mask: 1 deep inside, lower near an edge. */
+function edgeFactor(doc: MapDoc, mask: Uint8Array, pos: Vec2): number {
+  let inside = 0;
+  for (const d of RING) if (maskAt(doc, mask, { x: pos.x + d.x, y: pos.y + d.y })) inside++;
+  return inside / RING.length;
 }
 
 function field(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
