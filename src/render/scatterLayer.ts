@@ -2,6 +2,7 @@ import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { placeArea, type ScatterInstance } from '../model/scatterPlace';
 import type { MapDoc, ScatterArea } from '../model/types';
+import { shouldCache } from './cacheLimit';
 import { dressSprite } from './objectLayer';
 import type { TextureCache } from './textures';
 
@@ -12,8 +13,9 @@ type Placed = {
   container: Container;
   /** Keyed by `areaId + ':' + key`. */
   sprites: Map<string, Sprite>;
-  /** Rough size of the props' bounding box, in square squares. */
-  extent: number;
+  /** Size of the props' bounding box, in squares. */
+  extentW: number;
+  extentH: number;
   /** Zoom (px per square) the area is cached as a texture at, or 0 when drawn sprite by sprite. */
   cachedAt: number;
 };
@@ -24,9 +26,9 @@ function zOf(key: string): number {
   return Number(key.slice(comma + 1)) * 65536 + Number(key.slice(0, comma));
 }
 
-/** What placement reads from the doc besides the area itself: map size and wall segments. */
-function wallSignature(doc: MapDoc): string {
-  const parts: number[] = [doc.width, doc.height];
+/** What placement reads besides the area itself: library revision, map size and wall segments. */
+function wallSignature(doc: MapDoc, libRevision: number): string {
+  const parts: number[] = [libRevision, doc.width, doc.height];
   for (const w of doc.walls) {
     parts.push(w.points.length);
     for (const p of w.points) parts.push(p.x, p.y);
@@ -37,7 +39,7 @@ function wallSignature(doc: MapDoc): string {
 /**
  * The props of every scatter area, as sprites in grid units. One child container per area,
  * in `doc.scatter` order (later areas on top). Placement is only redone for an area whose
- * object changed, or for every area when the walls changed.
+ * object changed, or for every area when the walls or the asset library changed.
  *
  * Zoomed out, thousands of small sprites cost the GPU far more than their pixels do, so an
  * area whose whole picture fits in the screen's pixel count is drawn once into a texture
@@ -50,21 +52,30 @@ export class ScatterLayer extends Container {
   /** The instance each sprite shows now, for dressing it again once its texture loads. */
   private shown = new WeakMap<Sprite, ScatterInstance>();
   private lastZoom = 0;
+  /** Counts library changes; placement skips assets the library lacks, so a change means "place again". */
+  private libRevision = 0;
+  private unsubLib: () => void;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ isRenderGroup: true });
+    this.unsubLib = lib.onChange(() => this.libRevision++);
+  }
+
+  override destroy(options?: Parameters<Container['destroy']>[0]): void {
+    this.unsubLib();
+    super.destroy(options);
   }
 
   sync(doc: MapDoc): void {
     const areas = doc.scatter ?? [];
-    const sig = wallSignature(doc);
+    const sig = wallSignature(doc, this.libRevision);
     const wallsChanged = sig !== this.walls;
     this.walls = sig;
     const order: Container[] = [];
     for (const area of areas) {
       let p = this.placed.get(area.id);
       if (!p) {
-        p = { area, instances: [], container: new Container({ sortableChildren: true }), sprites: new Map(), extent: 0, cachedAt: 0 };
+        p = { area, instances: [], container: new Container({ sortableChildren: true }), sprites: new Map(), extentW: 0, extentH: 0, cachedAt: 0 };
         this.placed.set(area.id, p);
         this.place(doc, p);
       } else if (wallsChanged || p.area !== area) {
@@ -90,11 +101,11 @@ export class ScatterLayer extends Container {
   }
 
   /**
-   * Called every frame with the view's zoom and the screen's size in pixels. Once the zoom has
+   * Called every frame with the view's zoom and the screen's size in pixels (and the renderer's resolution and max texture size). Once the zoom has
    * held still for a frame, caches each area whose picture at this zoom has no more pixels than
-   * the screen, and draws the others sprite by sprite. Never called for export.
+   * the screen and whose cache texture fits the GPU, and draws the others sprite by sprite. Never called for export.
    */
-  cacheFor(pxPerSquare: number, screenPixels: number): void {
+  cacheFor(pxPerSquare: number, screenPixels: number, resolution = 1, maxTextureSize?: number): void {
     const zoom = pxPerSquare;
     if (zoom !== this.lastZoom) {
       // Mid-zoom: keep whatever is cached (scaled) until the zoom settles.
@@ -102,7 +113,7 @@ export class ScatterLayer extends Container {
       return;
     }
     for (const p of this.placed.values()) {
-      const want = p.sprites.size > 0 && p.extent * zoom * zoom <= screenPixels;
+      const want = p.sprites.size > 0 && shouldCache({ width: p.extentW, height: p.extentH, zoom, resolution, screenPixels, maxTextureSize });
       if (want && p.cachedAt !== zoom && !this.pending.size) {
         p.container.cacheAsTexture({ resolution: zoom, antialias: false });
         p.cachedAt = zoom;
@@ -146,7 +157,8 @@ export class ScatterLayer extends Container {
       x1 = Math.max(x1, i.pos.x + r);
       y1 = Math.max(y1, i.pos.y + r);
     }
-    p.extent = p.instances.length ? (x1 - x0) * (y1 - y0) : 0;
+    p.extentW = p.instances.length ? x1 - x0 : 0;
+    p.extentH = p.instances.length ? y1 - y0 : 0;
     if (!p.sprites.size) this.uncache(p);
     else if (p.cachedAt) p.container.updateCacheTexture();
   }

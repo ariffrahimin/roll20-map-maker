@@ -166,10 +166,15 @@ export class MapRenderer {
     this.app.destroy(true, { children: true });
   }
 
+  private maxTextureSize(): number | undefined {
+    const gl = (this.app.renderer as { gl?: WebGL2RenderingContext }).gl;
+    return gl ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : undefined;
+  }
+
   private tick(): void {
     this.world.position.set(this.viewport.offset.x, this.viewport.offset.y);
     this.world.scale.set(this.viewport.pxPerSquare);
-    this.scatter.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height);
+    this.scatter.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, this.maxTextureSize());
     if (this.selectionZoom !== this.viewport.pxPerSquare && this.selectedIds.some((id) => this.doc.scatter?.some((a) => a.id === id))) {
       this.drawSelection();
     }
