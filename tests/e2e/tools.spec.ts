@@ -110,11 +110,11 @@ test('painting by squares through the panel gives hard edges on the grid', async
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.doc.ground.slots[1] = 'starter:water';
-    app.doc.ground.borders = false;   // straight cuts are the Borders-off look
     app.renderer.refresh();
     app.tools.brush.slot = 1;
   });
   await page.keyboard.press('b');
+  await page.click('[data-borders]');   // straight cuts are the Borders-off look
   await expect(page.locator('[data-paint-mode="squares"]')).toHaveClass(/active/);
   await expect(page.locator('[data-paint-mode="soft"]')).toHaveText('Soft brush');
   await page.click('[data-square-shape="rect"]');
@@ -151,4 +151,19 @@ test('the rectangle being dragged is clearly visible over the ground', async ({ 
   await page.mouse.up();
   const after = await pixelAtGrid(page, 5.5, 4.5);
   expect(Math.abs(after.b - before.b)).toBeLessThan(6);
+});
+
+test('the Borders checkbox switches texture borders and undo brings them back', async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press('b');
+  const box = page.locator('[data-borders]');
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(box).not.toBeChecked();
+  expect(await page.evaluate(() => (window as any).__app.doc.ground.borders)).toBe(false);
+  expect(await page.evaluate(() => (window as any).__app.history.dirty)).toBe(true);
+  await page.evaluate(() => (window as any).__app.undo());
+  await expect(box).toBeChecked();
+  await page.click('[data-paint-mode="soft"]');
+  await expect(page.locator('[data-borders]')).toHaveCount(1);
 });

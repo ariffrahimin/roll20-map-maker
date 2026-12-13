@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteLight, deleteObjects, deleteWall, reorderObject, updateLight, updateObject } from '../model/commands';
+import { batch, deleteLight, deleteObjects, deleteWall, reorderObject, setBorders, updateLight, updateObject } from '../model/commands';
+import { bordersOn } from '../model/mapDoc';
 import type { Light, WallKind } from '../model/types';
 import { h } from './dom';
 
@@ -59,8 +60,11 @@ export function buildPropertiesPanel(app: App): HTMLElement {
       const slotName = app.doc.ground.slots[b.slot] ? app.library.get(app.doc.ground.slots[b.slot]!)?.name : null;
       const painting = h('p', {}, slotName ? `Painting: ${slotName} (slot ${b.slot + 1})` : `Slot ${b.slot + 1} is empty. Choose a texture on the left.`);
       const modeRow = segmented<PaintMode>('paintMode', [['squares', 'Squares'], ['soft', 'Soft brush']], b.mode, (v) => (b.mode = v));
+      const bordersBox = h('input', { type: 'checkbox', checked: bordersOn(app.doc), dataset: { borders: '' } });
+      bordersBox.addEventListener('change', () => apply(setBorders(bordersBox.checked)));
+      const bordersRow = h('label.field', {}, bordersBox, h('span', {}, 'Borders between textures'));
       if (b.mode === 'soft') {
-        return h('section', {}, h('h2', {}, 'Paint'), modeRow, painting,
+        return h('section', {}, h('h2', {}, 'Paint'), modeRow, bordersRow, painting,
           slider('Size', b.radius, 0.25, 10, 0.25, (v) => (b.radius = v), (v) => `${v} sq`),
           slider('Strength', b.strength, 0.05, 1, 0.05, (v) => (b.strength = v)),
           slider('Hardness', b.hardness, 0, 1, 0.05, (v) => (b.hardness = v)));
@@ -71,7 +75,7 @@ export function buildPropertiesPanel(app: App): HTMLElement {
         rect: 'Drag a box; every square inside is painted when you let go. Esc cancels.',
         fill: 'Click a square to paint every connected square of the same texture.',
       };
-      return h('section', {}, h('h2', {}, 'Paint'), modeRow, painting, shapeRow,
+      return h('section', {}, h('h2', {}, 'Paint'), modeRow, bordersRow, painting, shapeRow,
         b.shape === 'pencil'
           ? h('div.field', {}, h('span', {}, 'Size (squares)'), segmented<'1' | '2' | '3'>('squareSize', [['1', '1'], ['2', '2'], ['3', '3']], String(b.squareSize) as '1' | '2' | '3', (v) => (b.squareSize = Number(v) as 1 | 2 | 3)))
           : null,
@@ -143,5 +147,6 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   app.on('tool', render);
   app.on('selection', render);
   app.on('doc', render);
+  app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
   return h('aside.panel.properties', {}, body);
 }

@@ -38,7 +38,7 @@ GitHub release.
 | Tool | Key | What it does |
 |---|---|---|
 | Select | V | Pick, move, rotate (R / Shift+R), resize (`]` / `[`), flip (F) and delete objects, walls and lights |
-| Paint | B | Paint the ground. Pick a ground slot on the left, then a texture for it. **Squares** (the default) paints whole grid squares like RPG Maker: **Pencil** (size 1–3, Shift-click for a straight line), **Rectangle** (drag a box) or **Fill** (click an area of one texture). **Soft brush** paints with soft, blended edges |
+| Paint | B | Paint the ground. Pick a ground slot on the left, then a texture for it. **Squares** (the default) paints whole grid squares like RPG Maker: **Pencil** (size 1–3, Shift-click for a straight line), **Rectangle** (drag a box) or **Fill** (click an area of one texture). **Soft brush** paints with soft, blended edges. **Borders between textures** (on by default) gives a ragged edge with a soft shadow where squares of different textures meet; the texture lower in the list goes on top. It shows in the Roll20 export too |
 | Walls | W | Click to add points, Enter or double-click to finish, Esc to cancel. To make a door or window, pick **Door** or **Window** on the right, then click a wall segment (or draw a new one) |
 | Lights | L | Click to add a light, drag to move it |
 
