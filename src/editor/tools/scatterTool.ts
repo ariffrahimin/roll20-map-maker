@@ -1,7 +1,7 @@
 import { addArea, addObject, batch, deleteArea, paintArea } from '../../model/commands';
 import type { Command } from '../../model/history';
 import { brushCells, emptyMask, isEmpty, maskAt, readCells, stamp, unionRect, writeCells, type CellRect } from '../../model/scatterMask';
-import type { ScatterInstance } from '../../model/scatterPlace';
+import { drawZ, type ScatterInstance } from '../../model/scatterPlace';
 import { DEFAULT_SETTINGS } from '../../model/scatterPresets';
 import type { MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -20,12 +20,14 @@ export function areaAt(doc: MapDoc, p: Vec2): ScatterArea | null {
 
 /**
  * One undo step that removes the area and adds its props as ordinary objects, keeping their
- * pos, rotation, scale and flip. They go below every existing object, in instance order.
+ * pos, rotation, scale and flip. They go below every existing object, stacked as the scatter
+ * layer drew them.
  */
 export function breakApart(doc: MapDoc, area: ScatterArea, instances: ScatterInstance[]): Command {
   const minZ = doc.objects.length ? Math.min(...doc.objects.map((o) => o.z)) : 0;
   const n = instances.length;
-  const objects: PlacedObject[] = instances.map((i, k) => ({
+  const drawn = [...instances].sort((a, b) => drawZ(a.key) - drawZ(b.key));
+  const objects: PlacedObject[] = drawn.map((i, k) => ({
     id: newId(), asset: i.asset, pos: { ...i.pos }, rotation: i.rotation, scale: i.scale, flipX: i.flipX, z: minZ - n + k,
   }));
   return batch('Break apart', [deleteArea(area.id), ...objects.map(addObject)]);
@@ -68,6 +70,8 @@ export class ScatterTool implements Tool {
   constructor(private ctx: ToolContext) {}
 
   onPointerDown(e: ToolPointer): void {
+    // A stroke whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
+    if (this.stroke) this.commitPending();
     this.showBrush(e.grid);
     if (e.button !== 0) return;
     this.press = { grid: e.grid, screen: e.screen, alt: e.alt };
@@ -80,7 +84,8 @@ export class ScatterTool implements Tool {
     if (!this.stroke) {
       if (Math.hypot(e.screen.x - press.screen.x, e.screen.y - press.screen.y) < CLICK_SLOP) return;
       this.begin(press.alt);
-      this.stampAt(press.grid);
+      this.lineTo(e.grid, new Set(this.stampAt(press.grid)));
+      return;
     }
     this.lineTo(e.grid);
   }
@@ -106,10 +111,12 @@ export class ScatterTool implements Tool {
     }
     if (k.key === 'Delete' || k.key === 'Backspace') {
       this.commitPending();
-      const area = this.selectedArea();
-      if (!area) return false;
-      this.ctx.history.apply(deleteArea(area.id));
-      this.ctx.select([]);
+      // Every selected area goes, as one step; anything else selected (from Select) stays selected.
+      const ids = new Set((this.ctx.doc.scatter ?? []).map((a) => a.id));
+      const gone = this.ctx.selected().filter((id) => ids.has(id));
+      if (!gone.length) return false;
+      this.ctx.history.apply(gone.length === 1 ? deleteArea(gone[0]) : batch('Delete scatter areas', gone.map(deleteArea)));
+      this.ctx.select(this.ctx.selected().filter((id) => !ids.has(id)));
       this.ctx.refresh();
       return true;
     }
@@ -196,13 +203,12 @@ export class ScatterTool implements Tool {
     this.stroke = s;
   }
 
-  /** Stamps along the segment from the last stamp to `p`, then shows the changed areas. */
-  private lineTo(p: Vec2): void {
+  /** Stamps along the segment from the last stamp to `p`, then shows the changed areas (and those in `changed` already). */
+  private lineTo(p: Vec2, changed = new Set<string>()): void {
     const s = this.stroke!;
     const { last } = s;
     const dist = Math.hypot(p.x - last.x, p.y - last.y);
     const steps = Math.ceil(dist / Math.max(0.05, this.brush / 4));
-    const changed = new Set<string>();
     for (let i = 1; i <= steps; i++) {
       for (const id of this.stampAt({ x: last.x + ((p.x - last.x) * i) / steps, y: last.y + ((p.y - last.y) * i) / steps })) changed.add(id);
     }

@@ -17,6 +17,15 @@ export type ScatterInstance = {
   radius: number;
 };
 
+/**
+ * Draw order of a prop by its candidate key `"i,j"`: rows top to bottom, then columns left to
+ * right, so a lower prop overlaps the one above it. Higher draws on top.
+ */
+export function drawZ(key: string): number {
+  const comma = key.indexOf(',');
+  return Number(key.slice(comma + 1)) * 65536 + Number(key.slice(0, comma));
+}
+
 /** Squares between candidate spots. */
 export const CANDIDATE_SPACING = 0.5;
 

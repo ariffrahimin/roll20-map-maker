@@ -1,6 +1,6 @@
 import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
-import { placeArea, type ScatterInstance } from '../model/scatterPlace';
+import { drawZ, placeArea, type ScatterInstance } from '../model/scatterPlace';
 import type { MapDoc, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
 import { dressSprite } from './objectLayer';
@@ -19,12 +19,6 @@ type Placed = {
   /** Zoom (px per square) the area is cached as a texture at, or 0 when drawn sprite by sprite. */
   cachedAt: number;
 };
-
-/** Candidate rows draw top to bottom, so a lower prop overlaps the one above it. */
-function zOf(key: string): number {
-  const comma = key.indexOf(',');
-  return Number(key.slice(comma + 1)) * 65536 + Number(key.slice(0, comma));
-}
 
 /** What placement reads besides the area itself: library revision, map size and wall segments. */
 function wallSignature(doc: MapDoc, libRevision: number): string {
@@ -137,7 +131,7 @@ export class ScatterLayer extends Container {
       if (!s) {
         s = new Sprite();
         s.anchor.set(0.5);
-        s.zIndex = zOf(inst.key);
+        s.zIndex = drawZ(inst.key);
         p.sprites.set(sid, s);
         p.container.addChild(s);
       }

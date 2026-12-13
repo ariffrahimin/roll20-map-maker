@@ -188,7 +188,7 @@ test('a stroke that changes nothing records no step', async () => {
   drag(t, [3, 5], [8, 5]);
   const area = ctx.doc.scatter![0];
   drag(t, [4, 5], [7, 5]);
-  expect(ctx.doc.scatter![0].mask).toBe(area.mask);
+  expect(ctx.doc.scatter![0]).toBe(area);
   // Alt on empty ground with nothing selected cuts nothing.
   t.onKey(key('Escape'));
   drag(t, [12, 12], [16, 12], { alt: true });
@@ -250,7 +250,7 @@ test('undoing a new area clears its selection', async () => {
   expect(pruneSelection(ctx.doc, [id, 'o', 'w', 'l'])).toEqual(['o', 'w', 'l']);
 });
 
-test('break apart turns props into ordinary objects below existing ones', async () => {
+test('break apart turns props into ordinary objects below existing ones, in draw order', async () => {
   const { ctx, t } = await setup();
   ctx.doc.objects.push({ id: 'o1', asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 5 });
   ctx.doc.objects.push({ id: 'o2', asset: 'starter:crate', pos: { x: 2, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 2 });
@@ -260,21 +260,95 @@ test('break apart turns props into ordinary objects below existing ones', async 
   const area = ctx.doc.scatter![0];
   const instances = ctx.instancesOf(area.id);
   const n = instances.length;
-  expect(n).toBeGreaterThan(0);
+  expect(n).toBeGreaterThan(1);
 
   ctx.history.apply(breakApart(ctx.doc, area, instances));
   expect(areas(ctx.doc)).toHaveLength(0);
   const made = ctx.doc.objects.slice(2);
   expect(made).toHaveLength(n);
-  made.forEach((o, k) => {
-    const i = instances[k];
-    expect(o).toMatchObject({ asset: i.asset, pos: i.pos, rotation: i.rotation, scale: i.scale, flipX: i.flipX });
-    expect(o.z).toBe(2 - n + k);
-  });
   expect(new Set(made.map((o) => o.id)).size).toBe(n);
-  expect(Math.max(...made.map((o) => o.z))).toBeLessThan(2);
+  // Each object is one instance, with the same fields.
+  const byPos = new Map(instances.map((i) => [`${i.pos.x},${i.pos.y}`, i]));
+  const keyOf = new Map<string, string>();
+  for (const o of made) {
+    const i = byPos.get(`${o.pos.x},${o.pos.y}`)!;
+    expect(o).toMatchObject({ asset: i.asset, pos: i.pos, rotation: i.rotation, scale: i.scale, flipX: i.flipX });
+    keyOf.set(o.id, i.key);
+  }
+  expect(new Set(keyOf.values()).size).toBe(n);
+  // z values are minZ - n .. minZ - 1, all below the existing objects...
+  expect(made.map((o) => o.z).sort((a, b) => a - b)).toEqual(Array.from({ length: n }, (_, k) => 2 - n + k));
+  // ...in the order the scatter layer drew them: candidate rows top to bottom, then columns left to right.
+  const drawn = (key: string) => {
+    const [i, j] = key.split(',').map(Number);
+    return j * 65536 + i;
+  };
+  const byZ = [...made].sort((a, b) => a.z - b.z).map((o) => keyOf.get(o.id)!);
+  expect(byZ).toEqual([...byZ].sort((a, b) => drawn(a) - drawn(b)));
 
   ctx.history.undo();
   expect(areas(ctx.doc).map((a) => a.id)).toEqual([area.id]);
   expect(ctx.doc.objects.map((o) => o.id)).toEqual(['o1', 'o2']);
+});
+
+test('the first stamp of a stroke shows right away', async () => {
+  const { ctx, t } = await setup();
+  // A move past the click threshold that stays on the same grid point: only the press stamp paints.
+  const still = (x: number, y: number) => ({ ...ptr(x, y), screen: { x: x * 70 + 6, y: y * 70 } });
+  t.onPointerDown(ptr(3, 5));
+  const r0 = ctx.calls.refresh;
+  t.onPointerMove(still(3, 5));
+  expect(areas(ctx.doc)).toHaveLength(1);
+  expect(ctx.calls.refresh).toBeGreaterThan(r0);
+  t.onPointerUp(still(3, 5));
+
+  // Growing: the area object is replaced, so the renderer places it again.
+  const grown = ctx.doc.scatter![0];
+  t.onPointerDown(ptr(3, 10));
+  const r1 = ctx.calls.refresh;
+  t.onPointerMove(still(3, 10));
+  expect(ctx.doc.scatter![0]).not.toBe(grown);
+  expect(ctx.calls.refresh).toBeGreaterThan(r1);
+  t.onPointerUp(still(3, 10));
+});
+
+test('a press during a stroke whose release was lost finishes that stroke first', async () => {
+  const { ctx, t } = await setup();
+  t.onPointerDown(ptr(3, 5));
+  t.onPointerMove(ptr(8, 5));
+  // No pointerup (e.g. lost to Alt+Tab).
+  t.onPointerDown(ptr(3, 12));
+  t.onPointerMove(ptr(8, 12));
+  t.onPointerUp(ptr(8, 12));
+  expect(areas(ctx.doc)).toHaveLength(1);
+  const id = ctx.doc.scatter![0].id;
+  expect(at(ctx.doc, id, 5.5, 5)).toBe(true);
+  expect(at(ctx.doc, id, 5.5, 12)).toBe(true);
+  // Nothing painted between the end of the first stroke and the second.
+  expect(at(ctx.doc, id, 8, 8.5)).toBe(false);
+  ctx.history.undo();
+  expect(at(ctx.doc, id, 5.5, 12)).toBe(false);
+  expect(at(ctx.doc, id, 5.5, 5)).toBe(true);
+  expect(undoAll(ctx)).toBe(1);
+});
+
+test('delete removes every selected area and keeps other selected items', async () => {
+  const { ctx, t } = await setup();
+  ctx.doc.objects.push({ id: 'o', asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+  drag(t, [3, 5], [8, 5]);
+  const a = ctx.doc.scatter![0].id;
+  t.onKey(key('Escape'));
+  drag(t, [3, 10], [8, 10]);
+  const b = ctx.doc.scatter![1].id;
+  t.onKey(key('Escape'));
+  drag(t, [3, 15], [8, 15]);
+  const c = ctx.doc.scatter![2].id;
+  ctx.select([a, 'o', b]);
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(areas(ctx.doc).map((x) => x.id)).toEqual([c]);
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual(['o']);
+  expect(ctx.calls.selected).toEqual(['o']);
+  ctx.history.undo();
+  expect(areas(ctx.doc).map((x) => x.id)).toEqual([a, b, c]);
+  expect(undoAll(ctx)).toBe(3);
 });
