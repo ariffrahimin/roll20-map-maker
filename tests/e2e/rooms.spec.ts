@@ -50,9 +50,12 @@ test('a corridor across two rooms keeps the door between them', async ({ page })
   await page.click('[data-kind="door"]');
   await click(page, 5, 2.5);
   expect(await page.evaluate(() => (window as any).__app.doc.walls.some((w: any) => w.kinds.includes('door')))).toBe(true);
+  const doorSegments = () => page.evaluate(() => JSON.stringify((window as any).__app.doc.walls.flatMap((w: any) => w.kinds.flatMap((k: string, i: number) => (k === 'door' ? [[w.points[i], w.points[i + 1]]] : [])))));
+  const doorBefore = await doorSegments();
   await page.click('[data-tool="room"]');
   await drag(page, [3.5, 4.5], [6.5, 4.5]);
   expect(await page.evaluate(() => (window as any).__app.doc.walls.some((w: any) => w.kinds.includes('door')))).toBe(true);
+  expect(await doorSegments()).toBe(doorBefore);
 });
 
 test('shape mode and undo', async ({ page }) => {
@@ -78,6 +81,9 @@ test('the panel offers floors and warns when slots are full', async ({ page }) =
     app.refresh();
   });
   await page.selectOption('[data-room-floor]', { label: 'Snow' });
+  await expect(page.locator('p.warning')).toContainText("All 8 ground slots are in use");
   await drag(page, [2.5, 2.5], [4.5, 4.5]);
   await expect(page.locator('p.warning')).toContainText("All 8 ground slots are in use");
+  await page.selectOption('[data-room-floor]', '');
+  await expect(page.locator('p.warning')).toHaveCount(0);
 });

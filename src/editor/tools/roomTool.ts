@@ -27,8 +27,6 @@ export class RoomTool implements Tool {
   readonly id = 'room';
   shape: 'box' | 'shape' = 'box';
   floor: AssetId | null = 'starter:flagstone';
-  /** True when the last room couldn't get its floor because all ground slots were in use. */
-  floorBlocked = false;
 
   private box: { start: Square; erase: boolean } | null = null;
   private points: Vec2[] = [];
@@ -45,11 +43,11 @@ export class RoomTool implements Tool {
     }
     const p = this.snap(e.grid);
     const first = this.points[0];
-    if (this.points.length >= 3 && first && p.x === first.x && p.y === first.y) {
+    const q = this.orthogonal(p);
+    if (this.points.length >= 3 && first && q.x === first.x && q.y === first.y) {
       this.finish();
       return;
     }
-    const q = this.orthogonal(p);
     const last = this.points[this.points.length - 1];
     if (last && last.x === q.x && last.y === q.y) return;
     this.points.push(q);
@@ -136,9 +134,7 @@ export class RoomTool implements Tool {
     const cmds: Command[] = [];
     let rect: GroundRect | null = null;
     if (mode === 'add') {
-      this.floorBlocked = false;
       const f = this.floor ? floorSlotFor(doc, this.floor) : null;
-      if (this.floor && !f) this.floorBlocked = true;
       if (this.floor && f) {
         // Paint on the map to learn what changes, then put it back: the command redoes it.
         const bounds = this.boundsOf(squares);

@@ -2,6 +2,7 @@ import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteLight, deleteObjects, deleteWall, reorderObject, setBorders, updateLight, updateObject } from '../model/commands';
 import { bordersOn } from '../model/mapDoc';
+import { floorSlotFor } from '../editor/tools/roomTool';
 import type { Light, WallKind } from '../model/types';
 import { h } from './dom';
 
@@ -106,7 +107,7 @@ export function buildPropertiesPanel(app: App): HTMLElement {
         segmented<'box' | 'shape'>('roomShape', [['box', 'Box'], ['shape', 'Shape']], r.shape, (v) => (r.shape = v)),
         h('label.field', {}, h('span', {}, 'Floor'), floor),
         h('p.hint', {}, hint),
-        r.floorBlocked ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
+        r.floor && !floorSlotFor(app.doc, r.floor) ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},

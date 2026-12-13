@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { RoomTool, floorSlotFor } from '../../../src/editor/tools/roomTool';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
+import { placeOpening } from '../../../src/model/commands';
 import type { MapDoc, Wall } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
@@ -128,11 +129,10 @@ test('floor uses an existing slot, else the first empty one, else is blocked', a
   const w0 = snapshot(ctx.doc).w;
   drag(t, [8.5, 8.5], [9.5, 9.5]);
   expect(roomWalls(ctx.doc).length).toBeGreaterThan(2);
-  expect(t.floorBlocked).toBe(true);
   expect(snapshot(ctx.doc).w).toEqual(w0);
   t.floor = 'starter:flagstone';
   drag(t, [3.5, 8.5], [4.5, 9.5]);
-  expect(t.floorBlocked).toBe(false);
+  expect(floorSlotFor(ctx.doc, t.floor)).toEqual({ slot: 1, assign: false });
 });
 
 test('No floor leaves the ground alone', async () => {
@@ -174,6 +174,80 @@ test('clicking the first corner finishes a shape', async () => {
   for (const [x, y] of [[1, 1], [4, 1], [4, 4], [1, 4], [1.05, 0.95]]) t.onPointerDown(ptr(x, y));
   expect(ctx.history.canUndo()).toBe(true);
   expect(roomWalls(ctx.doc)).toHaveLength(4);
+});
+
+test('a click that snaps onto the first corner finishes the shape', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  t.floor = null;
+  t.shape = 'shape';
+  for (const [x, y] of [[0, 0], [3, 0], [3, 3], [0, 3], [1, 0.2]]) t.onPointerDown(ptr(x, y));
+  expect(ctx.history.canUndo()).toBe(true);
+  ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);
+  ctx.history.redo();
+  expect(roomWalls(ctx.doc)).toHaveLength(4);
+  expect(edges(ctx.doc.walls).size).toBe(12);
+  expect(ctx.doc.rooms!.ids[0]).toBeGreaterThan(0);
+});
+
+const door = (ctx: Awaited<ReturnType<typeof fakeCtx>>, e: string) => {
+  const [d, x0, y0] = e.split(' ');
+  const x = +x0, y = +y0;
+  const w = ctx.doc.walls.find((q) => edges([q]).has(e))!;
+  const end = d === 'h' ? { x: x + 1, y } : { x, y: y + 1 };
+  ctx.history.apply(placeOpening(w.id, 0, { x, y }, end, 'door'));
+};
+const kindOn = (d: MapDoc, e: string): string[] => {
+  const out: string[] = [];
+  for (const w of d.walls) for (let i = 0; i + 1 < w.points.length; i++) {
+    const a = w.points[i], b = w.points[i + 1];
+    const [dir, x0, y0] = e.split(' ');
+    const x = +x0, y = +y0;
+    if (dir === 'h' && a.y === b.y && a.y === y && x >= Math.min(a.x, b.x) && x < Math.max(a.x, b.x)) out.push(w.kinds[i]);
+    if (dir === 'v' && a.x === b.x && a.x === x && y >= Math.min(a.y, b.y) && y < Math.max(a.y, b.y)) out.push(w.kinds[i]);
+  }
+  return out;
+};
+
+test('a corridor past both rooms opens into both and keeps the door', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  drag(t, [4.5, 1.5], [6.5, 3.5]);
+  door(ctx, 'v 4 1');
+  expect(kindOn(ctx.doc, 'v 4 1')).toEqual(['door']);
+  drag(t, [0.5, 2.5], [7.5, 2.5]);
+  const k = (e: string) => kindOn(ctx.doc, e);
+  expect(k('v 4 1')).toEqual(['door']);
+  expect(k('v 4 3')).toEqual(['wall']);
+  expect(k('v 4 2')).toEqual([]);
+  expect(k('v 1 2')).toEqual([]);
+  expect(k('v 7 2')).toEqual([]);
+  expect(k('v 0 2')).toEqual(['wall']);
+  expect(k('v 8 2')).toEqual(['wall']);
+  expect(k('h 0 2')).toEqual(['wall']);
+  expect(k('h 0 3')).toEqual(['wall']);
+  expect(k('h 7 2')).toEqual(['wall']);
+  expect(k('h 7 3')).toEqual(['wall']);
+});
+
+test('undo and redo across room and door edits restore exact state', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  const snap = (d: MapDoc) => JSON.stringify(snapshot(d));
+  drag(t, [1.5, 1.5], [3.5, 3.5]); const s1 = snap(ctx.doc);
+  door(ctx, 'h 2 1'); const s2 = snap(ctx.doc);
+  drag(t, [4.5, 1.5], [6.5, 3.5]); const s3 = snap(ctx.doc);
+  ctx.history.undo(); expect(snap(ctx.doc)).toBe(s2);
+  ctx.history.undo(); expect(snap(ctx.doc)).toBe(s1);
+  ctx.history.redo(); expect(snap(ctx.doc)).toBe(s2);
+  ctx.history.redo(); expect(snap(ctx.doc)).toBe(s3);
+  door(ctx, 'h 5 1'); const s4 = snap(ctx.doc);
+  for (let i = 0; i < 4; i++) ctx.history.undo();
+  expect(ctx.doc.walls).toHaveLength(0);
+  for (let i = 0; i < 4; i++) ctx.history.redo();
+  expect(snap(ctx.doc)).toBe(s4);
 });
 
 test('making a 100x100 room through the tool takes under 1000 ms', async () => {
