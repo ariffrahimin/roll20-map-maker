@@ -44,6 +44,8 @@ export interface Wall {
   points: Vec2[];
   /** Kind of each segment; length points.length - 1. */
   kinds: WallKind[];
+  /** Made by the Rooms tool; otherwise an ordinary wall. */
+  room?: true;
 }
 
 export interface Light {
@@ -57,6 +59,16 @@ export interface Light {
   intensity: number;
 }
 
+/** Room membership per square and "is a room edge" flags per unit grid edge. */
+export interface RoomState {
+  /** width*height, row-major. 0 means no room. */
+  ids: Uint16Array;
+  /** width*(height+1). h[y*width+x] is the edge from (x,y) to (x+1,y): the top edge of square (x,y). */
+  h: Uint8Array;
+  /** (width+1)*height. v[y*(width+1)+x] is the edge from (x,y) to (x,y+1): the left edge of square (x,y). */
+  v: Uint8Array;
+}
+
 export interface MapDoc {
   version: 1;
   name: string;
@@ -67,4 +79,6 @@ export interface MapDoc {
   objects: PlacedObject[];
   walls: Wall[];
   lights: Light[];
+  /** Missing means no rooms. */
+  rooms?: RoomState;
 }
