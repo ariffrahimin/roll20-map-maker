@@ -1,4 +1,5 @@
 import type { App } from '../app';
+import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteLight, deleteObjects, deleteWall, reorderObject, updateLight, updateObject } from '../model/commands';
 import type { Light, WallKind } from '../model/types';
 import { h } from './dom';
@@ -43,16 +44,38 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     });
   }
 
+  /** A row of buttons, one active; `key` becomes the data attribute (e.g. paintMode → data-paint-mode). */
+  function segmented<T extends string>(key: string, options: [T, string][], current: T, pick: (v: T) => void): HTMLElement {
+    return h('div.segmented', {}, ...options.map(([v, label]) => h('button', {
+      type: 'button', className: current === v ? 'active' : '', dataset: { [key]: v },
+      onclick: () => { pick(v); render(); },
+    }, label)));
+  }
+
   function toolSection(): HTMLElement {
     const t = app.activeTool.id;
     if (t === 'brush') {
       const b = app.tools.brush;
       const slotName = app.doc.ground.slots[b.slot] ? app.library.get(app.doc.ground.slots[b.slot]!)?.name : null;
-      return h('section', {}, h('h2', {}, 'Paint'),
-        h('p', {}, slotName ? `Painting: ${slotName} (slot ${b.slot + 1})` : `Slot ${b.slot + 1} is empty. Choose a texture on the left.`),
-        slider('Size', b.radius, 0.25, 10, 0.25, (v) => (b.radius = v), (v) => `${v} sq`),
-        slider('Strength', b.strength, 0.05, 1, 0.05, (v) => (b.strength = v)),
-        slider('Hardness', b.hardness, 0, 1, 0.05, (v) => (b.hardness = v)));
+      const painting = h('p', {}, slotName ? `Painting: ${slotName} (slot ${b.slot + 1})` : `Slot ${b.slot + 1} is empty. Choose a texture on the left.`);
+      const modeRow = segmented<PaintMode>('paintMode', [['squares', 'Squares'], ['soft', 'Soft brush']], b.mode, (v) => (b.mode = v));
+      if (b.mode === 'soft') {
+        return h('section', {}, h('h2', {}, 'Paint'), modeRow, painting,
+          slider('Size', b.radius, 0.25, 10, 0.25, (v) => (b.radius = v), (v) => `${v} sq`),
+          slider('Strength', b.strength, 0.05, 1, 0.05, (v) => (b.strength = v)),
+          slider('Hardness', b.hardness, 0, 1, 0.05, (v) => (b.hardness = v)));
+      }
+      const shapeRow = segmented<SquareShape>('squareShape', [['pencil', 'Pencil'], ['rect', 'Rectangle'], ['fill', 'Fill']], b.shape, (v) => (b.shape = v));
+      const hints: Record<SquareShape, string> = {
+        pencil: 'Click or drag to paint whole squares. Shift-click draws a straight line from the last square.',
+        rect: 'Drag a box; every square inside is painted when you let go. Esc cancels.',
+        fill: 'Click a square to paint every connected square of the same texture.',
+      };
+      return h('section', {}, h('h2', {}, 'Paint'), modeRow, painting, shapeRow,
+        b.shape === 'pencil'
+          ? h('div.field', {}, h('span', {}, 'Size (squares)'), segmented<'1' | '2' | '3'>('squareSize', [['1', '1'], ['2', '2'], ['3', '3']], String(b.squareSize) as '1' | '2' | '3', (v) => (b.squareSize = Number(v) as 1 | 2 | 3)))
+          : null,
+        h('p.hint', {}, hints[b.shape]));
     }
     if (t === 'wall') {
       const w = app.tools.wall;

@@ -102,3 +102,31 @@ test('space-drag pans the view', async ({ page }) => {
   expect(o1.x - o0.x).toBeCloseTo(100, 0);
   expect(o1.y - o0.y).toBeCloseTo(50, 0);
 });
+
+
+test('painting by squares through the panel gives hard edges on the grid', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.ground.slots[1] = 'starter:water';
+    app.renderer.refresh();
+    app.tools.brush.slot = 1;
+  });
+  await page.keyboard.press('b');
+  await expect(page.locator('[data-paint-mode="squares"]')).toHaveClass(/active/);
+  await expect(page.locator('[data-paint-mode="soft"]')).toHaveText('Soft brush');
+  await page.click('[data-square-shape="rect"]');
+  await expect(page.locator('[data-square-size="1"]')).toHaveCount(0);   // size is pencil-only
+  const a = await screenOf(page, 3.5, 3.5), b = await screenOf(page, 6.5, 5.5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.mouse.up();
+  const inside = await pixelAtGrid(page, 6.9, 4.5), outside = await pixelAtGrid(page, 7.1, 4.5);
+  expect(inside.b).toBeGreaterThan(inside.r);      // water up to the square's edge
+  expect(outside.g).toBeGreaterThan(outside.b);    // grass right after it
+  await page.click('[data-paint-mode="soft"]');
+  await expect(page.locator('[data-square-shape="pencil"]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__app.tools.brush.mode)).toBe('soft');
+});
