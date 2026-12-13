@@ -1,6 +1,6 @@
 import { paintGround, paintWeights } from '../../model/commands';
 import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
-import { blockSquares, fillSquares, floodSquares, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
+import { blockSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type Vec2 } from '../../model/types';
 import type { Tool, ToolContext, ToolPointer } from './tool';
 
@@ -40,8 +40,9 @@ export class BrushTool implements Tool {
     }
     const sq = squareAt(e.grid);
     if (this.shape === 'pencil') {
+      // A click outside the map paints nothing, even when a bigger pencil block would reach into it.
       const last = this.lastSquare?.doc === this.ctx.doc ? this.lastSquare.square : null;
-      this.pencilLine(e.shift && last ? last : sq, sq);
+      if (inMap(this.ctx.doc, sq)) this.pencilLine(e.shift && last ? last : sq, sq);
     } else if (this.shape === 'rect') {
       this.rectStart = sq;
       this.showRect(sq);
@@ -118,7 +119,7 @@ export class BrushTool implements Tool {
   private pencilLine(a: Square, b: Square): void {
     const squares = lineSquares(a, b).flatMap((s) => blockSquares(s, this.squareSize));
     this.paintSquares(squares);
-    this.lastSquare = { doc: this.ctx.doc, square: b };
+    if (inMap(this.ctx.doc, b)) this.lastSquare = { doc: this.ctx.doc, square: b };
   }
 
   private paintSquares(squares: Square[]): void {

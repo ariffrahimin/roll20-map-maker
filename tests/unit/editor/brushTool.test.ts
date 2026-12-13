@@ -175,3 +175,25 @@ test('painting squares that already have the texture records no undo step', asyn
   expect(ctx.history.canUndo()).toBe(false);
   expect(ctx.history.dirty).toBe(false);
 });
+
+test('a size 3 pencil click just outside the map paints nothing', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 1; t.squareSize = 3;
+  t.onPointerDown(ptr(-0.5, 5.5)); t.onPointerUp(ptr(-0.5, 5.5));
+  t.onPointerDown(ptr(4.5, -0.5)); t.onPointerUp(ptr(4.5, -0.5));
+  expect(getWeight(ctx.doc, 1, 8, 5 * 16 + 8)).toBe(0);
+  expect(getWeight(ctx.doc, 1, 4 * 16 + 8, 8)).toBe(0);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('the Shift-click line starts from the last square actually painted, not a click outside the map', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.slot = 1;
+  t.onPointerDown(ptr(1.5, 1.5)); t.onPointerUp(ptr(1.5, 1.5));
+  t.onPointerDown(ptr(-5, 1.5)); t.onPointerUp(ptr(-5, 1.5));
+  t.onPointerDown(ptr(4.5, 1.5, { shift: true })); t.onPointerUp(ptr(4.5, 1.5, { shift: true }));
+  for (const x of [1, 2, 3, 4]) expect(getWeight(ctx.doc, 1, x * 16 + 8, 24)).toBe(255);
+  expect(getWeight(ctx.doc, 1, 8, 24)).toBe(0);
+});

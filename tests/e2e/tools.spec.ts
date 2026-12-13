@@ -130,3 +130,24 @@ test('painting by squares through the panel gives hard edges on the grid', async
   await expect(page.locator('[data-square-shape="pencil"]')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__app.tools.brush.mode)).toBe('soft');
 });
+
+test('the rectangle being dragged is clearly visible over the ground', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setTool('brush');
+    Object.assign(app.tools.brush, { mode: 'squares', shape: 'rect', slot: 1 });
+  });
+  const before = await pixelAtGrid(page, 5.5, 4.5);
+  const a = await screenOf(page, 3.5, 3.5), b = await screenOf(page, 7.5, 6.5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  const during = await pixelAtGrid(page, 5.5, 4.5);
+  expect(during.b - before.b).toBeGreaterThan(25);   // the box is tinted, not just a thin line on the grid
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  const after = await pixelAtGrid(page, 5.5, 4.5);
+  expect(Math.abs(after.b - before.b)).toBeLessThan(6);
+});

@@ -30,7 +30,7 @@ export class MapRenderer {
     this.textures = new TextureCache(lib);
     this.objects = new ObjectLayer(lib, this.textures);
     app.stage.addChild(this.world);
-    this.world.addChild(this.objects, this.lights, this.walls, this.selection, this.previewRect, this.grid);
+    this.world.addChild(this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -102,7 +102,8 @@ export class MapRenderer {
   /** Show the outline of a rectangle being painted (grid squares), or null to clear it. */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
     this.previewRect.clear();
-    if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).stroke({ width: 2, color: 0x4da3ff, pixelLine: true });
+    // Tinted fill plus a solid edge, drawn above the grid so it shows on any texture.
+    if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: 0x4da3ff, alpha: 0.25 }).stroke({ width: 0.08, color: 0x4da3ff, alignment: 1 });
   }
 
   setLightsVisible(v: boolean): void {
