@@ -129,7 +129,7 @@ export class ScatterLayer extends Container {
 
   /**
    * Called every frame with the view's zoom and the screen's size in pixels (and the renderer's resolution and max texture size). Once the zoom has
-   * held still for a frame, caches each area whose picture at this zoom has no more pixels than
+   * held still for a frame, caches (strip by strip) each area whose picture at this zoom has no more pixels than
    * the screen and whose cache texture fits the GPU, and draws the others sprite by sprite. Never called for export.
    */
   cacheFor(pxPerSquare: number, screenPixels: number, resolution = 1, maxTextureSize?: number): void {
