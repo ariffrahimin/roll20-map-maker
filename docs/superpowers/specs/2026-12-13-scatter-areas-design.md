@@ -14,7 +14,7 @@ The audience is GMs building outdoor and overgrown maps fast: forests, rocky fie
 - **Painting an area:**
   - With no area selected, painting with the Scatter tool starts a new area, and it fills with props right away. The new area becomes selected.
   - With an area selected, painting grows it.
-  - **Alt-painting** cuts it back. That is how you make clearings, roads through a forest, or room for a hut, in any shape.
+  - **Alt-painting** cuts. With an area selected, it cuts only that area. With nothing selected, it cuts every area under the brush, as Alt-drag does in Rooms, so one stroke clears a road through overlapping forests. An area cut down to nothing is removed. That is how you make clearings, roads, or room for a hut, in any shape. *(My call, from the builder check.)*
   - The brush is round, with a size slider in squares. Painting doesn't snap to the grid.
   - Each brush stroke is one undo step.
 - **Selecting an area:** clicking any prop that belongs to an area, with the Scatter tool or with Select, selects the whole area and outlines it in blue. Single props in an area can't be selected, moved or deleted on their own. Esc or clicking empty ground deselects.
@@ -46,7 +46,7 @@ The audience is GMs building outdoor and overgrown maps fast: forests, rocky fie
   - Each prop gets a random turn, a size within the range, and a 50% chance of being flipped.
   - Near the edge of the area, props thin out a little, so the border looks natural rather than cut out.
 - **Stability:** painting more of an area keeps the props already there where they are, and so does lowering or raising density; props are only added or removed. The same goes for cutting with Alt, apart from the props that were cut away. Only Reshuffle, or changing the prop list or size range, rearranges what's there.
-- **Walls:** props don't land on top of walls. Each prop keeps a gap of about half its own size from any wall, of any kind, whether a room wall or a hand-drawn one. A wall drawn later makes props in its way disappear; deleting the wall brings them back.
+- **Walls:** props don't land on top of walls. A prop's centre stays at least half the prop's size away from any wall, of any kind, whether a room wall or a hand-drawn one. So a prop's edge may touch a wall but never covers it, and there's no bald ring around buildings. *(My call, from the builder check.)* A wall drawn later makes props in its way disappear; deleting the wall brings them back.
 - **Rooms** don't block scattering, so a ruined chapel can be full of bushes.
 - **Layering:** area props draw above the ground and below hand-placed props, so a hut placed on top of a forest covers it. Areas painted later draw above earlier ones.
 - **Overlapping areas** are allowed. Each fills independently, so the overlap is twice as thick.
