@@ -1,6 +1,6 @@
 # Scatter areas — design
 
-Date: 2026-12-13. Status: drafted from the conversation, under builder check. This is the second of the gaps against Canvas of Kings, after Rooms; paths and art come next.
+Date: 2026-12-13. Status: written from the conversation; builder check done, waiting for the user's approval. This is the second of the gaps against Canvas of Kings, after Rooms; paths and art come next.
 
 ## Intent
 
@@ -11,13 +11,17 @@ The audience is GMs building outdoor and overgrown maps fast: forests, rocky fie
 ## What the user sees and does
 
 - **Toolbar:** a **Scatter** tool, next to Rooms, with shortcut **T**. Other shortcuts are unchanged.
+- **Click selects, drag paints** (the user's choice, from the builder check). With the Scatter tool:
+  - A click, meaning a press and release without moving, selects the area under the pointer. It counts anywhere inside the area's painted shape, not only on a prop, so an area with no visible props can still be picked. Where areas overlap, the one painted last wins.
+  - A click on ground that belongs to no area deselects.
+  - A drag always paints. A single click never paints; for a small patch, make a short drag.
 - **Painting an area:**
-  - With no area selected, painting with the Scatter tool starts a new area, and it fills with props right away. The new area becomes selected.
-  - With an area selected, painting grows it.
+  - With no area selected, dragging starts a new area, even on top of an existing one, and it fills with props right away. The new area becomes selected. To start a new area over an old one, press Esc first to deselect, then drag.
+  - With an area selected, dragging grows it.
   - **Alt-painting** cuts. With an area selected, it cuts only that area. With nothing selected, it cuts every area under the brush, as Alt-drag does in Rooms, so one stroke clears a road through overlapping forests. An area cut down to nothing is removed. That is how you make clearings, roads, or room for a hut, in any shape. *(My call, from the builder check.)*
   - The brush is round, with a size slider in squares. Painting doesn't snap to the grid.
   - Each brush stroke is one undo step.
-- **Selecting an area:** clicking any prop that belongs to an area, with the Scatter tool or with Select, selects the whole area and outlines it in blue. Single props in an area can't be selected, moved or deleted on their own. Esc or clicking empty ground deselects.
+- **Selecting an area:** with the Select tool, clicking any prop that belongs to an area selects the whole area and outlines it in blue. With the Scatter tool, a click anywhere inside an area's shape does the same, as described above. Single props in an area can't be selected, moved or deleted on their own. Esc or clicking empty ground deselects.
 - **Panel when an area is selected:**
   ```
   Scatter area
