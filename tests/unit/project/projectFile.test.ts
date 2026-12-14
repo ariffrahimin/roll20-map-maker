@@ -4,7 +4,7 @@ import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
 import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
-import type { PlacedObject, ScatterArea } from '../../../src/model/types';
+import type { MapPath, PlacedObject, ScatterArea } from '../../../src/model/types';
 import { ProjectFormatError, loadProject, saveProject } from '../../../src/project/projectFile';
 
 const obj = (id: string, asset: string): PlacedObject => ({ id, asset, pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
@@ -224,4 +224,98 @@ test('scatter-only user art missing at save or load is reported like objects', (
   const files = unzipSync(saveProject(d, new Map([['user:aaa', ua('aaa')]])));
   delete files['assets/aaa.png'];
   expect(loadProject(zipSync(files)).missing).toEqual(['user:aaa']);
+});
+
+const mkPath = (id: string, extra: Partial<MapPath> = {}): MapPath => ({
+  id, points: [{ x: 1, y: 1 }, { x: 3.5, y: 2 }, { x: 2, y: 3 }], style: 'dirt-road', texture: 'starter:dirt', width: 2, edges: 0.5, bank: false, ...extra,
+});
+const PATHS_DAMAGED = 'The paths in this file are damaged.';
+
+test('paths save and load unchanged', () => {
+  const d = createMap({ width: 6, height: 6 });
+  d.paths = [mkPath('p1'), mkPath('p2', { style: 'river', texture: 'starter:water', width: 3, edges: 0.5, bank: true })];
+  expect(unzipSync(saveProject(d, new Map()))['map.json']).toBeDefined();
+  expect(loadProject(saveProject(d, new Map())).doc.paths).toEqual(d.paths);
+});
+
+test('a map without paths saves no paths key and loads without one', () => {
+  const d = createMap({ width: 3, height: 3 });
+  expect('paths' in JSON.parse(strFromU8(unzipSync(saveProject(d, new Map()))['map.json']))).toBe(false);
+  expect('paths' in loadProject(saveProject(d, new Map())).doc).toBe(false);
+  d.paths = [];
+  expect('paths' in JSON.parse(strFromU8(unzipSync(saveProject(d, new Map()))['map.json']))).toBe(false);
+  expect('paths' in loadProject(saveProject(d, new Map())).doc).toBe(false);
+});
+
+test("a path's imported texture is embedded", () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.paths = [mkPath('p1', { style: 'custom', texture: 'user:aaa' })];
+  const assets = new Map([['user:aaa', ua('aaa')], ['user:bbb', ua('bbb')]]);
+  const out = loadProject(saveProject(d, assets));
+  expect([...out.userAssets.keys()]).toEqual(['user:aaa']);
+  expect(out.userAssets.get('user:aaa')).toEqual(assets.get('user:aaa'));
+  expect(out.missing).toEqual([]);
+  expect(out.doc.paths).toEqual(d.paths);
+});
+
+test("a path's missing texture is reported", () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.paths = [mkPath('p1', { style: 'custom', texture: 'user:zzz' })];
+  const out = loadProject(saveProject(d, new Map()));
+  expect(out.missing).toEqual(['user:zzz']);
+  expect(out.doc.paths![0].texture).toBe('user:zzz');
+  d.paths[0].texture = 'user:aaa';
+  const files = unzipSync(saveProject(d, new Map([['user:aaa', ua('aaa')]])));
+  delete files['assets/aaa.png'];
+  expect(loadProject(zipSync(files)).missing).toEqual(['user:aaa']);
+});
+
+test('damaged paths are rejected', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.paths = [mkPath('p1'), mkPath('p2')];
+  const bad = (edit: (paths: any) => void) => {
+    const zip = withMapJson(saveProject(d, new Map()), edit);
+    expect(() => loadProject(zip)).toThrow(ProjectFormatError);
+    expect(() => loadProject(zip)).toThrow(PATHS_DAMAGED);
+  };
+  bad((m) => (m.paths = {}));
+  bad((m) => (m.paths = 'x'));
+  bad((m) => (m.paths[1] = 7));
+  bad((m) => (m.paths[1] = null));
+  bad((m) => (m.paths[1].id = 'p1'));
+  bad((m) => (m.paths[0].id = ''));
+  bad((m) => (m.paths[0].id = 3));
+  bad((m) => (m.paths[0].points = { length: 3 }));
+  bad((m) => (m.paths[0].points = [{ x: 1, y: 1 }]));
+  bad((m) => (m.paths[0].points = Array.from({ length: 501 }, (_, i) => ({ x: i / 100, y: 1 }))));
+  bad((m) => (m.paths[0].points[1] = null));
+  bad((m) => (m.paths[0].points[1] = { x: 'a', y: 1 }));
+  bad((m) => (m.paths[0].points[1] = { x: null, y: 1 })); // NaN is saved as null
+  bad((m) => (m.paths[0].points[1].y = 1004 + 1));
+  bad((m) => (m.paths[0].points[1].x = -1001));
+});
+
+test('path point limits are inclusive', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.paths = [mkPath('p1', { points: Array.from({ length: 500 }, (_, i) => ({ x: i / 100, y: 1 })) }), mkPath('p2', { points: [{ x: -1000, y: 1004 }, { x: 1004, y: -1000 }] })];
+  expect(loadProject(saveProject(d, new Map())).doc.paths).toEqual(d.paths);
+});
+
+test('path settings are clamped and an unknown style becomes custom', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.paths = [mkPath('p1'), mkPath('p2'), mkPath('p3', { width: 1.1, edges: 0.33 })];
+  const out = loadProject(withMapJson(saveProject(d, new Map()), (m) => {
+    Object.assign(m.paths[0], { width: 20, edges: -1, style: 'lava', texture: 5 });
+    Object.assign(m.paths[1], { width: 0, edges: 7, bank: 'yes' });
+  })).doc.paths!;
+  expect(out[0]).toMatchObject({ width: 8, edges: 0, style: 'custom', texture: 'starter:dirt' });
+  expect(out[1]).toMatchObject({ width: 0.25, edges: 1 });
+  expect(typeof out[1].bank).toBe('boolean');
+  expect(out[2]).toMatchObject({ width: 1.1, edges: 0.33 });
+});
+
+test('points off the map are kept', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.paths = [mkPath('p1', { points: [{ x: -50, y: 2 }, { x: 2, y: 2 }] })];
+  expect(loadProject(saveProject(d, new Map())).doc.paths).toEqual(d.paths);
 });

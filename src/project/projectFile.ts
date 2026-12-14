@@ -3,7 +3,8 @@ import type { AssetMeta, StoredAsset } from '../assets/types';
 import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, SIZE_RANGE } from '../model/scatterPresets';
-import type { AssetId, MapDoc, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
+import { EDGES_RANGE, MAX_PATH_POINTS, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
+import type { AssetId, MapDoc, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {
@@ -30,15 +31,15 @@ function extFor(bytes: Uint8Array): string {
   return 'bin';
 }
 
-/** User assets the map refers to (ground slots, objects, scatter area props), in first-use order. */
+/** User assets the map refers to (ground slots, objects, scatter area props, path textures), in first-use order. */
 function referencedUserAssets(doc: MapDoc): AssetId[] {
-  const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset))];
+  const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset)), ...(doc.paths ?? []).map((p) => p.texture)];
   return [...new Set(ids.filter((id): id is AssetId => !!id && id.startsWith('user:')))];
 }
 
 export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
   const { weights, ...ground } = doc.ground;
-  const { rooms, scatter, ...rest } = doc;
+  const { rooms, scatter, paths, ...rest } = doc;
   const savedAreas: Omit<ScatterArea, 'mask'>[] = [];
   const maskFiles: Zippable = {};
   for (const { mask, ...a } of scatter ?? []) {
@@ -48,7 +49,7 @@ export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>):
     savedAreas.push({ ...a, maskBox: box } as Omit<ScatterArea, 'mask'>);
   }
   const files: Zippable = {
-    'map.json': strToU8(JSON.stringify({ ...rest, ...(savedAreas.length ? { scatter: savedAreas } : {}), ground })),
+    'map.json': strToU8(JSON.stringify({ ...rest, ...(savedAreas.length ? { scatter: savedAreas } : {}), ...(paths?.length ? { paths } : {}), ground })),
     ...maskFiles,
     'ground/weights-0.bin': new Uint8Array(weights[0].buffer, weights[0].byteOffset, weights[0].byteLength),
     'ground/weights-1.bin': new Uint8Array(weights[1].buffer, weights[1].byteOffset, weights[1].byteLength),
@@ -105,6 +106,34 @@ function loadArea(doc: MapDoc, raw: any, bin: Uint8Array | undefined): ScatterAr
   };
 }
 
+const PATH_STYLES_KNOWN: PathStyle[] = ['dirt-road', 'cobblestone-road', 'trail', 'river', 'stream', 'custom'];
+
+function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
+  const damaged = () => new ProjectFormatError('The paths in this file are damaged.');
+  if (!Array.isArray(raw)) throw damaged();
+  const ids = new Set<string>();
+  const defaults = defaultPathSettings();
+  const inRange = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  return raw.map((r: any) => {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id || ids.has(r.id)) throw damaged();
+    ids.add(r.id);
+    if (!Array.isArray(r.points) || r.points.length < 2 || r.points.length > MAX_PATH_POINTS) throw damaged();
+    const points = r.points.map((q: any) => {
+      if (!q || typeof q !== 'object' || !inRange(q.x, -1000, doc.width + 1000) || !inRange(q.y, -1000, doc.height + 1000)) throw damaged();
+      return { x: q.x, y: q.y };
+    });
+    return {
+      id: r.id,
+      points,
+      style: PATH_STYLES_KNOWN.includes(r.style) ? r.style : 'custom',
+      texture: typeof r.texture === 'string' && r.texture ? r.texture : defaults.texture,
+      width: clampTo(r.width, [WIDTH_RANGE.min, WIDTH_RANGE.max], defaults.width),
+      edges: clampTo(r.edges, [EDGES_RANGE.min, EDGES_RANGE.max], defaults.edges),
+      bank: typeof r.bank === 'boolean' ? r.bank : defaults.bank,
+    };
+  });
+}
+
 export function loadProject(zip: Uint8Array): LoadedProject {
   let files: Record<string, Uint8Array>;
   try {
@@ -147,6 +176,12 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     doc.scatter = raw.scatter.map((a, i) => loadArea(doc, a, files[`scatter/area-${i}.bin`]));
   } else {
     delete doc.scatter;
+  }
+
+  if (raw.paths !== undefined && !(Array.isArray(raw.paths) && raw.paths.length === 0)) {
+    doc.paths = loadPaths(doc, raw.paths);
+  } else {
+    delete doc.paths;
   }
 
   const userAssets = new Map<AssetId, StoredAsset>();
