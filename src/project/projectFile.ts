@@ -4,6 +4,7 @@ import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, SIZE_RANGE } from '../model/scatterPresets';
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
+import { validVariant } from '../model/variants';
 import type { AssetId, MapDoc, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
 
 export class ProjectFormatError extends Error {
@@ -171,6 +172,8 @@ export function loadProject(zip: Uint8Array): LoadedProject {
   } else {
     delete doc.rooms;
   }
+
+  for (const o of doc.objects) if ('variant' in o && !validVariant(o.asset, o.variant)) delete o.variant;
 
   if (Array.isArray(raw.scatter) && raw.scatter.length) {
     doc.scatter = raw.scatter.map((a, i) => loadArea(doc, a, files[`scatter/area-${i}.bin`]));

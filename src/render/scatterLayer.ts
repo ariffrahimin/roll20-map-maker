@@ -6,6 +6,7 @@ import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
 import type { MapDoc, MapPath, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
 import { dressSprite } from './objectLayer';
+import { versionOf } from '../model/variants';
 import type { TextureCache } from './textures';
 
 /**
@@ -314,7 +315,7 @@ export class ScatterLayer extends Container {
 
   private dress(s: Sprite, inst: ScatterInstance, area: Placed): void {
     this.shown.set(s, inst);
-    const loading = dressSprite(s, inst, this.lib, this.textures);
+    const loading = dressSprite(s, inst, this.lib, this.textures, versionOf(inst.asset, `${area.area.id}:${inst.key}`));
     if (!loading) return;
     const p = loading.then(() => {
       const now = this.shown.get(s);

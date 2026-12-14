@@ -3,6 +3,7 @@ import { ScatterTool, areaAt, breakApart } from '../../../src/editor/tools/scatt
 import { createMap } from '../../../src/model/mapDoc';
 import { maskAt } from '../../../src/model/scatterMask';
 import { DEFAULT_SETTINGS } from '../../../src/model/scatterPresets';
+import { versionOf } from '../../../src/model/variants';
 import { pruneSelection } from '../../../src/model/selection';
 import type { MapDoc } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
@@ -350,4 +351,19 @@ test('delete removes every selected area and keeps other selected items', async 
   ctx.history.undo();
   expect(areas(ctx.doc).map((x) => x.id)).toEqual([a, b, c]);
   expect(undoAll(ctx)).toBe(3);
+});
+
+test('break apart keeps each prop\'s version', async () => {
+  const { ctx, t } = await setup();
+  t.brush = 4;
+  drag(t, [3, 5], [10, 5]);
+  const area = ctx.doc.scatter![0];
+  const instances = ctx.instancesOf(area.id);
+  expect(instances.length).toBeGreaterThan(1);
+  ctx.history.apply(breakApart(ctx.doc, area, instances));
+  const byPos = new Map(instances.map((i) => [`${i.pos.x},${i.pos.y}`, i]));
+  for (const o of ctx.doc.objects) {
+    const i = byPos.get(`${o.pos.x},${o.pos.y}`)!;
+    expect(o.variant).toBe(versionOf(i.asset, `${area.id}:${i.key}`));
+  }
 });

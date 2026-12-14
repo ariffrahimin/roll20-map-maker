@@ -35,6 +35,8 @@ export interface PlacedObject {
   scale: number;
   flipX: boolean;
   z: number;
+  /** 0-based image version of a starter prop that has several; missing means the automatic pick. */
+  variant?: number;
 }
 
 export type WallKind = 'wall' | 'door' | 'window';

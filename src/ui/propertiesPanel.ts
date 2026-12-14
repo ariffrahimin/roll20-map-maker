@@ -1,3 +1,4 @@
+import { starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
@@ -6,6 +7,7 @@ import { floorSlotFor } from '../editor/tools/roomTool';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
+import { versionOf } from '../model/variants';
 import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
 import { h } from './dom';
 
@@ -375,7 +377,13 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     if (objs.length) {
       const o = objs[0];
       const name = app.library.get(o.asset)?.name ?? 'Missing image';
+      const count = objs.length === 1 ? starterVersions(o.asset) : 0;
+      const step = (d: number) => apply(updateObject(o.id, { variant: (versionOf(o.asset, o.id, o.variant) + d + count) % count }));
       return h('section', {}, h('h2', {}, objs.length > 1 ? `${objs.length} objects` : name),
+        count > 1 ? h('div.row', {},
+          h('button', { type: 'button', dataset: { objectVersion: 'prev' }, 'aria-label': 'Previous version', onclick: () => step(-1) }, '‹'),
+          h('span', { dataset: { objectVersionLabel: '' } }, `Version ${versionOf(o.asset, o.id, o.variant) + 1} of ${count}`),
+          h('button', { type: 'button', dataset: { objectVersion: 'next' }, 'aria-label': 'Next version', onclick: () => step(1) }, '›')) : null,
         numberInput('Rotation (°)', o.rotation, -360, 360, 15, (v) => apply(batch('Rotate', objs.map((x) => updateObject(x.id, { rotation: ((v % 360) + 360) % 360 }))))),
         numberInput('Scale', o.scale, 0.1, 20, 0.1, (v) => apply(batch('Scale', objs.map((x) => updateObject(x.id, { scale: v }))))),
         h('div.row', {},

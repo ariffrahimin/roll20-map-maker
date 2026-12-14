@@ -319,3 +319,18 @@ test('points off the map are kept', () => {
   d.paths = [mkPath('p1', { points: [{ x: -50, y: 2 }, { x: 2, y: 2 }] })];
   expect(loadProject(saveProject(d, new Map())).doc.paths).toEqual(d.paths);
 });
+
+test('variant round-trips', () => {
+  const d = createMap({ width: 3, height: 2 });
+  d.objects.push({ ...obj('o1', 'starter:tree'), variant: 2 });
+  expect(loadProject(saveProject(d, new Map())).doc.objects[0].variant).toBe(2);
+});
+
+test('an invalid variant is dropped on load', () => {
+  for (const bad of ['2', -1, 1.5, 99, null]) {
+    const d = createMap({ width: 3, height: 2 });
+    d.objects.push({ ...obj('o1', 'starter:tree'), variant: bad as unknown as number });
+    const out = loadProject(saveProject(d, new Map())).doc.objects[0];
+    expect('variant' in out, String(bad)).toBe(false);
+  }
+});

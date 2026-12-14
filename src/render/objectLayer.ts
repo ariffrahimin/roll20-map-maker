@@ -1,6 +1,7 @@
 import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { MapDoc, PlacedObject } from '../model/types';
+import { versionOf } from '../model/variants';
 import type { TextureCache } from './textures';
 
 /** Size in squares of an object at its scale; unknown assets are `scale` squares. */
@@ -16,17 +17,17 @@ export function objectFootprint(o: Pick<PlacedObject, 'asset' | 'scale'>, lib: A
  * loading: the sprite stays hidden until the caller dresses it again once that resolves.
  */
 export function dressSprite(
-  s: Sprite, o: Pick<PlacedObject, 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>, lib: AssetLibrary, textures: TextureCache,
+  s: Sprite, o: Pick<PlacedObject, 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>, lib: AssetLibrary, textures: TextureCache, version = 0,
 ): Promise<unknown> | null {
   const known = lib.get(o.asset) !== undefined;
-  const tex = known ? textures.peek(o.asset) : textures.missing;
+  const tex = known ? textures.peek(o.asset, version) : textures.missing;
   s.texture = tex ?? textures.missing;
   s.visible = tex !== undefined;
   const { w, h } = objectFootprint(o, lib);
   s.scale.set((w / s.texture.width) * (o.flipX ? -1 : 1), h / s.texture.height);
   s.position.set(o.pos.x, o.pos.y);
   s.angle = o.rotation;
-  return tex ? null : textures.get(o.asset);
+  return tex ? null : textures.get(o.asset, version);
 }
 
 /** Placed objects as sprites, drawn in grid units and sorted by z. */
@@ -54,7 +55,7 @@ export class ObjectLayer extends Container {
         this.sprites.set(o.id, s);
         this.addChild(s);
       }
-      const loading = dressSprite(s, o, this.lib, this.textures);
+      const loading = dressSprite(s, o, this.lib, this.textures, versionOf(o.asset, o.id, o.variant));
       // One re-sync per texture load, not one per object waiting for it: each re-sync re-dresses
       // every object, so one per object grows without bound while several textures load at once.
       if (loading && !this.waiting.has(loading)) {
