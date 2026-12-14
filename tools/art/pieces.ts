@@ -41,24 +41,24 @@ export const PIECES: Piece[] = [
   tex('sand', 'pale golden desert sand with soft wind ripples and a few small pebbles'),
   tex('water', 'an even expanse of shallow clear blue-green water over a sandy bed, seen from above with gentle ripples and soft caustic light, the same everywhere, no shoreline, no rocks or plants'),
   tex('snow', 'fresh white snow with soft blue shadows, wind drifts, a few ice glints and tiny scattered twigs'),
-  tex('cave-rock', 'rough dark grey cave floor of broken rock with cracks, small stones and damp patches, no grid lines'),
+  tex('cave-rock', 'rough dark grey cave floor of broken rock with cracks, small stones and damp patches, an even floor with no walls or boulders'),
   tex('mud', 'wet dark brown mud with puddles, churned footprints and a few scattered pebbles'),
 
   prop('crate', { w: 1, h: 1 }, 2, 'a sturdy wooden storage crate with iron-bound corners, seen only as its square closed lid of planks, no sides of the crate visible'),
   prop('barrel', { w: 1, h: 1 }, 2, 'an upright wooden barrel seen straight down onto its round lid, a circle of planks inside iron hoops, no side of the barrel visible'),
   prop('table', { w: 2, h: 1 }, 1, 'a long rectangular wooden tavern table with worn planks, bare top'),
-  prop('chair', { w: 1, h: 1 }, 1, 'a simple wooden chair seen straight down from the ceiling: its square seat with the narrow top rail of its straight back along the top edge, no legs or sides visible'),
+  prop('chair', { w: 1, h: 1 }, 1, 'a simple wooden chair as drawn on a fantasy battle map, seen from directly overhead like a floor plan: a square wooden seat, with the straight backrest seen from above as a thin wooden bar along its top edge, no legs or sides visible'),
   prop('bed', { w: 1, h: 2 }, 1, 'a single bed with a wooden frame, a plum purple blanket, a white pillow at the head end and a pink trim', {
     key: 'green',
   }),
   prop('rock', { w: 1, h: 1 }, 3, 'a single grey boulder with lichen patches and cracks, rounded and irregular'),
   prop('tree', { w: 2, h: 2 }, 3, 'a large broad-leaved tree, the full round canopy of layered olive and golden-green leaves with the branches showing through'),
   prop('bush', { w: 1, h: 1 }, 3, 'a round leafy green shrub with a few small white flowers'),
-  prop('chest', { w: 1, h: 1 }, 1, 'a wooden treasure chest with brass bands, seen straight down onto its closed rectangular lid with the lock hasp at the bottom edge, no front or sides visible'),
+  prop('chest', { w: 1, h: 1 }, 1, 'a closed wooden treasure chest seen from directly overhead like a floor plan: a flat rectangle of lid planks crossed by brass bands, with a small brass lock plate on the bottom edge, no front or sides visible'),
   prop('door-frame', { w: 1, h: 1 }, 1, 'a stone doorway seen straight down as on a floor plan: two square stone door posts at the far left and right joined by a worn stone threshold, a long narrow horizontal shape, no wall around it', {
     edgeToEdge: true,
   }),
-  prop('bookshelf', { w: 2, h: 1 }, 1, 'a long open-topped wooden bookcase seen straight down as on a floor plan, its rectangular frame filled with upright leather-bound books and a few scrolls seen from above, no front face visible'),
+  prop('bookshelf', { w: 2, h: 1 }, 1, 'a long wooden bookshelf seen from directly overhead like a floor plan: a narrow rectangular wooden frame packed with a row of books whose colourful top edges face up, and a few rolled scrolls, no front face or shelves visible'),
   prop('torch-stand', { w: 1, h: 1 }, 1, 'an iron torch stand seen straight down from above: a round iron base ring and bracket with a burning torch at the centre, its bright orange flame seen from overhead as a round glow, no side view'),
   prop('well', { w: 1, h: 1 }, 1, 'a round stone well with a wooden crossbeam and a rope, dark water inside'),
   prop('campfire', { w: 1, h: 1 }, 1, 'a small campfire with a ring of stones, charred logs and glowing orange flames'),
@@ -79,10 +79,12 @@ const KEY_WORDS = { magenta: 'magenta (#FF00FF)', green: 'pure green (#00FF00)' 
 export function buildPrompt(p: Piece): string {
   let body: string;
   if (p.kind === 'texture') {
+    // No "battle-map squares" here: with that wording Gemini painted a square grid over the ground.
     body =
-      `Seamless tileable top-down ground texture of ${p.prompt}. It fills the square edge to edge with even lighting, ` +
-      'no vignette, no border and no objects cut off at the edges. The area shown is about six by six battle-map squares, ' +
-      'so a clover or flower patch is only about one square wide, a sixth of the image.';
+      `Seamless tileable top-down ground texture of ${p.prompt}. It fills the image edge to edge with even lighting, ` +
+      'no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. ' +
+      'The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. ' +
+      'No grid and no guide lines of any kind.';
   } else {
     body =
       `${p.prompt[0].toUpperCase()}${p.prompt.slice(1)}, seen from directly above (top-down orthographic view, as on a battle map), ` +

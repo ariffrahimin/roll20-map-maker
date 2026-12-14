@@ -34,3 +34,11 @@ test('prop prompts ask for no text and carry no version number', () => {
     expect(prompt, p.name).toContain('no text');
   }
 });
+
+test('texture prompts never mention battle-map squares', () => {
+  // with "six by six battle-map squares" in the prompt, Gemini painted a grid over grass and cave rock
+  for (const p of PIECES.filter((q) => q.kind === 'texture')) {
+    expect(buildPrompt(p), p.name).not.toMatch(/square/i);
+    expect(buildPrompt(p), p.name).toContain('No grid');
+  }
+});
