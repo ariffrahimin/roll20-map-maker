@@ -1,0 +1,299 @@
+// Dev-only: generates the starter art with Gemini, cleans it, and writes tools/art/out/.
+// See tools/art/README.md. Run with `npm run art -- [flags]`.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { EnvHttpProxyAgent, fetch } from 'undici';
+import {
+  countKeyPixels,
+  evenOut,
+  fitToFootprint,
+  keyOut,
+  makeSeamless,
+  patchScore,
+  seamScore,
+  type Img,
+} from './clean';
+import { MODEL, PIECES, aspectFor, buildPrompt, stemFor, type Piece } from './pieces';
+import { buildSheet, type SheetItem } from './sheet';
+
+const ART_DIR = dirname(fileURLToPath(import.meta.url));
+const OUT = join(ART_DIR, 'out');
+const RAW = join(OUT, 'raw');
+const CALLS_LOG = join(ART_DIR, '.calls.log');
+const CALL_LIMIT = 100;
+const TEXTURE_PX = 1536;
+const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+const MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
+
+// Scores a cleaned texture must reach before it is written (see the plan's Task 2).
+const SEAM_RATIO = 1.5;
+const PATCH_MAX = 0.12;
+// A prop is rejected if the background was not removed, or key-coloured pixels survive keying.
+const BORDER_OPAQUE_MAX = 0.05;
+const KEY_LEFTOVER_MAX = 0.005;
+const KEY_LEFTOVER_RADIUS = 110;
+
+type Job = { piece: Piece; version: number };
+type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean };
+
+function parseArgs(argv: string[]): Args {
+  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--allow-over') args.allowOver = true;
+    else if (a === '--clean-only') args.cleanOnly = true;
+    else if (a === '--dry-run') args.dryRun = true;
+    else if (a === '--check') args.check = true;
+    else if (a === '--only') args.only = (argv[++i] ?? '').split(',').filter(Boolean);
+    else if (a.startsWith('--only=')) args.only = a.slice(7).split(',').filter(Boolean);
+    else throw new Error(`unknown argument: ${a}`);
+  }
+  if (args.only && args.only.length === 0) throw new Error('--only needs at least one piece name');
+  return args;
+}
+
+const allJobs = (): Job[] => PIECES.flatMap((piece) => Array.from({ length: piece.versions }, (_, i) => ({ piece, version: i + 1 })));
+
+/** `tree` is every version of tree, `tree-2` only version 2. */
+function selectJobs(only: string[]): Job[] {
+  const picked: Job[] = [];
+  for (const token of only) {
+    const whole = PIECES.find((p) => p.name === token);
+    if (whole) {
+      picked.push(...allJobs().filter((j) => j.piece === whole));
+      continue;
+    }
+    const m = /^(.*)-(\d+)$/.exec(token);
+    const piece = m && PIECES.find((p) => p.name === m[1]);
+    const version = m ? Number(m[2]) : 0;
+    if (!piece || version < 1 || version > piece.versions) {
+      throw new Error(`--only: no piece or version called "${token}"`);
+    }
+    picked.push({ piece, version });
+  }
+  return picked.filter((j, i) => picked.findIndex((k) => k.piece === j.piece && k.version === j.version) === i);
+}
+
+const stem = (j: Job): string => stemFor(j.piece, j.version);
+const outPath = (j: Job): string => join(OUT, `${stem(j)}.webp`);
+const rawPath = (j: Job): string | null => {
+  for (const ext of ['png', 'jpg', 'webp']) {
+    const p = join(RAW, `${stem(j)}.${ext}`);
+    if (existsSync(p)) return p;
+  }
+  return null;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Gemini
+
+/** Node's built-in fetch ignores HTTPS_PROXY, so go through undici's env-aware proxy agent. */
+const dispatcher = new EnvHttpProxyAgent({ headersTimeout: 5 * 60_000, bodyTimeout: 5 * 60_000 });
+
+function headers(): Record<string, string> {
+  const h: Record<string, string> = { 'content-type': 'application/json' };
+  // In cloud sessions the proxy adds the key; locally GEMINI_API_KEY is sent. It is never logged or written.
+  if (process.env.GEMINI_API_KEY) h['x-goog-api-key'] = process.env.GEMINI_API_KEY;
+  return h;
+}
+
+const callsMade = (): number =>
+  existsSync(CALLS_LOG) ? readFileSync(CALLS_LOG, 'utf8').split('\n').filter((l) => l.trim()).length : 0;
+
+type GeminiResponse = {
+  candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; inlineData?: { mimeType?: string; data?: string } }> } }>;
+  promptFeedback?: { blockReason?: string };
+};
+
+async function generate(job: Job): Promise<{ bytes: Buffer; ext: string }> {
+  const { piece } = job;
+  const imageConfig: Record<string, string> = { aspectRatio: aspectFor(piece) };
+  if (piece.kind === 'texture') imageConfig.imageSize = '2K';
+  const body = {
+    contents: [{ parts: [{ text: buildPrompt(piece, job.version) }] }],
+    generationConfig: { responseModalities: ['IMAGE'], imageConfig },
+  };
+  // Logged before the request: a call that reached Gemini may be billed even if the reply is lost.
+  appendFileSync(CALLS_LOG, `${new Date().toISOString()}\t${stem(job)}\t${MODEL}\n`);
+  const res = await fetch(ENDPOINT, { method: 'POST', headers: headers(), body: JSON.stringify(body), dispatcher });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Gemini returned HTTP ${res.status}: ${text.slice(0, 500)}`);
+  const json = JSON.parse(text) as GeminiResponse;
+  const part = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+  if (!part?.inlineData?.data) {
+    const why = json.promptFeedback?.blockReason ?? json.candidates?.[0]?.finishReason ?? 'no image in the reply';
+    throw new Error(`Gemini returned no image (${why})`);
+  }
+  const mime = part.inlineData.mimeType ?? 'image/png';
+  return { bytes: Buffer.from(part.inlineData.data, 'base64'), ext: mime.includes('jpeg') ? 'jpg' : mime.includes('webp') ? 'webp' : 'png' };
+}
+
+async function checkConnectivity(): Promise<void> {
+  const res = await fetch(MODELS_URL, { headers: headers(), dispatcher });
+  const text = await res.text();
+  console.log(`GET models list: HTTP ${res.status} (not a generation call, not counted)`);
+  if (!res.ok) console.log(text.slice(0, 300));
+  if (!res.ok) process.exitCode = 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cleaning
+
+async function decode(input: string | Buffer, size?: number): Promise<Img> {
+  let s = sharp(input).ensureAlpha();
+  if (size) s = s.resize(size, size, { fit: 'fill' });
+  const { data, info } = await s.raw().toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, data: new Uint8Array(data.buffer, data.byteOffset, data.length) };
+}
+
+const encode = (img: Img): Promise<Buffer> =>
+  sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.length), { raw: { width: img.width, height: img.height, channels: 4 } })
+    .webp({ quality: 90, alphaQuality: 100, effort: 5 })
+    .toBuffer();
+
+async function cleanTexture(raw: string): Promise<Buffer> {
+  const img = evenOut(makeSeamless(await decode(raw, TEXTURE_PX)));
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+  const seam = seamScore(img);
+  const patch = patchScore(img);
+  if (seam.edge > SEAM_RATIO * seam.interior) {
+    throw new Error(`seam still visible (edge ${seam.edge.toFixed(2)} vs interior ${seam.interior.toFixed(2)})`);
+  }
+  if (patch > PATCH_MAX) throw new Error(`lighting is uneven (patch score ${patch.toFixed(3)} > ${PATCH_MAX})`);
+  return encode(img);
+}
+
+async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
+  const key = piece.key ?? 'magenta';
+  const keyed = keyOut(await decode(raw), key);
+  const { width, height, data } = keyed;
+  let border = 0;
+  let borderOpaque = 0;
+  let visible = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const a = data[(y * width + x) * 4 + 3];
+      if (a > 0) visible++;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        border++;
+        if (a > 0) borderOpaque++;
+      }
+    }
+  }
+  if (visible === 0) throw new Error('nothing left after removing the background');
+  if (borderOpaque / border > BORDER_OPAQUE_MAX) throw new Error('the background was not a flat key colour (the image border is not clear)');
+  const leftover = countKeyPixels(keyed, key, KEY_LEFTOVER_RADIUS);
+  if (leftover / visible > KEY_LEFTOVER_MAX) throw new Error(`key colour still present in ${leftover} pixels`);
+  return encode(fitToFootprint(keyed, piece.footprint, piece.edgeToEdge === true));
+}
+
+async function cleanJob(job: Job): Promise<void> {
+  const raw = rawPath(job);
+  if (!raw) throw new Error('no raw file to clean');
+  const out = job.piece.kind === 'texture' ? await cleanTexture(raw) : await cleanProp(job.piece, raw);
+  writeFileSync(outPath(job), out);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Outputs
+
+async function writeOutputs(): Promise<void> {
+  const entries: Array<Record<string, unknown>> = [];
+  const sheetItems: SheetItem[] = [];
+  for (const job of allJobs()) {
+    const file = outPath(job);
+    if (!existsSync(file)) continue;
+    const meta = await sharp(file).metadata();
+    entries.push({
+      file: `${stem(job)}.webp`,
+      id: `starter:${job.piece.name}`,
+      version: job.version,
+      width: meta.width,
+      height: meta.height,
+      source: 'generated',
+      model: MODEL,
+      prompt: buildPrompt(job.piece, job.version),
+      ...(job.piece.kind === 'prop' ? { key: job.piece.key ?? 'magenta' } : {}),
+    });
+    sheetItems.push({ piece: job.piece, version: job.version, input: file });
+  }
+  writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify({ entries }, null, 2)}\n`);
+  if (sheetItems.length > 0) writeFileSync(join(OUT, 'sheet.png'), await buildSheet(sheetItems));
+  console.log(`manifest.json: ${entries.length} of ${allJobs().length} images${sheetItems.length ? '; sheet.png written' : ''}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.check) return checkConnectivity();
+  mkdirSync(RAW, { recursive: true });
+
+  const named = args.only ? selectJobs(args.only) : null;
+  const failures: string[] = [];
+  const report = (job: Job, err: unknown): void => {
+    failures.push(`${stem(job)}: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`FAILED ${stem(job)}: ${failures[failures.length - 1].split(': ').slice(1).join(': ')}`);
+  };
+
+  if (args.cleanOnly) {
+    for (const job of named ?? allJobs()) {
+      if (!rawPath(job)) {
+        console.log(`skip ${stem(job)}: no raw file`);
+        continue;
+      }
+      try {
+        await cleanJob(job);
+        console.log(`cleaned ${stem(job)}`);
+      } catch (err) {
+        report(job, err);
+      }
+    }
+  } else {
+    const todo = named ?? allJobs().filter((j) => !existsSync(outPath(j)));
+    const used = callsMade();
+    console.log(`${todo.length} image(s) to generate; ${used} of ${CALL_LIMIT} calls used so far`);
+    for (const j of todo) console.log(`  ${stem(j)}  (${aspectFor(j.piece)}${j.piece.kind === 'texture' ? ', 2K' : ''})`);
+    if (args.dryRun) return;
+    if (used + todo.length > CALL_LIMIT && !args.allowOver) {
+      throw new Error(
+        `${todo.length} more call(s) would take the total to ${used + todo.length}, over the limit of ${CALL_LIMIT}. ` +
+          'Ask the owner; pass --allow-over only once they approve.',
+      );
+    }
+    for (const job of todo) {
+      if (callsMade() >= CALL_LIMIT && !args.allowOver) {
+        throw new Error(`call limit of ${CALL_LIMIT} reached; stopping (pass --allow-over only with the owner's approval)`);
+      }
+      console.log(`generating ${stem(job)} (call ${callsMade() + 1})`);
+      try {
+        const { bytes, ext } = await generate(job);
+        for (const old of ['png', 'jpg', 'webp']) if (old !== ext && existsSync(join(RAW, `${stem(job)}.${old}`))) unlinkSync(join(RAW, `${stem(job)}.${old}`));
+        writeFileSync(join(RAW, `${stem(job)}.${ext}`), bytes);
+      } catch (err) {
+        report(job, err);
+        console.error('stopping: no further calls after an API error');
+        break;
+      }
+      try {
+        await cleanJob(job);
+        console.log(`  cleaned ${stem(job)}`);
+      } catch (err) {
+        report(job, err);
+      }
+    }
+  }
+
+  await writeOutputs();
+  if (failures.length > 0) {
+    console.error(`\n${failures.length} problem(s):\n${failures.map((f) => `  ${f}`).join('\n')}`);
+    process.exitCode = 1;
+  }
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

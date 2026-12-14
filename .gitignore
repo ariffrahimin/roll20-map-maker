@@ -7,3 +7,5 @@ src-tauri/gen/
 .superpowers/
 *.log
 .DS_Store
+tools/art/.calls.log
+tools/art/out/

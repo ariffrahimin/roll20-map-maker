@@ -1,0 +1,42 @@
+# Starter art script
+
+Dev-only. Generates the painted starter set with Google Gemini (`gemini-3-pro-image`), cleans it, and writes a contact sheet and manifest. The shipped images live in `src/assets/starter/`; this script only produces candidates in `tools/art/out/` (gitignored).
+
+## Spending limit
+
+Every generation call costs money. At most **100** calls in total are allowed, counted in `tools/art/.calls.log` (gitignored; one line per call, written before the request). The script refuses to start a run that would pass 100 and stops mid-run at 100. `--allow-over` lifts the limit; use it only with the owner's approval. Cleaning (`--clean-only`), `--dry-run` and `--check` make no generation calls.
+
+## Running
+
+```
+npm run art -- [flags]
+```
+
+| Flag | Effect |
+| --- | --- |
+| *(none)* | Generates every piece and version that has no cleaned file in `out/`, cleans it, then rebuilds `sheet.png` and `manifest.json`. |
+| `--only a,b-2` | Regenerates the named pieces, overwriting existing output. `tree` is all versions of tree; `tree-2` is version 2 only. Everything else is left alone. |
+| `--clean-only` | Rebuilds cleaned images, sheet and manifest from `out/raw/` with zero calls. Combine with `--only` to redo some pieces. Use it after changing `clean.ts`. |
+| `--dry-run` | Prints what would be generated and how many calls are used, then exits. |
+| `--check` | GETs the model list to test network and key. Not a generation call. |
+| `--allow-over` | Allow passing 100 calls (owner approval only). |
+
+A piece whose cleaned image fails its checks is not written; its raw file is kept in `out/raw/`, the failure is reported at the end and the exit code is 1. After an API error the run stops making calls.
+
+## Network and key
+
+The key is read from `GEMINI_API_KEY` and sent as `x-goog-api-key` only if set; it is never logged or written. In cloud sessions a proxy injects it, so leave the variable unset. Requests go through `HTTPS_PROXY` / `NO_PROXY` using undici's `EnvHttpProxyAgent` (Node's built-in fetch ignores them).
+
+## Output
+
+- `out/raw/<name>.png` - what Gemini returned, kept so cleaning can be re-run.
+- `out/<name>.webp`, or `out/<name>-N.webp` for multi-version props - cleaned images: textures opaque 1536 x 1536 and seamless; props with alpha at footprint x 256 px, no shadow, clear border (door frame touches left and right).
+- `out/sheet.png` - at most 4096 px on the long side: each texture tiled 3 x 3, each prop version on grass with the app shadow, a sample map, with labels.
+- `out/manifest.json` - `{ "entries": [{ file, id, version, width, height, source: "generated", model, prompt, key? }] }`, built from the files present.
+
+## Cleaning (`clean.ts`)
+
+- Textures: downscaled from 2K to 1536, made seamless (cross-fade with the half-tile-shifted copy, one axis at a time), lighting evened out (8 x 8 block gain, interpolated). Rejected if the seam score (edge difference vs interior difference) exceeds 1.5 or the patch score exceeds 0.12.
+- Props: background keyed out (magenta, or green for props with purple or pink), colour spill removed, trimmed, scaled and centred on footprint x 256 px. Rejected if the background was not a flat key colour or key-coloured pixels survive.
+
+Aspect ratios: 1:1 for 1 x 1 and 2 x 2 pieces, 16:9 for 2 x 1, 9:16 for 1 x 2.

@@ -11,7 +11,8 @@
     "test:e2e": "playwright test --trace off --pass-with-no-tests",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
-    "sample:uvtt": "tsx tools/make-sample-uvtt.ts"
+    "sample:uvtt": "tsx tools/make-sample-uvtt.ts",
+    "art": "tsx tools/art/generate.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -26,8 +27,10 @@
     "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "pngjs": "^7.0.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "undici": "^8.14.1",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }

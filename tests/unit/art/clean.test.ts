@@ -1,0 +1,147 @@
+import { describe, expect, test } from 'vitest';
+import {
+  evenOut,
+  fitToFootprint,
+  keyOut,
+  makeSeamless,
+  patchScore,
+  seamScore,
+  type Img,
+} from '../../../tools/art/clean';
+
+function blank(width: number, height: number, rgba: [number, number, number, number]): Img {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) data.set(rgba, i * 4);
+  return { width, height, data };
+}
+
+function paint(img: Img, f: (x: number, y: number) => [number, number, number, number] | null): Img {
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      const c = f(x, y);
+      if (c) img.data.set(c, (y * img.width + x) * 4);
+    }
+  }
+  return img;
+}
+
+function px(img: Img, x: number, y: number): number[] {
+  const i = (y * img.width + x) * 4;
+  return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]];
+}
+
+describe('seamless', () => {
+  test('makeSeamless removes a hard seam', () => {
+    const w = 128;
+    const grad = paint(blank(w, w, [0, 0, 0, 255]), (x, y) => {
+      const v = Math.round((x / (w - 1)) * 255);
+      return [v, v, (y * 2) & 255, 255];
+    });
+    const before = seamScore(grad);
+    expect(before.edge).toBeGreaterThan(1.5 * before.interior);
+    const out = makeSeamless(grad);
+    const after = seamScore(out);
+    expect(after.edge).toBeLessThanOrEqual(1.5 * after.interior);
+    expect(out.width).toBe(w);
+    expect(out.height).toBe(w);
+  });
+});
+
+describe('evenOut', () => {
+  test('evenOut flattens a bright patch', () => {
+    const n = 256;
+    const block = n / 8;
+    const img = paint(blank(n, n, [100, 120, 80, 255]), (x, y) =>
+      x >= 3 * block && x < 4 * block && y >= 2 * block && y < 3 * block ? [140, 168, 112, 255] : null,
+    );
+    expect(patchScore(img)).toBeGreaterThan(0.12);
+    expect(patchScore(evenOut(img))).toBeLessThanOrEqual(0.12);
+  });
+});
+
+describe('keyOut', () => {
+  const disc = (bg: [number, number, number], fg: [number, number, number]) =>
+    paint(blank(64, 64, [...bg, 255]), (x, y) => {
+      const d = Math.hypot(x - 31.5, y - 31.5);
+      if (d <= 18) return [...fg, 255];
+      if (d <= 19.5) {
+        // anti-aliased rim: a blend of foreground and key
+        const a = (19.5 - d) / 1.5;
+        return [0, 1, 2].map((k) => Math.round(fg[k] * a + bg[k] * (1 - a))).concat(255) as [number, number, number, number];
+      }
+      return null;
+    });
+
+  test('keyOut leaves no key colour and no fringe', () => {
+    const out = keyOut(disc([255, 0, 255], [220, 30, 30]), 'magenta');
+    expect(px(out, 32, 32)[3]).toBe(255);
+    expect(px(out, 1, 1)[3]).toBe(0);
+    let visible = 0;
+    for (let i = 0; i < out.data.length; i += 4) {
+      if (out.data[i + 3] === 0) continue;
+      visible++;
+      const dist = Math.hypot(out.data[i] - 255, out.data[i + 1], out.data[i + 2] - 255);
+      expect(dist).toBeGreaterThan(60);
+    }
+    expect(visible).toBeGreaterThan(900);
+  });
+
+  test('keyOut with green spares purple', () => {
+    const out = keyOut(disc([0, 255, 0], [128, 40, 160]), 'green');
+    const [r, g, b, a] = px(out, 32, 32);
+    expect(a).toBe(255);
+    expect([r, g, b]).toEqual([128, 40, 160]);
+    expect(px(out, 1, 1)[3]).toBe(0);
+    for (let i = 0; i < out.data.length; i += 4) {
+      if (out.data[i + 3] === 0) continue;
+      expect(out.data[i + 1]).toBeLessThanOrEqual(Math.max(out.data[i], out.data[i + 2]) + 1);
+    }
+  });
+});
+
+describe('fitToFootprint', () => {
+  test('fitToFootprint centres and keeps the border clear', () => {
+    // a wide opaque blob with transparent margins, 2 x 1 footprint
+    const src = paint(blank(400, 300, [0, 0, 0, 0]), (x, y) =>
+      x >= 50 && x < 350 && y >= 60 && y < 240 ? [200, 100, 50, 255] : null,
+    );
+    const out = fitToFootprint(src, { w: 2, h: 1 }, false);
+    expect(out.width).toBe(512);
+    expect(out.height).toBe(256);
+    for (let x = 0; x < out.width; x++) {
+      expect(px(out, x, 0)[3]).toBe(0);
+      expect(px(out, x, out.height - 1)[3]).toBe(0);
+    }
+    for (let y = 0; y < out.height; y++) {
+      expect(px(out, 0, y)[3]).toBe(0);
+      expect(px(out, out.width - 1, y)[3]).toBe(0);
+    }
+    expect(px(out, 256, 128)[3]).toBe(255);
+    // centred: opaque bounds are symmetric
+    let minX = out.width, maxX = 0;
+    for (let y = 0; y < out.height; y++)
+      for (let x = 0; x < out.width; x++)
+        if (px(out, x, y)[3] > 128) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); }
+    expect(Math.abs(minX - (out.width - 1 - maxX))).toBeLessThanOrEqual(1);
+  });
+
+  test('edgeToEdge touches left and right only', () => {
+    const src = paint(blank(300, 200, [0, 0, 0, 0]), (x, y) =>
+      x >= 20 && x < 280 && y >= 70 && y < 130 ? [90, 60, 30, 255] : null,
+    );
+    const out = fitToFootprint(src, { w: 1, h: 1 }, true);
+    expect(out.width).toBe(256);
+    expect(out.height).toBe(256);
+    let left = 0, right = 0;
+    for (let y = 0; y < out.height; y++) {
+      left = Math.max(left, px(out, 0, y)[3]);
+      right = Math.max(right, px(out, out.width - 1, y)[3]);
+    }
+    expect(left).toBeGreaterThan(0);
+    expect(right).toBeGreaterThan(0);
+    for (let x = 0; x < out.width; x++) {
+      expect(px(out, x, 0)[3]).toBe(0);
+      expect(px(out, x, out.height - 1)[3]).toBe(0);
+    }
+  });
+});
