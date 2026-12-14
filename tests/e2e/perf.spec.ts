@@ -256,7 +256,37 @@ test('30 paths add little to an idle frame', async ({ page }) => {
   expect(idlePaths - idleEmpty).toBeLessThan(ADDED_MS);
 });
 
-// Needs the Paths tool (Task 5): enable it there.
+/** p0's first point and whether a step was recorded, after a drag that should have moved it from `from`. */
+async function draggedPoint(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const app = (window as any).__app;
+    return { point: app.doc.paths.find((p: any) => p.id === 'p0').points[0], canUndo: app.history.canUndo() };
+  });
+}
+
+test('dragging a point of a 50-point path stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async (code) => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    new Function('app', code)(app);
+    await app.renderer.settled();
+  }, THIRTY_PATHS);
+  // Grab the first point of the first path (a handle) and drag it about.
+  const r = await measure(page, "app.setTool('path'); app.select(['p0']); const q = app.doc.paths[0].points[0]; return [q.x, q.y];", 200);
+  console.log(`path point drag 100x100, 30 paths: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  const after = await draggedPoint(page);
+  expect(after.canUndo).toBe(true);
+  expect(after.point).not.toEqual({ x: 2, y: 3 });
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
+// Fails the bound today: +21 ms per move (median 73.2 vs idle 51.9 ms in the dev container, SwiftShader).
+// Profiled per move: ~12 ms redrawing the coverage of the one 30-path dirt group (PathLayer redraws a
+// whole group when a member changes), ~6.5 ms re-placing the full-map forest (ScatterLayer re-places
+// every area whose bounds touch the changed path, here the whole map), under 1 ms in the Paths tool.
+// With the mixed-texture THIRTY_PATHS instead it is ~14.6 ms. Enable once PathLayer/ScatterLayer are cheaper.
 test.fixme('dragging a path point over a full-map forest stays responsive', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => {
@@ -269,9 +299,49 @@ test.fixme('dragging a path point over a full-map forest stays responsive', asyn
     const points = Array.from({ length: 50 }, (_, i) => ({ x: 1 + i * 1.9, y: 2 + k * 3 + Math.sin(i / 3) }));
     await pushPath(page, { id: `p${k}`, points, style: 'dirt-road', texture: 'starter:dirt', width: 1.5, edges: 0.5, bank: false });
   }
-  // Grab the first point of the first path and drag it about.
-  const r = await measure(page, "app.setTool('paths'); app.select(['p0']); return [1, 2 + Math.sin(0)];", 200);
-  console.log(`path point drag 100x100 full forest: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  const before: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  // Grab the first point of the first path (a handle at (1, 2)) and drag it about.
+  const r = await measure(page, "app.setTool('path'); app.select(['p0']); return [1, 2];", 200);
+  const after = await draggedPoint(page);
+  const props: number = await page.evaluate(() => (window as any).__app.renderer.scatter.instancesOf('forest').length);
+  console.log(`path point drag 100x100 full forest: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, props ${before} -> ${props}`);
+  expect(after.canUndo).toBe(true);
+  expect(after.point).not.toEqual({ x: 1, y: 2 });
   expect(r.median - r.idle).toBeLessThan(ADDED_MS);
   expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
+test('panning over 30 paths in 3 textures adds little to a frame', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async (code) => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    new Function('app', code)(app);
+    await app.renderer.settled();
+  }, THIRTY_PATHS);
+  const idle = await idleFrame(page);
+  // The same frames, each after a small pan: every path group's coverage is redrawn for the new view.
+  const pan: number = await page.evaluate(async () => {
+    const r20 = (window as any).__app.renderer as any;
+    const gl: WebGL2RenderingContext = r20.pixi.gl;
+    const px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    await frame();
+    r20.app.ticker.stop();
+    const t: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      r20.viewport.panBy(2, 1);
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      t.push(performance.now() - t0);
+      await frame();
+    }
+    r20.app.ticker.start();
+    t.sort((a, b) => a - b);
+    return t[20];
+  });
+  console.log(`pan 100x100, 30 paths: idle frame ${idle.toFixed(1)} ms, panning frame ${pan.toFixed(1)} ms`);
+  expect(pan - idle).toBeLessThan(ADDED_MS);
 });

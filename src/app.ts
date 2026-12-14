@@ -3,6 +3,7 @@ import { AssetLibrary } from './assets/library';
 import { matchShortcut, type ShortcutAction } from './editor/shortcuts';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
+import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
 import type { Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
@@ -23,7 +24,7 @@ type Listener = () => void;
 export class App implements ToolContext {
   ready = false;
   history: History;
-  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool };
+  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool; path: PathTool };
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
   actions: Partial<Record<ShortcutAction, () => void>> = {};
@@ -42,7 +43,7 @@ export class App implements ToolContext {
   ) {
     this.history = new History(doc);
     this.watchHistory();
-    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this) };
+    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this) };
     this.activeTool = this.tools.select;
     this.bindInput();
   }
@@ -91,6 +92,7 @@ export class App implements ToolContext {
   select(ids: string[]): void {
     this.selection = ids;
     this.renderer.setSelection(ids);
+    this.activeTool.sync?.();
     this.emit('selection');
   }
   selected(): string[] {
@@ -104,6 +106,7 @@ export class App implements ToolContext {
     if (this.activeTool.id === id) return;
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
+    this.activeTool.sync?.();
     this.emit('tool');
   }
 
@@ -147,6 +150,7 @@ export class App implements ToolContext {
   private afterHistory(): void {
     const kept = pruneSelection(this.doc, this.selection);
     if (kept.length !== this.selection.length) this.select(kept);
+    this.activeTool.sync?.();
     this.renderer.refresh();
     this.renderer.markGroundDirty();
   }
@@ -168,6 +172,7 @@ export class App implements ToolContext {
       case 'tool:room': return this.setTool('room');
       case 'tool:light': return this.setTool('light');
       case 'tool:scatter': return this.setTool('scatter');
+      case 'tool:path': return this.setTool('path');
       case 'grid': return this.renderer.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();
       case 'redo': return this.redo();

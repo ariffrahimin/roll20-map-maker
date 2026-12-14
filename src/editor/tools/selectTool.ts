@@ -1,7 +1,9 @@
-import { addObject, batch, deleteArea, deleteLight, deleteObjects, deleteWall, reorderObject, updateObject } from '../../model/commands';
+import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setPathPoints, updateObject } from '../../model/commands';
 import { segmentsOf } from '../../model/geometry';
+import type { Command } from '../../model/history';
+import { pathIndexFor } from '../../model/pathGeometry';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { AssetId, PlacedObject, ScatterArea, Vec2 } from '../../model/types';
+import type { AssetId, MapPath, PlacedObject, ScatterArea, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
@@ -40,16 +42,34 @@ export function hitAreaProp(ctx: ToolContext, p: Vec2, instancesOf: (areaId: str
   return null;
 }
 
+/** The topmost path under `p`: within its half width, and never less than 4 screen pixels. */
+export function hitPath(ctx: ToolContext, p: Vec2): MapPath | null {
+  return pathIndexFor(ctx.doc).hit(p, 4 / ctx.pxPerSquare());
+}
+
+const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
+
 /** Place objects from the asset panel, or select, move, rotate, scale, flip, reorder and delete them. */
 export class SelectTool implements Tool {
   readonly id = 'select';
   /** When set, a click places this asset. */
   placeAsset: AssetId | null = null;
-  private drag: { start: Vec2; origin: Map<string, Vec2>; free: boolean; moved: boolean } | null = null;
+  private drag: {
+    start: Vec2;
+    origin: Map<string, Vec2>;
+    /** Selected paths as stored when the drag began. */
+    paths: Map<string, MapPath>;
+    /** The delta the paths were last moved by. */
+    pathDelta: Vec2;
+    free: boolean;
+    moved: boolean;
+  } | null = null;
 
   constructor(private ctx: ToolContext) {}
 
   onPointerDown(e: ToolPointer): void {
+    // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
+    if (this.drag) this.commitPending();
     if (e.button !== 0) return;
     if (this.placeAsset) {
       const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
@@ -63,11 +83,7 @@ export class SelectTool implements Tool {
     const hit = hitObject(this.ctx, e.grid);
     const cur = this.ctx.selected();
     if (hit) {
-      const ids = e.shift ? (cur.includes(hit.id) ? cur.filter((i) => i !== hit.id) : [...cur, hit.id]) : cur.includes(hit.id) ? cur : [hit.id];
-      this.ctx.select(ids);
-      const origin = new Map<string, Vec2>();
-      for (const o of this.ctx.doc.objects) if (ids.includes(o.id)) origin.set(o.id, { ...o.pos });
-      this.drag = { start: e.grid, origin, free: e.alt, moved: false };
+      this.grab(e.shift ? toggle(cur, hit.id) : cur.includes(hit.id) ? cur : [hit.id], e);
       return;
     }
     const wall = this.ctx.doc.walls.find((w) => segmentsOf(w).some((s) => distToSegment(e.grid, s.a, s.b) <= SEGMENT_HIT));
@@ -78,10 +94,26 @@ export class SelectTool implements Tool {
     // Area props draw below objects and walls, so they are hit last. Areas never move.
     const area = hitAreaProp(this.ctx, e.grid, (id) => this.ctx.instancesOf(id));
     if (area) {
-      this.ctx.select(e.shift ? (cur.includes(area.id) ? cur.filter((i) => i !== area.id) : [...cur, area.id]) : [area.id]);
+      this.ctx.select(e.shift ? toggle(cur, area.id) : [area.id]);
+      return;
+    }
+    // Paths draw below everything else, so they are hit last.
+    const path = hitPath(this.ctx, e.grid);
+    if (path) {
+      this.grab(e.shift ? toggle(cur, path.id) : cur.includes(path.id) ? cur : [path.id], e);
       return;
     }
     if (!e.shift) this.ctx.select([]);
+  }
+
+  /** Selects `ids` and starts dragging the objects and paths among them. */
+  private grab(ids: string[], e: ToolPointer): void {
+    this.ctx.select(ids);
+    const origin = new Map<string, Vec2>();
+    for (const o of this.ctx.doc.objects) if (ids.includes(o.id)) origin.set(o.id, { ...o.pos });
+    const paths = new Map<string, MapPath>();
+    for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) paths.set(p.id, p);
+    this.drag = { start: e.grid, origin, paths, pathDelta: { x: 0, y: 0 }, free: e.alt, moved: false };
   }
 
   onPointerMove(e: ToolPointer): void {
@@ -94,7 +126,23 @@ export class SelectTool implements Tool {
       if (!from) continue;
       o.pos = this.drag.free || e.alt ? { x: from.x + dx, y: from.y + dy } : { x: snapHalf(from.x + dx), y: snapHalf(from.y + dy) };
     }
+    // Paths move by the (snapped) delta, as new objects: layers and the path index see the change by reference.
+    const free = this.drag.free || e.alt;
+    const d = { x: free ? dx : snapHalf(dx), y: free ? dy : snapHalf(dy) };
+    if (this.drag.paths.size && (d.x !== this.drag.pathDelta.x || d.y !== this.drag.pathDelta.y)) {
+      this.drag.pathDelta = d;
+      this.putPaths((orig) => (d.x === 0 && d.y === 0 ? orig : { ...orig, points: orig.points.map((q) => ({ x: q.x + d.x, y: q.y + d.y })) }));
+    }
     this.ctx.refresh();
+  }
+
+  /** Replaces each dragged path in the map with `f` of its stored version. */
+  private putPaths(f: (orig: MapPath) => MapPath): void {
+    const paths = this.ctx.doc.paths ?? [];
+    for (let i = 0; i < paths.length; i++) {
+      const orig = this.drag!.paths.get(paths[i].id);
+      if (orig) paths[i] = f(orig);
+    }
   }
 
   onPointerUp(_e: ToolPointer): void {
@@ -105,15 +153,24 @@ export class SelectTool implements Tool {
     const d = this.drag;
     this.drag = null;
     if (!d || !d.moved) return false;
-    const cmds = [];
+    const cmds: Command[] = [];
     for (const o of this.ctx.doc.objects) {
       const from = d.origin.get(o.id);
       if (!from) continue;
       const to = o.pos;
       o.pos = from;
-      cmds.push(updateObject(o.id, { pos: to }));
+      if (to.x !== from.x || to.y !== from.y) cmds.push(updateObject(o.id, { pos: to }));
     }
-    this.ctx.history.apply(batch('Move objects', cmds));
+    const paths = this.ctx.doc.paths ?? [];
+    for (let i = 0; i < paths.length; i++) {
+      const orig = d.paths.get(paths[i].id);
+      if (!orig) continue;
+      const to = paths[i].points;
+      paths[i] = orig;
+      if (to !== orig.points) cmds.push(setPathPoints(orig.id, orig.points, to));
+    }
+    // A drag that ends where it began (after snapping) records nothing.
+    if (cmds.length) this.ctx.history.apply(batch(d.paths.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
     return false;
   }
@@ -124,6 +181,7 @@ export class SelectTool implements Tool {
         const from = this.drag.origin.get(o.id);
         if (from) o.pos = from;
       }
+      this.putPaths((orig) => orig);
       this.drag = null;
       this.ctx.refresh();
     }
@@ -163,6 +221,7 @@ export class SelectTool implements Tool {
         for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) cmds.push(deleteWall(w.id));
         for (const l of this.ctx.doc.lights) if (ids.includes(l.id)) cmds.push(deleteLight(l.id));
         for (const a of this.ctx.doc.scatter ?? []) if (ids.includes(a.id)) cmds.push(deleteArea(a.id));
+        for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) cmds.push(deletePath(p.id));
         if (!cmds.length) return false;
         this.ctx.history.apply(batch('Delete', cmds));
         this.ctx.select([]);

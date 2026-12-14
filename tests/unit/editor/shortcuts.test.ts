@@ -16,6 +16,8 @@ test('shortcut table', () => {
   expect(matchShortcut(key('l'), false)).toBe('tool:light');
   expect(matchShortcut(key('t'), false)).toBe('tool:scatter');
   expect(matchShortcut(key('o'), false)).toBe('tool:room');
+  expect(matchShortcut(key('p'), false)).toBe('tool:path');
+  expect(matchShortcut(key('P'), false)).toBe('tool:path');
   expect(matchShortcut(key('g'), false)).toBe('grid');
   expect(matchShortcut(key('z', { ctrlKey: true }), false)).toBe('undo');
   expect(matchShortcut(key('z', { metaKey: true }), true)).toBe('undo');

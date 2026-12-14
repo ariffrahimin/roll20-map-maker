@@ -37,7 +37,7 @@ export interface ToolPointer {
   mod: boolean;
 }
 
-export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'scatter' | 'pan';
+export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'scatter' | 'path' | 'pan';
 
 export interface Tool {
   readonly id: ToolId;
@@ -47,6 +47,8 @@ export interface Tool {
   onDoubleClick?(): void;
   /** Returns true when the key was handled. */
   onKey?(k: KeyboardEvent): boolean;
+  /** The map or the selection changed outside the tool (undo, redo, a panel, a tool switch): update what it shows. */
+  sync?(): void;
   /** Abandon any in-progress action without touching history. */
   cancel(): void;
   /** Called before undo/redo/save: finish (brush) or drop (wall) any in-progress action. */

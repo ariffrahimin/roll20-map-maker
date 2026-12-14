@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { SelectTool, hitAreaProp } from '../../../src/editor/tools/selectTool';
+import { SelectTool, hitAreaProp, hitPath } from '../../../src/editor/tools/selectTool';
+import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { PRESETS } from '../../../src/model/scatterPresets';
 import { LightTool } from '../../../src/editor/tools/lightTool';
@@ -145,4 +146,103 @@ test('delete removes a selected area', async () => {
   expect(ctx.calls.selected).toEqual([]);
   ctx.history.undo();
   expect(ctx.doc.scatter!.map((a) => a.id)).toEqual(['area']);
+});
+
+const crate = (id: string, x: number, y: number, z = 0) => ({ id, asset: 'starter:crate', pos: { x, y }, rotation: 0, scale: 1, flipX: false, z });
+const road = (id: string, points: { x: number; y: number }[]) => ({ id, points, ...defaultPathSettings() });
+
+test('clicking a path selects it, but a prop on top wins', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.paths = [road('p', [{ x: 1, y: 5 }, { x: 9, y: 5 }])];
+  ctx.doc.objects.push(crate('o', 5, 5));
+  const t = new SelectTool(ctx);
+  expect(hitPath(ctx, { x: 2, y: 5.9 })?.id).toBe('p');
+  expect(hitPath(ctx, { x: 2, y: 6.1 })).toBe(null);
+  t.onPointerDown(ptr(2, 5.5)); t.onPointerUp(ptr(2, 5.5));
+  expect(ctx.calls.selected).toEqual(['p']);
+  t.onPointerDown(ptr(5, 5)); t.onPointerUp(ptr(5, 5));
+  expect(ctx.calls.selected).toEqual(['o']);
+  t.onPointerDown(ptr(2, 5, { shift: true })); t.onPointerUp(ptr(2, 5));
+  expect(ctx.calls.selected).toEqual(['o', 'p']);
+  t.onPointerDown(ptr(2, 5, { shift: true })); t.onPointerUp(ptr(2, 5));
+  expect(ctx.calls.selected).toEqual(['o']);
+  // A thin path is still hit within 4 screen px (70 px per square in the fake).
+  ctx.doc.paths = [{ ...road('thin', [{ x: 1, y: 8 }, { x: 9, y: 8 }]), width: 0.04 }];
+  expect(hitPath(ctx, { x: 3, y: 8 + 3.5 / 70 })?.id).toBe('thin');
+  expect(hitPath(ctx, { x: 3, y: 8 + 4.5 / 70 })).toBe(null);
+});
+
+test('dragging moves selected paths and props together as one step', async () => {
+  const ctx = await fakeCtx();
+  const path = road('p', [{ x: 1, y: 5 }, { x: 5, y: 5 }]);
+  ctx.doc.paths = [path];
+  ctx.doc.objects.push(crate('o', 2.5, 2.5));
+  ctx.select(['o', 'p']);
+  const t = new SelectTool(ctx);
+  // Pressing on the selected path drags both; the delta (2.1, 1.2) snaps to (2, 1).
+  t.onPointerDown(ptr(3, 5));
+  t.onPointerMove(ptr(4, 5.5));
+  expect(ctx.doc.paths![0]).not.toBe(path);
+  expect(path.points).toEqual([{ x: 1, y: 5 }, { x: 5, y: 5 }]);
+  t.onPointerMove(ptr(5.1, 6.2));
+  t.onPointerUp(ptr(5.1, 6.2));
+  expect(ctx.calls.selected).toEqual(['o', 'p']);
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 4.5, y: 3.5 });
+  expect(ctx.doc.paths![0].points).toEqual([{ x: 3, y: 6 }, { x: 7, y: 6 }]);
+  ctx.history.undo();
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 2.5, y: 2.5 });
+  expect(ctx.doc.paths![0].points).toEqual([{ x: 1, y: 5 }, { x: 5, y: 5 }]);
+  expect(ctx.history.canUndo()).toBe(false);
+  // With Alt the delta is free; a drag that snaps back to the start records nothing.
+  t.onPointerDown(ptr(3, 5, { alt: true }));
+  t.onPointerMove(ptr(3.3, 5.1, { alt: true }));
+  t.onPointerUp(ptr(3.3, 5.1));
+  expect(ctx.doc.paths![0].points[0].x).toBeCloseTo(1.3, 9);
+  ctx.history.undo();
+  const stored = ctx.doc.paths![0];
+  t.onPointerDown(ptr(3, 5));
+  t.onPointerMove(ptr(3.2, 5.1));
+  t.onPointerUp(ptr(3.2, 5.1));
+  t.onPointerDown(ptr(3, 5));
+  t.onPointerMove(ptr(6, 7));
+  t.onPointerMove(ptr(3.1, 5));
+  t.onPointerUp(ptr(3.1, 5));
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(ctx.doc.paths![0]).toBe(stored);
+  expect(ctx.doc.paths![0].points).toEqual([{ x: 1, y: 5 }, { x: 5, y: 5 }]);
+});
+
+test('Delete removes selected paths and objects', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.paths = [road('p', [{ x: 1, y: 5 }, { x: 5, y: 5 }]), road('q', [{ x: 1, y: 8 }, { x: 5, y: 8 }])];
+  ctx.doc.objects.push(crate('o', 2.5, 2.5));
+  ctx.select(['o', 'p']);
+  const t = new SelectTool(ctx);
+  // Rotate, scale and flip only touch objects.
+  t.onKey(key('r'));
+  t.onKey(key(']'));
+  expect(ctx.doc.paths.map((p) => p.points)).toEqual([[{ x: 1, y: 5 }, { x: 5, y: 5 }], [{ x: 1, y: 8 }, { x: 5, y: 8 }]]);
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(ctx.doc.objects).toEqual([]);
+  expect(ctx.doc.paths!.map((p) => p.id)).toEqual(['q']);
+  expect(ctx.calls.selected).toEqual([]);
+  ctx.history.undo();
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual(['o']);
+  expect(ctx.doc.paths!.map((p) => p.id)).toEqual(['p', 'q']);
+});
+
+test('a press after a lost release commits the move first', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.paths = [road('p', [{ x: 1, y: 5 }, { x: 5, y: 5 }])];
+  ctx.doc.objects.push(crate('o', 8.5, 8.5));
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(3, 5));
+  t.onPointerMove(ptr(4, 6));
+  // The release never arrives; the next press grabs a prop.
+  t.onPointerDown(ptr(8.5, 8.5)); t.onPointerUp(ptr(8.5, 8.5));
+  expect(ctx.calls.selected).toEqual(['o']);
+  expect(ctx.doc.paths[0].points).toEqual([{ x: 2, y: 6 }, { x: 6, y: 6 }]);
+  ctx.history.undo();
+  expect(ctx.doc.paths[0].points).toEqual([{ x: 1, y: 5 }, { x: 5, y: 5 }]);
+  expect(ctx.history.canUndo()).toBe(false);
 });
