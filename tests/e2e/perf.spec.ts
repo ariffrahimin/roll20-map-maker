@@ -11,8 +11,8 @@ import { openApp, pushForest, pushPath } from './helpers';
 //    rendering speed varies too much between machines for a fixed default (an idle frame is
 //    ~28 ms in this dev container, ~100 ms on GitHub's runners). Use PERF_BUDGET_MS=16 on a GPU machine.
 const ADDED_MS = 16;
-// Each check draws ~240 frames; a software-rendered frame on a slow CI runner can take ~250 ms.
-test.describe.configure({ timeout: 120_000 });
+// Each check draws ~240 frames; a software-rendered frame on a slow CI runner can take ~400 ms.
+test.describe.configure({ timeout: process.env.CI ? 300_000 : 120_000 });
 const BUDGET_MS = process.env.PERF_BUDGET_MS ? Number(process.env.PERF_BUDGET_MS) : Infinity;
 // Checks that time drawing alone (an idle or panning frame, no input) measure the software
 // renderer on CI, not the app: GitHub's runners take ~47 ms for a full-map forest that costs
@@ -303,7 +303,8 @@ test('dragging a point of a 50-point path stays responsive', async ({ page }) =>
   const after = await draggedPoint(page);
   expect(after.canUndo).toBe(true);
   expect(after.point).not.toEqual({ x: 2, y: 3 });
-  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  // Mostly redrawing the ribbons, which on CI measures the software renderer.
+  expectDrawAdds('path point drag, 30 paths', r.median - r.idle);
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
@@ -327,7 +328,7 @@ test('dragging a path point over a full-map forest stays responsive', async ({ p
   console.log(`path point drag 100x100 full forest: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, props ${before} -> ${props}`);
   expect(after.canUndo).toBe(true);
   expect(after.point).not.toEqual({ x: 1, y: 2 });
-  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expectDrawAdds('path point drag over a full forest', r.median - r.idle);
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
@@ -339,28 +340,33 @@ test('panning over 30 paths in 3 textures adds little to a frame', async ({ page
     new Function('app', code)(app);
     await app.renderer.settled();
   }, THIRTY_PATHS);
-  const idle = await idleFrame(page);
-  // The same frames, each after a small pan: every path group's coverage is redrawn for the new view.
-  const pan: number = await page.evaluate(async () => {
+  // Idle and panned frames taken turn about, so a slow moment of the machine lands on both
+  // sides instead of on one: every path group's coverage is redrawn for each new view.
+  const { idle, pan } = await page.evaluate(async () => {
     const r20 = (window as any).__app.renderer as any;
     const gl: WebGL2RenderingContext = r20.pixi.gl;
     const px = new Uint8Array(4);
     const frame = () => new Promise((res) => requestAnimationFrame(res));
-    await frame();
-    r20.app.ticker.stop();
-    const t: number[] = [];
-    for (let i = 0; i < 40; i++) {
+    const timed = (pan: boolean) => {
       const t0 = performance.now();
-      r20.viewport.panBy(2, 1);
+      if (pan) r20.viewport.panBy(2, 1);
       r20.tick();
       r20.app.render();
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      t.push(performance.now() - t0);
+      return performance.now() - t0;
+    };
+    await frame();
+    r20.app.ticker.stop();
+    const idle: number[] = [], pan: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      idle.push(timed(false));
+      await frame();
+      pan.push(timed(true));
       await frame();
     }
     r20.app.ticker.start();
-    t.sort((a, b) => a - b);
-    return t[20];
+    const median = (t: number[]) => t.sort((a, b) => a - b)[20];
+    return { idle: median(idle), pan: median(pan) };
   });
   console.log(`pan 100x100, 30 paths: idle frame ${idle.toFixed(1)} ms, panning frame ${pan.toFixed(1)} ms`);
   expectDrawAdds('30 paths, panning frame', pan - idle);

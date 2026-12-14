@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, addSolidGrounds, decodePng, frames, openApp, pixelAtGrid, pushForest, pushPath, type RGB } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, frames, openApp, pixelAtGrid, pixelsAtGrid, pushForest, pushPath, type RGB } from './helpers';
 
 type Pt = { x: number; y: number };
 type PathIn = { id: string; points: Pt[]; style?: string; texture?: string; width?: number; edges?: number; bank?: boolean };
@@ -184,11 +184,8 @@ test("editing one end doesn't change the other end", async ({ page }) => {
   const pts = Array.from({ length: 10 }, (_, i) => ({ x: 2 + i * 1.8, y: 10 + (i % 2 ? 0.8 : -0.8) }));
   await pushPath(page, path('trail', { id: 't', points: pts, edges: 1 }));
   const last = pts[pts.length - 1];
-  const grid = async () => {
-    const out: RGB[] = [];
-    for (const dy of [-0.35, 0, 0.35]) for (const dx of [-0.35, 0, 0.35]) out.push(await pixelAtGrid(page, last.x + dx, last.y + dy));
-    return out;
-  };
+  const offsets = [-0.35, 0, 0.35];
+  const grid = () => pixelsAtGrid(page, offsets.flatMap((dy) => offsets.map((dx): [number, number] => [last.x + dx, last.y + dy])));
   const before = await grid();
   await page.evaluate(async () => {
     const app = (window as any).__app;

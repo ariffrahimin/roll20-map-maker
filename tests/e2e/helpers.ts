@@ -32,6 +32,30 @@ export async function pixelAtGrid(page: Page, gx: number, gy: number): Promise<R
   return { r: png.data[0], g: png.data[1], b: png.data[2] };
 }
 
+/**
+ * Colours of several on-screen pixels at grid positions, from one screenshot. On CI's software
+ * renderer every screenshot waits for a frame of several hundred ms, so tests that read many
+ * pixels read them in one go.
+ */
+export async function pixelsAtGrid(page: Page, pts: [number, number][]): Promise<RGB[]> {
+  await frames(page);
+  const at: { x: number; y: number }[] = await page.evaluate((pts) => {
+    const app = (window as any).__app;
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return pts.map(([x, y]) => {
+      const s = app.renderer.viewport.gridToScreen({ x, y });
+      return { x: Math.floor(r.left + s.x), y: Math.floor(r.top + s.y) };
+    });
+  }, pts);
+  const x0 = Math.min(...at.map((p) => p.x)), y0 = Math.min(...at.map((p) => p.y));
+  const x1 = Math.max(...at.map((p) => p.x)), y1 = Math.max(...at.map((p) => p.y));
+  const png = PNG.sync.read(await page.screenshot({ clip: { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 } }));
+  return at.map((p) => {
+    const i = ((p.y - y0) * png.width + (p.x - x0)) * 4;
+    return { r: png.data[i], g: png.data[i + 1], b: png.data[i + 2] };
+  });
+}
+
 export const decodePng = (buf: Buffer) => PNG.sync.read(buf);
 
 /** Register a solid-colour 256x256 PNG as a user asset with the given id, inside the page. */

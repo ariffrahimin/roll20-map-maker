@@ -22,6 +22,31 @@ async function shotGrid(page: Page, x: number, y: number, w: number, h: number):
   return decodePng(await page.screenshot({ clip }));
 }
 
+/** Screenshots of several grid rectangles at the current view, cut from one page screenshot. */
+async function shotGrids(page: Page, rects: [number, number, number, number][]): Promise<Shot[]> {
+  await frames(page);
+  const clips: { x: number; y: number; width: number; height: number }[] = await page.evaluate((rects) => {
+    const app = (window as any).__app;
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return rects.map(([x, y, w, h]) => {
+      const a = app.renderer.viewport.gridToScreen({ x, y });
+      const b = app.renderer.viewport.gridToScreen({ x: x + w, y: y + h });
+      return { x: Math.ceil(r.left + a.x), y: Math.ceil(r.top + a.y), width: Math.floor(b.x - a.x) - 1, height: Math.floor(b.y - a.y) - 1 };
+    });
+  }, rects);
+  const x0 = Math.min(...clips.map((c) => c.x)), y0 = Math.min(...clips.map((c) => c.y));
+  const x1 = Math.max(...clips.map((c) => c.x + c.width)), y1 = Math.max(...clips.map((c) => c.y + c.height));
+  const all = decodePng(await page.screenshot({ clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } }));
+  return clips.map((c) => {
+    const data = Buffer.alloc(c.width * c.height * 4);
+    for (let y = 0; y < c.height; y++) {
+      const from = ((c.y - y0 + y) * all.width + (c.x - x0)) * 4;
+      all.data.copy(data, y * c.width * 4, from, from + c.width * 4);
+    }
+    return { data, width: c.width, height: c.height };
+  });
+}
+
 const isMagenta = (s: Shot, i: number) => s.data[i] > 230 && s.data[i + 1] < 40 && s.data[i + 2] > 230;
 const magentaCount = (s: Shot) => {
   let n = 0;
@@ -73,8 +98,8 @@ test('every starter texture and prop draws, none magenta', async ({ page }) => {
     await app.renderer.settled();
   });
   const spots = Object.entries(PROPS).map(([kind, [w, h]], i) => ({ kind, w, h, x: 1 + (i % 6) * 4, y: 1 + Math.floor(i / 6) * 4 }));
-  const before = new Map<string, Shot>();
-  for (const p of spots) before.set(p.kind, await shotGrid(page, p.x, p.y, p.w, p.h));
+  const rects = spots.map((p): [number, number, number, number] => [p.x, p.y, p.w, p.h]);
+  const before = await shotGrids(page, rects);
   await page.evaluate(async (spots) => {
     const app = (window as any).__app;
     spots.forEach((p, i) => app.doc.objects.push({
@@ -83,9 +108,10 @@ test('every starter texture and prop draws, none magenta', async ({ page }) => {
     app.refresh();
     await app.renderer.settled();
   }, spots);
-  for (const p of spots) {
-    const s = await shotGrid(page, p.x, p.y, p.w, p.h);
-    const b = before.get(p.kind)!;
+  const after = await shotGrids(page, rects);
+  for (const [k, p] of spots.entries()) {
+    const s = after[k];
+    const b = before[k];
     expect(magentaCount(s), p.kind).toBe(0);
     let changed = 0;
     for (let i = 0; i < s.data.length; i += 4) {
