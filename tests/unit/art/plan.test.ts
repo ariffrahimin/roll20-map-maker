@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { planRun, type Job } from '../../../tools/art/plan';
-import { PIECES, stemFor } from '../../../tools/art/pieces';
+import { PIECES, buildPrompt, stemFor } from '../../../tools/art/pieces';
 
 const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
 const stem = (j: Job): string => stemFor(j.piece, j.version);
@@ -24,4 +24,13 @@ test('--only regenerates the named pieces even when raw and cleaned files exist'
   const plan = planRun(['tree-2', 'crate'], { cleaned: () => true, raw: () => true });
   expect(stems(plan.generate)).toEqual(['tree-2', 'crate-1', 'crate-2']);
   expect(plan.reclean).toEqual([]);
+});
+
+test('prop prompts ask for no text and carry no version number', () => {
+  // Gemini painted "Version 1 of 2" into an image when the prompt numbered the versions.
+  for (const p of PIECES.filter((q) => q.kind === 'prop')) {
+    const prompt = buildPrompt(p);
+    expect(prompt, p.name).not.toMatch(/version\s*\d|\d\s*of\s*\d/i);
+    expect(prompt, p.name).toContain('no text');
+  }
 });

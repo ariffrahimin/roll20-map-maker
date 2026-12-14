@@ -90,7 +90,7 @@ async function generate(job: Job): Promise<{ bytes: Buffer; ext: string }> {
   const imageConfig: Record<string, string> = { aspectRatio: aspectFor(piece) };
   if (piece.kind === 'texture') imageConfig.imageSize = '2K';
   const body = {
-    contents: [{ parts: [{ text: buildPrompt(piece, job.version) }] }],
+    contents: [{ parts: [{ text: buildPrompt(piece) }] }],
     generationConfig: { responseModalities: ['IMAGE'], imageConfig },
   };
   // Logged before the request: a call that reached Gemini may be billed even if the reply is lost.
@@ -192,7 +192,7 @@ async function writeOutputs(): Promise<void> {
       height: meta.height,
       source: 'generated',
       model: MODEL,
-      prompt: buildPrompt(job.piece, job.version),
+      prompt: buildPrompt(job.piece),
       ...(job.piece.kind === 'prop' ? { key: job.piece.key ?? 'magenta' } : {}),
     });
     sheetItems.push({ piece: job.piece, version: job.version, input: file });

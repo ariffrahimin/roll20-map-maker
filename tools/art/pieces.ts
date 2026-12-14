@@ -75,8 +75,8 @@ export function aspectFor(p: Piece): '1:1' | '16:9' | '9:16' {
 
 const KEY_WORDS = { magenta: 'magenta (#FF00FF)', green: 'pure green (#00FF00)' } as const;
 
-/** The exact prompt sent to Gemini for one version of a piece, and recorded in the manifest. */
-export function buildPrompt(p: Piece, version = 1): string {
+/** The exact prompt sent to Gemini for a piece (every version alike), and recorded in the manifest. */
+export function buildPrompt(p: Piece): string {
   let body: string;
   if (p.kind === 'texture') {
     body =
@@ -86,10 +86,10 @@ export function buildPrompt(p: Piece, version = 1): string {
   } else {
     body =
       `${p.prompt[0].toUpperCase()}${p.prompt.slice(1)}, seen from directly above (top-down orthographic view, as on a battle map), ` +
-      `centred, on a flat solid ${KEY_WORDS[p.key ?? 'magenta']} background, no cast shadow, nothing else in the image.`;
-    if (p.versions > 1) {
-      body += ` This is version ${version} of ${p.versions}: give it its own distinct shape and arrangement.`;
-    }
+      `centred, on a flat solid ${KEY_WORDS[p.key ?? 'magenta']} background, no cast shadow, nothing else in the image, ` +
+      'no text, lettering, numbers or labels.';
+    // No version number in the prompt: Gemini painted "Version 1 of 2" into the image.
+    if (p.versions > 1) body += ' Give it its own distinct shape and arrangement.';
   }
   return `${STYLE_PROMPT} ${body}`;
 }
