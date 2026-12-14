@@ -87,6 +87,22 @@ test('painting on a 50x50 map stays responsive', async ({ page }) => {
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
+test('painted textures in all 8 slots keep painting responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+    const kinds = ['grass', 'dirt', 'flagstone', 'cobblestone', 'wood-planks', 'sand', 'water', 'snow'];
+    kinds.forEach((k, i) => (app.doc.ground.slots[i] = 'starter:' + k));
+    app.refresh();
+    await app.renderer.settled();
+  });
+  const r = await measure(page, "app.setTool('brush'); app.tools.brush.mode = 'soft'; app.tools.brush.slot = 7; return [5, 5];", 200);
+  console.log(`brush 50x50, 8 painted slots: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expectDrawAdds('brush with 8 painted slots, per move', r.median - r.idle);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
 test('dragging an object with 300 placed stays responsive', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => {

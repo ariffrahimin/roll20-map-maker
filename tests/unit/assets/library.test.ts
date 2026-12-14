@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
+import { STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
 import type { FolderRef, Platform } from '../../../src/platform/types';
 
 function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }>): Platform {
@@ -59,6 +60,20 @@ test('loadStarter registers 10 ground textures and 15 props', async () => {
   expect(lib.get('starter:grass')).toMatchObject({ category: 'ground', group: 'Starter' });
   expect(lib.get('starter:table')).toMatchObject({ width: 512, height: 256, pxPerSquare: 256 });
   expect(lib.get('starter:tree')).toMatchObject({ width: 512, height: 512 });
+});
+
+test('starter metas keep footprints', async () => {
+  const lib = new AssetLibrary(fakePlatform({}), decode);
+  await lib.loadStarter();
+  for (const [kind, p] of Object.entries(STARTER_PROPS)) {
+    const m = lib.get(`starter:${kind}`)!;
+    expect([m.width / m.pxPerSquare, m.height / m.pxPerSquare], kind).toEqual([p.w, p.h]);
+  }
+  for (const kind of STARTER_TEXTURES) {
+    const m = lib.get(`starter:${kind}`)!;
+    expect(m, kind).toMatchObject({ pxPerSquare: 256, width: 1536, height: 1536 });
+    expect([m.width / m.pxPerSquare, m.height / m.pxPerSquare], kind).toEqual([6, 6]);
+  }
 });
 
 test('addEmbedded makes a project asset available', () => {

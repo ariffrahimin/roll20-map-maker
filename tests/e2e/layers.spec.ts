@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addSolidAsset, openApp, pixelAtGrid, resetView } from './helpers';
+import { addSolidAsset, addSolidGrounds, openApp, pixelAtGrid, resetView } from './helpers';
 
 const isRed = (p: { r: number; g: number; b: number }) => p.r > 200 && p.g < 60 && p.b < 60;
 
@@ -55,6 +55,12 @@ test('missing asset shows magenta placeholder', async ({ page }) => {
 
 test('walls and lights draw', async ({ page }) => {
   await openApp(page);
+  await addSolidGrounds(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.ground.slots[0] = 'user:grass';
+    app.refresh();
+  });
   await resetView(page);
   const floor = await pixelAtGrid(page, 4, 2.5);
   const nearLight = await pixelAtGrid(page, 8.6, 2.5);

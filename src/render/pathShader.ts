@@ -13,7 +13,7 @@
  *    at the same screen pixel. One pass for several groups costs far less than a pass each in software
  *    rendering, where every pass over the screen has a large fixed cost per pixel.
  *
- * Both start with `#version 300 es` (fwidth, flat varyings).
+ * Both start with `#version 300 es` (fwidth, textureSize, flat varyings).
  */
 
 const header = /* glsl */ `#version 300 es
@@ -99,13 +99,22 @@ uniform vec4 uMissing;   // 1 = the group's texture is missing: plain grey
 uniform float uCount;    // groups in this pass
 uniform float uBankDark;
 
+// Mip level for a sample whose coordinate changes by dx, dy per pixel: the level texture() would pick
+// (the GL rule without anisotropy). textureGrad does the same, but SwiftShader, the software renderer
+// behind headless tests and some GPU-less machines, runs it several times slower than textureLod.
+float mipLevel(sampler2D t, vec2 dx, vec2 dy) {
+  vec2 size = vec2(textureSize(t, 0));
+  return log2(max(max(length(dx * size), length(dy * size)), 1e-6));
+}
+
 // One group over what is below it (premultiplied).
-vec4 group(vec4 below, sampler2D covTex, sampler2D tex, float tile, float missing, ivec2 px) {
+// dx, dy: derivatives of vMap, taken in main before any branch. Starter textures are mipmapped, so the
+// sample needs them to pick its level, and implicit derivatives are undefined inside these branches.
+vec4 group(vec4 below, sampler2D covTex, sampler2D tex, float tile, float missing, ivec2 px, vec2 dx, vec2 dy) {
   vec4 c = texelFetch(covTex, px, 0);
   float cov = max(c.r, c.b);
   if (cov <= 0.0) return below;
-  // Textures have no mipmaps: level 0 is what the ground's texture() reads, and it is safe in a branch.
-  vec3 col = missing > 0.5 ? vec3(128.0 / 255.0) : textureLod(tex, vMap / tile, 0.0).rgb;
+  vec3 col = missing > 0.5 ? vec3(128.0 / 255.0) : textureLod(tex, vMap / tile, mipLevel(tex, dx / tile, dy / tile)).rgb;
   cov = cov * cov * (3.0 - 2.0 * cov);
   // Darkest at the edge, fading inwards; none inside a path without a bank, or away from paths with one.
   float bank = (1.0 - smoothstep(0.0, 1.0, c.g)) * (1.0 - smoothstep(0.0, 1.0, c.b)) * clamp(c.r * 4.0, 0.0, 1.0);
@@ -116,9 +125,10 @@ vec4 group(vec4 below, sampler2D covTex, sampler2D tex, float tile, float missin
 void main() {
   // The coverage pixel drawn for this very screen pixel (vCov is at its centre).
   ivec2 px = ivec2(floor(vCov));
-  vec4 o = group(vec4(0.0), uCov0, uTex0, uTiles.x, uMissing.x, px);
-  if (uCount > 1.5) o = group(o, uCov1, uTex1, uTiles.y, uMissing.y, px);
-  if (uCount > 2.5) o = group(o, uCov2, uTex2, uTiles.z, uMissing.z, px);
-  if (uCount > 3.5) o = group(o, uCov3, uTex3, uTiles.w, uMissing.w, px);
+  vec2 dx = dFdx(vMap), dy = dFdy(vMap);
+  vec4 o = group(vec4(0.0), uCov0, uTex0, uTiles.x, uMissing.x, px, dx, dy);
+  if (uCount > 1.5) o = group(o, uCov1, uTex1, uTiles.y, uMissing.y, px, dx, dy);
+  if (uCount > 2.5) o = group(o, uCov2, uTex2, uTiles.z, uMissing.z, px, dx, dy);
+  if (uCount > 3.5) o = group(o, uCov3, uTex3, uTiles.w, uMissing.w, px, dx, dy);
   finalColor = o;
 }`;

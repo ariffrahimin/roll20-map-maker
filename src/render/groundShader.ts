@@ -1,7 +1,7 @@
 /**
  * GLSL for the ground layer: tiled textures blended by two splat maps, plus ragged texture borders.
  * Both start with `#version 300 es`: without it Pixi compiles them as WebGL1 shaders, which have no
- * texelFetch or fwidth.
+ * texelFetch, textureSize or fwidth.
  */
 
 export const groundVertex = /* glsl */ `#version 300 es
@@ -87,19 +87,30 @@ float smin(float a, float b) {
   return min(a, b) - h * h * K * 0.25;
 }
 
+// Mip level for a sample whose coordinate changes by dx, dy per pixel: the level texture() would pick
+// (the GL rule without anisotropy). textureGrad does the same, but SwiftShader, the software renderer
+// behind headless tests and some GPU-less machines, runs it several times slower than textureLod.
+float mipLevel(sampler2D t, vec2 dx, vec2 dy) {
+  vec2 size = vec2(textureSize(t, 0));
+  return log2(max(max(length(dx * size), length(dy * size)), 1e-6));
+}
+
 void main() {
   vec4 a = texture(uSplat0, vUV);
   vec4 b = texture(uSplat1, vUV);
   vec2 sq = vUV * uMapSize;
+  // Starter textures are mipmapped. Each slot's mip level comes from the derivatives taken here, before
+  // any branch, so it is well defined wherever the samples are used (see mipLevel).
+  vec2 dx = dFdx(sq), dy = dFdy(sq);
   vec3 col[8];
-  col[0] = texture(uTex0, sq / uTileA.x).rgb;
-  col[1] = texture(uTex1, sq / uTileA.y).rgb;
-  col[2] = texture(uTex2, sq / uTileA.z).rgb;
-  col[3] = texture(uTex3, sq / uTileA.w).rgb;
-  col[4] = texture(uTex4, sq / uTileB.x).rgb;
-  col[5] = texture(uTex5, sq / uTileB.y).rgb;
-  col[6] = texture(uTex6, sq / uTileB.z).rgb;
-  col[7] = texture(uTex7, sq / uTileB.w).rgb;
+  col[0] = textureLod(uTex0, sq / uTileA.x, mipLevel(uTex0, dx / uTileA.x, dy / uTileA.x)).rgb;
+  col[1] = textureLod(uTex1, sq / uTileA.y, mipLevel(uTex1, dx / uTileA.y, dy / uTileA.y)).rgb;
+  col[2] = textureLod(uTex2, sq / uTileA.z, mipLevel(uTex2, dx / uTileA.z, dy / uTileA.z)).rgb;
+  col[3] = textureLod(uTex3, sq / uTileA.w, mipLevel(uTex3, dx / uTileA.w, dy / uTileA.w)).rgb;
+  col[4] = textureLod(uTex4, sq / uTileB.x, mipLevel(uTex4, dx / uTileB.x, dy / uTileB.x)).rgb;
+  col[5] = textureLod(uTex5, sq / uTileB.y, mipLevel(uTex5, dx / uTileB.y, dy / uTileB.y)).rgb;
+  col[6] = textureLod(uTex6, sq / uTileB.z, mipLevel(uTex6, dx / uTileB.z, dy / uTileB.z)).rgb;
+  col[7] = textureLod(uTex7, sq / uTileB.w, mipLevel(uTex7, dx / uTileB.w, dy / uTileB.w)).rgb;
   vec3 c = col[0] * a.r + col[1] * a.g + col[2] * a.b + col[3] * a.a
          + col[4] * b.r + col[5] * b.g + col[6] * b.b + col[7] * b.a;
   float total = dot(a, vec4(1.0)) + dot(b, vec4(1.0));

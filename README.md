@@ -4,10 +4,12 @@ A desktop app for painting battle maps for tabletop games, made to drop straight
 
 Paint ground textures, place props, draw walls, doors and windows, add lights, then export one
 file that Roll20 can load with the image, grid size, walls and lights already set up.
-Runs on Mac and Windows. Android is planned for later.
+Runs on Mac (macOS 11 or later) and Windows. Android is planned for later.
 
-It ships with 10 starter ground textures and 15 starter props, all drawn by the app itself, and
-you can add your own art packs (see [Adding your own art](#adding-your-own-art)).
+It ships with a hand-painted starter set: 10 ground textures and 15 props, with a few versions of
+some props (trees, bushes, rocks, crates and barrels) so a scattered forest doesn't repeat itself.
+You can add your own art packs too (see [Adding your own art](#adding-your-own-art)).
+The starter art is AI-generated with Google Gemini and painted to one style; your own art packs work alongside it.
 
 ## Installing
 
@@ -118,7 +120,7 @@ Project layout:
 - `src/editor`: tools and keyboard shortcuts
 - `src/export`: the Universal VTT and image exports, and Roll20 size limits
 - `src/project`: `.battlemap` files and autosave
-- `src/assets`: the starter art and the art library
+- `src/assets`: the starter art (`src/assets/starter`, with its manifest) and the art library
 - `src/platform`: file access, both in the browser and in the desktop app
 - `src-tauri`: the desktop shell
 - `docs/specs` and `docs/superpowers/plans`: the design and the implementation plan

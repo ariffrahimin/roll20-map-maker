@@ -33,12 +33,17 @@ export function dressSprite(
 export class ObjectLayer extends Container {
   private sprites = new Map<string, Sprite>();
   private pending = new Set<Promise<unknown>>();
+  /** Texture loads a re-sync is already queued for. */
+  private waiting = new Set<Promise<unknown>>();
+  /** The map last synced, which a queued re-sync draws. */
+  private doc: MapDoc | null = null;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ sortableChildren: true });
   }
 
   sync(doc: MapDoc): void {
+    this.doc = doc;
     const seen = new Set<string>();
     for (const o of doc.objects) {
       seen.add(o.id);
@@ -50,8 +55,14 @@ export class ObjectLayer extends Container {
         this.addChild(s);
       }
       const loading = dressSprite(s, o, this.lib, this.textures);
-      if (loading) {
-        const p = loading.then(() => this.sync(doc));
+      // One re-sync per texture load, not one per object waiting for it: each re-sync re-dresses
+      // every object, so one per object grows without bound while several textures load at once.
+      if (loading && !this.waiting.has(loading)) {
+        this.waiting.add(loading);
+        const p = loading.then(() => {
+          this.waiting.delete(loading);
+          this.sync(this.doc!);
+        });
         this.pending.add(p);
         void p.finally(() => this.pending.delete(p));
       }

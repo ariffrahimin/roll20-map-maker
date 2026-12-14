@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, pixelAtGrid, resetView } from './helpers';
+import { addSolidGrounds, openApp, pixelAtGrid, resetView } from './helpers';
 
 async function at(page: Page, gx: number, gy: number) {
   return page.evaluate(([x, y]) => {
@@ -25,6 +25,13 @@ const sum = (c: { r: number; g: number; b: number }) => c.r + c.g + c.b;
 
 test('dragging a box with the Rooms tool makes a floored, walled room that exports to Roll20', async ({ page }) => {
   await openApp(page);
+  await addSolidGrounds(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.ground.slots[0] = 'user:grass';
+    app.tools.room.floor = 'user:cobblestone';
+    app.refresh();
+  });
   await resetView(page);
   const before = await pixelAtGrid(page, 4, 3.5);
   await page.keyboard.press('o');

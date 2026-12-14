@@ -1,14 +1,10 @@
 import type { AssetId } from '../model/types';
 import type { FolderRef, Platform } from '../platform/types';
-import { PROP_PX_PER_SQUARE, STARTER_PROPS } from './starterProps';
-import { STARTER_TEXTURES } from './starterTextures';
+import { STARTER_PROPS, STARTER_PX_PER_SQUARE, STARTER_TEXTURES, starterSize } from './starterArt';
 import type { AssetCategory, AssetMeta, StoredAsset } from './types';
 
 /** Images wider or taller than this can't be uploaded to the GPU reliably. */
 export const MAX_ASSET_SIDE = 8192;
-/** Starter textures are 256 px tiles spanning 2 squares. */
-export const STARTER_TEXTURE_SIZE = 256;
-export const STARTER_TEXTURE_PX_PER_SQUARE = 128;
 
 export type Decoder = (bytes: Uint8Array) => Promise<{ width: number; height: number } | null>;
 
@@ -58,18 +54,17 @@ export class AssetLibrary {
     return { added, failed };
   }
 
+  /** Registers the built-in art, sized from its manifest (a prop by its first version). */
   async loadStarter(): Promise<void> {
     for (const kind of STARTER_TEXTURES) {
-      this.metas.set(`starter:${kind}`, {
-        id: `starter:${kind}`, name: titleCase(kind), category: 'ground', group: 'Starter',
-        pxPerSquare: STARTER_TEXTURE_PX_PER_SQUARE, width: STARTER_TEXTURE_SIZE, height: STARTER_TEXTURE_SIZE,
-      });
+      const id = `starter:${kind}`;
+      const size = starterSize(id, 0) ?? { width: 6 * STARTER_PX_PER_SQUARE, height: 6 * STARTER_PX_PER_SQUARE };
+      this.metas.set(id, { id, name: titleCase(kind), category: 'ground', group: 'Starter', pxPerSquare: STARTER_PX_PER_SQUARE, ...size });
     }
     for (const [kind, p] of Object.entries(STARTER_PROPS)) {
-      this.metas.set(`starter:${kind}`, {
-        id: `starter:${kind}`, name: p.label, category: 'object', group: 'Starter',
-        pxPerSquare: PROP_PX_PER_SQUARE, width: p.w * PROP_PX_PER_SQUARE, height: p.h * PROP_PX_PER_SQUARE,
-      });
+      const id = `starter:${kind}`;
+      const size = starterSize(id, 0) ?? { width: p.w * STARTER_PX_PER_SQUARE, height: p.h * STARTER_PX_PER_SQUARE };
+      this.metas.set(id, { id, name: p.label, category: 'object', group: 'Starter', pxPerSquare: size.width / p.w, ...size });
     }
   }
 
@@ -124,7 +119,7 @@ export class AssetLibrary {
     return this.metas.get(id);
   }
 
-  /** Image bytes of a user or embedded asset; starter assets are drawn in code and have none. */
+  /** Image bytes of a user or embedded asset; starter assets ship with the app as files and have none. */
   bytes(id: AssetId): Uint8Array | undefined {
     return this.data.get(id);
   }
