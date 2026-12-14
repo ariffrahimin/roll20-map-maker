@@ -1,11 +1,12 @@
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteLight, deleteObjects, deleteWall, reorderObject, setBorders, updateArea, updateLight, updateObject } from '../model/commands';
+import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { bordersOn } from '../model/mapDoc';
 import { floorSlotFor } from '../editor/tools/roomTool';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
+import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
-import type { Light, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
+import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
 import { h } from './dom';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
@@ -190,8 +191,110 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     return ids.length === 1 ? app.doc.scatter?.find((a) => a.id === ids[0]) ?? null : null;
   }
 
+  /** Where path controls read from and write to: a selected path (with history) or the tool's settings for the next one. */
+  interface PathTarget {
+    values: PathSettings;
+    /** Records one change. */
+    commit(patch: Partial<PathSettings>): void;
+    /** Shows a slider value while it is being dragged. */
+    preview(patch: Partial<PathSettings>): void;
+    /** Undoes the preview, just before `commit`. */
+    endPreview(): void;
+  }
+
+  /** A hand change makes the style whatever the four settings now match (usually Custom). */
+  const handChange = (values: PathSettings, patch: Partial<PathSettings>): Partial<PathSettings> =>
+    ({ ...patch, style: styleOf({ ...values, ...patch }) });
+
+  function pathTarget(path: MapPath): PathTarget {
+    /** The path as it was when the preview began. */
+    let original: MapPath | null = null;
+    const swap = (to: MapPath) => {
+      const i = app.doc.paths?.findIndex((p) => p.id === path.id) ?? -1;
+      if (!app.doc.paths || i < 0) return;
+      app.doc.paths[i] = to;
+      app.refresh();
+    };
+    return {
+      values: path,
+      commit: (patch) => apply(updatePath(path.id, patch.style ? patch : handChange(path, patch))),
+      // The renderer redraws a path whose object is new, so a preview swaps in a copy and never edits the path.
+      preview: (patch) => {
+        sliding = true;
+        original ??= app.doc.paths?.find((p) => p.id === path.id) ?? null;
+        if (original) swap({ ...original, ...patch });
+      },
+      endPreview: () => {
+        if (original) swap(original);
+        original = null;
+        endSlide();
+      },
+    };
+  }
+
+  function newPathTarget(): PathTarget {
+    const tool = app.tools.path;
+    return {
+      values: tool.settings,
+      commit: (patch) => { tool.settings = { ...tool.settings, ...(patch.style ? patch : handChange(tool.settings, patch)) }; render(); },
+      preview: (patch) => { sliding = true; tool.settings = { ...tool.settings, ...patch }; },
+      endPreview: endSlide,
+    };
+  }
+
+  function pathControls(t: PathTarget): HTMLElement[] {
+    const v = t.values;
+    const style = h('select', { dataset: { pathStyle: '' } },
+      ...(Object.keys(PATH_STYLE_LABELS) as PathStyle[]).map((k) => h('option', { value: k }, PATH_STYLE_LABELS[k])));
+    style.value = v.style;
+    style.addEventListener('change', () => {
+      const k = style.value as PathStyle;
+      t.commit(k === 'custom' ? { style: k } : { ...PATH_STYLES[k] });
+    });
+    const grounds = app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name));
+    const texture = h('select', { dataset: { pathTexture: '' } },
+      ...(grounds.some((m) => m.id === v.texture) ? [] : [h('option', { value: v.texture }, 'Missing image')]),
+      ...grounds.map((m) => h('option', { value: m.id }, m.name)));
+    texture.value = v.texture;
+    texture.addEventListener('change', () => { if (texture.value !== v.texture) t.commit({ texture: texture.value }); });
+    const rangeSlider = (label: string, key: 'width' | 'edges', r: { min: number; max: number }, step: number, attr: string, fmt?: (x: number) => string) => {
+      const start = v[key];
+      const s = slider(label, start, r.min, r.max, step, (x) => t.preview({ [key]: x }), fmt, (x) => {
+        t.endPreview();
+        if (x !== start) t.commit({ [key]: x });
+      });
+      s.querySelector('input')!.setAttribute(attr, '');
+      return s;
+    };
+    const bank = h('input', { type: 'checkbox', checked: v.bank, dataset: { pathBank: '' } });
+    bank.addEventListener('change', () => t.commit({ bank: bank.checked }));
+    return [
+      h('label.field', {}, h('span', {}, 'Style'), style),
+      h('label.field', {}, h('span', {}, 'Texture'), texture),
+      rangeSlider('Width', 'width', WIDTH_RANGE, WIDTH_RANGE.step, 'data-path-width', (x) => `${x} sq`),
+      rangeSlider('Edges', 'edges', EDGES_RANGE, 0.05, 'data-path-edges'),
+      h('label.field', {}, bank, h('span', {}, 'Bank'), h('span.hint', {}, 'darker edge')),
+    ];
+  }
+
+  function pathSection(path: MapPath): HTMLElement {
+    return h('section', {}, h('h2', {}, 'Path'), ...pathControls(pathTarget(path)),
+      h('button.danger', { type: 'button', dataset: { pathDelete: '' }, onclick: () => { apply(deletePath(path.id)); app.select([]); } }, 'Delete path'));
+  }
+
+  /** The one selected path, if the selection is exactly one id and it is a path. */
+  function selectedPath(): MapPath | null {
+    const ids = app.selected();
+    return ids.length === 1 ? app.doc.paths?.find((p) => p.id === ids[0]) ?? null : null;
+  }
+
   function toolSection(): HTMLElement | null {
     const t = app.activeTool.id;
+    if (t === 'path') {
+      if (selectedPath()) return null;
+      return h('section', {}, h('h2', {}, 'New path'), ...pathControls(newPathTarget()),
+        h('p.hint', {}, 'Click to add points. Double-click or Enter to finish. Esc cancels.'));
+    }
     if (t === 'scatter') {
       // Shown with no area selected (an object, wall or light may be); a drag then paints a new area.
       const areaIds = new Set((app.doc.scatter ?? []).map((a) => a.id));
@@ -262,6 +365,8 @@ export function buildPropertiesPanel(app: App): HTMLElement {
     if (!ids.length) return null;
     const area = selectedArea();
     if (area) return scatterAreaSection(area);
+    const path = selectedPath();
+    if (path) return pathSection(path);
     const objs = app.doc.objects.filter((o) => ids.includes(o.id));
     const light = app.doc.lights.find((l) => ids.includes(l.id));
     const walls = app.doc.walls.filter((w) => ids.includes(w.id));

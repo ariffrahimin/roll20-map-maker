@@ -16,6 +16,7 @@ const TOOLS: { id: Exclude<ToolId, 'pan'>; label: string; key: string }[] = [
   { id: 'wall', label: 'Walls', key: 'w' },
   { id: 'room', label: 'Rooms', key: 'o' },
   { id: 'scatter', label: 'Scatter', key: 't' },
+  { id: 'path', label: 'Paths', key: 'p' },
   { id: 'light', label: 'Lights', key: 'l' },
 ];
 

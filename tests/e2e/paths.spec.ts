@@ -323,3 +323,146 @@ test('redrawing around an edited path gives exactly the full redraw', async ({ p
   expect(r.changed, 'the edits changed the coverage').toBeGreaterThan(1000);
   expect(r.mismatched, 'region redraws equal a full redraw').toBe(0);
 });
+
+// ---- Toolbar and panel ----
+
+const gridToPage = (page: Page, gx: number, gy: number) => page.evaluate(([x, y]) => {
+  const app = (window as any).__app;
+  const s = app.renderer.viewport.gridToScreen({ x, y });
+  const r = app.renderer.canvas.getBoundingClientRect();
+  return { x: r.left + s.x, y: r.top + s.y };
+}, [gx, gy]);
+
+async function clickAt(page: Page, gx: number, gy: number): Promise<void> {
+  const p = await gridToPage(page, gx, gy);
+  await page.mouse.click(p.x, p.y);
+}
+
+/** Draws a road with three clicks and Enter, with the Paths tool. */
+async function drawRoad(page: Page): Promise<void> {
+  await page.keyboard.press('p');
+  await clickAt(page, 4, 12.5);
+  await clickAt(page, 9, 13.5);
+  await clickAt(page, 15, 12.5);
+  await page.keyboard.press('Enter');
+  await frames(page);
+}
+
+const docPaths = (page: Page) => page.evaluate(() => JSON.parse(JSON.stringify((window as any).__app.doc.paths ?? [])));
+const undo = async (page: Page) => { await page.evaluate(() => (window as any).__app.undo()); await frames(page); };
+const slide = (page: Page, sel: string, v: string, release = true) => page.locator(sel).evaluate((el: HTMLInputElement, [v, release]) => {
+  el.value = v as string;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  if (release) el.dispatchEvent(new Event('change', { bubbles: true }));
+}, [v, release] as const);
+/** Number of undo steps recorded (History keeps them in a private list). */
+const historyLength = (page: Page) => page.evaluate(() => (window as any).__app.history.done.length);
+
+test('the toolbar has Paths after Scatter', async ({ page }) => {
+  await setup(page);
+  const tools = await page.locator('.toolbar .tool').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool));
+  expect(tools.indexOf('path')).toBe(tools.indexOf('scatter') + 1);
+  await expect(page.locator('[data-tool="path"]')).toHaveAttribute('title', 'Paths (P)');
+  await page.keyboard.press('p');
+  await expect(page.locator('[data-tool="path"]')).toHaveClass(/active/);
+});
+
+test('drawing a road with clicks and Enter', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  const paths = await docPaths(page);
+  expect(paths).toHaveLength(1);
+  expect(paths[0].points).toHaveLength(3);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([paths[0].id]);
+  await expect(page.locator('.properties h2', { hasText: /^Path$/ })).toBeVisible();
+  await expect(page.locator('.properties h2', { hasText: 'New path' })).toHaveCount(0);
+});
+
+test('choosing River sets its values in one undo step', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  const before = (await docPaths(page))[0];
+  await page.locator('select[data-path-style]').selectOption('river');
+  expect((await docPaths(page))[0]).toMatchObject(STYLES.river);
+  await undo(page);
+  const back = (await docPaths(page))[0];
+  expect(back).toMatchObject(STYLES['dirt-road']);
+  expect(back).toEqual(before);
+});
+
+test('changing width by hand shows Custom', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  await slide(page, '[data-path-width]', '4');
+  expect((await docPaths(page))[0]).toMatchObject({ width: 4, style: 'custom' });
+  await expect(page.locator('select[data-path-style]')).toHaveValue('custom');
+  await page.locator('[data-path-bank]').check();
+  expect((await docPaths(page))[0]).toMatchObject({ bank: true, style: 'custom' });
+  await page.locator('select[data-path-texture]').selectOption('starter:water');
+  expect((await docPaths(page))[0]).toMatchObject({ texture: 'starter:water', style: 'custom' });
+});
+
+test('a width slider drag is one undo step', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  const steps = await historyLength(page);
+  await slide(page, '[data-path-width]', '3', false);
+  await slide(page, '[data-path-width]', '5', false);
+  // Live preview: the document shows the dragged width before release.
+  expect((await docPaths(page))[0].width).toBe(5);
+  await slide(page, '[data-path-width]', '5');
+  expect((await docPaths(page))[0]).toMatchObject({ width: 5, style: 'custom' });
+  expect(await historyLength(page)).toBe(steps + 1);
+  await undo(page);
+  expect((await docPaths(page))[0]).toMatchObject({ width: 2, style: 'dirt-road' });
+  // A release at the starting value records nothing.
+  const n = await historyLength(page);
+  await slide(page, '[data-path-width]', '2.5', false);
+  await slide(page, '[data-path-width]', '2', true);
+  expect(await historyLength(page)).toBe(n);
+  expect((await docPaths(page))[0]).toMatchObject({ width: 2, style: 'dirt-road' });
+});
+
+test("the New path panel edits the next path's settings and never the defaults", async ({ page }) => {
+  await setup(page);
+  await page.keyboard.press('p');
+  await expect(page.locator('.properties h2', { hasText: 'New path' })).toBeVisible();
+  await expect(page.locator('[data-path-delete]')).toHaveCount(0);
+  await expect(page.getByText('Click to add points. Double-click or Enter to finish. Esc cancels.')).toBeVisible();
+  await page.locator('select[data-path-style]').selectOption('stream');
+  await slide(page, '[data-path-edges]', '0.9');
+  await drawRoad(page);
+  const [p] = await docPaths(page);
+  expect(p).toMatchObject({ texture: 'starter:water', width: 1, edges: 0.9, bank: true, style: 'custom' });
+  const defaults = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__pathDefaults())));
+  expect(defaults).toEqual(STYLES['dirt-road']);
+});
+
+test('Delete path removes it', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  await page.locator('[data-path-delete]').click();
+  expect(await docPaths(page)).toHaveLength(0);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
+  await undo(page);
+  expect(await docPaths(page)).toHaveLength(1);
+});
+
+test('the panel lists imported ground textures', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  await expect(page.locator('select[data-path-texture] option[value="user:mud"]')).toHaveCount(0);
+  await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    c.getContext('2d')!.fillRect(0, 0, 256, 256);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'));
+    const lib = (window as any).__app.library;
+    lib.addEmbedded('user:mud', { id: 'user:mud', name: 'Mud', category: 'ground', group: '', pxPerSquare: 256, width: 256, height: 256 }, new Uint8Array(await blob.arrayBuffer()));
+    // importFolder announces new assets like this; addEmbedded alone doesn't.
+    for (const cb of lib.listeners) cb();
+  });
+  await expect(page.locator('select[data-path-texture] option[value="user:mud"]')).toHaveText('Mud');
+  await page.locator('select[data-path-texture]').selectOption('user:mud');
+  expect((await docPaths(page))[0]).toMatchObject({ texture: 'user:mud', style: 'custom' });
+});
