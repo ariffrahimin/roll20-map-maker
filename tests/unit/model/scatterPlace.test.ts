@@ -5,7 +5,8 @@ import { createMap } from '../../../src/model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, stamp } from '../../../src/model/scatterMask';
 import { hash01, placeArea, type ScatterInstance } from '../../../src/model/scatterPlace';
 import { DEFAULT_SETTINGS, PRESETS } from '../../../src/model/scatterPresets';
-import type { MapDoc, ScatterArea } from '../../../src/model/types';
+import { defaultPathSettings } from '../../../src/model/pathStyles';
+import type { MapDoc, MapPath, ScatterArea, Vec2 } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
 
 let lib: AssetLibrary;
@@ -313,4 +314,42 @@ test('the fallback is deterministic', () => {
     expect(a.length).toBeGreaterThan(0);
     expect(placeArea(doc, { ...area, mask: area.mask.slice() }, lib)).toEqual(a);
   }
+});
+
+const pathOf = (id: string, points: Vec2[], width = 2): MapPath => ({ id, points, ...defaultPathSettings(), width });
+
+test('props whose centre is on a path are hidden', () => {
+  const doc = map20();
+  const area = makeArea(doc, { density: 1 });
+  const without = placeArea(doc, area, lib);
+  doc.paths = [pathOf('p', [{ x: 0, y: 10 }, { x: 20, y: 10 }], 2)];
+  const withPath = placeArea(doc, area, lib);
+  expect(withPath.length).toBeGreaterThan(0);
+  expect(withPath.length).toBeLessThan(without.length);
+  for (const p of withPath) expect(Math.abs(p.pos.y - 10), p.key).toBeGreaterThan(1);
+  // Props away from the path are untouched.
+  const far = (xs: ScatterInstance[]) => xs.filter((p) => Math.abs(p.pos.y - 10) > 1);
+  expect(withPath).toEqual(far(without));
+  expect(without.some((p) => Math.abs(p.pos.y - 10) <= 1)).toBe(true);
+});
+
+test('a path only hides props', () => {
+  const doc = map20();
+  const area = makeArea(doc, { density: 0.6 });
+  const without = placeArea(doc, area, lib);
+  doc.paths = [pathOf('p', [{ x: 2, y: 3 }, { x: 9, y: 12 }, { x: 18, y: 8 }], 3)];
+  const withPath = placeArea(doc, area, lib);
+  expect(withPath.length).toBeLessThan(without.length);
+  expectSubset(withPath, without);
+});
+
+test('the fallback is chosen before paths and only hidden by them', () => {
+  const doc = map20();
+  const area = makeArea(doc, { mask: dotMask(doc), seed: 3 });
+  const [lone] = placeArea(doc, area, lib);
+  expect(lone).toBeDefined();
+  doc.paths = [pathOf('p', [{ x: 0, y: 10 }, { x: 20, y: 10 }], 8)];
+  expect(placeArea(doc, area, lib)).toEqual([]);
+  doc.paths = [];
+  expect(placeArea(doc, area, lib)).toEqual([lone]);
 });

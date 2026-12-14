@@ -1,7 +1,9 @@
 import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { drawZ, placeArea, type FieldHold, type ScatterInstance } from '../model/scatterPlace';
-import type { MapDoc, ScatterArea } from '../model/types';
+import { pathBounds } from '../model/pathGeometry';
+import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
+import type { MapDoc, MapPath, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
 import { dressSprite } from './objectLayer';
 import type { TextureCache } from './textures';
@@ -35,6 +37,8 @@ type Placed = {
   strips: Map<number, Strip>;
   /** The sprite of each instance, in the same order. */
   sprites: Sprite[];
+  /** Bounds of the area's mask in squares (null when empty), worked out once per area object. */
+  maskBox?: { area: ScatterArea; box: { x0: number; y0: number; x1: number; y1: number } | null };
   /** Size of the props' bounding box, in squares. */
   extentW: number;
   extentH: number;
@@ -76,6 +80,9 @@ export class ScatterLayer extends Container {
   /** Counts library changes; placement skips assets the library lacks, so a change means "place again". */
   private libRevision = 0;
   private unsubLib: () => void;
+  /** The paths placement last saw; a path object that was added, replaced or removed is a change. */
+  private paths: MapPath[] = [];
+  private placeCount = 0;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ isRenderGroup: true });
@@ -97,6 +104,8 @@ export class ScatterLayer extends Container {
     const wallsChanged = sig !== this.walls || libChanged;
     this.walls = sig;
     this.placedRevision = this.libRevision;
+    const changed = this.changedPaths(doc);
+    const near = changed.length ? changed.map((p) => pathBounds(p)) : [];
     const order: Container[] = [];
     for (const area of areas) {
       let p = this.placed.get(area.id);
@@ -104,7 +113,7 @@ export class ScatterLayer extends Container {
         p = { area, instances: [], hold: {}, container: new Container({ sortableChildren: true }), strips: new Map(), sprites: [], extentW: 0, extentH: 0 };
         this.placed.set(area.id, p);
         this.place(doc, p, true);
-      } else if (wallsChanged || p.area !== area) {
+      } else if (wallsChanged || p.area !== area || (near.length && this.touches(p, doc, area, near))) {
         p.area = area;
         // A library change may change a prop's texture or size: dress every sprite again.
         this.place(doc, p, libChanged);
@@ -120,6 +129,33 @@ export class ScatterLayer extends Container {
     order.forEach((c, i) => {
       if (this.children[i] !== c) this.addChildAt(c, i);
     });
+  }
+
+  /** Paths added, replaced or removed since the last sync (by object identity). */
+  private changedPaths(doc: MapDoc): MapPath[] {
+    const now = doc.paths ?? [];
+    const before = new Set(this.paths);
+    const after = new Set(now);
+    const out = [...this.paths.filter((p) => !after.has(p)), ...now.filter((p) => !before.has(p))];
+    this.paths = [...now];
+    return out;
+  }
+
+  /** Whether the area's mask comes within a square of any of the boxes. */
+  private touches(p: Placed, doc: MapDoc, area: ScatterArea, boxes: { x0: number; y0: number; x1: number; y1: number }[]): boolean {
+    if (p.maskBox?.area !== area) {
+      const r = maskBounds(doc, area.mask);
+      const N = CELLS_PER_SQUARE;
+      p.maskBox = { area, box: r && { x0: r.x / N, y0: r.y / N, x1: (r.x + r.w) / N, y1: (r.y + r.h) / N } };
+    }
+    const m = p.maskBox.box;
+    if (!m) return false;
+    return boxes.some((b) => b.x0 - 1 <= m.x1 && b.x1 + 1 >= m.x0 && b.y0 - 1 <= m.y1 && b.y1 + 1 >= m.y0);
+  }
+
+  /** How many times an area has been placed (for tests). */
+  placements(): number {
+    return this.placeCount;
   }
 
   /** The props last placed for an area (empty for an unknown area). */
@@ -157,6 +193,7 @@ export class ScatterLayer extends Container {
 
   /** Places the area again; only sprites whose prop appeared, changed or went are touched (all are dressed with `redressAll`). */
   private place(doc: MapDoc, p: Placed, redressAll: boolean): void {
+    this.placeCount++;
     const was = p.instances;
     const old = p.sprites;
     const now = placeArea(doc, p.area, this.lib, p.hold);

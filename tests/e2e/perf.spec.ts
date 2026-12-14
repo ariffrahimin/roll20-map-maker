@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openApp, pushForest } from './helpers';
+import { openApp, pushForest, pushPath } from './helpers';
 
 // Goal: under 16 ms of work per move (one 60 fps frame). Headless CI draws WebGL in
 // software (SwiftShader): there, just drawing a 50x50 map takes ~28 ms with no input at all
@@ -254,4 +254,24 @@ test('30 paths add little to an idle frame', async ({ page }) => {
   const idlePaths = await idleFrame(page);
   console.log(`idle frame 100x100: empty ${idleEmpty.toFixed(1)} ms, 30 paths ${idlePaths.toFixed(1)} ms`);
   expect(idlePaths - idleEmpty).toBeLessThan(ADDED_MS);
+});
+
+// Needs the Paths tool (Task 5): enable it there.
+test.fixme('dragging a path point over a full-map forest stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+  });
+  await pushForest(page, 'forest', 0, 0, 100, 100);
+  // 30 paths of 50 points each, one every 3 squares down the map.
+  for (let k = 0; k < 30; k++) {
+    const points = Array.from({ length: 50 }, (_, i) => ({ x: 1 + i * 1.9, y: 2 + k * 3 + Math.sin(i / 3) }));
+    await pushPath(page, { id: `p${k}`, points, style: 'dirt-road', texture: 'starter:dirt', width: 1.5, edges: 0.5, bank: false });
+  }
+  // Grab the first point of the first path and drag it about.
+  const r = await measure(page, "app.setTool('paths'); app.select(['p0']); return [1, 2 + Math.sin(0)];", 200);
+  console.log(`path point drag 100x100 full forest: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.median - r.idle).toBeLessThan(ADDED_MS);
+  expect(r.median).toBeLessThan(BUDGET_MS);
 });

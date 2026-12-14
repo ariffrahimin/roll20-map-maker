@@ -1,5 +1,6 @@
 import type { AssetLibrary } from '../assets/library';
 import { distToSegment, segmentsOf, type WallSegment } from './geometry';
+import { pathIndexFor } from './pathGeometry';
 import { isEmpty, maskAt } from './scatterMask';
 import { MORE_WEIGHT } from './scatterPresets';
 import type { AssetId, MapDoc, ScatterArea, Vec2 } from './types';
@@ -98,7 +99,8 @@ export function fieldBuilds(): number {
  *
  * One exception: an area that would show nothing before walls (a tiny patch) shows its single
  * best-placed prop, the candidate spot in the mask with the lowest density hash. That prop may
- * change as the tiny area is grown, cut or its density changed; walls only hide it.
+ * change as the tiny area is grown, cut or its density changed; walls and paths only hide it.
+ * A prop whose centre is on a path is hidden, the same way.
  */
 export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hold?: FieldHold): ScatterInstance[] {
   const props: Prop[] = [];
@@ -127,7 +129,9 @@ export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hol
       radius: f.rad[c],
     };
   };
-  const blocked = (c: number) => segs.some((s) => distToSegment({ x: f.px[c], y: f.py[c] }, s.a, s.b) < f.rad[c]);
+  const paths = doc.paths?.length ? pathIndexFor(doc) : null;
+  const blocked = (c: number) =>
+    segs.some((s) => distToSegment({ x: f.px[c], y: f.py[c] }, s.a, s.b) < f.rad[c]) || (paths !== null && paths.onPath({ x: f.px[c], y: f.py[c] }));
   const out: ScatterInstance[] = [];
   /** Props that would show if there were no walls. */
   let wouldShow = 0;
@@ -144,7 +148,7 @@ export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hol
     // An area that would show nothing, walls aside, shows one prop: the candidate spot in the mask
     // with the lowest density hash. Any candidate, not only stacking survivors: a lone prop has
     // nothing to stack against, and a tiny patch may hold no survivor at all. It is chosen without
-    // walls, so a wall only hides it and never moves it.
+    // walls or paths, so they only hide it and never move it.
     let best = -1;
     let bestHash = Infinity;
     for (let c = 0; c < f.px.length; c++) {
