@@ -99,11 +99,12 @@ export class TextureCache {
       if (!url) return this.missing;
       try {
         const bmp = await createImageBitmap(await (await fetch(url)).blob());
-        // Ground textures are drawn far smaller than their 1536 px when zoomed out: mipmaps keep them from shimmering.
+        // Starter art is drawn far smaller than its 256 px per square when zoomed out: mipmaps keep ground
+        // textures from shimmering and props from sparkling. Ground textures tile; props are clamped.
         const ground = (STARTER_TEXTURES as readonly string[]).includes(id.slice('starter:'.length));
         const source = new ImageSource({
-          resource: bmp, scaleMode: 'linear',
-          ...(ground ? { addressMode: 'repeat' as const, autoGenerateMipmaps: true, mipmapFilter: 'linear' as const } : {}),
+          resource: bmp, scaleMode: 'linear', autoGenerateMipmaps: true, mipmapFilter: 'linear',
+          addressMode: ground ? 'repeat' : 'clamp-to-edge',
         });
         return new Texture({ source });
       } catch {

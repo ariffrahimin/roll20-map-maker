@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { decodePng, frames, openApp, resetView } from './helpers';
+import { addSolidGround, decodePng, frames, openApp, resetView } from './helpers';
 
 const TEXTURES = ['grass', 'dirt', 'flagstone', 'cobblestone', 'wood-planks', 'sand', 'water', 'snow', 'cave-rock', 'mud'];
 const PROPS: Record<string, [number, number]> = {
@@ -139,4 +139,42 @@ test("zoomed-out painted ground doesn't shimmer", async ({ page }) => {
   const mean = sum / (200 * 200 * 3);
   console.log(`shimmer at minimum zoom, 0.5 px pan: mean |dRGB| ${mean.toFixed(2)}`);
   expect(mean).toBeLessThan(8);
+});
+
+test("zoomed-out hand-placed painted props don't sparkle", async ({ page }) => {
+  await openApp(page);
+  await addSolidGround(page, 'user:grass', '#2f7d32');
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 60, height: 60 }));
+    app.doc.ground.slots[0] = 'user:grass'; // plain ground: only the props can sparkle
+    const kinds = ['tree', 'crate', 'barrel', 'rock', 'chest', 'statue'];
+    let n = 0;
+    for (let y = 1; y < 59; y += 2) for (let x = 1; x < 59; x += 2) {
+      app.doc.objects.push({ id: 'p' + n, asset: 'starter:' + kinds[n % kinds.length], pos: { x: x + 0.3, y: y + 0.6 }, rotation: (n * 37) % 360, scale: 1, flipX: false, z: n });
+      n++;
+    }
+    app.renderer.setGridVisible(false);
+    const vp = app.renderer.viewport;
+    vp.zoom = 0.1; // the minimum
+    vp.offset = { x: 20, y: 20 };
+    app.refresh();
+    await app.renderer.settled();
+  });
+  const region = async () => {
+    await frames(page);
+    const r = await page.evaluate(() => (window as any).__app.renderer.canvas.getBoundingClientRect());
+    return decodePng(await page.screenshot({ clip: { x: Math.round(r.left) + 120, y: Math.round(r.top) + 120, width: 200, height: 200 } }));
+  };
+  const zoom: number = await page.evaluate(() => (window as any).__app.renderer.viewport.zoom);
+  expect(zoom).toBe(0.1);
+  const a = await region();
+  await page.evaluate(() => (window as any).__app.renderer.viewport.panBy(0.5, 0.5));
+  const b = await region();
+  let sum = 0;
+  for (let i = 0; i < a.data.length; i += 4) for (let c = 0; c < 3; c++) sum += Math.abs(a.data[i + c] - b.data[i + c]);
+  const mean = sum / (200 * 200 * 3);
+  console.log(`prop sparkle at minimum zoom, 0.5 px pan: mean |dRGB| ${mean.toFixed(2)}`);
+  // Props without mipmaps measure 9.62 here; with them, 4.38.
+  expect(mean).toBeLessThan(7);
 });
