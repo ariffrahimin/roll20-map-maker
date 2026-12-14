@@ -21,7 +21,7 @@ npm run art -- [flags]
 | `--check` | GETs the model list to test network and key. Not a generation call. |
 | `--allow-over` | Allow passing 100 calls (owner approval only). |
 
-A piece whose cleaned image fails its checks is not written; its raw file is kept in `out/raw/`, the failure is reported at the end and the exit code is 1. After an API error the run stops making calls.
+A piece whose cleaned image fails its checks is not written (and any older cleaned file for it is removed); its raw file is kept in `out/raw/`, the failure is reported at the end and the exit code is 1. After an API error the run stops making calls.
 
 ## Network and key
 

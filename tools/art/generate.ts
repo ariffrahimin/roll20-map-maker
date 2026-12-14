@@ -190,8 +190,14 @@ async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
 async function cleanJob(job: Job): Promise<void> {
   const raw = rawPath(job);
   if (!raw) throw new Error('no raw file to clean');
-  const out = job.piece.kind === 'texture' ? await cleanTexture(raw) : await cleanProp(job.piece, raw);
-  writeFileSync(outPath(job), out);
+  try {
+    const out = job.piece.kind === 'texture' ? await cleanTexture(raw) : await cleanProp(job.piece, raw);
+    writeFileSync(outPath(job), out);
+  } catch (err) {
+    // an older cleaned file would no longer match the raw file (or the prompt) and must not ship
+    if (existsSync(outPath(job))) unlinkSync(outPath(job));
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
