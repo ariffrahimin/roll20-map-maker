@@ -1,7 +1,7 @@
 import type { Command } from './history';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { writeCells, type CellRect } from './scatterMask';
-import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
+import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type MapPath, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -335,6 +335,83 @@ export function paintArea(id: string, r: CellRect, before: Uint8Array, after: Ui
     undo: (d) => {
       const a = touchArea(d, id);
       writeCells(d, a.mask, r, before);
+    },
+  };
+}
+
+/** Replaces the path at `id` with a shallow copy so renderers can detect the change by reference. */
+function touchPath(d: MapDoc, id: string, patch?: Partial<MapPath>): MapPath {
+  const i = d.paths?.findIndex((p) => p.id === id) ?? -1;
+  if (i < 0) throw new Error(`No path ${id}`);
+  const next = { ...d.paths![i], ...patch };
+  d.paths![i] = next;
+  return next;
+}
+
+const POINT_BYTES = 16;
+
+export function addPath(p: MapPath): Command {
+  let had = false;
+  return {
+    label: 'Add path',
+    bytes: POINT_BYTES * p.points.length,
+    do: (d) => {
+      had = 'paths' in d;
+      (d.paths ??= []).push(p);
+    },
+    undo: (d) => {
+      d.paths = d.paths!.filter((x) => x.id !== p.id);
+      if (!had && d.paths.length === 0) delete d.paths;
+    },
+  };
+}
+
+export function deletePath(id: string): Command {
+  let removed: { index: number; path: MapPath } | null = null;
+  const c: Command = {
+    label: 'Delete path',
+    do: (d) => {
+      const index = d.paths?.findIndex((p) => p.id === id) ?? -1;
+      if (index < 0) throw new Error(`No path ${id}`);
+      removed = { index, path: d.paths![index] };
+      c.bytes = POINT_BYTES * removed.path.points.length;
+      d.paths!.splice(index, 1);
+      if (d.paths!.length === 0) delete d.paths;
+    },
+    undo: (d) => {
+      (d.paths ??= []).splice(removed!.index, 0, removed!.path);
+    },
+  };
+  return c;
+}
+
+export function updatePath(id: string, patch: Partial<PathSettings>): Command {
+  let prev: Partial<MapPath> = {};
+  return {
+    label: 'Change path',
+    do: (d) => {
+      const cur = d.paths?.find((p) => p.id === id);
+      if (!cur) throw new Error(`No path ${id}`);
+      prev = {};
+      for (const k of Object.keys(patch) as (keyof PathSettings)[]) (prev as Record<string, unknown>)[k] = cur[k];
+      touchPath(d, id, patch);
+    },
+    undo: (d) => {
+      touchPath(d, id, prev);
+    },
+  };
+}
+
+/** One point edit (drag, insert, remove, whole-path move): the old and new point lists. */
+export function setPathPoints(id: string, before: Vec2[], after: Vec2[]): Command {
+  return {
+    label: 'Edit path points',
+    bytes: POINT_BYTES * (before.length + after.length),
+    do: (d) => {
+      touchPath(d, id, { points: after });
+    },
+    undo: (d) => {
+      touchPath(d, id, { points: before });
     },
   };
 }

@@ -83,7 +83,24 @@ export interface MapDoc {
   rooms?: RoomState;
   /** Missing means no scatter areas. Later areas draw above earlier ones. */
   scatter?: ScatterArea[];
+  /** Missing means no paths. Later paths draw above earlier ones. */
+  paths?: MapPath[];
 }
+
+export type PathStyle = 'dirt-road' | 'cobblestone-road' | 'trail' | 'river' | 'stream' | 'custom';
+
+export interface MapPath {
+  id: string;
+  /** Squares. */
+  points: Vec2[];
+  style: PathStyle;
+  texture: AssetId;
+  width: number;
+  edges: number;
+  bank: boolean;
+}
+
+export type PathSettings = Omit<MapPath, 'id' | 'points'>;
 
 export interface ScatterPick {
   asset: AssetId;
