@@ -16,26 +16,88 @@ const smoothstep = (t: number): number => {
 // ---------------------------------------------------------------------------------------------
 // Seamless tiling
 
+/** Fraction of the tile, from each edge, within which a seamless cut may run. */
+const CUT_BAND = 0.3;
+
 /**
- * Cross-fades each pixel between the original and the same image shifted by half a tile along
- * one axis. The weight of the original is 0 on that axis' tile border and 1 over the middle 40%,
- * so the border shows the shifted image, whose own border runs through unbroken content. The
- * shifted image's jump sits at the middle, where only the original shows.
+ * Cheapest path through a cost grid of `lines` x `cols`, moving at most one column per line,
+ * that starts and ends in the same column (so the cut lines up where the other axis wraps).
+ */
+function cheapestCut(cost: Float32Array, lines: number, cols: number): Int32Array {
+  // unconstrained pass to choose the start/end column
+  const run = (start: number): { dp: Float32Array; from: Int8Array } => {
+    const dp = new Float32Array(lines * cols);
+    const from = new Int8Array(lines * cols);
+    for (let c = 0; c < cols; c++) dp[c] = start < 0 || c === start ? cost[c] : Infinity;
+    for (let l = 1; l < lines; l++) {
+      for (let c = 0; c < cols; c++) {
+        let best = dp[(l - 1) * cols + c];
+        let step = 0;
+        if (c > 0 && dp[(l - 1) * cols + c - 1] < best) (best = dp[(l - 1) * cols + c - 1]), (step = -1);
+        if (c < cols - 1 && dp[(l - 1) * cols + c + 1] < best) (best = dp[(l - 1) * cols + c + 1]), (step = 1);
+        dp[l * cols + c] = best + cost[l * cols + c];
+        from[l * cols + c] = step;
+      }
+    }
+    return { dp, from };
+  };
+  const free = run(-1);
+  let start = 0;
+  for (let c = 1; c < cols; c++) if (free.dp[(lines - 1) * cols + c] < free.dp[(lines - 1) * cols + start]) start = c;
+  const { from } = run(start);
+  const path = new Int32Array(lines);
+  path[lines - 1] = start;
+  for (let l = lines - 1; l > 0; l--) path[l - 1] = path[l] + from[l * cols + path[l]];
+  return path;
+}
+
+/**
+ * Makes one axis wrap. The tile border is replaced by the same image shifted by about half a
+ * tile, so the new border runs through unbroken content (the shift is chosen where neighbouring
+ * lines differ least, so the border does not fall on a plank end or a joint). The shifted copy's
+ * jump sits near the middle, where only the original shows. The two copies are joined along the
+ * cheapest cut (where they already look alike, such as along a mortar joint) with a short
+ * feather, rather than cross-faded, so slabs, planks and flowers are never double-exposed.
  */
 function seamlessAxis(img: Img, horizontal: boolean): Img {
   const { width: w, height: h, data } = img;
-  const out = new Uint8Array(data.length);
   const len = horizontal ? w : h;
-  const band = 0.3 * len;
-  const half = Math.floor(len / 2);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = horizontal ? x : y;
-      const wt = smoothstep(Math.min(p, len - 1 - p) / band);
-      const q = (p + half) % len;
-      const i = (y * w + x) * 4;
-      const j = (horizontal ? y * w + q : q * w + x) * 4;
-      for (let c = 0; c < 4; c++) out[i + c] = clamp8(lerp(data[j + c], data[i + c], wt));
+  const lines = horizontal ? h : w;
+  const at = (line: number, p: number): number => (horizontal ? line * w + p : p * w + line) * 4;
+  const rgbDiff = (i: number, j: number): number =>
+    Math.abs(data[i] - data[j]) + Math.abs(data[i + 1] - data[j + 1]) + Math.abs(data[i + 2] - data[j + 2]);
+  let shift = Math.floor(len / 2);
+  let shiftCost = Infinity;
+  for (let s = Math.round(0.4 * len); s <= Math.round(0.6 * len); s++) {
+    let c = 0;
+    for (let l = 0; l < lines; l++) c += rgbDiff(at(l, s - 1), at(l, s));
+    if (c < shiftCost) (shiftCost = c), (shift = s);
+  }
+  const feather = Math.max(2, Math.round(len / 96));
+  const lo = feather;
+  const hi = Math.max(lo + 1, Math.floor(CUT_BAND * len));
+  const cols = hi - lo + 1;
+  const diff = (line: number, p: number): number => rgbDiff(at(line, p), at(line, (p + shift) % len));
+  const costL = new Float32Array(lines * cols);
+  const costR = new Float32Array(lines * cols);
+  for (let l = 0; l < lines; l++) {
+    for (let c = 0; c < cols; c++) {
+      costL[l * cols + c] = diff(l, lo + c);
+      costR[l * cols + c] = diff(l, len - 1 - lo - c);
+    }
+  }
+  const cutL = cheapestCut(costL, lines, cols);
+  const cutR = cheapestCut(costR, lines, cols);
+  const out = new Uint8Array(data.length);
+  for (let l = 0; l < lines; l++) {
+    const left = lo + cutL[l];
+    const right = len - 1 - lo - cutR[l];
+    for (let p = 0; p < len; p++) {
+      // weight of the original: 0 outside the cuts, 1 inside, feathered across each cut
+      const wt = smoothstep((p - left) / feather + 0.5) * smoothstep((right - p) / feather + 0.5);
+      const i = at(l, p);
+      const j = at(l, (p + shift) % len);
+      for (let c = 0; c < 4; c++) out[i + c] = wt >= 1 ? data[i + c] : wt <= 0 ? data[j + c] : clamp8(lerp(data[j + c], data[i + c], wt));
     }
   }
   return { width: w, height: h, data: out };
@@ -43,8 +105,7 @@ function seamlessAxis(img: Img, horizontal: boolean): Img {
 
 /**
  * Makes a tile wrap without a seam, one axis at a time (left-right first, then top-bottom).
- * Doing both axes in one blend would let the shifted copy's jump show where the other axis is
- * only partly blended.
+ * Each axis' cut starts and ends in the same place, so the second pass keeps the first's wrap.
  */
 export function makeSeamless(img: Img): Img {
   return seamlessAxis(seamlessAxis(img, true), false);
@@ -167,14 +228,29 @@ export const KEY_RGB: Record<Key, [number, number, number]> = { magenta: [255, 0
 export const KEY_CLEAR = 60;
 const KEY_FULL = 150;
 
+/** Median colour of the image's outermost pixels: the background Gemini actually painted. */
+export function borderColour(img: Img): [number, number, number] {
+  const { width: w, height: h, data } = img;
+  const chans: number[][] = [[], [], []];
+  const add = (x: number, y: number): void => {
+    for (let c = 0; c < 3; c++) chans[c].push(data[(y * w + x) * 4 + c]);
+  };
+  for (let x = 0; x < w; x++) add(x, 0), add(x, h - 1);
+  for (let y = 1; y < h - 1; y++) add(0, y), add(w - 1, y);
+  return chans.map((v) => v.sort((a, b) => a - b)[v.length >> 1]) as [number, number, number];
+}
+
 /**
- * Turns a flat key-colour background into transparency. Alpha ramps with the distance to the key
- * colour. On edge pixels (partial alpha) the key colour is unmixed from the blend, and on every
- * kept pixel any remaining key-coloured cast is removed. A purple object on a green key keeps its
- * hue, because purple has no green cast.
+ * Turns a flat key-colour background into transparency. Alpha ramps with the distance to the
+ * background colour, which is the key colour unless the shade Gemini painted is passed as `bg`
+ * (it often paints a darker green than #00FF00). On edge pixels (partial alpha) the background is
+ * unmixed from the blend, and on every kept pixel any remaining key-coloured cast is removed. A
+ * purple object on a green key keeps its hue, because purple has no green cast. No kept pixel is
+ * within KEY_CLEAR of the background or of the key colour.
  */
-export function keyOut(img: Img, key: Key): Img {
-  const [kr, kg, kb] = KEY_RGB[key];
+export function keyOut(img: Img, key: Key, bg: [number, number, number] = KEY_RGB[key]): Img {
+  const [kr, kg, kb] = bg;
+  const [nr0, ng0, nb0] = KEY_RGB[key];
   const out = new Uint8Array(img.data.length);
   for (let i = 0; i < img.data.length; i += 4) {
     const r = img.data[i];
@@ -207,6 +283,7 @@ export function keyOut(img: Img, key: Key): Img {
     nb = clamp8(nb);
     // a pixel whose colour is still too close to the key is dropped rather than kept as fringe
     if (Math.hypot(nr - kr, ng - kg, nb - kb) <= KEY_CLEAR) continue;
+    if (Math.hypot(nr - nr0, ng - ng0, nb - nb0) <= KEY_CLEAR) continue;
     out[i] = nr;
     out[i + 1] = ng;
     out[i + 2] = nb;

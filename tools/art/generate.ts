@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { EnvHttpProxyAgent, fetch } from 'undici';
 import {
+  KEY_RGB,
+  borderColour,
   countKeyPixels,
   evenOut,
   fitToFootprint,
@@ -35,6 +37,8 @@ const PATCH_MAX = 0.12;
 const BORDER_OPAQUE_MAX = 0.05;
 const KEY_LEFTOVER_MAX = 0.005;
 const KEY_LEFTOVER_RADIUS = 110;
+// Gemini's background may be a different shade of the key colour; further than this, it is not the key.
+const KEY_SHADE_MAX = 100;
 
 type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean };
 
@@ -145,7 +149,13 @@ async function cleanTexture(raw: string): Promise<Buffer> {
 
 async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
   const key = piece.key ?? 'magenta';
-  const keyed = keyOut(await decode(raw), key);
+  const decoded = await decode(raw);
+  const bg = borderColour(decoded);
+  const [kr, kg, kb] = KEY_RGB[key];
+  if (Math.hypot(bg[0] - kr, bg[1] - kg, bg[2] - kb) > KEY_SHADE_MAX) {
+    throw new Error(`the background (${bg.join(', ')}) is not the ${key} key colour`);
+  }
+  const keyed = keyOut(decoded, key, bg);
   const { width, height, data } = keyed;
   let border = 0;
   let borderOpaque = 0;

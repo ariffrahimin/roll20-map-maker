@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  borderColour,
   evenOut,
   fitToFootprint,
   keyOut,
@@ -44,6 +45,37 @@ describe('seamless', () => {
     expect(after.edge).toBeLessThanOrEqual(1.5 * after.interior);
     expect(out.width).toBe(w);
     expect(out.height).toBe(w);
+  });
+});
+
+describe('seamless joins', () => {
+  // A "flagstone" image: random flat-coloured slabs with dark joints. Cross-fading two copies of
+  // it double-exposes the slabs; the join must instead cut between copies.
+  const slabs = (n: number, slab: number): Img => {
+    let seed = 7;
+    const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const per = Math.ceil(n / slab);
+    const colours = Array.from({ length: per * per }, () => [60 + rnd() * 150, 60 + rnd() * 150, 60 + rnd() * 150]);
+    return paint(blank(n, n, [0, 0, 0, 255]), (x, y) => {
+      if (x % slab < 2 || y % slab < 2) return [30, 25, 20, 255];
+      const c = colours[Math.floor(y / slab) * per + Math.floor(x / slab)];
+      return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), 255];
+    });
+  };
+
+  test('makeSeamless cuts between copies instead of cross-fading them', () => {
+    const n = 192;
+    const src = slabs(n, 22);
+    const out = makeSeamless(src);
+    const after = seamScore(out);
+    expect(after.edge).toBeLessThanOrEqual(1.5 * after.interior);
+    // a cross-fade mixes two slabs into colours the source never had; a cut keeps the source's
+    // colours everywhere except a thin feather along the cuts
+    const palette = new Set<string>();
+    for (let i = 0; i < src.data.length; i += 4) palette.add(`${src.data[i]},${src.data[i + 1]},${src.data[i + 2]}`);
+    let exact = 0;
+    for (let i = 0; i < out.data.length; i += 4) if (palette.has(`${out.data[i]},${out.data[i + 1]},${out.data[i + 2]}`)) exact++;
+    expect(exact / (n * n)).toBeGreaterThanOrEqual(0.8);
   });
 });
 
@@ -105,6 +137,24 @@ describe('keyOut', () => {
       }
     }
     expect(rim).toBeGreaterThan(20);
+  });
+
+  test('keyOut keys against the background Gemini actually painted', () => {
+    // Gemini often paints a darker "screen green" than #00FF00: 66 away, too far to key by itself
+    const bg: [number, number, number] = [10, 190, 16];
+    const src = disc(bg, [128, 40, 160]);
+    expect(borderColour(src)).toEqual(bg);
+    const plain = keyOut(src, 'green');
+    expect(px(plain, 1, 1)[3]).toBeGreaterThan(0);
+    const out = keyOut(src, 'green', borderColour(src));
+    expect(px(out, 1, 1)[3]).toBe(0);
+    expect(px(out, 32, 32)).toEqual([128, 40, 160, 255]);
+    for (let i = 0; i < out.data.length; i += 4) {
+      if (out.data[i + 3] === 0) continue;
+      const [r, g, b] = [out.data[i], out.data[i + 1], out.data[i + 2]];
+      expect(Math.hypot(r - bg[0], g - bg[1], b - bg[2])).toBeGreaterThan(60);
+      expect(Math.hypot(r, g - 255, b)).toBeGreaterThan(60);
+    }
   });
 
   test('keyOut with green spares purple', () => {
