@@ -4,6 +4,7 @@ import { createMap } from '../../../src/model/mapDoc';
 import { defaultPathSettings, PATH_STYLES } from '../../../src/model/pathStyles';
 import { pruneSelection } from '../../../src/model/selection';
 import type { MapPath, Vec2 } from '../../../src/model/types';
+import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
 type Ctx = Awaited<ReturnType<typeof fakeCtx>>;
@@ -314,4 +315,60 @@ test('a tool switch finishes an unfinished path with 2 points', async () => {
   expect(w.t.commitPending()).toBe(false);
   expect(w.ctx.doc.paths![0].points).toEqual(pts([1, 5], [5, 7], [9, 5]));
   expect(undoAll(w.ctx)).toBe(1);
+});
+
+test('dragging a point far outside the map is clamped so the map still saves and reopens', async () => {
+  const { ctx, t } = await withPath();
+  drag(t, [5, 5], [-5000, 9000]);
+  const moved = ctx.doc.paths![0].points[1];
+  expect(moved).toEqual({ x: -1000, y: 1020 });
+  expect(() => loadProject(saveProject(ctx.doc, new Map()))).not.toThrow();
+});
+
+test('draft clicks and insert drags are clamped too', async () => {
+  const ctx = await fakeCtx(createMap({ width: 20, height: 20 }));
+  const t = new PathTool(ctx);
+  click(t, -4000, 5);
+  click(t, 4000, 5000);
+  t.onKey(key('Enter'));
+  expect(ctx.doc.paths![0].points).toEqual(pts([-1000, 5], [1020, 1020]));
+  ctx.select([ctx.doc.paths![0].id]);
+  t.sync();
+  drag(t, [10, 10], [9000, 10]);
+  expect(Math.max(...ctx.doc.paths![0].points.map((p) => p.x))).toBeLessThanOrEqual(1020);
+  expect(() => loadProject(saveProject(ctx.doc, new Map()))).not.toThrow();
+});
+
+test('redo while drawing keeps the redo history and does not record the draft', async () => {
+  const { ctx, t } = await withPath();
+  t.onKey(key('Delete'));
+  ctx.history.undo();
+  ctx.select([]);
+  t.sync();
+  click(t, 3, 3);
+  click(t, 6, 6);
+  // The App's redo asks the tool to commit only drags, so the draft stays unfinished.
+  t.commitPending(true);
+  expect(ctx.doc.paths!.map((p) => p.id)).toEqual(['p']);
+  expect(ctx.history.redo()).toBe(true);
+  expect(ctx.doc.paths ?? []).toEqual([]);
+  t.onKey(key('Enter'));
+  expect(ctx.doc.paths).toHaveLength(1);
+});
+
+test('Alt-dragging a handle moves it instead of removing it; Alt-click still removes', async () => {
+  const { ctx, t } = await withPath();
+  drag(t, [5, 5], [5, 8], { alt: true });
+  expect(ctx.doc.paths![0].points).toEqual(pts([1, 5], [5, 8], [9, 5]));
+  expect(undoAll(ctx)).toBe(1);
+});
+
+test('Delete removes every selected path as one step', async () => {
+  const { ctx, t } = await withPath();
+  ctx.doc.paths!.push({ ...ctx.doc.paths![0], id: 'q', points: pts([1, 12], [9, 12]) });
+  ctx.select(['p', 'q']);
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(ctx.doc.paths ?? []).toEqual([]);
+  expect(undoAll(ctx)).toBe(1);
+  expect(ctx.doc.paths!.map((p) => p.id).sort()).toEqual(['p', 'q']);
 });

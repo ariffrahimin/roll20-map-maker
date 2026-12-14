@@ -2,6 +2,7 @@ import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, d
 import { segmentsOf } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { pathIndexFor } from '../../model/pathGeometry';
+import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { AssetId, MapPath, PlacedObject, ScatterArea, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -42,7 +43,7 @@ export function hitAreaProp(ctx: ToolContext, p: Vec2, instancesOf: (areaId: str
   return null;
 }
 
-/** The topmost path under `p`: within its half width, and never less than 4 screen pixels. */
+/** The topmost path under `p`: anywhere on the drawn path (ragged edge included), and never less than 4 screen pixels. */
 export function hitPath(ctx: ToolContext, p: Vec2): MapPath | null {
   return pathIndexFor(ctx.doc).hit(p, 4 / ctx.pxPerSquare());
 }
@@ -131,7 +132,7 @@ export class SelectTool implements Tool {
     const d = { x: free ? dx : snapHalf(dx), y: free ? dy : snapHalf(dy) };
     if (this.drag.paths.size && (d.x !== this.drag.pathDelta.x || d.y !== this.drag.pathDelta.y)) {
       this.drag.pathDelta = d;
-      this.putPaths((orig) => (d.x === 0 && d.y === 0 ? orig : { ...orig, points: orig.points.map((q) => ({ x: q.x + d.x, y: q.y + d.y })) }));
+      this.putPaths((orig) => (d.x === 0 && d.y === 0 ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint({ x: q.x + d.x, y: q.y + d.y }, this.ctx.doc.width, this.ctx.doc.height)) }));
     }
     this.ctx.refresh();
   }

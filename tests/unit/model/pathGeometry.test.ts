@@ -178,3 +178,11 @@ test('the index agrees with a brute-force check', () => {
     expect(idx.onPath(pos)).toBe(want);
   }
 });
+
+test('hit reaches the ragged outer edge; onPath stays at half the width', () => {
+  // width 2, edges 0.5: half 1, ragged 0.25, soft 0.2 -> drawn extent 1.35.
+  const idx = buildPathIndex([mk('a', [{ x: 0, y: 5 }, { x: 10, y: 5 }])].map((p) => ({ ...p, edges: 0.5 })));
+  expect(idx.hit({ x: 5, y: 6.3 }, 0)?.id).toBe('a');
+  expect(idx.hit({ x: 5, y: 6.4 }, 0)).toBeNull();
+  expect(idx.onPath({ x: 5, y: 6.3 })).toBe(false);
+});

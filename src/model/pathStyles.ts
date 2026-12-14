@@ -25,6 +25,14 @@ export function defaultPathSettings(): PathSettings {
 export const WIDTH_RANGE = { min: 0.25, max: 8, step: 0.25 };
 export const EDGES_RANGE = { min: 0, max: 1 };
 export const MAX_PATH_POINTS = 500;
+/** Squares a path point may lie outside the map: the editor clamps to it and the loader rejects beyond it. */
+export const PATH_POINT_MARGIN = 1000;
+
+/** `p` limited to the margin around a width x height map. */
+export function clampPathPoint(p: { x: number; y: number }, width: number, height: number): { x: number; y: number } {
+  const m = PATH_POINT_MARGIN;
+  return { x: Math.max(-m, Math.min(width + m, p.x)), y: Math.max(-m, Math.min(height + m, p.y)) };
+}
 
 /** Lengths in squares unless noted. */
 export const PATH_LOOK = {
@@ -36,6 +44,16 @@ export const PATH_LOOK = {
   bankDarken: 0.35,
   missingColor: 0x808080,
 };
+
+/** How far from the centre line a path is drawn (and clicks hit): half the width, the ragged edge and half the fade. */
+export function pathHitExtent(p: { width: number; edges: number }): number {
+  return p.width / 2 + pathRagged(p) + pathSoft(p) / 2;
+}
+
+/** How far a path's edge wanders in and out, in squares. */
+export const pathRagged = (p: { width: number; edges: number }): number => p.edges * p.width * PATH_LOOK.raggedFrac;
+/** Width of the fade from ground to path, in squares. */
+export const pathSoft = (p: { width: number }): number => Math.min(PATH_LOOK.softEdge, p.width * PATH_LOOK.softEdgeFrac);
 
 /** The style whose four settings match, else `custom`. */
 export function styleOf(s: Omit<PathSettings, 'style'>): PathStyle {

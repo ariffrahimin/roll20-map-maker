@@ -466,3 +466,14 @@ test('the panel lists imported ground textures', async ({ page }) => {
   await page.locator('select[data-path-texture]').selectOption('user:mud');
   expect((await docPaths(page))[0]).toMatchObject({ texture: 'user:mud', style: 'custom' });
 });
+
+test('the New path section hides while any selected id is a path', async ({ page }) => {
+  await setup(page);
+  await drawRoad(page);
+  const id = (await docPaths(page))[0].id;
+  await page.evaluate(() => { const a = (window as any).__app; a.doc.objects.push({ id: 'o1', asset: 'starter:crate', pos: { x: 3.5, y: 3.5 }, rotation: 0, scale: 1, flipX: false, z: 0 }); });
+  await page.evaluate((id) => (window as any).__app.select(['o1', id]), id);
+  await expect(page.locator('.properties h2', { hasText: 'New path' })).toHaveCount(0);
+  await page.evaluate(() => (window as any).__app.select(['o1']));
+  await expect(page.locator('.properties h2', { hasText: 'New path' })).toBeVisible();
+});

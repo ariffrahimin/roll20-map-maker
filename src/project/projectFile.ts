@@ -3,7 +3,7 @@ import type { AssetMeta, StoredAsset } from '../assets/types';
 import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, SIZE_RANGE } from '../model/scatterPresets';
-import { EDGES_RANGE, MAX_PATH_POINTS, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
+import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import type { AssetId, MapDoc, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
 
 export class ProjectFormatError extends Error {
@@ -119,7 +119,7 @@ function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
     ids.add(r.id);
     if (!Array.isArray(r.points) || r.points.length < 2 || r.points.length > MAX_PATH_POINTS) throw damaged();
     const points = r.points.map((q: any) => {
-      if (!q || typeof q !== 'object' || !inRange(q.x, -1000, doc.width + 1000) || !inRange(q.y, -1000, doc.height + 1000)) throw damaged();
+      if (!q || typeof q !== 'object' || !inRange(q.x, -PATH_POINT_MARGIN, doc.width + PATH_POINT_MARGIN) || !inRange(q.y, -PATH_POINT_MARGIN, doc.height + PATH_POINT_MARGIN)) throw damaged();
       return { x: q.x, y: q.y };
     });
     return {

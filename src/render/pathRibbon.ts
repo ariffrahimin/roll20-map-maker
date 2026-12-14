@@ -1,5 +1,5 @@
 import { smoothPath } from '../model/pathGeometry';
-import { PATH_LOOK } from '../model/pathStyles';
+import { PATH_LOOK, pathRagged, pathSoft } from '../model/pathStyles';
 import type { MapPath, Vec2 } from '../model/types';
 
 /** What the coverage shader needs about one path, in squares. */
@@ -24,8 +24,8 @@ const MAX_PIXEL = 1 / 7;
 
 export function pathShape(p: Pick<MapPath, 'width' | 'edges' | 'bank'>): PathShape {
   const halfWidth = p.width / 2;
-  const ragged = p.edges * p.width * PATH_LOOK.raggedFrac;
-  const soft = Math.min(PATH_LOOK.softEdge, p.width * PATH_LOOK.softEdgeFrac);
+  const ragged = pathRagged(p);
+  const soft = pathSoft(p);
   const bank = p.bank ? Math.min(PATH_LOOK.bankWidth, p.width * PATH_LOOK.bankFrac) : 0;
   const extent = halfWidth + ragged + Math.max(soft, MAX_PIXEL) / 2;
   return { halfWidth, ragged, soft, bank, reach: extent + MARGIN, extent };

@@ -1,4 +1,5 @@
 import { distToSegment } from './geometry';
+import { pathHitExtent } from './pathStyles';
 import type { MapDoc, MapPath, Vec2 } from './types';
 
 const TOL = 0.02; // flatness target, well under the 0.05 limit
@@ -90,7 +91,7 @@ export class PathIndex {
   constructor(paths: MapPath[]) {
     this.paths = [...paths]; // commands edit doc.paths in place; never read the live array later
     this.paths.forEach((path, pi) => {
-      const h = path.width / 2;
+      const h = pathHitExtent(path);
       const line = smoothPath(path.points);
       const segs = line.length === 1 ? [[line[0], line[0]]] : line.slice(1).map((b, i) => [line[i], b]);
       for (const [a, b] of segs) {
@@ -107,7 +108,8 @@ export class PathIndex {
     });
   }
 
-  private topmost(pos: Vec2, extra: number, minHalf: number): number {
+  /** `reach(path)` is how far from the line counts as a hit; `minHalf` is the least reach. */
+  private topmost(pos: Vec2, extra: number, minHalf: number, reach: (p: MapPath) => number): number {
     const x0 = Math.floor(pos.x - extra), x1 = Math.floor(pos.x + extra);
     const y0 = Math.floor(pos.y - extra), y1 = Math.floor(pos.y + extra);
     let best = -1;
@@ -119,7 +121,7 @@ export class PathIndex {
         const pi = this.pi[s];
         if (pi <= best) continue;
         a.x = this.ax[s]; a.y = this.ay[s]; b.x = this.bx[s]; b.y = this.by[s];
-        if (distToSegment(pos, a, b) <= Math.max(this.paths[pi].width / 2, minHalf)) best = pi;
+        if (distToSegment(pos, a, b) <= Math.max(reach(this.paths[pi]), minHalf)) best = pi;
       }
     }
     return best;
@@ -127,12 +129,12 @@ export class PathIndex {
 
   /** True when `pos` is within half the width of some path's centre line. */
   onPath(pos: Vec2): boolean {
-    return this.topmost(pos, 0, 0) >= 0;
+    return this.topmost(pos, 0, 0, (p) => p.width / 2) >= 0;
   }
 
-  /** The topmost path whose centre line is within max(width / 2, minHalfWidth) of `pos`. */
+  /** The topmost path whose centre line is within max(its drawn extent, minHalfWidth) of `pos`: anywhere on the drawn path, ragged edge included. */
   hit(pos: Vec2, minHalfWidth: number): MapPath | null {
-    const i = this.topmost(pos, Math.max(0, minHalfWidth), minHalfWidth);
+    const i = this.topmost(pos, Math.max(0, minHalfWidth), minHalfWidth, pathHitExtent);
     return i < 0 ? null : this.paths[i];
   }
 }

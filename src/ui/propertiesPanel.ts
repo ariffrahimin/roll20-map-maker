@@ -291,7 +291,9 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   function toolSection(): HTMLElement | null {
     const t = app.activeTool.id;
     if (t === 'path') {
-      if (selectedPath()) return null;
+      // Hidden while any path is selected (the Path section edits it).
+      const pathIds = new Set((app.doc.paths ?? []).map((p) => p.id));
+      if (app.selected().some((id) => pathIds.has(id))) return null;
       return h('section', {}, h('h2', {}, 'New path'), ...pathControls(newPathTarget()),
         h('p.hint', {}, 'Click to add points. Double-click or Enter to finish. Esc cancels.'));
     }

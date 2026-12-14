@@ -130,7 +130,8 @@ export class App implements ToolContext {
   }
 
   redo(): void {
-    this.activeTool.commitPending();
+    // An unfinished path stays unfinished: recording it as a step would wipe the redo history.
+    this.activeTool.commitPending(true);
     if (this.history.redo()) this.afterHistory();
   }
 

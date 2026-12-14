@@ -4,6 +4,7 @@ import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { PRESETS } from '../../../src/model/scatterPresets';
 import { LightTool } from '../../../src/editor/tools/lightTool';
+import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
 test('place mode adds an object centred on a half-square', async () => {
@@ -157,7 +158,8 @@ test('clicking a path selects it, but a prop on top wins', async () => {
   ctx.doc.objects.push(crate('o', 5, 5));
   const t = new SelectTool(ctx);
   expect(hitPath(ctx, { x: 2, y: 5.9 })?.id).toBe('p');
-  expect(hitPath(ctx, { x: 2, y: 6.1 })).toBe(null);
+  expect(hitPath(ctx, { x: 2, y: 6.3 })?.id).toBe('p');
+  expect(hitPath(ctx, { x: 2, y: 6.5 })).toBe(null);
   t.onPointerDown(ptr(2, 5.5)); t.onPointerUp(ptr(2, 5.5));
   expect(ctx.calls.selected).toEqual(['p']);
   t.onPointerDown(ptr(5, 5)); t.onPointerUp(ptr(5, 5));
@@ -245,4 +247,17 @@ test('a press after a lost release commits the move first', async () => {
   ctx.history.undo();
   expect(ctx.doc.paths[0].points).toEqual([{ x: 1, y: 5 }, { x: 5, y: 5 }]);
   expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('moving a path far off the map is clamped so the map still saves and reopens', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.paths = [road('p', [{ x: 1, y: 5 }, { x: 9, y: 5 }])];
+  ctx.calls.selected = ['p'];
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(5, 5));
+  t.onPointerMove(ptr(5000, 5000));
+  t.onPointerUp(ptr(5000, 5000));
+  const xs = ctx.doc.paths![0].points.map((q) => q.x);
+  expect(Math.max(...xs)).toBeLessThanOrEqual(1010);
+  expect(() => loadProject(saveProject(ctx.doc, new Map()))).not.toThrow();
 });

@@ -1,6 +1,6 @@
-import { addPath, deletePath, setPathPoints } from '../../model/commands';
+import { addPath, batch, deletePath, setPathPoints } from '../../model/commands';
 import { smoothPath } from '../../model/pathGeometry';
-import { defaultPathSettings, MAX_PATH_POINTS } from '../../model/pathStyles';
+import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, pathHitExtent } from '../../model/pathStyles';
 import type { MapPath, PathSettings, Vec2 } from '../../model/types';
 import { hitPath } from './selectTool';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -9,7 +9,7 @@ import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 const CLICK_SLOP = 4;
 /** Screen pixels: how close a press must be to a handle to grab it. */
 const HANDLE_HIT = 8;
-/** Screen pixels: a path is hit within its half width, but never less than this. */
+/** Screen pixels: a path is hit anywhere on its drawn extent, but never less than this. */
 const MIN_HIT = 4;
 /** Squares: a last point this close to the one before (a double-click's second click) is dropped. */
 const DUPLICATE = 0.05;
@@ -24,6 +24,8 @@ type Drag = {
   point: number;
   press: { grid: Vec2; screen: Vec2 };
   moved: boolean;
+  /** Pressed with Alt on a handle: released without moving, it removes the point. */
+  alt?: boolean;
 };
 
 const same = (a: Vec2, b: Vec2) => a.x === b.x && a.y === b.y;
@@ -71,8 +73,7 @@ export class PathTool implements Tool {
     if (sel) {
       const h = this.handleAt(sel, e.grid);
       if (h >= 0) {
-        if (e.alt) this.removePoint(sel, h);
-        else this.drag = { orig: sel, base: sel.points, point: h, press, moved: false };
+        this.drag = { orig: sel, base: sel.points, point: h, press, moved: false, alt: e.alt };
         return;
       }
       const spot = this.spotOn(sel, e.grid);
@@ -103,7 +104,7 @@ export class PathTool implements Tool {
       d.moved = true;
       const from = d.base[d.point];
       const points = d.base.slice();
-      points[d.point] = { x: from.x + e.grid.x - d.press.grid.x, y: from.y + e.grid.y - d.press.grid.y };
+      points[d.point] = this.clamp({ x: from.x + e.grid.x - d.press.grid.x, y: from.y + e.grid.y - d.press.grid.y });
       this.put({ ...d.orig, points });
       return;
     }
@@ -115,14 +116,18 @@ export class PathTool implements Tool {
 
   onPointerUp(e: ToolPointer): void {
     if (this.drag) {
-      this.commitDrag();
+      const d = this.drag;
+      if (d.alt && !d.moved) {
+        this.drag = null;
+        this.removePoint(d.orig, d.point);
+      } else this.commitDrag();
       return;
     }
     const p = this.press;
     this.press = null;
     if (!p || Math.hypot(e.screen.x - p.screen.x, e.screen.y - p.screen.y) >= CLICK_SLOP) return;
     if (this.draft.length >= MAX_PATH_POINTS) return;
-    this.draft.push({ x: p.grid.x, y: p.grid.y });
+    this.draft.push(this.clamp(p.grid));
     this.hover = p.grid;
     this.showDraft();
     this.showHandles();
@@ -161,10 +166,10 @@ export class PathTool implements Tool {
       this.showHandles();
       return true;
     }
-    const sel = this.selectedPath();
-    if (sel && (k.key === 'Delete' || k.key === 'Backspace')) {
-      this.ctx.history.apply(deletePath(sel.id));
-      this.ctx.select(this.ctx.selected().filter((id) => id !== sel.id));
+    const doomed = (this.ctx.doc.paths ?? []).filter((p) => this.ctx.selected().includes(p.id));
+    if (doomed.length && (k.key === 'Delete' || k.key === 'Backspace')) {
+      this.ctx.history.apply(doomed.length === 1 ? deletePath(doomed[0].id) : batch('Delete', doomed.map((p) => deletePath(p.id))));
+      this.ctx.select(this.ctx.selected().filter((id) => !doomed.some((p) => p.id === id)));
       this.ctx.refresh();
       this.showHandles();
       return true;
@@ -183,14 +188,19 @@ export class PathTool implements Tool {
     this.ctx.setPathHandles(null);
   }
 
-  commitPending(): boolean {
+  /** Commits a drag. An unfinished path is finished too, unless `keepDraft` (redo must not wipe its own history). */
+  commitPending(keepDraft = false): boolean {
     this.press = null;
     if (this.drag) {
       this.commitDrag();
       return false;
     }
-    if (!this.draft.length) return false;
+    if (!this.draft.length || keepDraft) return false;
     return !this.finish();
+  }
+
+  private clamp(p: Vec2): Vec2 {
+    return clampPathPoint(p, this.ctx.doc.width, this.ctx.doc.height);
   }
 
   /** The first selected path, or null. */
@@ -307,7 +317,7 @@ export class PathTool implements Tool {
       }
       while (c + 1 < pts.length && same(pts[c + 1], line[j])) c++;
     }
-    if (bestD > Math.max(path.width / 2, MIN_HIT / this.ctx.pxPerSquare())) return null;
+    if (bestD > Math.max(pathHitExtent(path), MIN_HIT / this.ctx.pxPerSquare())) return null;
     index = Math.min(index, pts.length - 1);
     if (same(at, pts[index - 1])) return { base: pts, point: index - 1 };
     if (same(at, pts[index])) return { base: pts, point: index };
