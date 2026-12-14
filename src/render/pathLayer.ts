@@ -79,9 +79,12 @@ export class PathLayer extends Container {
   private mapW = 0;
   private mapH = 0;
   private covXform = new Float32Array(4);
+  private lodBias: number;
 
-  constructor(private lib: AssetLibrary, private textures: TextureCache) {
+  /** `lodBias`: added to the mip level of every texture sample, as in GroundLayer. */
+  constructor(private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0 } = {}) {
     super();
+    this.lodBias = lodBias;
     this.eventMode = 'none';
     this.interactiveChildren = false;
   }
@@ -322,6 +325,7 @@ export class PathLayer extends Container {
       uMissing: { value: new Float32Array(4), type: 'vec4<f32>' },
       uCount: { value: 0, type: 'f32' },
       uBankDark: { value: PATH_LOOK.bankDarken, type: 'f32' },
+      uLodBias: { value: this.lodBias, type: 'f32' },
     });
     const resources: Record<string, unknown> = { pathUniforms: uniforms };
     for (let k = 0; k < GROUPS_PER_PASS; k++) resources[`uTex${k}`] = resources[`uCov${k}`] = this.textures.blank;

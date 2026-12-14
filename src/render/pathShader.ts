@@ -98,13 +98,15 @@ uniform vec4 uTiles;     // squares per texture tile, per group
 uniform vec4 uMissing;   // 1 = the group's texture is missing: plain grey
 uniform float uCount;    // groups in this pass
 uniform float uBankDark;
+uniform float uLodBias;  // added to every mip level: 0 on screen, negative for export (see PathLayer)
 
 // Mip level for a sample whose coordinate changes by dx, dy per pixel: the level texture() would pick
-// (the GL rule without anisotropy). textureGrad does the same, but SwiftShader, the software renderer
-// behind headless tests and some GPU-less machines, runs it several times slower than textureLod.
+// (the GL rule without anisotropy), plus uLodBias, never below the full-size level. textureGrad does the
+// same, but SwiftShader, the software renderer behind headless tests and some GPU-less machines, runs it
+// several times slower than textureLod.
 float mipLevel(sampler2D t, vec2 dx, vec2 dy) {
   vec2 size = vec2(textureSize(t, 0));
-  return log2(max(max(length(dx * size), length(dy * size)), 1e-6));
+  return max(log2(max(max(length(dx * size), length(dy * size)), 1e-6)) + uLodBias, 0.0);
 }
 
 // One group over what is below it (premultiplied).

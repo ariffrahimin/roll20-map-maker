@@ -13,14 +13,23 @@ import { exportPixelSize } from './sizing';
 export const EXPORT_TILE_PX = 4096;
 
 /**
+ * Mip level bias for painted ground and path textures in export. The level the screen picks for 175 px per
+ * square is log2(256 / 175) = 0.55, a blend that is more than half the half-size level, which softens the
+ * art. Nothing pans in an export, so a sharper level can't shimmer: with -1, any export at 128 px per square
+ * or more samples the full-size texture, and no level is shrunk by more than 2x, which bilinear filtering
+ * handles with little aliasing.
+ */
+export const EXPORT_LOD_BIAS = -1;
+
+/**
  * Render the map's ground, paths, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
  * The result is exactly doc.width*ppg x doc.height*ppg.
  */
 export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
   const { width, height } = exportPixelSize(doc, ppg);
   const root = new Container();
-  const ground = new GroundLayer(doc, lib, r.textures);
-  const paths = new PathLayer(lib, r.textures);
+  const ground = new GroundLayer(doc, lib, r.textures, { lodBias: EXPORT_LOD_BIAS });
+  const paths = new PathLayer(lib, r.textures, { lodBias: EXPORT_LOD_BIAS });
   const scatter = new ScatterLayer(lib, r.textures);
   const objects = new ObjectLayer(lib, r.textures);
   const walls = new WallLayer();

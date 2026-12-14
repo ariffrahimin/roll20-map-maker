@@ -43,6 +43,7 @@ uniform vec2 uMapSize;   // squares
 uniform vec4 uTileA;     // squares per texture tile, slots 0-3
 uniform vec4 uTileB;     // slots 4-7
 uniform float uBorders;  // 1 = draw borders
+uniform float uLodBias;  // added to every mip level: 0 on screen, negative for export (see GroundLayer)
 
 const float REACH = 0.22;       // squares the upper texture reaches into the lower one, on average
 const float WOBBLE = 0.12;      // +/- variation of that reach (so 0.10 - 0.34)
@@ -88,11 +89,12 @@ float smin(float a, float b) {
 }
 
 // Mip level for a sample whose coordinate changes by dx, dy per pixel: the level texture() would pick
-// (the GL rule without anisotropy). textureGrad does the same, but SwiftShader, the software renderer
-// behind headless tests and some GPU-less machines, runs it several times slower than textureLod.
+// (the GL rule without anisotropy), plus uLodBias, never below the full-size level. textureGrad does the
+// same, but SwiftShader, the software renderer behind headless tests and some GPU-less machines, runs it
+// several times slower than textureLod.
 float mipLevel(sampler2D t, vec2 dx, vec2 dy) {
   vec2 size = vec2(textureSize(t, 0));
-  return log2(max(max(length(dx * size), length(dy * size)), 1e-6));
+  return max(log2(max(max(length(dx * size), length(dy * size)), 1e-6)) + uLodBias, 0.0);
 }
 
 void main() {

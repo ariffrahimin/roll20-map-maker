@@ -231,3 +231,34 @@ test('export matches the screen at a crossing', async ({ page }) => {
   // Some spots are on the bank (darker than the open water).
   expect(darker).toBeGreaterThan(0);
 });
+
+/** Mean absolute RGB difference between neighbouring pixels (right and below) over a region of squares. */
+function detail(img: ReturnType<typeof png>, ppg: number, gx0: number, gy0: number, gx1: number, gy1: number): number {
+  const x0 = Math.round(gx0 * ppg), y0 = Math.round(gy0 * ppg), x1 = Math.round(gx1 * ppg), y1 = Math.round(gy1 * ppg);
+  let sum = 0, n = 0;
+  for (let y = y0; y < y1 - 1; y++) for (let x = x0; x < x1 - 1; x++) {
+    const i = (y * img.width + x) * 4, r = i + 4, d = i + img.width * 4;
+    for (let c = 0; c < 3; c++) sum += Math.abs(img.data[i + c] - img.data[r + c]) + Math.abs(img.data[i + c] - img.data[d + c]);
+    n += 6;
+  }
+  return sum / n;
+}
+
+test('painted ground and paths keep their full detail when exported at 175 px per square', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 8, 6); // starter grass
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    app.doc.paths = [{ id: 'road', style: 'custom', texture: 'starter:cobblestone', width: 2, edges: 0, bank: false, points: [{ x: 0, y: 4.5 }, { x: 8, y: 4.5 }] }];
+    app.refresh();
+    await app.renderer.settled();
+  });
+  const img = png(await prepare(page, { kind: 'image', ppg: 175 }));
+  const grass = detail(img, 175, 0.2, 0.2, 7.8, 3.2);
+  const road = detail(img, 175, 0.2, 4.0, 7.8, 5.0);
+  console.log(`detail at 175 px per square: grass ${grass.toFixed(2)}, cobblestone road ${road.toFixed(2)}`);
+  // Sampling the screen's mip level (a blend leaning on the half-size level) gives grass 4.44 and road 4.69;
+  // the full-size level gives 6.33 and 5.68. (The source images shrunk with Lanczos measure 6.71 and 5.57.)
+  expect(grass, 'grass detail').toBeGreaterThan(5.5);
+  expect(road, 'cobblestone road detail').toBeGreaterThan(5.2);
+});

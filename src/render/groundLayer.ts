@@ -37,7 +37,11 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   private slotIds: (string | null)[] = [];
   private pending = new Set<Promise<unknown>>();
 
-  constructor(private doc: MapDoc, private lib: AssetLibrary, private textures: TextureCache) {
+  /**
+   * `lodBias` is added to the mip level of every texture sample (never going below full size). The screen
+   * leaves it at 0, where a sharper level would shimmer when panning; export uses EXPORT_LOD_BIAS.
+   */
+  constructor(private doc: MapDoc, private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0 } = {}) {
     const { w, h } = maskSize(doc);
     const splats: [BufferImageSource, BufferImageSource] = [splatSource(doc.ground.weights[0], w, h), splatSource(doc.ground.weights[1], w, h)];
     const uniforms = new UniformGroup({
@@ -45,6 +49,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       uTileA: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uTileB: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uBorders: { value: 1, type: 'f32' },
+      uLodBias: { value: lodBias, type: 'f32' },
     });
     const solid = new Uint8Array(doc.width * doc.height * 4);
     const solidSource = new BufferImageSource({
