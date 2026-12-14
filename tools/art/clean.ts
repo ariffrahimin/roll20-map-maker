@@ -172,18 +172,24 @@ function blockMeans(lum: Float32Array, w: number, h: number): { blocks: Float64A
 }
 
 /**
- * Flattens large-scale lighting (a bright blotch, a dark corner). Each 8 x 8 block gets a gain
- * that moves its mean luminance to the tile mean; the gains are interpolated smoothly (wrapping
- * at the tile edge, so a seamless tile stays seamless) and applied to RGB. Two rounds, because
- * neighbouring blocks share their gain. The fine painted detail inside a block is kept.
+ * Flattens large-scale lighting and colour (a bright blotch, a pale glare, a dark corner). Each
+ * block of an 8 x 8 grid gets a gain per colour channel that moves its mean to the tile mean; the
+ * gains are interpolated smoothly (wrapping at the tile edge, so a seamless tile stays seamless).
+ * Two rounds, because neighbouring blocks share their gain. The fine painted detail inside a block
+ * is kept.
  */
 export function evenOut(img: Img): Img {
   const { width: w, height: h } = img;
   let data = img.data;
   for (let round = 0; round < 2; round++) {
-    const lum = luminance({ width: w, height: h, data });
-    const { blocks, mean } = blockMeans(lum, w, h);
-    const gains = Array.from(blocks, (m) => Math.min(1.6, Math.max(0.6, mean / Math.max(m, 1))));
+    // one gain per colour channel, so a pale glare or a colour cast is evened out as well as brightness
+    const n = w * h;
+    const gains = [0, 1, 2].map((c) => {
+      const chan = new Float32Array(n);
+      for (let k = 0; k < n; k++) chan[k] = data[k * 4 + c];
+      const { blocks, mean } = blockMeans(chan, w, h);
+      return Array.from(blocks, (m) => Math.min(1.6, Math.max(0.6, mean / Math.max(m, 1))));
+    });
     const out = new Uint8Array(data.length);
     for (let y = 0; y < h; y++) {
       const fy = (y + 0.5) * (GRID / h) - 0.5;
@@ -197,11 +203,12 @@ export function evenOut(img: Img): Img {
         const tx = fx - x0;
         const ca = ((x0 % GRID) + GRID) % GRID;
         const cb = (((x0 + 1) % GRID) + GRID) % GRID;
-        const gain = lerp(lerp(gains[ra + ca], gains[ra + cb], tx), lerp(gains[rb + ca], gains[rb + cb], tx), ty);
         const i = (y * w + x) * 4;
-        out[i] = clamp8(data[i] * gain);
-        out[i + 1] = clamp8(data[i + 1] * gain);
-        out[i + 2] = clamp8(data[i + 2] * gain);
+        for (let c = 0; c < 3; c++) {
+          const g = gains[c];
+          const gain = lerp(lerp(g[ra + ca], g[ra + cb], tx), lerp(g[rb + ca], g[rb + cb], tx), ty);
+          out[i + c] = clamp8(data[i + c] * gain);
+        }
         out[i + 3] = data[i + 3];
       }
     }

@@ -36,7 +36,7 @@ The key is read from `GEMINI_API_KEY` and sent as `x-goog-api-key` only if set; 
 
 ## Cleaning (`clean.ts`)
 
-- Textures: downscaled from 2K to 1536, lighting evened out (8 x 8 block gain, interpolated), made seamless one axis at a time (the border is replaced by a copy shifted by about half a tile, joined to the original along the cheapest cut with a short feather, so nothing is double-exposed), then evened out again. Rejected if the seam score (edge difference vs interior difference) exceeds 1.5 or the patch score exceeds 0.12.
+- Textures: downscaled from 2K to 1536, lighting and colour evened out (8 x 8 block gain per channel, interpolated), made seamless one axis at a time (the border is replaced by a copy shifted by about half a tile, joined to the original along the cheapest cut with a short feather, so nothing is double-exposed), then evened out again. Rejected if the seam score (edge difference vs interior difference) exceeds 1.5 or the patch score exceeds 0.12.
 - Props: background keyed out (magenta, or green for props with purple or pink) against the shade actually painted (the border's median colour, which must be within 100 of the key colour), colour spill removed, trimmed, scaled and centred on footprint x 256 px. Rejected if the background was not a flat key colour or key-coloured pixels survive.
 
 Aspect ratios: 1:1 for 1 x 1 and 2 x 2 pieces, 16:9 for 2 x 1, 9:16 for 1 x 2.

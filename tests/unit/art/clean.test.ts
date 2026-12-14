@@ -80,6 +80,28 @@ describe('seamless joins', () => {
 });
 
 describe('evenOut', () => {
+  test('evenOut also evens out a colour cast, such as a pale glare on brown planks', () => {
+    const n = 256;
+    const block = n / 8;
+    const inPatch = (x: number, y: number): boolean => x >= 3 * block && x < 4 * block && y >= 2 * block && y < 3 * block;
+    // the patch is about as bright as the rest, but grey instead of brown
+    const img = paint(blank(n, n, [120, 80, 50, 255]), (x, y) => (inPatch(x, y) ? [86, 86, 86, 255] : null));
+    const out = evenOut(img);
+    const mean = [0, 0, 0];
+    let count = 0;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (!inPatch(x, y)) continue;
+        const p = px(out, x, y);
+        for (let c = 0; c < 3; c++) mean[c] += p[c];
+        count++;
+      }
+    }
+    const [r, , b] = mean.map((v) => v / count);
+    // brown again: red well above blue
+    expect(r - b).toBeGreaterThan(40);
+  });
+
   test('evenOut flattens a bright patch', () => {
     const n = 256;
     const block = n / 8;
