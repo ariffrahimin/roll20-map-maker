@@ -1,4 +1,4 @@
-import { Container, Rectangle, RenderTexture } from 'pixi.js';
+import { Container, ImageSource, Rectangle, RenderTexture, Sprite, Texture } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { MapDoc } from '../model/types';
 import { GroundLayer } from '../render/groundLayer';
@@ -22,6 +22,30 @@ export const EXPORT_TILE_PX = 4096;
 export const EXPORT_LOD_BIAS = -1;
 
 /**
+ * Point every sprite under `root` that shows a mipmapped image (the starter props) at the same image without
+ * mipmaps. The sprite shader has no level bias, and the level it picks at export sizes (0.55 at 175 px per
+ * square) would soften the props as it did the ground. Returns the textures made, for the caller to destroy.
+ */
+function drawPropsFullSize(root: Container): Texture[] {
+  const made = new Map<Texture, Texture>();
+  const visit = (c: Container) => {
+    if (c instanceof Sprite && c.texture.source.autoGenerateMipmaps) {
+      const t = c.texture;
+      let full = made.get(t);
+      if (!full) {
+        const source = new ImageSource({ resource: t.source.resource, scaleMode: 'linear', addressMode: t.source.style.addressMode });
+        full = new Texture({ source, frame: t.frame.clone() });
+        made.set(t, full);
+      }
+      c.texture = full;
+    }
+    for (const child of c.children) visit(child);
+  };
+  visit(root);
+  return [...made.values()];
+}
+
+/**
  * Render the map's ground, paths, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
  * The result is exactly doc.width*ppg x doc.height*ppg.
  */
@@ -42,6 +66,7 @@ export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibr
   ground.markDirty();
   ground.flush();
   root.scale.set(ppg);
+  const fullSize = drawPropsFullSize(root);
 
   const out = document.createElement('canvas');
   out.width = width;
@@ -65,6 +90,7 @@ export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibr
   } finally {
     rt.destroy(true);
     root.destroy({ children: true });
+    for (const t of fullSize) t.destroy(true);
   }
   return out;
 }

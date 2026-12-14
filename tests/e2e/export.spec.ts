@@ -262,3 +262,27 @@ test('painted ground and paths keep their full detail when exported at 175 px pe
   expect(grass, 'grass detail').toBeGreaterThan(5.5);
   expect(road, 'cobblestone road detail').toBeGreaterThan(5.2);
 });
+
+test('painted props keep their full detail when exported at 175 px per square', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 8, 6);
+  await addSolidGrounds(page);
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    app.doc.ground.slots[0] = 'user:grass'; // plain ground: all the detail is the props'
+    const kinds = ['tree', 'crate', 'chest', 'statue', 'barrel', 'well'];
+    kinds.forEach((k, n) => app.doc.objects.push({
+      id: 'p' + n, asset: 'starter:' + k, pos: k === 'tree' ? { x: 1, y: 1 } : { x: 1.5 + n, y: 0.5 }, rotation: 0, scale: 1, flipX: false, z: n,
+    }));
+    app.refresh();
+    await app.renderer.settled();
+  });
+  await pushForest(page, 'f', 0, 3, 8, 6);
+  const img = png(await prepare(page, { kind: 'image', ppg: 175 }));
+  const placed = detail(img, 175, 0, 0, 8, 2);
+  const forest = detail(img, 175, 0, 3, 8, 6);
+  console.log(`detail at 175 px per square: hand-placed props ${placed.toFixed(2)}, forest ${forest.toFixed(2)}`);
+  // Drawn with the props' mipmaps, as the screen draws them: 2.93 and 1.96; from the full-size images: 3.46 and 2.33.
+  expect(placed, 'hand-placed props').toBeGreaterThan(3.2);
+  expect(forest, 'forest').toBeGreaterThan(2.15);
+});

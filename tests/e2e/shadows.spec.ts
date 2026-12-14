@@ -131,14 +131,29 @@ test('export shadows match the screen', async ({ page }) => {
   const out = decodePng(Buffer.from(base64, 'base64'));
   expect([out.width, out.height]).toEqual([5 * PX, 3 * PX]);
   // Every shadowed ground pixel of either image is the same colour in the other, within the
-  // tolerance of "export matches the screen at a crossing".
+  // tolerance of "export matches the screen at a crossing". Pixels within PROP_EDGE px of a prop
+  // in either image are skipped: export draws props at full detail while the screen draws them
+  // mipmapped, so prop outlines differ by a pixel or two.
+  const PROP_EDGE = 2;
+  const nearProp = new Uint8Array(out.width * out.height);
+  for (let y = 0; y < out.height; y++) {
+    for (let x = 0; x < out.width; x++) {
+      if (groundLike(px(screen, x, y)) && groundLike(px(out, x, y))) continue;
+      for (let dy = -PROP_EDGE; dy <= PROP_EDGE; dy++) {
+        for (let dx = -PROP_EDGE; dx <= PROP_EDGE; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < out.width && ny < out.height) nearProp[ny * out.width + nx] = 1;
+        }
+      }
+    }
+  }
   let shadows = 0, scatterShadows = 0;
   const bad: string[] = [];
   for (const [a, b, name] of [[screen, out, 'screen'], [out, screen, 'export']] as const) {
     for (let y = 0; y < a.height; y++) {
       for (let x = 0; x < a.width; x++) {
         const c = px(a, x, y);
-        if (!shadowed(c)) continue;
+        if (!shadowed(c) || nearProp[y * a.width + x]) continue;
         shadows++;
         if (x >= 3 * PX) scatterShadows++;
         const d = px(b, x, y);
