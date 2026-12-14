@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, decodePng, openApp, pixelAtGrid, pushForest } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, openApp, pixelAtGrid, pushForest } from './helpers';
 
 type Prepared = { width: number; height: number; bytes: number; issues: { kind: string; blocking: boolean }[]; filename: string; base64: string | null };
 
@@ -152,10 +152,12 @@ test('image-only export tells you the page size in squares', async ({ page }) =>
 test('exported image includes the texture borders', async ({ page }) => {
   await openApp(page);
   await newMap(page, 12, 12);
+  await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
     const doc = app.doc;
-    doc.ground.slots[1] = 'starter:water';
+    doc.ground.slots[0] = 'user:grass';
+    doc.ground.slots[1] = 'user:water';
     const mw = doc.width * 16;
     for (let my = 2 * 16; my < 10 * 16; my++) for (let mx = 3 * 16; mx < 7 * 16; mx++) {
       const i = (my * mw + mx) * 4;
@@ -169,7 +171,7 @@ test('exported image includes the texture borders', async ({ page }) => {
     return { r: img.data[i], g: img.data[i + 1], b: img.data[i + 2] };
   };
   const on = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
-  expect(on.b).toBeGreaterThan(on.r);
+  expect(on.b).toBeGreaterThan(on.g);
   await page.evaluate(() => { (window as any).__app.doc.ground.borders = false; });
   const off = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
   expect(off.g).toBeGreaterThan(off.b);
@@ -194,9 +196,11 @@ test('exported image includes scatter areas', async ({ page }) => {
 test('export matches the screen at a crossing', async ({ page }) => {
   await openApp(page);
   await newMap(page, 12, 12);
+  await addSolidGrounds(page);
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    const river = { style: 'river', texture: 'starter:water', width: 3, edges: 0.5, bank: true };
+    app.doc.ground.slots[0] = 'user:grass';
+    const river = { style: 'river', texture: 'user:water', width: 3, edges: 0.5, bank: true };
     app.doc.paths = [
       { ...river, id: 'h', points: [{ x: 0, y: 6 }, { x: 5, y: 5.5 }, { x: 12, y: 6.5 }] },
       { ...river, id: 'v', points: [{ x: 6, y: 0 }, { x: 6.5, y: 7 }, { x: 5.5, y: 12 }] },

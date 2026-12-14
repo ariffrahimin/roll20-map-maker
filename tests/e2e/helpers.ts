@@ -48,6 +48,28 @@ export async function addSolidAsset(page: Page, id: string, color: string): Prom
   }, [id, color]);
 }
 
+/** Like addSolidAsset, but a tileable ground texture (256 px image, 128 px per square). */
+export async function addSolidGround(page: Page, id: string, color: string): Promise<void> {
+  await page.evaluate(async ([id, color]) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 256, 256);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    (window as any).__app.library.addEmbedded(id, { id, name: id, category: 'ground', group: '', pxPerSquare: 128, width: 256, height: 256 }, bytes);
+  }, [id, color]);
+}
+
+/** Solid stand-ins for the starter ground textures, so rendering tests don't depend on the starter art. */
+export const SOLID_GROUNDS = { grass: '#2f7d32', dirt: '#8d5a2b', water: '#2b5d8d', cobblestone: '#9e9e9e' } as const;
+
+/** Register `user:grass`, `user:dirt`, `user:water` and `user:cobblestone` as solid ground textures. */
+export async function addSolidGrounds(page: Page): Promise<void> {
+  for (const [name, color] of Object.entries(SOLID_GROUNDS)) await addSolidGround(page, `user:${name}`, color);
+}
+
 /** Put the map's origin at the canvas's top-left with one square = 70 px, and wait for textures. */
 export async function resetView(page: Page): Promise<void> {
   await page.evaluate(async () => {

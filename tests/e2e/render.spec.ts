@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { frames, openApp, pixelAtGrid } from './helpers';
+import { addSolidGrounds, frames, openApp, pixelAtGrid } from './helpers';
 
 test('fresh app shows a grass map', async ({ page }) => {
   await openApp(page);
@@ -14,10 +14,12 @@ test('fresh app shows a grass map', async ({ page }) => {
 
 test('painted weights show the slot texture', async ({ page }) => {
   await openApp(page);
+  await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
     const doc = app.doc;
-    doc.ground.slots[1] = 'starter:water';
+    doc.ground.slots[0] = 'user:grass';
+    doc.ground.slots[1] = 'user:water';
     const mw = doc.width * 16;
     for (let my = 0; my < 4 * 16; my++) for (let mx = 0; mx < 4 * 16; mx++) {
       const i = (my * mw + mx) * 4;

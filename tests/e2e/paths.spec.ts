@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { decodePng, frames, openApp, pixelAtGrid, pushForest, pushPath, type RGB } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, frames, openApp, pixelAtGrid, pushForest, pushPath, type RGB } from './helpers';
 
 type Pt = { x: number; y: number };
 type PathIn = { id: string; points: Pt[]; style?: string; texture?: string; width?: number; edges?: number; bank?: boolean };
@@ -11,18 +11,23 @@ const STYLES = {
   river: { style: 'river', texture: 'starter:water', width: 3, edges: 0.5, bank: true },
 } as const;
 
-const path = (style: keyof typeof STYLES, p: PathIn) => ({ ...STYLES[style], ...p, style: p.style ?? (Object.keys(p).some((k) => k in STYLES[style] && k !== 'style') ? 'custom' : style) });
+// The presets use the starter textures (the panel tests check that); drawing tests swap in solid colours.
+const SOLID: Record<string, string> = { 'starter:dirt': 'user:dirt', 'starter:cobblestone': 'user:cobblestone', 'starter:water': 'user:water' };
+
+const path = (style: keyof typeof STYLES, p: PathIn) => ({ ...STYLES[style], texture: SOLID[STYLES[style].texture], ...p, style: p.style ?? (Object.keys(p).some((k) => k in STYLES[style] && k !== 'style') ? 'custom' : style) });
 
 const close = (a: RGB, b: RGB, tol: number) => Math.abs(a.r - b.r) <= tol && Math.abs(a.g - b.g) <= tol && Math.abs(a.b - b.b) <= tol;
 const lum = (c: RGB) => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
 const show = (c: RGB) => `(${c.r}, ${c.g}, ${c.b})`;
 
-/** A 20x20 grass map, grid hidden, one square = 70 px, with (gx, gy) near the canvas centre. */
+/** A 20x20 map on solid green, grid hidden, one square = 70 px, with (gx, gy) near the canvas centre. */
 async function setup(page: Page, gx = 10, gy = 10): Promise<void> {
   await openApp(page);
+  await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 20, height: 20 }));
+    app.doc.ground.slots[0] = 'user:grass';
     app.renderer.setGridVisible(false);
   });
   await lookAt(page, gx, gy);
@@ -93,7 +98,7 @@ test('a dirt road draws dirt that lines up with painted dirt', async ({ page }) 
   await pushPath(page, straightRoad());
   const road = await pixelAtGrid(page, 7.3, 10);
   await clearPaths(page);
-  await paintGround(page, 'starter:dirt', 2, 5, 15, 15);
+  await paintGround(page, 'user:dirt', 2, 5, 15, 15);
   const dirt = await pixelAtGrid(page, 7.3, 10);
   expect(close(grass, dirt, 6), 'grass and dirt differ').toBe(false);
   expect(close(road, dirt, 6), `${show(road)} vs painted ${show(dirt)}`).toBe(true);
@@ -107,7 +112,7 @@ test('the edge is soft', async ({ page }) => {
   await clearPaths(page);
   const grassEdge = await pixelAtGrid(page, 7.3, 11.0);
   const grassBeyond = await pixelAtGrid(page, 7.3, 11.15);
-  await paintGround(page, 'starter:dirt', 2, 5, 15, 15);
+  await paintGround(page, 'user:dirt', 2, 5, 15, 15);
   const dirtEdge = await pixelAtGrid(page, 7.3, 11.0);
   // Grass and dirt are about as bright as each other, so compare the channel they differ in most.
   const ch = (['r', 'g', 'b'] as const).reduce((a, k) => (Math.abs(grassEdge[k] - dirtEdge[k]) > Math.abs(grassEdge[a] - dirtEdge[a]) ? k : a), 'r' as 'r' | 'g' | 'b');
@@ -139,7 +144,7 @@ test('crossing rivers show no bank across the crossing', async ({ page }) => {
   const got: RGB[] = [];
   for (const [x, y] of spots) got.push(await pixelAtGrid(page, x, y));
   await clearPaths(page);
-  await paintGround(page, 'starter:water', 4, 4, 16, 16);
+  await paintGround(page, 'user:water', 4, 4, 16, 16);
   for (let i = 0; i < spots.length; i++) {
     const ref = await pixelAtGrid(page, ...spots[i]);
     expect(close(got[i], ref, 6), `at ${spots[i]}: ${show(got[i])} vs water ${show(ref)}`).toBe(true);
@@ -153,7 +158,7 @@ test('a river bank is darker near the edge', async ({ page }) => {
   const bank = await pixelAtGrid(page, 7.3, 11.4);
   const mid = await pixelAtGrid(page, 7.3, 10);
   await clearPaths(page);
-  await paintGround(page, 'starter:water', 2, 5, 15, 15);
+  await paintGround(page, 'user:water', 2, 5, 15, 15);
   const waterBank = await pixelAtGrid(page, 7.3, 11.4);
   const waterMid = await pixelAtGrid(page, 7.3, 10);
   expect(lum(bank), `${show(bank)} vs water ${show(waterBank)}`).toBeLessThan(0.8 * lum(waterBank));
@@ -166,9 +171,9 @@ test('a later texture draws over an earlier one', async ({ page }) => {
   await pushPath(page, path('cobblestone-road', { id: 'cobble', style: 'cobblestone-road', points: [{ x: 10, y: 2 }, { x: 10, y: 18 }] }));
   const crossing = await pixelAtGrid(page, 10, 10);
   await clearPaths(page);
-  await paintGround(page, 'starter:dirt', 4, 4, 16, 16);
+  await paintGround(page, 'user:dirt', 4, 4, 16, 16);
   const dirt = await pixelAtGrid(page, 10, 10);
-  await paintGround(page, 'starter:cobblestone', 4, 4, 16, 16);
+  await paintGround(page, 'user:cobblestone', 4, 4, 16, 16);
   const cobble = await pixelAtGrid(page, 10, 10);
   expect(close(dirt, cobble, 6), 'dirt and cobblestone differ').toBe(false);
   expect(close(crossing, cobble, 6), `${show(crossing)} vs cobblestone ${show(cobble)}`).toBe(true);
@@ -227,10 +232,11 @@ test('paths draw below scatter props and hand-placed props', async ({ page }) =>
   expect(close(forestOnly, roadOnly, 6), 'the spot is on the tree').toBe(false);
   expect(close(both, forestOnly, 6), `forest over road ${show(both)} vs forest ${show(forestOnly)}`).toBe(true);
 
-  // A crate placed on the road covers it.
+  // A prop placed on the road covers it (a solid one, so the test doesn't depend on the crate art).
+  await addSolidAsset(page, 'user:red', '#ff0000');
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 7.5, y: 10 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.doc.objects.push({ id: 'crate', asset: 'user:red', pos: { x: 7.5, y: 10 }, rotation: 0, scale: 1, flipX: false, z: 0 });
     app.refresh();
     await app.renderer.settled();
   });

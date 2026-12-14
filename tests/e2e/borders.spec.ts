@@ -1,16 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, decodePng, frames, openApp, pixelAtGrid, resetView, type RGB } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, frames, openApp, pixelAtGrid, resetView, type RGB } from './helpers';
 
-// Water (slot 1) on the grass base (slot 0). "Water-ish" means more blue than red.
-const waterish = (p: RGB) => p.b > p.r;
+// Solid water (slot 1) on solid grass (slot 0). "Water-ish" means more blue than green.
+const waterish = (p: RGB) => p.b > p.g;
 const grassy = (p: RGB) => p.g > p.b;
 const sum = (p: RGB) => p.r + p.g + p.b;
 
 async function setup(page: Page) {
   await openApp(page);
+  await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[1] = 'starter:water';
+    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.ground.slots[1] = 'user:water';
     app.renderer.refresh();
   });
   await resetView(page);

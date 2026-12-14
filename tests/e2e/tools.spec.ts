@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { frames, openApp, pixelAtGrid, resetView } from './helpers';
+import { addSolidGrounds, frames, openApp, pixelAtGrid, resetView } from './helpers';
 
 async function screenOf(page: import('@playwright/test').Page, gx: number, gy: number) {
   return page.evaluate(([x, y]) => {
@@ -13,9 +13,11 @@ async function screenOf(page: import('@playwright/test').Page, gx: number, gy: n
 test('drag-painting water turns the ground blue and undo reverts it', async ({ page }) => {
   await openApp(page);
   await resetView(page);
+  await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[1] = 'starter:water';
+    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.ground.slots[1] = 'user:water';
     app.renderer.refresh();
     app.setTool('brush');
     Object.assign(app.tools.brush, { mode: 'soft', slot: 1, radius: 1.5, strength: 1, hardness: 0.5 });
@@ -107,9 +109,11 @@ test('space-drag pans the view', async ({ page }) => {
 test('painting by squares through the panel gives hard edges on the grid', async ({ page }) => {
   await openApp(page);
   await resetView(page);
+  await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[1] = 'starter:water';
+    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.ground.slots[1] = 'user:water';
     app.renderer.refresh();
     app.tools.brush.slot = 1;
   });
@@ -125,7 +129,7 @@ test('painting by squares through the panel gives hard edges on the grid', async
   await page.mouse.move(b.x, b.y, { steps: 5 });
   await page.mouse.up();
   const inside = await pixelAtGrid(page, 6.9, 4.5), outside = await pixelAtGrid(page, 7.1, 4.5);
-  expect(inside.b).toBeGreaterThan(inside.r);      // water up to the square's edge
+  expect(inside.b).toBeGreaterThan(inside.g);      // water up to the square's edge
   expect(outside.g).toBeGreaterThan(outside.b);    // grass right after it
   await page.click('[data-paint-mode="soft"]');
   await expect(page.locator('[data-square-shape="pencil"]')).toHaveCount(0);
