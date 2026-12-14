@@ -1,7 +1,8 @@
 import { BufferImageSource, ImageSource, Texture, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
-import { STARTER_TEXTURES, starterImageUrl } from '../assets/starterArt';
+import { STARTER_PROPS, STARTER_TEXTURES, starterImageUrl } from '../assets/starterArt';
 import type { AssetId } from '../model/types';
+import { silhouette } from './propShadows';
 
 const MISSING_SIZE = 64;
 
@@ -21,6 +22,8 @@ const key = (id: AssetId, version: number) => `${id}#${id.startsWith('starter:')
 export class TextureCache {
   private cache = new Map<string, Texture>();
   private pending = new Map<string, Promise<Texture>>();
+  private shadows = new Map<string, Texture | null>();
+  private pendingShadows = new Map<string, Promise<Texture | null>>();
   readonly missing: Texture = new Texture({ source: solidSource([255, 0, 255, 255], MISSING_SIZE) });
   readonly blank: TextureSource = solidSource([255, 255, 255, 255]);
 
@@ -47,6 +50,45 @@ export class TextureCache {
         return t;
       });
       this.pending.set(k, p);
+    }
+    return p;
+  }
+
+  /**
+   * Cached shadow texture of a starter prop's version: null when the asset casts no shadow (it
+   * is not a starter prop, or its image is missing), undefined while it is still being made.
+   */
+  peekShadow(id: AssetId, version = 0): Texture | null | undefined {
+    if (!castsShadow(id)) return null;
+    return this.shadows.get(key(id, version));
+  }
+
+  /**
+   * A starter prop's shadow: its silhouette, blurred, black at 50% and padded by the blur radius
+   * (see `silhouette`), made once per image. Null for any other asset.
+   */
+  shadow(id: AssetId, version = 0): Promise<Texture | null> {
+    if (!castsShadow(id)) return Promise.resolve(null);
+    const k = key(id, version);
+    const hit = this.shadows.get(k);
+    if (hit !== undefined) return Promise.resolve(hit);
+    let p = this.pendingShadows.get(k);
+    if (!p) {
+      p = this.get(id, version).then((t) => {
+        let made: Texture | null = null;
+        // A starter prop's texture holds the ImageBitmap it was loaded from. No shadow if it is missing or can't be read.
+        if (!this.isMissing(t)) {
+          try {
+            made = silhouetteTexture(t.source.resource as ImageBitmap);
+          } catch {
+            made = null;
+          }
+        }
+        this.shadows.set(k, made);
+        this.pendingShadows.delete(k);
+        return made;
+      });
+      this.pendingShadows.set(k, p);
     }
     return p;
   }
@@ -79,4 +121,16 @@ export class TextureCache {
       return this.missing;
     }
   }
+}
+
+/** Only starter props cast a shadow; imported or embedded art and ground textures don't. (No `Object.hasOwn`: macOS 11's WebKit lacks it.) */
+function castsShadow(id: AssetId): boolean {
+  return id.startsWith('starter:') && Object.prototype.hasOwnProperty.call(STARTER_PROPS, id.slice('starter:'.length));
+}
+
+function silhouetteTexture(img: ImageBitmap): Texture {
+  const s = silhouette(img);
+  return new Texture({
+    source: new BufferImageSource({ resource: s.data, width: s.width, height: s.height, format: 'rgba8unorm', alphaMode: 'premultiplied-alpha', scaleMode: 'linear' }),
+  });
 }

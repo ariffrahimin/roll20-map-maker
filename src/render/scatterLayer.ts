@@ -5,7 +5,8 @@ import { pathBounds, pathIndexFor, type PathBounds } from '../model/pathGeometry
 import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
 import type { MapDoc, MapPath, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
-import { dressSprite } from './objectLayer';
+import { dressSprite, objectFootprint } from './objectLayer';
+import { dressShadow } from './propShadows';
 import { versionOf } from '../model/variants';
 import type { TextureCache } from './textures';
 
@@ -21,7 +22,10 @@ const STRIP_ROWS = 48;
 const stripOf = (zIndex: number) => Math.floor(Math.floor(zIndex / 65536) / STRIP_ROWS);
 
 type Strip = {
+  /** The strip's shadows, then its props. */
   container: Container;
+  /** The shadows of the strip's props, beneath them (and cached with them). */
+  shadows: Container;
   /** Zoom (px per square) the strip is cached as a texture at, or 0 when drawn sprite by sprite. */
   cachedAt: number;
 };
@@ -82,6 +86,8 @@ export class ScatterLayer extends Container {
   private pending = new Set<Promise<unknown>>();
   /** The instance each sprite shows now, for dressing it again once its texture loads. */
   private shown = new WeakMap<Sprite, ScatterInstance>();
+  /** The shadow sprite of each prop sprite that casts one. */
+  private shadowOf = new WeakMap<Sprite, Sprite>();
   private lastZoom = 0;
   /** Counts library changes; placement skips assets the library lacks, so a change means "place again". */
   private libRevision = 0;
@@ -245,6 +251,7 @@ export class ScatterLayer extends Container {
     const dirty = new Set<Strip>();
     const drop = (s: Sprite) => {
       dirty.add(p.strips.get(stripOf(s.zIndex))!);
+      this.shadowOf.get(s)?.destroy();
       s.destroy();
     };
     // Both lists are sorted by key: walk them together.
@@ -275,7 +282,8 @@ export class ScatterLayer extends Container {
     p.instances = now;
     p.sprites = next;
     for (const st of dirty) {
-      if (st.container.children.length === 0) {
+      // Only its (then empty) shadow container left.
+      if (st.container.children.length === 1) {
         this.uncache(st);
         st.container.destroy();
         for (const [k, v] of p.strips) if (v === st) p.strips.delete(k);
@@ -299,8 +307,11 @@ export class ScatterLayer extends Container {
     const k = stripOf(zIndex);
     let st = p.strips.get(k);
     if (!st) {
-      st = { container: new Container({ sortableChildren: true }), cachedAt: 0 };
+      st = { container: new Container({ sortableChildren: true }), shadows: new Container(), cachedAt: 0 };
       st.container.zIndex = k;
+      // Below every prop: draw orders (drawZ) are never negative.
+      st.shadows.zIndex = -1;
+      st.container.addChild(st.shadows);
       p.strips.set(k, st);
       p.container.addChild(st.container);
     }
@@ -315,9 +326,11 @@ export class ScatterLayer extends Container {
 
   private dress(s: Sprite, inst: ScatterInstance, area: Placed): void {
     this.shown.set(s, inst);
-    const loading = dressSprite(s, inst, this.lib, this.textures, versionOf(inst.asset, `${area.area.id}:${inst.key}`));
-    if (!loading) return;
-    const p = loading.then(() => {
+    const version = versionOf(inst.asset, `${area.area.id}:${inst.key}`);
+    const prop = dressSprite(s, inst, this.lib, this.textures, version);
+    const shadow = this.dressShadow(s, inst, area, version);
+    if (!prop && !shadow) return;
+    const p = Promise.all([prop, shadow]).then(() => {
       const now = this.shown.get(s);
       if (!now || s.destroyed) return;
       this.dress(s, now, area);
@@ -326,5 +339,22 @@ export class ScatterLayer extends Container {
     });
     this.pending.add(p);
     void p.finally(() => this.pending.delete(p));
+  }
+
+  /** Dress the shadow of prop sprite `s`, if its prop casts one; returns a load to wait for, as `dressSprite` does. */
+  private dressShadow(s: Sprite, inst: ScatterInstance, area: Placed, version: number): Promise<unknown> | null {
+    let sh = this.shadowOf.get(s);
+    if (!this.lib.get(inst.asset) || this.textures.peekShadow(inst.asset, version) === null) {
+      sh?.destroy();
+      this.shadowOf.delete(s);
+      return null;
+    }
+    if (!sh) {
+      sh = new Sprite();
+      sh.anchor.set(0.5);
+      this.shadowOf.set(s, sh);
+      this.stripFor(area, s.zIndex).shadows.addChild(sh);
+    }
+    return dressShadow(sh, inst, objectFootprint(inst, this.lib), this.textures, version, s.visible);
   }
 }

@@ -15,7 +15,7 @@ beforeAll(async () => {
   await lib.loadStarter();
 });
 
-const textures = { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY } as never;
+const textures = { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY, peekShadow: () => null } as never;
 
 test('re-placing many areas after a wall change rebuilds no stacking field', () => {
   const doc = createMap({ width: 100, height: 100 });

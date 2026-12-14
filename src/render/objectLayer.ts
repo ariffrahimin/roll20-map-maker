@@ -2,6 +2,7 @@ import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { MapDoc, PlacedObject } from '../model/types';
 import { versionOf } from '../model/variants';
+import { dressShadow } from './propShadows';
 import type { TextureCache } from './textures';
 
 /** Size in squares of an object at its scale; unknown assets are `scale` squares. */
@@ -30,9 +31,13 @@ export function dressSprite(
   return tex ? null : textures.get(o.asset, version);
 }
 
-/** Placed objects as sprites, drawn in grid units and sorted by z. */
+/** Placed objects as sprites, drawn in grid units and sorted by z, over their shadows. */
 export class ObjectLayer extends Container {
   private sprites = new Map<string, Sprite>();
+  /** Every object's shadow, beneath all the objects. */
+  private shadowLayer = new Container();
+  /** The shadow sprite of each object that casts one, by object id. */
+  private shadows = new Map<string, Sprite>();
   private pending = new Set<Promise<unknown>>();
   /** Texture loads a re-sync is already queued for. */
   private waiting = new Set<Promise<unknown>>();
@@ -41,6 +46,8 @@ export class ObjectLayer extends Container {
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ sortableChildren: true });
+    this.shadowLayer.zIndex = Number.MIN_SAFE_INTEGER;
+    this.addChild(this.shadowLayer);
   }
 
   sync(doc: MapDoc): void {
@@ -55,25 +62,55 @@ export class ObjectLayer extends Container {
         this.sprites.set(o.id, s);
         this.addChild(s);
       }
-      const loading = dressSprite(s, o, this.lib, this.textures, versionOf(o.asset, o.id, o.variant));
-      // One re-sync per texture load, not one per object waiting for it: each re-sync re-dresses
-      // every object, so one per object grows without bound while several textures load at once.
-      if (loading && !this.waiting.has(loading)) {
-        this.waiting.add(loading);
-        const p = loading.then(() => {
-          this.waiting.delete(loading);
-          this.sync(this.doc!);
-        });
-        this.pending.add(p);
-        void p.finally(() => this.pending.delete(p));
-      }
+      const version = versionOf(o.asset, o.id, o.variant);
+      const loading = dressSprite(s, o, this.lib, this.textures, version);
+      this.resyncAfter(loading);
+      this.resyncAfter(this.dressShadow(o, s, version));
       s.zIndex = o.z;
     }
     for (const [id, s] of this.sprites) {
       if (seen.has(id)) continue;
       s.destroy();
       this.sprites.delete(id);
+      this.dropShadow(id);
     }
+  }
+
+  /**
+   * Queue a re-sync for when a texture load ends. One re-sync per load, not one per object waiting
+   * for it: each re-sync re-dresses every object, so one per object grows without bound while
+   * several textures load at once.
+   */
+  private resyncAfter(loading: Promise<unknown> | null): void {
+    if (!loading || this.waiting.has(loading)) return;
+    this.waiting.add(loading);
+    const p = loading.then(() => {
+      this.waiting.delete(loading);
+      this.sync(this.doc!);
+    });
+    this.pending.add(p);
+    void p.finally(() => this.pending.delete(p));
+  }
+
+  /** Dress the shadow of object `o` (drawn by sprite `s`), if it casts one; returns a load to wait for, as `dressSprite` does. */
+  private dressShadow(o: PlacedObject, s: Sprite, version: number): Promise<unknown> | null {
+    if (!this.lib.get(o.asset) || this.textures.peekShadow(o.asset, version) === null) {
+      this.dropShadow(o.id);
+      return null;
+    }
+    let sh = this.shadows.get(o.id);
+    if (!sh) {
+      sh = new Sprite();
+      sh.anchor.set(0.5);
+      this.shadows.set(o.id, sh);
+      this.shadowLayer.addChild(sh);
+    }
+    return dressShadow(sh, o, objectFootprint(o, this.lib), this.textures, version, s.visible);
+  }
+
+  private dropShadow(id: string): void {
+    this.shadows.get(id)?.destroy();
+    this.shadows.delete(id);
   }
 
   /** Resolves once every texture requested so far has loaded. */

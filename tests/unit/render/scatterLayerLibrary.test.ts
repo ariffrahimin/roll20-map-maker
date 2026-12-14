@@ -22,7 +22,7 @@ test('an area gains props when an asset it picked is added to the library afterw
   const doc = createMap({ width: 10, height: 10 });
   const mask = new Uint8Array(doc.width * 8 * doc.height * 8).fill(1);
   doc.scatter = [{ id: 'a1', preset: 'forest', picks: [{ asset: 'user:late', more: true }], density: 1, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
-  const layer = new ScatterLayer(lib, { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY } as never);
+  const layer = new ScatterLayer(lib, { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY, peekShadow: () => null } as never);
   layer.sync(doc);
   expect(layer.instancesOf('a1')).toHaveLength(0);
 

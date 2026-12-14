@@ -10,7 +10,7 @@ import type { MapDoc, MapPath, ScatterArea, Vec2 } from '../../../src/model/type
 import type { Platform } from '../../../src/platform/types';
 import { ScatterLayer } from '../../../src/render/scatterLayer';
 
-const tex = { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY } as never;
+const tex = { peek: () => Texture.EMPTY, get: async () => Texture.EMPTY, missing: Texture.EMPTY, peekShadow: () => null } as never;
 
 function area(doc: MapDoc, id: string, x0: number, y0: number, x1: number, y1: number): ScatterArea {
   const mask = emptyMask(doc);
