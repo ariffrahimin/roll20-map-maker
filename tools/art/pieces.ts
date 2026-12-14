@@ -33,36 +33,36 @@ const prop = (
 ): Piece => ({ name, kind: 'prop', footprint, versions, key: 'magenta', prompt, ...extra });
 
 export const PIECES: Piece[] = [
-  tex('grass', 'lush meadow grass with scattered small clover, white, yellow and blue flower patches and a few darker tufts'),
+  tex('grass', 'lush deep-green meadow grass with a few large clumps of clover and small white, yellow, blue and violet flowers, each clump about one sixth of the image across, spread evenly'),
   tex('dirt', 'packed brown earth with small pebbles, faint cart ruts, dry cracks and a few sparse weeds'),
   tex('flagstone', 'a floor of irregular grey flagstones with narrow dark mortar joints, worn edges and a little moss'),
   tex('cobblestone', 'small rounded cobblestones in warm grey and brown, tightly packed, with dark gaps and some wear'),
-  tex('wood-planks', 'a floor of long brown wooden planks with visible grain, nail heads, knots and scuffs'),
+  tex('wood-planks', 'a floor of long brown wooden planks with visible grain, nail heads, knots and scuffs, evenly lit with no cast shadows or dappled light'),
   tex('sand', 'pale golden desert sand with soft wind ripples and a few small pebbles'),
-  tex('water', 'shallow clear blue-green water seen from above with gentle ripples, soft caustic light and a little foam'),
+  tex('water', 'an even expanse of shallow clear blue-green water over a sandy bed, seen from above with gentle ripples and soft caustic light, the same everywhere, no shoreline, no rocks or plants'),
   tex('snow', 'fresh white snow with soft blue shadows, wind drifts, a few ice glints and tiny scattered twigs'),
-  tex('cave-rock', 'rough dark grey cave floor of broken rock with cracks, small stones and damp patches'),
+  tex('cave-rock', 'rough dark grey cave floor of broken rock with cracks, small stones and damp patches, no grid lines'),
   tex('mud', 'wet dark brown mud with puddles, churned footprints and a few scattered pebbles'),
 
-  prop('crate', { w: 1, h: 1 }, 2, 'a sturdy wooden storage crate with iron-bound corners, closed lid with visible planks'),
-  prop('barrel', { w: 1, h: 1 }, 2, 'a round wooden barrel with iron hoops, closed lid with visible planks, seen from above'),
+  prop('crate', { w: 1, h: 1 }, 2, 'a sturdy wooden storage crate with iron-bound corners, seen only as its square closed lid of planks, no sides of the crate visible'),
+  prop('barrel', { w: 1, h: 1 }, 2, 'an upright wooden barrel seen straight down onto its round lid, a circle of planks inside iron hoops, no side of the barrel visible'),
   prop('table', { w: 2, h: 1 }, 1, 'a long rectangular wooden tavern table with worn planks, bare top'),
-  prop('chair', { w: 1, h: 1 }, 1, 'a simple wooden chair with a straight back and a flat seat'),
+  prop('chair', { w: 1, h: 1 }, 1, 'a simple wooden chair seen straight down from the ceiling: its square seat with the narrow top rail of its straight back along the top edge, no legs or sides visible'),
   prop('bed', { w: 1, h: 2 }, 1, 'a single bed with a wooden frame, a plum purple blanket, a white pillow at the head end and a pink trim', {
     key: 'green',
   }),
   prop('rock', { w: 1, h: 1 }, 3, 'a single grey boulder with lichen patches and cracks, rounded and irregular'),
   prop('tree', { w: 2, h: 2 }, 3, 'a large broad-leaved tree, the full round canopy of layered olive and golden-green leaves with the branches showing through'),
   prop('bush', { w: 1, h: 1 }, 3, 'a round leafy green shrub with a few small white flowers'),
-  prop('chest', { w: 1, h: 1 }, 1, 'a wooden treasure chest with brass bands and a lock, closed lid'),
-  prop('door-frame', { w: 1, h: 1 }, 1, 'a stone doorway frame, the open passage between two stout side posts and a lintel, wide and flat, no wall around it', {
+  prop('chest', { w: 1, h: 1 }, 1, 'a wooden treasure chest with brass bands, seen straight down onto its closed rectangular lid with the lock hasp at the bottom edge, no front or sides visible'),
+  prop('door-frame', { w: 1, h: 1 }, 1, 'a stone doorway seen straight down as on a floor plan: two square stone door posts at the far left and right joined by a worn stone threshold, a long narrow horizontal shape, no wall around it', {
     edgeToEdge: true,
   }),
-  prop('bookshelf', { w: 2, h: 1 }, 1, 'a wide wooden bookshelf filled with leather-bound books and a few scrolls, viewed from above'),
-  prop('torch-stand', { w: 1, h: 1 }, 1, 'an iron torch stand with a burning torch and a bright orange flame, viewed from above'),
+  prop('bookshelf', { w: 2, h: 1 }, 1, 'a long open-topped wooden bookcase seen straight down as on a floor plan, its rectangular frame filled with upright leather-bound books and a few scrolls seen from above, no front face visible'),
+  prop('torch-stand', { w: 1, h: 1 }, 1, 'an iron torch stand seen straight down from above: a round iron base ring and bracket with a burning torch at the centre, its bright orange flame seen from overhead as a round glow, no side view'),
   prop('well', { w: 1, h: 1 }, 1, 'a round stone well with a wooden crossbeam and a rope, dark water inside'),
   prop('campfire', { w: 1, h: 1 }, 1, 'a small campfire with a ring of stones, charred logs and glowing orange flames'),
-  prop('statue', { w: 1, h: 1 }, 1, 'a weathered stone statue of a robed figure on a square plinth, grey marble'),
+  prop('statue', { w: 1, h: 1 }, 1, 'a weathered grey marble statue of a robed figure on a square plinth, seen straight down from overhead: the square plinth with the hooded head, shoulders and robe of the figure seen from above, no front view'),
 ];
 
 /** Gemini aspect ratio for a piece: square, 16:9 for wide footprints, 9:16 for tall ones. */
