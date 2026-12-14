@@ -13,7 +13,7 @@ import { History } from './model/history';
 import { createMap, type GroundRect } from './model/mapDoc';
 import type { ScatterInstance } from './model/scatterPlace';
 import { pruneSelection } from './model/selection';
-import type { MapDoc, Vec2, WallKind } from './model/types';
+import type { MapDoc, MapPath, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 
@@ -78,6 +78,15 @@ export class App implements ToolContext {
   }
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
     this.renderer.setPreviewCircle(c);
+  }
+  setPreviewPath(p: MapPath | null): void {
+    this.renderer.setPreviewPath(p);
+  }
+  setPathHandles(points: Vec2[] | null): void {
+    this.renderer.setPathHandles(points);
+  }
+  pxPerSquare(): number {
+    return this.renderer.viewport.pxPerSquare;
   }
   select(ids: string[]): void {
     this.selection = ids;

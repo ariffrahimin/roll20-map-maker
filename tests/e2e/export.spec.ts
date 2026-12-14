@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, decodePng, openApp, pushForest } from './helpers';
+import { addSolidAsset, decodePng, openApp, pixelAtGrid, pushForest } from './helpers';
 
 type Prepared = { width: number; height: number; bytes: number; issues: { kind: string; blocking: boolean }[]; filename: string; base64: string | null };
 
@@ -189,4 +189,41 @@ test('exported image includes scatter areas', async ({ page }) => {
   };
   const { x, y } = inst[0].pos;
   expect(at(forest, x, y)).not.toEqual(at(plain, x, y));
+});
+
+test('export matches the screen at a crossing', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 12, 12);
+  await page.evaluate(async () => {
+    const app = (window as any).__app;
+    const river = { style: 'river', texture: 'starter:water', width: 3, edges: 0.5, bank: true };
+    app.doc.paths = [
+      { ...river, id: 'h', points: [{ x: 0, y: 6 }, { x: 5, y: 5.5 }, { x: 12, y: 6.5 }] },
+      { ...river, id: 'v', points: [{ x: 6, y: 0 }, { x: 6.5, y: 7 }, { x: 5.5, y: 12 }] },
+    ];
+    app.renderer.setGridVisible(false);
+    app.renderer.viewport.zoom = 1;
+    app.renderer.viewport.offset = { x: 0, y: 0 };
+    app.refresh();
+    await app.renderer.settled();
+  });
+  const img = png(await prepare(page, { kind: 'image', ppg: 70 }));
+  const at = (gx: number, gy: number) => {
+    const i = (Math.floor(gy * 70) * img.width + Math.floor(gx * 70)) * 4;
+    return { r: img.data[i], g: img.data[i + 1], b: img.data[i + 2] };
+  };
+  // The crossing, the inner corners where the banks meet, banks away from the crossing, and soft edges.
+  const spots: [number, number][] = [[6.2, 6.2], [7.5, 7.4], [4.7, 4.6], [2, 7.05], [2, 7.2], [9, 4.6], [7.5, 10], [4.8, 10]];
+  const lum = (c: { r: number; g: number; b: number }) => c.r + c.g + c.b;
+  const centre = await pixelAtGrid(page, 6.2, 6.2);
+  expect(centre.b, `the crossing is water: ${JSON.stringify(centre)}`).toBeGreaterThan(centre.r + 40);
+  let darker = 0;
+  for (const [x, y] of spots) {
+    const s = await pixelAtGrid(page, x, y), e = at(x, y);
+    const ok = Math.abs(s.r - e.r) <= 8 && Math.abs(s.g - e.g) <= 8 && Math.abs(s.b - e.b) <= 8;
+    expect(ok, `at ${x},${y}: screen ${JSON.stringify(s)} vs export ${JSON.stringify(e)}`).toBe(true);
+    if (lum(s) < 0.85 * lum(centre)) darker++;
+  }
+  // Some spots are on the bank (darker than the open water).
+  expect(darker).toBeGreaterThan(0);
 });

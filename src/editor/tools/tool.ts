@@ -2,7 +2,7 @@ import type { AssetLibrary } from '../../assets/library';
 import type { History } from '../../model/history';
 import type { GroundRect } from '../../model/mapDoc';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { MapDoc, Vec2, WallKind } from '../../model/types';
+import type { MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
 
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {
@@ -16,6 +16,12 @@ export interface ToolContext {
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void;
   /** Outline of the brush, centre and radius in grid squares (or null to clear it). */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
+  /** An unfinished path, drawn as a real one on top of the others (or null to clear it). */
+  setPreviewPath(p: MapPath | null): void;
+  /** Round handles at these points, in grid squares (or null to clear them). */
+  setPathHandles(points: Vec2[] | null): void;
+  /** Screen pixels per square at the current zoom. */
+  pxPerSquare(): number;
   select(ids: string[]): void;
   selected(): string[];
   /** The props an area shows now (empty for an unknown area). */

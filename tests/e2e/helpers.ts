@@ -77,3 +77,14 @@ export async function pushForest(page: Page, id: string, x0: number, y0: number,
   }, [id, x0, y0, x1, y1] as const);
   await page.evaluate(() => (window as any).__app.renderer.settled());
 }
+
+/** Append a path to the map (a new `doc.paths` array), refresh and wait for its texture. */
+export async function pushPath(page: Page, path: unknown): Promise<void> {
+  await page.evaluate(async (path) => {
+    const app = (window as any).__app;
+    app.doc.paths = [...(app.doc.paths ?? []), path];
+    app.refresh();
+    await app.renderer.settled();
+  }, path);
+  await frames(page);
+}

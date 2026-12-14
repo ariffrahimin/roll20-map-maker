@@ -214,3 +214,44 @@ test('cutting through a selected full-map forest on a 100x100 map stays responsi
   expect(r.median - r.idle).toBeLessThan(ADDED_MS);
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
+
+/** 30 winding paths of 50 points each across a 100x100 map, in every style. */
+const THIRTY_PATHS = `
+  const styles = [
+    { style: 'dirt-road', texture: 'starter:dirt', width: 2, edges: 0.5, bank: false },
+    { style: 'cobblestone-road', texture: 'starter:cobblestone', width: 2, edges: 0.3, bank: false },
+    { style: 'trail', texture: 'starter:dirt', width: 1, edges: 0.7, bank: false },
+    { style: 'river', texture: 'starter:water', width: 3, edges: 0.5, bank: true },
+    { style: 'stream', texture: 'starter:water', width: 1, edges: 0.6, bank: true },
+  ];
+  const paths = [];
+  for (let i = 0; i < 30; i++) {
+    const points = [];
+    for (let j = 0; j < 50; j++) {
+      const t = j / 49;
+      // Half run across, half run down, each wandering.
+      const a = 2 + t * 96, b = 3 + (i % 15) * 6.5 + 2.5 * Math.sin(t * 9 + i);
+      points.push(i < 15 ? { x: a, y: b } : { x: b, y: a });
+    }
+    paths.push({ id: 'p' + i, points, ...styles[i % 5] });
+  }
+  app.doc.paths = paths;
+  app.refresh();
+`;
+
+test('30 paths add little to an idle frame', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+  });
+  const idleEmpty = await idleFrame(page);
+  await page.evaluate(async (code) => {
+    const app = (window as any).__app;
+    new Function('app', code)(app);
+    await app.renderer.settled();
+  }, THIRTY_PATHS);
+  const idlePaths = await idleFrame(page);
+  console.log(`idle frame 100x100: empty ${idleEmpty.toFixed(1)} ms, 30 paths ${idlePaths.toFixed(1)} ms`);
+  expect(idlePaths - idleEmpty).toBeLessThan(ADDED_MS);
+});

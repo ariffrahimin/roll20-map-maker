@@ -2,11 +2,13 @@ import { Application, Container, Graphics, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
-import type { MapDoc, ScatterArea, Vec2, WallKind } from '../model/types';
+import { smoothPath } from '../model/pathGeometry';
+import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import { GridOverlay } from './gridOverlay';
 import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
 import { ObjectLayer, objectFootprint } from './objectLayer';
+import { PathLayer } from './pathLayer';
 import { ScatterLayer } from './scatterLayer';
 import { WallLayer } from './wallLayer';
 import { TextureCache } from './textures';
@@ -18,6 +20,8 @@ export class MapRenderer {
   readonly textures: TextureCache;
   private world = new Container();
   private ground!: GroundLayer;
+  /** Paths, between the ground and the scatter props. */
+  readonly paths: PathLayer;
   private grid = new GridOverlay();
   /** Scatter area props, below hand-placed objects. Public so tools can read placed instances. */
   readonly scatter: ScatterLayer;
@@ -27,6 +31,11 @@ export class MapRenderer {
   private selection = new Graphics();
   private previewRect = new Graphics();
   private previewCircle = new Graphics();
+  private handles = new Graphics();
+  private handlePoints: Vec2[] | null = null;
+  /** Zoom the handles were last drawn at; they are sized in screen pixels. */
+  private handlesZoom = 0;
+  private previewPath: MapPath | null = null;
   /** Zoom the selection was last stroked at; area outlines are stroked in screen pixels. */
   private selectionZoom = 0;
   private selectedIds: string[] = [];
@@ -35,10 +44,12 @@ export class MapRenderer {
 
   private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
     this.textures = new TextureCache(lib);
+    this.paths = new PathLayer(lib, this.textures);
     this.scatter = new ScatterLayer(lib, this.textures);
     this.objects = new ObjectLayer(lib, this.textures);
     app.stage.addChild(this.world);
-    this.world.addChild(this.scatter, this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect, this.previewCircle);
+    // The ground goes in below the paths (setDoc).
+    this.world.addChild(this.paths, this.scatter, this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect, this.previewCircle, this.handles);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -67,6 +78,8 @@ export class MapRenderer {
 
   setDoc(doc: MapDoc): void {
     this.doc = doc;
+    this.previewPath = null;
+    this.setPathHandles(null);
     if (this.ground) {
       this.world.removeChild(this.ground);
       this.ground.destroy();
@@ -85,6 +98,7 @@ export class MapRenderer {
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
     this.ground.syncSlots();
+    this.paths.sync(this.doc, this.previewPath);
     this.scatter.sync(this.doc);
     this.objects.sync(this.doc);
     this.lights.sync(this.doc);
@@ -94,7 +108,7 @@ export class MapRenderer {
 
   /** Resolves when every texture the map needs has loaded. */
   async settled(): Promise<void> {
-    await Promise.all([this.scatter.settled(), this.objects.settled(), this.ground.settled()]);
+    await Promise.all([this.paths.settled(), this.scatter.settled(), this.objects.settled(), this.ground.settled()]);
   }
 
   setSelection(ids: string[]): void {
@@ -106,6 +120,27 @@ export class MapRenderer {
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.preview = points ? { points, kind } : null;
     this.walls.draw(this.doc, this.preview, { editor: true });
+  }
+
+  /** Show an unfinished path, drawn exactly as a real one on top of the others (or null to clear it). */
+  setPreviewPath(p: MapPath | null): void {
+    this.previewPath = p;
+    this.paths.sync(this.doc, p);
+  }
+
+  /** Show round handles at these points (grid squares), or null to clear them. */
+  setPathHandles(points: Vec2[] | null): void {
+    this.handlePoints = points;
+    this.drawHandles();
+  }
+
+  private drawHandles(): void {
+    this.handles.clear();
+    this.handlesZoom = this.viewport.pxPerSquare;
+    if (!this.handlePoints) return;
+    // 6 screen px in radius: a white disc with a 2 px blue ring at its edge.
+    const px = 1 / this.handlesZoom;
+    for (const p of this.handlePoints) this.handles.circle(p.x, p.y, 5 * px).fill(0xffffff).stroke({ width: 2 * px, color: 0x4da3ff });
   }
 
   /** Show the outline of a rectangle being painted (grid squares), or null to clear it. */
@@ -129,6 +164,14 @@ export class MapRenderer {
     this.selection.clear();
     this.selectionZoom = this.viewport.pxPerSquare;
     for (const id of this.selectedIds) {
+      const path = this.doc.paths?.find((x) => x.id === id);
+      if (path) {
+        const line = smoothPath(path.points);
+        line.forEach((p, i) => (i ? this.selection.lineTo(p.x, p.y) : this.selection.moveTo(p.x, p.y)));
+        // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.
+        this.selection.stroke({ width: 2 / this.selectionZoom, color: 0x4da3ff, cap: 'round', join: 'round' });
+        continue;
+      }
       const area = this.doc.scatter?.find((x) => x.id === id);
       if (area) {
         const runs = outlineRuns(this.doc, area);
@@ -174,11 +217,17 @@ export class MapRenderer {
   private tick(): void {
     this.world.position.set(this.viewport.offset.x, this.viewport.offset.y);
     this.world.scale.set(this.viewport.pxPerSquare);
-    this.scatter.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, this.maxTextureSize());
-    if (this.selectionZoom !== this.viewport.pxPerSquare && this.selectedIds.some((id) => this.doc.scatter?.some((a) => a.id === id))) {
+    const maxTextureSize = this.maxTextureSize();
+    this.scatter.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, maxTextureSize);
+    if (this.selectionZoom !== this.viewport.pxPerSquare && this.selectedIds.some((id) => this.doc.scatter?.some((a) => a.id === id) || this.doc.paths?.some((p) => p.id === id))) {
       this.drawSelection();
     }
+    if (this.handlePoints && this.handlesZoom !== this.viewport.pxPerSquare) this.drawHandles();
     this.ground.flush();
+    this.paths.prepare(this.app.renderer, {
+      scale: this.viewport.pxPerSquare, x: this.viewport.offset.x, y: this.viewport.offset.y,
+      width: this.app.screen.width, height: this.app.screen.height, resolution: this.app.renderer.resolution, maxTextureSize,
+    });
   }
 }
 

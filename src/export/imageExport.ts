@@ -4,6 +4,7 @@ import type { MapDoc } from '../model/types';
 import { GroundLayer } from '../render/groundLayer';
 import type { MapRenderer } from '../render/mapRenderer';
 import { ObjectLayer } from '../render/objectLayer';
+import { PathLayer } from '../render/pathLayer';
 import { ScatterLayer } from '../render/scatterLayer';
 import { WallLayer } from '../render/wallLayer';
 import { exportPixelSize } from './sizing';
@@ -12,21 +13,23 @@ import { exportPixelSize } from './sizing';
 export const EXPORT_TILE_PX = 4096;
 
 /**
- * Render the map's ground, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
+ * Render the map's ground, paths, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
  * The result is exactly doc.width*ppg x doc.height*ppg.
  */
 export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
   const { width, height } = exportPixelSize(doc, ppg);
   const root = new Container();
   const ground = new GroundLayer(doc, lib, r.textures);
+  const paths = new PathLayer(lib, r.textures);
   const scatter = new ScatterLayer(lib, r.textures);
   const objects = new ObjectLayer(lib, r.textures);
   const walls = new WallLayer();
   walls.draw(doc);
-  root.addChild(ground, scatter, objects, walls);
+  root.addChild(ground, paths, scatter, objects, walls);
+  paths.sync(doc);
   scatter.sync(doc);
   objects.sync(doc);
-  await Promise.all([ground.settled(), scatter.settled(), objects.settled()]);
+  await Promise.all([ground.settled(), paths.settled(), scatter.settled(), objects.settled()]);
   ground.markDirty();
   ground.flush();
   root.scale.set(ppg);
@@ -36,11 +39,15 @@ export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibr
   out.height = height;
   const ctx = out.getContext('2d')!;
   const rt = RenderTexture.create({ width: Math.min(EXPORT_TILE_PX, width), height: Math.min(EXPORT_TILE_PX, height), resolution: 1 });
+  const gl = (r.pixi as { gl?: WebGL2RenderingContext }).gl;
+  const maxTextureSize = gl ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : undefined;
   try {
     for (let ty = 0; ty < height; ty += EXPORT_TILE_PX) {
       for (let tx = 0; tx < width; tx += EXPORT_TILE_PX) {
         const tw = Math.min(EXPORT_TILE_PX, width - tx), th = Math.min(EXPORT_TILE_PX, height - ty);
         root.position.set(-tx, -ty);
+        // Paths draw their coverage for exactly this tile first, as the screen does for its view.
+        paths.prepare(r.pixi, { scale: ppg, x: -tx, y: -ty, width: rt.width, height: rt.height, resolution: 1, maxTextureSize });
         r.pixi.render({ container: root, target: rt, clear: true, clearColor: [0, 0, 0, 0] });
         const tile = r.pixi.extract.canvas({ target: rt, frame: new Rectangle(0, 0, tw, th) }) as HTMLCanvasElement;
         ctx.drawImage(tile, tx, ty);

@@ -1,0 +1,111 @@
+import { BufferImageSource, DOMAdapter, Geometry, RenderTexture, Texture } from 'pixi.js';
+import { afterEach, expect, test, vi } from 'vitest';
+import { AssetLibrary } from '../../../src/assets/library';
+import { createMap } from '../../../src/model/mapDoc';
+import type { MapDoc, MapPath } from '../../../src/model/types';
+import type { Platform } from '../../../src/platform/types';
+import { PathLayer, type PathView } from '../../../src/render/pathLayer';
+import type { TextureCache } from '../../../src/render/textures';
+
+// Shaders ask a canvas for the GPU's precision; there is none in Node (Pixi then assumes mediump).
+DOMAdapter.set({ ...DOMAdapter.get(), createCanvas: () => ({ getContext: () => null }) as never });
+
+const tex = () => new Texture({ source: new BufferImageSource({ resource: new Uint8Array(4), width: 1, height: 1 }) });
+const fakeTextures = { get: async () => tex(), isMissing: () => false, blank: tex().source } as unknown as TextureCache;
+const lib = new AssetLibrary({} as Platform, async () => null);
+
+const path = (id: string, texture: string, y: number): MapPath => ({
+  id, texture, style: 'custom', width: 2, edges: 0.5, bank: false, points: [{ x: 1, y }, { x: 9, y }],
+});
+
+function setup(paths: MapPath[]): { doc: MapDoc; layer: PathLayer; renders: { count: number }; renderer: never } {
+  const doc = createMap({ width: 10, height: 10 });
+  doc.paths = paths;
+  const layer = new PathLayer(lib, fakeTextures);
+  const renders = { count: 0 };
+  const renderer = { render: () => void renders.count++ } as never;
+  return { doc, layer, renders, renderer };
+}
+
+const view: PathView = { scale: 70, x: 0, y: 0, width: 700, height: 700, resolution: 1 };
+// Private state, for checking what was rebuilt.
+const internals = (l: PathLayer) => l as unknown as {
+  entries: Map<string, { mesh: unknown; group: { texture: string; dirty: boolean; coverage: RenderTexture | null } }>;
+  groups: Map<string, { dirty: boolean; coverage: RenderTexture | null }>;
+  shown: { texture: string }[];
+  passes: unknown[];
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+test('changing one path rebuilds only that path and redraws only its group', async () => {
+  const { doc, layer, renders, renderer } = setup([path('a', 'starter:dirt', 2), path('b', 'starter:dirt', 5), path('c', 'starter:water', 8)]);
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, view);
+  expect(renders.count).toBe(2); // one coverage draw per texture group
+  const before = new Map([...internals(layer).entries].map(([k, e]) => [k, e.mesh]));
+
+  layer.prepare(renderer, view);
+  expect(renders.count, 'nothing changed: nothing redrawn').toBe(2);
+
+  doc.paths = [doc.paths![0], { ...doc.paths![1], points: [{ x: 1, y: 6 }, { x: 9, y: 6 }] }, doc.paths![2]];
+  layer.sync(doc);
+  const after = internals(layer).entries;
+  expect(after.get('a')!.mesh).toBe(before.get('a'));
+  expect(after.get('b')!.mesh).not.toBe(before.get('b'));
+  expect(after.get('c')!.mesh).toBe(before.get('c'));
+  expect(internals(layer).groups.get('starter:water')!.dirty).toBe(false);
+  layer.prepare(renderer, view);
+  expect(renders.count, 'only the dirt group is redrawn').toBe(3);
+
+  layer.prepare(renderer, { ...view, x: 5 });
+  expect(renders.count, 'a moved view redraws every group').toBe(5);
+});
+
+test('groups stack by their topmost member, with the unfinished path on top', async () => {
+  const { doc, layer, renderer } = setup([path('a', 'starter:dirt', 2), path('c', 'starter:water', 5), path('b', 'starter:dirt', 8)]);
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, view);
+  expect(internals(layer).shown.map((g) => g.texture)).toEqual(['starter:water', 'starter:dirt']);
+  layer.sync(doc, path('new', 'starter:water', 3));
+  layer.prepare(renderer, view);
+  expect(internals(layer).shown.map((g) => g.texture)).toEqual(['starter:dirt', 'starter:water']);
+});
+
+test('GPU resources are released when paths change or go, and when the layer is destroyed', async () => {
+  const geometries = vi.spyOn(Geometry.prototype, 'destroy');
+  const targets = vi.spyOn(RenderTexture.prototype, 'destroy');
+  const { doc, layer, renderer } = setup([path('a', 'starter:dirt', 2), path('c', 'starter:water', 5)]);
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, view);
+  expect(geometries).not.toHaveBeenCalled();
+
+  doc.paths = [{ ...doc.paths![0], width: 3 }, doc.paths![1]];
+  layer.sync(doc);
+  expect(geometries, "the changed path's ribbon").toHaveBeenCalledTimes(1);
+
+  doc.paths = [doc.paths[0]];
+  layer.sync(doc);
+  expect(geometries, "the removed path's ribbon").toHaveBeenCalledTimes(2);
+  expect(targets, "the water group's coverage").toHaveBeenCalledTimes(1);
+  expect(internals(layer).groups.size).toBe(1);
+
+  layer.destroy();
+  // The last ribbon and the composite pass's quad; the dirt coverage.
+  expect(geometries).toHaveBeenCalledTimes(4);
+  expect(targets).toHaveBeenCalledTimes(2);
+});
+
+test('coverage textures stay within the GPU texture size', async () => {
+  const { doc, layer, renderer } = setup([path('a', 'starter:dirt', 2)]);
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, { ...view, width: 6000, height: 1000, resolution: 2, maxTextureSize: 4096 });
+  const rt = internals(layer).groups.get('starter:dirt')!.coverage!;
+  expect(rt.source.pixelWidth).toBeLessThanOrEqual(4096);
+  expect(rt.source.pixelHeight).toBeLessThanOrEqual(4096);
+  expect(rt.width).toBe(6000);
+});
