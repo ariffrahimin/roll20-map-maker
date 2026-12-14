@@ -113,3 +113,30 @@ test('pruneSelection keeps paths and drops deleted ones', () => {
   h.apply(deletePath('p1'));
   expect(pruneSelection(d, ['p1', 'p2'])).toEqual(['p2']);
 });
+
+test('setPathPoints keeps its own copy of the point lists', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const h = new History(d);
+  h.apply(addPath(path('p')));
+  const before = [{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 2, y: 4 }];
+  const after = [{ x: 1, y: 1 }, { x: 5, y: 5 }];
+  h.apply(setPathPoints('p', before, after));
+  before[0].x = 99; before.push({ x: 7, y: 7 });
+  after[0].y = 99; after.pop();
+  h.undo();
+  expect(d.paths![0].points).toEqual([{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 2, y: 4 }]);
+  h.redo();
+  expect(d.paths![0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 5 }]);
+});
+
+test('addPath keeps its own copy of the points', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const h = new History(d);
+  const p = path('p');
+  h.apply(addPath(p));
+  p.points[0].x = 99;
+  p.points.push({ x: 8, y: 8 });
+  h.undo();
+  h.redo();
+  expect(d.paths![0].points).toEqual(path('p').points);
+});

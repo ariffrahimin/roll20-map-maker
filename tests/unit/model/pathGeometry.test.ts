@@ -108,6 +108,38 @@ test('pathIndexFor caches until the path references change', () => {
   expect(pathIndexFor(d).onPath({ x: 1, y: 1 })).toBe(false);
 });
 
+test('pathIndexFor gives a new index after a removal or a reorder', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const a = mk('a', [{ x: 0, y: 2 }, { x: 10, y: 2 }]);
+  const b = mk('b', [{ x: 0, y: 6 }, { x: 10, y: 6 }]);
+  d.paths = [a, b];
+  const i0 = pathIndexFor(d);
+  d.paths.reverse();
+  const i1 = pathIndexFor(d);
+  expect(i1).not.toBe(i0);
+  expect(i1.hit({ x: 5, y: 2 }, 0)).toBe(a);
+  d.paths.splice(0, 1);
+  const i2 = pathIndexFor(d);
+  expect(i2).not.toBe(i1);
+  expect(i2.onPath({ x: 5, y: 6 })).toBe(false);
+  expect(i2.onPath({ x: 5, y: 2 })).toBe(true);
+});
+
+test('a held index still answers for the paths it was built from after in-place edits', () => {
+  const d = createMap({ width: 10, height: 10 });
+  const a = mk('a', [{ x: 0, y: 2 }, { x: 10, y: 2 }]);
+  const b = mk('b', [{ x: 0, y: 6 }, { x: 10, y: 6 }]);
+  const c = mk('c', [{ x: 0, y: 9 }, { x: 10, y: 9 }]);
+  d.paths = [a, b, c];
+  const held = pathIndexFor(d);
+  d.paths.splice(0, 2); // a and b deleted in place
+  d.paths.push(mk('z', [{ x: 0, y: 0 }, { x: 10, y: 0 }]));
+  expect(held.hit({ x: 5, y: 2 }, 0)).toBe(a);
+  expect(held.hit({ x: 5, y: 6 }, 0)).toBe(b);
+  expect(held.hit({ x: 5, y: 9 }, 0)).toBe(c);
+  expect(held.onPath({ x: 5, y: 0 })).toBe(false);
+});
+
 test('a query only visits nearby segments', () => {
   let seed = 12345;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);

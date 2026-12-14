@@ -350,7 +350,10 @@ function touchPath(d: MapDoc, id: string, patch?: Partial<MapPath>): MapPath {
 
 const POINT_BYTES = 16;
 
-export function addPath(p: MapPath): Command {
+const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((q) => ({ x: q.x, y: q.y }));
+
+export function addPath(path: MapPath): Command {
+  const p: MapPath = { ...path, points: copyPoints(path.points) };
   let had = false;
   return {
     label: 'Add path',
@@ -403,7 +406,9 @@ export function updatePath(id: string, patch: Partial<PathSettings>): Command {
 }
 
 /** One point edit (drag, insert, remove, whole-path move): the old and new point lists. */
-export function setPathPoints(id: string, before: Vec2[], after: Vec2[]): Command {
+export function setPathPoints(id: string, beforePoints: Vec2[], afterPoints: Vec2[]): Command {
+  const before = copyPoints(beforePoints);
+  const after = copyPoints(afterPoints);
   return {
     label: 'Edit path points',
     bytes: POINT_BYTES * (before.length + after.length),

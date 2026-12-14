@@ -85,8 +85,11 @@ export class PathIndex {
   private pi: number[] = [];
   private cells = new Map<number, number[]>();
 
-  constructor(private paths: MapPath[]) {
-    paths.forEach((path, pi) => {
+  private paths: MapPath[];
+
+  constructor(paths: MapPath[]) {
+    this.paths = [...paths]; // commands edit doc.paths in place; never read the live array later
+    this.paths.forEach((path, pi) => {
       const h = path.width / 2;
       const line = smoothPath(path.points);
       const segs = line.length === 1 ? [[line[0], line[0]]] : line.slice(1).map((b, i) => [line[i], b]);
