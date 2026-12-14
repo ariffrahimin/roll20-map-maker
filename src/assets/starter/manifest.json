@@ -1,0 +1,357 @@
+{
+  "entries": [
+    {
+      "file": "grass.webp",
+      "id": "starter:grass",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of lush deep-green meadow grass with a few large clumps of clover and small white, yellow, blue and violet flowers, each clump about one sixth of the image across, spread evenly. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "dirt.webp",
+      "id": "starter:dirt",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of packed brown earth with small pebbles, faint cart ruts, dry cracks and a few sparse weeds. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "flagstone.webp",
+      "id": "starter:flagstone",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of a floor of irregular grey flagstones with narrow dark mortar joints, worn edges and a little moss. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "cobblestone.webp",
+      "id": "starter:cobblestone",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of small rounded cobblestones in warm grey and brown, tightly packed, with dark gaps and some wear. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "wood-planks.webp",
+      "id": "starter:wood-planks",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of a floor of long brown wooden planks with visible grain, nail heads, knots and scuffs, evenly lit with no cast shadows or dappled light. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "sand.webp",
+      "id": "starter:sand",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of pale golden desert sand with soft wind ripples and a few small pebbles. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "water.webp",
+      "id": "starter:water",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of an even expanse of shallow clear blue-green water over a sandy bed, seen from above with gentle ripples and soft caustic light, the same everywhere, no shoreline, no rocks or plants. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "snow.webp",
+      "id": "starter:snow",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of fresh white snow with soft blue shadows, wind drifts, a few ice glints and tiny scattered twigs. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "cave-rock.webp",
+      "id": "starter:cave-rock",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of rough dark grey cave floor of broken rock with cracks, small stones and damp patches, an even floor with no walls or boulders. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "mud.webp",
+      "id": "starter:mud",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of smooth, glossy wet dark brown mud with a few shallow puddles catching the light, soft churned ruts and a few pebbles, no plants. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "crate-1.webp",
+      "id": "starter:crate",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A sturdy wooden storage crate with iron-bound corners, seen only as its square closed lid of planks, no sides of the crate visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "crate-2.webp",
+      "id": "starter:crate",
+      "version": 2,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A sturdy wooden storage crate with iron-bound corners, seen only as its square closed lid of planks, no sides of the crate visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "barrel-1.webp",
+      "id": "starter:barrel",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. An upright wooden barrel seen straight down onto its round lid, a circle of planks inside iron hoops, no side of the barrel visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "barrel-2.webp",
+      "id": "starter:barrel",
+      "version": 2,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. An upright wooden barrel seen straight down onto its round lid, a circle of planks inside iron hoops, no side of the barrel visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "table.webp",
+      "id": "starter:table",
+      "version": 1,
+      "width": 512,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A long rectangular wooden tavern table with worn planks, bare top, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "chair.webp",
+      "id": "starter:chair",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A simple wooden chair as drawn on a fantasy battle map, seen from directly overhead like a floor plan: a square wooden seat, with the straight backrest seen from above as a thin wooden bar along its top edge, no legs or sides visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "bed.webp",
+      "id": "starter:bed",
+      "version": 1,
+      "width": 256,
+      "height": 512,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A single bed with a wooden frame, a plum purple blanket, a white pillow at the head end and a pink trim, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid pure green (#00FF00) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "green"
+    },
+    {
+      "file": "rock-1.webp",
+      "id": "starter:rock",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A single grey boulder with lichen patches and cracks, rounded and irregular, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "rock-2.webp",
+      "id": "starter:rock",
+      "version": 2,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A single grey boulder with lichen patches and cracks, rounded and irregular, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "rock-3.webp",
+      "id": "starter:rock",
+      "version": 3,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A single grey boulder with lichen patches and cracks, rounded and irregular, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "tree-1.webp",
+      "id": "starter:tree",
+      "version": 1,
+      "width": 512,
+      "height": 512,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A large broad-leaved tree, the full round canopy of layered olive and golden-green leaves with the branches showing through, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "tree-2.webp",
+      "id": "starter:tree",
+      "version": 2,
+      "width": 512,
+      "height": 512,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A large broad-leaved tree, the full round canopy of layered olive and golden-green leaves with the branches showing through, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "tree-3.webp",
+      "id": "starter:tree",
+      "version": 3,
+      "width": 512,
+      "height": 512,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A large broad-leaved tree, the full round canopy of layered olive and golden-green leaves with the branches showing through, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "bush-1.webp",
+      "id": "starter:bush",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A round leafy green shrub with a few small white flowers, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "bush-2.webp",
+      "id": "starter:bush",
+      "version": 2,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A round leafy green shrub with a few small white flowers, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "bush-3.webp",
+      "id": "starter:bush",
+      "version": 3,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A round leafy green shrub with a few small white flowers, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels. Give it its own distinct shape and arrangement.",
+      "key": "magenta"
+    },
+    {
+      "file": "chest.webp",
+      "id": "starter:chest",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A closed wooden treasure chest seen from directly overhead like a floor plan: a flat rectangle of lid planks crossed by brass bands, with a small brass lock plate on the bottom edge, no front or sides visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "door-frame.webp",
+      "id": "starter:door-frame",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A stone doorway seen straight down as on a floor plan: two square stone door posts at the far left and right joined by a worn stone threshold, a long narrow horizontal shape, no wall around it, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "bookshelf.webp",
+      "id": "starter:bookshelf",
+      "version": 1,
+      "width": 512,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A long wooden bookshelf seen from directly overhead like a floor plan: a narrow rectangular wooden frame packed with a row of books whose colourful top edges face up, and a few rolled scrolls, no front face or shelves visible, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "torch-stand.webp",
+      "id": "starter:torch-stand",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. An iron torch stand seen straight down from above: a round iron base ring and bracket with a burning torch at the centre, its bright orange flame seen from overhead as a round glow, no side view, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "well.webp",
+      "id": "starter:well",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A round stone well with a wooden crossbeam and a rope, dark water inside, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "campfire.webp",
+      "id": "starter:campfire",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A small campfire with a ring of stones, charred logs and glowing orange flames, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "statue.webp",
+      "id": "starter:statue",
+      "version": 1,
+      "width": 256,
+      "height": 256,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A weathered grey marble statue of a robed figure on a square plinth, seen straight down from overhead: the square plinth with the hooded head, shoulders and robe of the figure seen from above, no front view, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    }
+  ]
+}
