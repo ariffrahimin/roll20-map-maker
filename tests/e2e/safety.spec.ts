@@ -110,10 +110,19 @@ test('clicking Save again while a save is running does not save twice', async ({
   await page.evaluate(() => {
     const a = (window as any).__app;
     (window as any).__saves = 0;
-    a.platform.saveFile = () => { (window as any).__saves++; return new Promise((res) => setTimeout(() => res('x.battlemap'), 500)); };
+    // The save stays open until the test lets it finish, so the second click always lands
+    // while it is still running, however slow the machine is.
+    a.platform.saveFile = () => {
+      (window as any).__saves++;
+      return new Promise((res) => { (window as any).__finishSave = () => res('x.battlemap'); });
+    };
   });
   await page.click('[data-action="save"]');
+  await page.waitForFunction(() => (window as any).__saves === 1);
   await page.click('[data-action="save"]');
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as any).__saves)).toBe(1);
+  await page.evaluate(() => (window as any).__finishSave());
+  await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as any).__saves)).toBe(1);
 });
