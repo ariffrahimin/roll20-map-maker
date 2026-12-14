@@ -1,7 +1,7 @@
 import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
-import { drawZ, placeArea, type FieldHold, type ScatterInstance } from '../model/scatterPlace';
-import { pathBounds } from '../model/pathGeometry';
+import { drawZ, placeAreaUnpathed, type FieldHold, type ScatterInstance } from '../model/scatterPlace';
+import { pathBounds, pathIndexFor, type PathBounds } from '../model/pathGeometry';
 import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
 import type { MapDoc, MapPath, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
@@ -29,6 +29,10 @@ type Placed = {
   /** The area object these instances were placed from; a new object means "place again". */
   area: ScatterArea;
   instances: ScatterInstance[];
+  /** What the area shows with no paths (see placeAreaUnpathed); `instances` is these minus `hidden`. */
+  unpathed: ScatterInstance[];
+  /** 1 where the prop of `unpathed` at that index is on a path. */
+  hidden: Uint8Array;
   /** The stacking field the area was last placed with, so re-placing it never rebuilds one. */
   hold: FieldHold;
   /** Holds the strips, in row order. */
@@ -62,7 +66,8 @@ function wallSignature(doc: MapDoc): string {
 /**
  * The props of every scatter area, as sprites in grid units. One child container per area,
  * in `doc.scatter` order (later areas on top). Placement is only redone for an area whose
- * object changed, or for every area when the walls or the asset library changed.
+ * object changed, or for every area when the walls or the asset library changed. A path change
+ * only re-checks, in the areas it reaches, the props near the changed path.
  *
  * Zoomed out, thousands of small sprites cost the GPU far more than their pixels do, so an
  * area whose whole picture fits in the screen's pixel count is drawn once into textures, one per
@@ -83,6 +88,7 @@ export class ScatterLayer extends Container {
   /** The paths placement last saw; a path object that was added, replaced or removed is a change. */
   private paths: MapPath[] = [];
   private placeCount = 0;
+  private fullCount = 0;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ isRenderGroup: true });
@@ -110,13 +116,15 @@ export class ScatterLayer extends Container {
     for (const area of areas) {
       let p = this.placed.get(area.id);
       if (!p) {
-        p = { area, instances: [], hold: {}, container: new Container({ sortableChildren: true }), strips: new Map(), sprites: [], extentW: 0, extentH: 0 };
+        p = { area, instances: [], unpathed: [], hidden: new Uint8Array(0), hold: {}, container: new Container({ sortableChildren: true }), strips: new Map(), sprites: [], extentW: 0, extentH: 0 };
         this.placed.set(area.id, p);
         this.place(doc, p, true);
-      } else if (wallsChanged || p.area !== area || (near.length && this.touches(p, doc, area, near))) {
+      } else if (wallsChanged || p.area !== area) {
         p.area = area;
         // A library change may change a prop's texture or size: dress every sprite again.
         this.place(doc, p, libChanged);
+      } else if (near.length && this.touches(p, doc, area, near)) {
+        this.rehide(doc, p, near);
       }
       order.push(p.container);
     }
@@ -153,9 +161,14 @@ export class ScatterLayer extends Container {
     return boxes.some((b) => b.x0 - 1 <= m.x1 && b.x1 + 1 >= m.x0 && b.y0 - 1 <= m.y1 && b.y1 + 1 >= m.y0);
   }
 
-  /** How many times an area has been placed (for tests). */
+  /** How many times an area has been placed, or had its props near a changed path re-checked (for tests). */
   placements(): number {
     return this.placeCount;
+  }
+
+  /** How many times an area has been placed from scratch (for tests). */
+  fullPlacements(): number {
+    return this.fullCount;
   }
 
   /** The props last placed for an area (empty for an unknown area). */
@@ -191,12 +204,42 @@ export class ScatterLayer extends Container {
     while (this.pending.size) await Promise.all([...this.pending]);
   }
 
-  /** Places the area again; only sprites whose prop appeared, changed or went are touched (all are dressed with `redressAll`). */
+  /** Places the area again from scratch (see `show` for which sprites are touched). */
   private place(doc: MapDoc, p: Placed, redressAll: boolean): void {
     this.placeCount++;
+    this.fullCount++;
+    p.unpathed = placeAreaUnpathed(doc, p.area, this.lib, p.hold);
+    p.hidden = new Uint8Array(p.unpathed.length);
+    const paths = doc.paths?.length ? pathIndexFor(doc) : null;
+    if (paths) p.unpathed.forEach((inst, k) => (p.hidden[k] = paths.onPath(inst.pos) ? 1 : 0));
+    this.show(p, p.unpathed.filter((_, k) => !p.hidden[k]), redressAll);
+  }
+
+  /**
+   * Paths changed within `boxes` (their old and new bounds): re-check only the props there.
+   * A prop outside every box was on a changed path before only if inside its old bounds, and is
+   * on it now only if inside its new bounds, so the others keep their state.
+   */
+  private rehide(doc: MapDoc, p: Placed, boxes: PathBounds[]): void {
+    this.placeCount++;
+    const paths = doc.paths?.length ? pathIndexFor(doc) : null;
+    let changed = false;
+    p.unpathed.forEach((inst, k) => {
+      const { x, y } = inst.pos;
+      if (!boxes.some((b) => x >= b.x0 - 1 && x <= b.x1 + 1 && y >= b.y0 - 1 && y <= b.y1 + 1)) return;
+      const h = paths?.onPath(inst.pos) ? 1 : 0;
+      if (h !== p.hidden[k]) {
+        p.hidden[k] = h;
+        changed = true;
+      }
+    });
+    if (changed) this.show(p, p.unpathed.filter((_, k) => !p.hidden[k]), false);
+  }
+
+  /** Shows `now` (sorted by key); only sprites whose prop appeared, changed or went are touched (all are dressed with `redressAll`). */
+  private show(p: Placed, now: ScatterInstance[], redressAll: boolean): void {
     const was = p.instances;
     const old = p.sprites;
-    const now = placeArea(doc, p.area, this.lib, p.hold);
     const next: Sprite[] = new Array(now.length);
     const dirty = new Set<Strip>();
     const drop = (s: Sprite) => {

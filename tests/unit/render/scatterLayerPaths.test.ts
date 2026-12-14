@@ -58,3 +58,36 @@ test('moving a path away brings its props back', async () => {
   expect(layer.instancesOf('left')).toEqual(clear);
   layer.destroy();
 });
+
+test('path edits re-check only props near the path, and match a fresh placement', async () => {
+  const { lib, doc, layer } = await setup();
+  layer.sync(doc);
+  const full = layer.fullPlacements();
+  const clear = placeArea(doc, doc.scatter![0], lib);
+  const edits: MapPath[][] = [
+    [path('p', [{ x: 5, y: 10 }, { x: 15, y: 10 }])],
+    [path('p', [{ x: 5, y: 12 }, { x: 18, y: 3 }], 3)],
+    // A second path, running off the map and across both areas.
+    [path('p', [{ x: 5, y: 12 }, { x: 18, y: 3 }], 3), path('q', [{ x: -5, y: 2 }, { x: 85, y: 19 }], 1)],
+    [path('q', [{ x: -5, y: 2 }, { x: 85, y: 19 }], 1)],
+    [path('q', [{ x: 62, y: 2 }, { x: 79, y: 19 }, { x: 70, y: 5 }], 5)],
+    [],
+  ];
+  let hid = false;
+  for (const ps of edits) {
+    if (ps.length) doc.paths = ps;
+    else delete doc.paths;
+    layer.sync(doc);
+    for (const a of doc.scatter!) expect(layer.instancesOf(a.id), `${a.id} after ${ps.map((p) => p.id)}`).toEqual(placeArea(doc, a, lib));
+    hid ||= layer.instancesOf('left').length < clear.length;
+  }
+  expect(hid, 'the paths hid some props').toBe(true);
+  expect(layer.fullPlacements(), 'path edits never place an area again').toBe(full);
+  // Walls still place again.
+  doc.walls.push({ id: 'w', points: [{ x: 2, y: 2 }, { x: 10, y: 2 }], kinds: ['wall'] });
+  doc.paths = [path('p', [{ x: 5, y: 10 }, { x: 15, y: 10 }])];
+  layer.sync(doc);
+  expect(layer.fullPlacements()).toBeGreaterThan(full);
+  for (const a of doc.scatter!) expect(layer.instancesOf(a.id)).toEqual(placeArea(doc, a, lib));
+  layer.destroy();
+});

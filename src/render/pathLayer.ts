@@ -1,4 +1,4 @@
-import { Container, Geometry, Matrix, Mesh, RenderTexture, Shader, UniformGroup, type Renderer, type TextureSource } from 'pixi.js';
+import { Container, Geometry, Matrix, Mesh, RenderTexture, Shader, Sprite, Texture, UniformGroup, type Renderer, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { PATH_LOOK } from '../model/pathStyles';
 import type { AssetId, MapDoc, MapPath } from '../model/types';
@@ -43,6 +43,10 @@ type Group = {
   top: number;
   /** The coverage must be drawn again (a member changed). */
   dirty: boolean;
+  /** Where members changed since the coverage was drawn (their old and new bounds), or null if unknown. */
+  dirtyRect: Bounds | null;
+  /** A quad that clears part of the coverage before the paths there are drawn again (first in `ribbons`). */
+  eraser: Sprite;
   /** The view the coverage was last drawn for. */
   drawnFor: string;
 };
@@ -59,7 +63,9 @@ const PREVIEW_KEY = '\u0000preview';
  *
  * `sync` rebuilds only paths whose object changed and redraws only their groups' coverage; `prepare`
  * (called once before each frame, and for each export tile) redraws a group's coverage when the group
- * changed or the view moved. Nothing outside the map is drawn: the passes cover map squares only.
+ * changed or the view moved. When only members changed, just the region around their old and new
+ * bounds is cleared and drawn again (with the group's paths that reach it); with MAX blending that
+ * gives exactly the full redraw. Nothing outside the map is drawn: the passes cover map squares only.
  */
 export class PathLayer extends Container {
   private entries = new Map<string, Entry>();
@@ -145,11 +151,11 @@ export class PathLayer extends Container {
       } else if (g.coverage.width !== w || g.coverage.height !== h || g.coverage.source.resolution !== res) {
         g.coverage.resize(w, h, res);
       }
-      renderer.render({
-        container: g.ribbons, target: g.coverage, clear: true, clearColor: [0, 0, 0, 0],
-        transform: new Matrix(view.scale, 0, 0, view.scale, view.x, view.y),
-      });
+      const transform = new Matrix(view.scale, 0, 0, view.scale, view.x, view.y);
+      if (g.drawnFor === key && g.dirtyRect) this.redrawRegion(renderer, g, g.dirtyRect, view.scale, transform);
+      else renderer.render({ container: g.ribbons, target: g.coverage, clear: true, clearColor: [0, 0, 0, 0], transform });
       g.dirty = false;
+      g.dirtyRect = null;
       g.drawnFor = key;
       // Map squares to the coverage textures' device pixels (all groups share the view).
       const px = g.coverage.source.pixelWidth / w, py = g.coverage.source.pixelHeight / h;
@@ -163,6 +169,34 @@ export class PathLayer extends Container {
       }
     }
     this.layout();
+  }
+
+  /**
+   * Clears the coverage over `rect` (padded by 2 pixels) and draws again every member that reaches
+   * it. A member drawn again outside the cleared part changes nothing there (MAX of a value with
+   * itself), and every member with coverage inside it is drawn, so this equals a full redraw.
+   */
+  private redrawRegion(renderer: Renderer, g: Group, rect: Bounds, scale: number, transform: Matrix): void {
+    const pad = 2 / scale;
+    const x0 = rect.x0 - pad, y0 = rect.y0 - pad, x1 = rect.x1 + pad, y1 = rect.y1 + pad;
+    g.eraser.position.set(x0, y0);
+    g.eraser.width = x1 - x0;
+    g.eraser.height = y1 - y0;
+    g.eraser.visible = true;
+    for (const e of g.members) {
+      const b = e.bounds;
+      e.mesh.visible = b.x0 <= x1 + pad && b.x1 >= x0 - pad && b.y0 <= y1 + pad && b.y1 >= y0 - pad;
+    }
+    renderer.render({ container: g.ribbons, target: g.coverage!, clear: false, transform });
+    g.eraser.visible = false;
+    for (const e of g.members) e.mesh.visible = true;
+  }
+
+  /** Records that the coverage under `b` must be drawn again. */
+  private markRegion(g: Group, b: Bounds): void {
+    const r = g.dirtyRect;
+    g.dirtyRect = r ? { x0: Math.min(r.x0, b.x0), y0: Math.min(r.y0, b.y0), x1: Math.max(r.x1, b.x1), y1: Math.max(r.y1, b.y1) } : { ...b };
+    g.dirty = true;
   }
 
   override destroy(options?: Parameters<Container['destroy']>[0]): void {
@@ -190,14 +224,14 @@ export class PathLayer extends Container {
     const e: Entry = { path, bounds: lineBounds(line, shape.extent), mesh, group };
     group.members.add(e);
     group.ribbons.addChild(mesh);
-    group.dirty = true;
+    this.markRegion(group, e.bounds);
     this.layoutDirty = true;
     return e;
   }
 
   private dropEntry(e: Entry): void {
     e.group.members.delete(e);
-    e.group.dirty = true;
+    this.markRegion(e.group, e.bounds);
     this.layoutDirty = true;
     const geometry = e.mesh.geometry;
     e.mesh.destroy();
@@ -207,7 +241,12 @@ export class PathLayer extends Container {
   private groupFor(texture: AssetId): Group {
     const hit = this.groups.get(texture);
     if (hit) return hit;
-    const g: Group = { texture, members: new Set(), ribbons: new Container(), coverage: null, source: null, missing: false, top: -1, dirty: true, drawnFor: '' };
+    const eraser = new Sprite(Texture.WHITE);
+    eraser.blendMode = 'erase';
+    eraser.visible = false;
+    const ribbons = new Container();
+    ribbons.addChild(eraser);
+    const g: Group = { texture, members: new Set(), ribbons, coverage: null, source: null, missing: false, top: -1, dirty: true, dirtyRect: null, eraser, drawnFor: '' };
     this.groups.set(texture, g);
     const p = this.textures.get(texture).then((t) => {
       if (this.groups.get(texture) !== g) return;

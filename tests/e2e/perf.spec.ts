@@ -282,12 +282,7 @@ test('dragging a point of a 50-point path stays responsive', async ({ page }) =>
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
-// Fails the bound today: +21 ms per move (median 73.2 vs idle 51.9 ms in the dev container, SwiftShader).
-// Profiled per move: ~12 ms redrawing the coverage of the one 30-path dirt group (PathLayer redraws a
-// whole group when a member changes), ~6.5 ms re-placing the full-map forest (ScatterLayer re-places
-// every area whose bounds touch the changed path, here the whole map), under 1 ms in the Paths tool.
-// With the mixed-texture THIRTY_PATHS instead it is ~14.6 ms. Enable once PathLayer/ScatterLayer are cheaper.
-test.fixme('dragging a path point over a full-map forest stays responsive', async ({ page }) => {
+test('dragging a path point over a full-map forest stays responsive', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => {
     const app = (window as any).__app;

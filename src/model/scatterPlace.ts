@@ -103,6 +103,18 @@ export function fieldBuilds(): number {
  * A prop whose centre is on a path is hidden, the same way.
  */
 export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hold?: FieldHold): ScatterInstance[] {
+  const shown = placeAreaUnpathed(doc, area, lib, hold);
+  if (!doc.paths?.length) return shown;
+  const paths = pathIndexFor(doc);
+  return shown.filter((i) => !paths.onPath(i.pos));
+}
+
+/**
+ * The props an area shows with no paths on the map (walls and the lone fallback prop included),
+ * sorted by key. Paths only hide some of these: `placeArea` is this minus the props whose centre
+ * is on a path, so a path edit can re-check just the props near the path.
+ */
+export function placeAreaUnpathed(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hold?: FieldHold): ScatterInstance[] {
   const props: Prop[] = [];
   for (const p of area.picks) {
     const meta = lib.get(p.asset);
@@ -129,9 +141,7 @@ export function placeArea(doc: MapDoc, area: ScatterArea, lib: AssetLibrary, hol
       radius: f.rad[c],
     };
   };
-  const paths = doc.paths?.length ? pathIndexFor(doc) : null;
-  const blocked = (c: number) =>
-    segs.some((s) => distToSegment({ x: f.px[c], y: f.py[c] }, s.a, s.b) < f.rad[c]) || (paths !== null && paths.onPath({ x: f.px[c], y: f.py[c] }));
+  const blocked = (c: number) => segs.some((s) => distToSegment({ x: f.px[c], y: f.py[c] }, s.a, s.b) < f.rad[c]);
   const out: ScatterInstance[] = [];
   /** Props that would show if there were no walls. */
   let wouldShow = 0;

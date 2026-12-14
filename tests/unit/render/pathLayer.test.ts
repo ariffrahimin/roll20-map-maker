@@ -109,3 +109,39 @@ test('coverage textures stay within the GPU texture size', async () => {
   expect(rt.source.pixelHeight).toBeLessThanOrEqual(4096);
   expect(rt.width).toBe(6000);
 });
+
+test('changing one path of a group redraws only around it, unless the view moved', async () => {
+  // Three dirt paths far enough apart that their bounds (half width + raggedness + soft edge) don't meet.
+  const { doc, layer } = setup([path('a', 'starter:dirt', 1), path('b', 'starter:dirt', 5), path('c', 'starter:dirt', 9)]);
+  const calls: { clear: boolean; visible: string[]; erase: boolean }[] = [];
+  const renderer = {
+    render: (o: { container: { children: { visible: boolean; blendMode?: string }[] }; clear: boolean }) => {
+      const visible = [...internals(layer).entries].filter(([, e]) => (e.mesh as { visible: boolean }).visible).map(([k]) => k);
+      calls.push({ clear: o.clear, visible, erase: o.container.children.some((c) => c.visible && c.blendMode === 'erase') });
+    },
+  } as never;
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, view);
+  expect(calls).toEqual([{ clear: true, visible: ['a', 'b', 'c'], erase: false }]);
+
+  // Move a: its old and new bounds are cleared, and only paths reaching them are drawn again.
+  doc.paths = [{ ...doc.paths![0], points: [{ x: 1, y: 1.5 }, { x: 9, y: 1.5 }] }, doc.paths![1], doc.paths![2]];
+  layer.sync(doc);
+  layer.prepare(renderer, view);
+  expect(calls[1]).toEqual({ clear: false, visible: ['a'], erase: true });
+  // Everything is drawn normally again afterwards.
+  expect([...internals(layer).entries.values()].every((e) => (e.mesh as { visible: boolean }).visible)).toBe(true);
+
+  // Move b next to c: the cleared region reaches c, so c is drawn again too (a is not).
+  doc.paths = [doc.paths[0], { ...doc.paths[1], points: [{ x: 1, y: 7.5 }, { x: 9, y: 7.5 }] }, doc.paths[2]];
+  layer.sync(doc);
+  layer.prepare(renderer, view);
+  expect(calls[2]).toEqual({ clear: false, visible: ['b', 'c'], erase: true });
+
+  // A change and a moved view together: a full redraw.
+  doc.paths = [{ ...doc.paths[0], width: 1 }, doc.paths[1], doc.paths[2]];
+  layer.sync(doc);
+  layer.prepare(renderer, { ...view, x: 3 });
+  expect(calls[3]).toEqual({ clear: true, visible: ['a', 'b', 'c'], erase: false });
+});

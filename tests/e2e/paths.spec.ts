@@ -276,3 +276,50 @@ test('a selected path is outlined', async ({ page }) => {
   const c = await pixelAtGrid(page, 7.3, 10);
   expect(c.b > c.r + 40, `${show(c)} (was ${show(before)})`).toBe(true);
 });
+
+test('redrawing around an edited path gives exactly the full redraw', async ({ page }) => {
+  await setup(page, 10, 10);
+  // Crossing dirt paths (one group) and a river (its own group, with a bank) crossing them.
+  await pushPath(page, path('dirt-road', { id: 'a', points: [{ x: 2, y: 4 }, { x: 10, y: 9 }, { x: 18, y: 6 }] }));
+  await pushPath(page, path('trail', { id: 'b', points: [{ x: 4, y: 15 }, { x: 9, y: 8 }, { x: 12, y: 2 }] }));
+  await pushPath(page, path('dirt-road', { id: 'c', points: [{ x: 2, y: 17 }, { x: 18, y: 17 }] }));
+  await pushPath(page, path('river', { id: 'r', points: [{ x: 15, y: 1 }, { x: 11, y: 10 }, { x: 16, y: 19 }] }));
+  const r = await page.evaluate(async () => {
+    const app = (window as any).__app;
+    const r20 = app.renderer as any;
+    const pixi = r20.pixi;
+    const layer = r20.paths;
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    const coverage = () => [...layer.groups.values()].map((g: any) => Array.from(pixi.extract.pixels(g.coverage).pixels as Uint8ClampedArray));
+    const partial: boolean[] = [];
+    const render = pixi.render.bind(pixi);
+    pixi.render = (o: any) => {
+      if (o?.target && o.clear === false) partial.push(true);
+      return render(o);
+    };
+    const before = coverage();
+    // Bend a and the river, as a point drag would (new objects, new point arrays).
+    for (const [id, i, to] of [['a', 1, { x: 9, y: 11 }], ['r', 1, { x: 12.5, y: 9 }]] as const) {
+      const k = app.doc.paths.findIndex((p: any) => p.id === id);
+      const p = app.doc.paths[k];
+      const points = p.points.slice();
+      points[i] = to;
+      app.doc.paths[k] = { ...p, points };
+      app.refresh();
+      await frame();
+      await frame();
+    }
+    const edited = coverage();
+    for (const g of layer.groups.values()) (g as any).drawnFor = '';
+    await frame();
+    await frame();
+    pixi.render = render;
+    const full = coverage();
+    const diff = (x: number[][], y: number[][]) => x.reduce((n, a, gi) => n + a.reduce((m, v, i) => m + (v !== y[gi][i] ? 1 : 0), 0), 0);
+    return { partial: partial.length, changed: diff(before, edited), mismatched: diff(edited, full), groups: full.length };
+  });
+  expect(r.groups).toBe(2);
+  expect(r.partial, 'the edits were drawn by region').toBeGreaterThanOrEqual(2);
+  expect(r.changed, 'the edits changed the coverage').toBeGreaterThan(1000);
+  expect(r.mismatched, 'region redraws equal a full redraw').toBe(0);
+});
