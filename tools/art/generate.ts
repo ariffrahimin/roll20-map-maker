@@ -130,9 +130,14 @@ async function decode(input: string | Buffer, size?: number): Promise<Img> {
   return { width: info.width, height: info.height, data: new Uint8Array(data.buffer, data.byteOffset, data.length) };
 }
 
-const encode = (img: Img): Promise<Buffer> =>
+// Textures need a high quality: at 90, WebP smooths the fine detail inside the tile while the wrap
+// seam stays, so the shipped file's seam score is worse than the cleaned image's.
+const PROP_QUALITY = 90;
+const TEXTURE_QUALITY = 98;
+
+const encode = (img: Img, quality: number): Promise<Buffer> =>
   sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.length), { raw: { width: img.width, height: img.height, channels: 4 } })
-    .webp({ quality: 90, alphaQuality: 100, effort: 5 })
+    .webp({ quality, alphaQuality: 100, effort: 5 })
     .toBuffer();
 
 async function cleanTexture(raw: string): Promise<Buffer> {
@@ -140,13 +145,16 @@ async function cleanTexture(raw: string): Promise<Buffer> {
   // cut only match if they are lit alike.
   const img = evenOut(makeSeamless(evenOut(await decode(raw, TEXTURE_PX))));
   for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
-  const seam = seamScore(img);
-  const patch = patchScore(img);
+  const out = await encode(img, TEXTURE_QUALITY);
+  // scored on the encoded file, which is what ships
+  const shipped = await decode(out);
+  const seam = seamScore(shipped);
+  const patch = patchScore(shipped);
   if (seam.edge > SEAM_RATIO * seam.interior) {
     throw new Error(`seam still visible (edge ${seam.edge.toFixed(2)} vs interior ${seam.interior.toFixed(2)})`);
   }
   if (patch > PATCH_MAX) throw new Error(`lighting is uneven (patch score ${patch.toFixed(3)} > ${PATCH_MAX})`);
-  return encode(img);
+  return out;
 }
 
 async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
@@ -176,7 +184,7 @@ async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
   if (borderOpaque / border > BORDER_OPAQUE_MAX) throw new Error('the background was not a flat key colour (the image border is not clear)');
   const leftover = countKeyPixels(keyed, key, KEY_LEFTOVER_RADIUS);
   if (leftover / visible > KEY_LEFTOVER_MAX) throw new Error(`key colour still present in ${leftover} pixels`);
-  return encode(fitToFootprint(keyed, piece.footprint, piece.edgeToEdge === true));
+  return encode(fitToFootprint(keyed, piece.footprint, piece.edgeToEdge === true), PROP_QUALITY);
 }
 
 async function cleanJob(job: Job): Promise<void> {
