@@ -136,7 +136,9 @@ const encode = (img: Img): Promise<Buffer> =>
     .toBuffer();
 
 async function cleanTexture(raw: string): Promise<Buffer> {
-  const img = evenOut(makeSeamless(await decode(raw, TEXTURE_PX)));
+  // Even the lighting first too: Gemini paints a top-left glow on ground, and copies joined across a
+  // cut only match if they are lit alike.
+  const img = evenOut(makeSeamless(evenOut(await decode(raw, TEXTURE_PX))));
   for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
   const seam = seamScore(img);
   const patch = patchScore(img);
