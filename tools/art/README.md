@@ -14,7 +14,7 @@ npm run art -- [flags]
 
 | Flag | Effect |
 | --- | --- |
-| *(none)* | Generates every piece and version that has no cleaned file in `out/`, cleans it, then rebuilds `sheet.png` and `manifest.json`. |
+| *(none)* | For every piece and version with no cleaned file in `out/`: if its raw file exists it is re-cleaned from `out/raw/` with no call (so a clean-up failure never costs a second call); otherwise it is generated and cleaned. Then rebuilds `sheet.png` and `manifest.json`. |
 | `--only a,b-2` | Regenerates the named pieces, overwriting existing output. `tree` is all versions of tree; `tree-2` is version 2 only. Everything else is left alone. |
 | `--clean-only` | Rebuilds cleaned images, sheet and manifest from `out/raw/` with zero calls. Combine with `--only` to redo some pieces. Use it after changing `clean.ts`. |
 | `--dry-run` | Prints what would be generated and how many calls are used, then exits. |

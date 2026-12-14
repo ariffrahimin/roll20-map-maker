@@ -1,0 +1,27 @@
+import { expect, test } from 'vitest';
+import { planRun, type Job } from '../../../tools/art/plan';
+import { PIECES, stemFor } from '../../../tools/art/pieces';
+
+const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
+const stem = (j: Job): string => stemFor(j.piece, j.version);
+
+test('a default run generates everything that is missing', () => {
+  const plan = planRun(null, { cleaned: () => false, raw: () => false });
+  expect(plan.generate).toHaveLength(PIECES.reduce((n, p) => n + p.versions, 0));
+  expect(plan.reclean).toEqual([]);
+});
+
+test('a raw file without a cleaned file is re-cleaned, not regenerated', () => {
+  const plan = planRun(null, {
+    cleaned: (j) => !['grass', 'tree-2'].includes(stem(j)),
+    raw: (j) => stem(j) === 'grass',
+  });
+  expect(stems(plan.reclean)).toEqual(['grass']);
+  expect(stems(plan.generate)).toEqual(['tree-2']);
+});
+
+test('--only regenerates the named pieces even when raw and cleaned files exist', () => {
+  const plan = planRun(['tree-2', 'crate'], { cleaned: () => true, raw: () => true });
+  expect(stems(plan.generate)).toEqual(['tree-2', 'crate-1', 'crate-2']);
+  expect(plan.reclean).toEqual([]);
+});

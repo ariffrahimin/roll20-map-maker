@@ -15,7 +15,8 @@ import {
   seamScore,
   type Img,
 } from './clean';
-import { MODEL, PIECES, aspectFor, buildPrompt, stemFor, type Piece } from './pieces';
+import { MODEL, aspectFor, buildPrompt, stemFor, type Piece } from './pieces';
+import { allJobs, planRun, selectJobs, type Job } from './plan';
 import { buildSheet, type SheetItem } from './sheet';
 
 const ART_DIR = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +36,6 @@ const BORDER_OPAQUE_MAX = 0.05;
 const KEY_LEFTOVER_MAX = 0.005;
 const KEY_LEFTOVER_RADIUS = 110;
 
-type Job = { piece: Piece; version: number };
 type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean };
 
 function parseArgs(argv: string[]): Args {
@@ -52,28 +52,6 @@ function parseArgs(argv: string[]): Args {
   }
   if (args.only && args.only.length === 0) throw new Error('--only needs at least one piece name');
   return args;
-}
-
-const allJobs = (): Job[] => PIECES.flatMap((piece) => Array.from({ length: piece.versions }, (_, i) => ({ piece, version: i + 1 })));
-
-/** `tree` is every version of tree, `tree-2` only version 2. */
-function selectJobs(only: string[]): Job[] {
-  const picked: Job[] = [];
-  for (const token of only) {
-    const whole = PIECES.find((p) => p.name === token);
-    if (whole) {
-      picked.push(...allJobs().filter((j) => j.piece === whole));
-      continue;
-    }
-    const m = /^(.*)-(\d+)$/.exec(token);
-    const piece = m && PIECES.find((p) => p.name === m[1]);
-    const version = m ? Number(m[2]) : 0;
-    if (!piece || version < 1 || version > piece.versions) {
-      throw new Error(`--only: no piece or version called "${token}"`);
-    }
-    picked.push({ piece, version });
-  }
-  return picked.filter((j, i) => picked.findIndex((k) => k.piece === j.piece && k.version === j.version) === i);
 }
 
 const stem = (j: Job): string => stemFor(j.piece, j.version);
@@ -252,7 +230,16 @@ async function main(): Promise<void> {
       }
     }
   } else {
-    const todo = named ?? allJobs().filter((j) => !existsSync(outPath(j)));
+    const plan = planRun(args.only, { cleaned: (j) => existsSync(outPath(j)), raw: (j) => rawPath(j) !== null });
+    const todo = plan.generate;
+    for (const job of plan.reclean) {
+      try {
+        await cleanJob(job);
+        console.log(`re-cleaned ${stem(job)} from its raw file (no call)`);
+      } catch (err) {
+        report(job, err);
+      }
+    }
     const used = callsMade();
     console.log(`${todo.length} image(s) to generate; ${used} of ${CALL_LIMIT} calls used so far`);
     for (const j of todo) console.log(`  ${stem(j)}  (${aspectFor(j.piece)}${j.piece.kind === 'texture' ? ', 2K' : ''})`);

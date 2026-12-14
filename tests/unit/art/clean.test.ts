@@ -86,6 +86,27 @@ describe('keyOut', () => {
     expect(visible).toBeGreaterThan(900);
   });
 
+  test('keyOut recovers the rim colour and removes the magenta cast', () => {
+    const out = keyOut(disc([255, 0, 255], [220, 30, 30]), 'magenta');
+    let rim = 0;
+    for (let y = 0; y < out.height; y++) {
+      for (let x = 0; x < out.width; x++) {
+        const [r, g, b, a] = px(out, x, y);
+        if (a === 0) continue;
+        // no pixel keeps a magenta cast: red and blue both above green
+        expect(Math.min(r, b) - g).toBeLessThanOrEqual(3);
+        if (a < 255) {
+          rim++;
+          // a partly transparent rim pixel is the red foreground, not red mixed with magenta
+          expect(r).toBeGreaterThan(100);
+          expect(g).toBeLessThan(80);
+          expect(b).toBeLessThan(80);
+        }
+      }
+    }
+    expect(rim).toBeGreaterThan(20);
+  });
+
   test('keyOut with green spares purple', () => {
     const out = keyOut(disc([0, 255, 0], [128, 40, 160]), 'green');
     const [r, g, b, a] = px(out, 32, 32);
