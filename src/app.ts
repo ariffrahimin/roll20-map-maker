@@ -18,6 +18,7 @@ import { pruneSelection } from './model/selection';
 import type { MapDoc, MapPath, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
+import type { MapView } from './render/viewport';
 
 type Listener = () => void;
 
@@ -111,16 +112,29 @@ export class App implements ToolContext {
     this.emit('tool');
   }
 
-  setDoc(doc: MapDoc): void {
+  /** Swaps in another map. Pass its undo history and saved view to resume it; otherwise it starts fresh and fitted. */
+  setDoc(doc: MapDoc, history?: History, view?: MapView | null): void {
     this.activeTool.cancel();
     this.doc = doc;
-    this.history = new History(doc);
+    this.history = history ?? new History(doc);
     this.watchHistory();
     this.select([]);
     this.renderer.setDoc(doc);
-    const { width, height } = this.renderer.screenSize;
-    this.renderer.viewport.fit(doc, width, height);
+    if (view) this.renderer.viewport.setView(view);
+    else {
+      const { width, height } = this.renderer.screenSize;
+      this.renderer.viewport.fit(doc, width, height);
+    }
     this.emit('doc');
+  }
+
+  currentView(): MapView {
+    return this.renderer.viewport.view();
+  }
+
+  /** Finishes any half-drawn wall, path or stroke into the open map's history. */
+  commitPending(): void {
+    this.activeTool.commitPending();
   }
 
   undo(): void {

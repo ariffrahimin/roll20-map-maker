@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createMap } from '../../../src/model/mapDoc';
-import { Viewport } from '../../../src/render/viewport';
+import { MAX_ZOOM, MIN_ZOOM, Viewport } from '../../../src/render/viewport';
 
 test('screen/grid round trip at several zooms', () => {
   const v = new Viewport();
@@ -58,4 +58,21 @@ test('fit centres the whole map in the screen', () => {
   expect(br.y).toBeLessThanOrEqual(800);
   expect((tl.x + br.x) / 2).toBeCloseTo(500, 5);
   expect((tl.y + br.y) / 2).toBeCloseTo(400, 5);
+});
+
+test('setView restores zoom and offset, clamping zoom', () => {
+  const v = new Viewport();
+  v.setView({ zoom: 2.5, offset: { x: 10, y: -20 } });
+  expect(v.view()).toEqual({ zoom: 2.5, offset: { x: 10, y: -20 } });
+  v.setView({ zoom: 100, offset: { x: 0, y: 0 } });
+  expect(v.zoom).toBe(MAX_ZOOM);
+  v.setView({ zoom: 0.001, offset: { x: 0, y: 0 } });
+  expect(v.zoom).toBe(MIN_ZOOM);
+});
+
+test('view returns a copy of the offset', () => {
+  const v = new Viewport();
+  const view = v.view();
+  view.offset.x = 99;
+  expect(v.offset.x).toBe(0);
 });

@@ -26,12 +26,26 @@ export class History {
     if (this.savedAt > this.done.length) this.savedAt = -1;
     this.done.push(c);
     this.undone = [];
-    let bytes = this.done.reduce((n, x) => n + (x.bytes ?? 0), 0);
-    while (this.done.length > 1 && (this.done.length > this.limit || bytes > this.maxBytes)) {
-      bytes -= this.done.shift()!.bytes ?? 0;
-      this.savedAt = this.savedAt > 0 ? this.savedAt - 1 : -1;
-    }
+    while (this.done.length > 1 && (this.done.length > this.limit || this.bytes > this.maxBytes)) this.trimOldest();
     this.emit();
+  }
+
+  /** Memory held by the done steps. */
+  get bytes(): number {
+    return this.done.reduce((n, x) => n + (x.bytes ?? 0), 0);
+  }
+
+  /** Forgets the oldest done step (to free memory); false when there is none. */
+  dropOldest(): boolean {
+    if (!this.done.length) return false;
+    this.trimOldest();
+    this.emit();
+    return true;
+  }
+
+  private trimOldest(): void {
+    this.done.shift();
+    this.savedAt = this.savedAt > 0 ? this.savedAt - 1 : -1;
   }
 
   undo(): boolean {

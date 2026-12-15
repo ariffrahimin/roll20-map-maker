@@ -3,6 +3,8 @@ import type { MapDoc, Vec2 } from '../model/types';
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 8;
 
+export type MapView = { zoom: number; offset: Vec2 };
+
 /** Maps grid units to screen pixels: screen = grid * basePx * zoom + offset. */
 export class Viewport {
   zoom = 1;
@@ -27,6 +29,15 @@ export class Viewport {
     const g = this.screenToGrid(screen);
     this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
     this.offset = { x: screen.x - g.x * this.pxPerSquare, y: screen.y - g.y * this.pxPerSquare };
+  }
+
+  view(): MapView {
+    return { zoom: this.zoom, offset: { ...this.offset } };
+  }
+
+  setView(v: MapView): void {
+    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom));
+    this.offset = { ...v.offset };
   }
 
   panBy(dx: number, dy: number): void {

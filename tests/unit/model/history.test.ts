@@ -100,3 +100,44 @@ test('the newest step is kept even if it alone is over the byte budget', () => {
   h.apply({ ...addObject(obj('a')), bytes: 500 });
   expect(h.canUndo()).toBe(true);
 });
+
+const heavy = (id: string, bytes: number) => ({ ...addObject(obj(id)), bytes });
+
+test('bytes sums the done steps', () => {
+  const h = new History(createMap({}));
+  expect(h.bytes).toBe(0);
+  h.apply(heavy('a', 100));
+  h.apply(heavy('b', 50));
+  h.apply(addObject(obj('c')));
+  expect(h.bytes).toBe(150);
+  h.undo();
+  h.undo();
+  expect(h.bytes).toBe(100);
+});
+
+test('dropOldest removes the oldest step and a saved state before it can no longer be reached', () => {
+  const h = new History(createMap({}));
+  h.markSaved();
+  h.apply(addObject(obj('a')));
+  h.apply(addObject(obj('b')));
+  expect(h.dropOldest()).toBe(true);
+  while (h.undo());
+  expect(h.dirty).toBe(true);
+});
+
+test('dropOldest keeps a saved state after the dropped step reachable', () => {
+  const h = new History(createMap({}));
+  h.apply(addObject(obj('a')));
+  h.apply(addObject(obj('b')));
+  h.markSaved();
+  expect(h.dropOldest()).toBe(true);
+  expect(h.dirty).toBe(false);
+  h.undo();
+  expect(h.dirty).toBe(true);
+  h.redo();
+  expect(h.dirty).toBe(false);
+});
+
+test('dropOldest on an empty history returns false', () => {
+  expect(new History(createMap({})).dropOldest()).toBe(false);
+});
