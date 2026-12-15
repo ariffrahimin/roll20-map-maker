@@ -92,6 +92,22 @@ export async function showNewMapDialog(): Promise<{ name: string; width: number;
   return res === 'ok' ? read() : null;
 }
 
+/** Asks for one line of text. An empty answer keeps `value`. Resolves null if cancelled. */
+async function askText(title: string, label: string, value: string, ok: string): Promise<string | null> {
+  const input = h('input', { type: 'text', name: 'name', value });
+  const body = h('div.form', {}, h('label.field', {}, h('span', {}, label), input));
+  const res = await showDialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: ok, value: 'ok', primary: true }] });
+  return res === 'ok' ? input.value.trim() || value : null;
+}
+
+export function showNewProjectDialog(): Promise<string | null> {
+  return askText('New project', 'Project name', 'Untitled project', 'Next');
+}
+
+export function showRenameDialog(title: string, label: string, value: string): Promise<string | null> {
+  return askText(title, label, value, 'Rename');
+}
+
 /** Asks which kind of art a folder holds and how big one square is in its images. */
 export async function showImportFolderDialog(label: string): Promise<{ category: 'ground' | 'object'; pxPerSquare: number } | null> {
   const body = h('div.form', {},
@@ -116,23 +132,33 @@ export async function showImportFolderDialog(label: string): Promise<{ category:
   };
 }
 
+/** Runs one user action at a time; `idle()` resolves once none is running. */
+export interface ActionGuard {
+  (title: string, fn: () => Promise<void>): () => Promise<void>;
+  idle(): Promise<void>;
+}
+
 /**
  * Wraps user actions (save, open, export, import…) so that only one runs at a time —
  * a second click while one is running does nothing — and any failure is shown in a
  * dialog instead of being lost.
  */
-export function actionGuard(): (title: string, fn: () => Promise<void>) => () => Promise<void> {
-  let busy = false;
-  return (title, fn) => async () => {
-    if (busy) return;
-    busy = true;
+export function actionGuard(): ActionGuard {
+  let running: Promise<void> | null = null;
+  const guard = ((title: string, fn: () => Promise<void>) => async () => {
+    if (running) return;
+    let done!: () => void;
+    running = new Promise((r) => (done = r));
     try {
       await fn();
     } catch (e) {
       const why = e instanceof Error && e.message ? e.message : String(e);
       await messageDialog(title, why);
     } finally {
-      busy = false;
+      running = null;
+      done();
     }
-  };
+  }) as ActionGuard;
+  guard.idle = () => running ?? Promise.resolve();
+  return guard;
 }

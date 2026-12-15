@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { openApp } from './helpers';
+import { actionsIdle, openApp } from './helpers';
 
 const docSignature = (page: import('@playwright/test').Page) => page.evaluate(() => {
   const d = (window as any).__app.doc;
@@ -18,7 +18,7 @@ test('New map dialog creates a map of the chosen size', async ({ page }) => {
   await page.click('dialog button[data-value="ok"]');
   const d = await page.evaluate(() => ({ w: (window as any).__app.doc.width, h: (window as any).__app.doc.height, n: (window as any).__app.doc.name }));
   expect(d).toEqual({ w: 12, h: 9, n: 'Goblin Cave' });
-  await expect(page).toHaveTitle('Map Maker — Goblin Cave');
+  await expect(page).toHaveTitle('Map Maker — Untitled project — Goblin Cave •');
 });
 
 test('New map dialog rejects sizes over 100', async ({ page }) => {
@@ -45,13 +45,14 @@ test('Save then Open restores an identical map', async ({ page }, info) => {
   });
   const before = await docSignature(page);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="save"]')]);
-  expect(download.suggestedFilename()).toBe('Round trip.battlemap');
-  const path = info.outputPath('saved.battlemap');
+  expect(download.suggestedFilename()).toBe('Untitled project.mapproject');
+  const path = info.outputPath('saved.mapproject');
   await download.saveAs(path);
+  await actionsIdle(page);
   page.on('dialog', (d) => d.accept());
   await page.evaluate(() => (window as any).__app.setDoc((window as any).__mapDoc.createMap({ width: 5, height: 5 })));
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
-  await chooser.setFiles({ name: 'saved.battlemap', mimeType: 'application/zip', buffer: readFileSync(path) });
+  await chooser.setFiles({ name: 'saved.mapproject', mimeType: 'application/zip', buffer: readFileSync(path) });
   await page.waitForFunction(() => (window as any).__app.doc.name === 'Round trip');
   expect(await docSignature(page)).toBe(before);
 });

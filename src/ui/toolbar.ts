@@ -4,9 +4,11 @@ import type { ToolId } from '../editor/tools/tool';
 import { h } from './dom';
 
 export interface ToolbarActions {
-  newMap(): void;
+  projects(): void;
   open(): void;
   save(): void;
+  saveAs(): void;
+  newMap(): void;
   exportMap(): void;
 }
 
@@ -40,9 +42,11 @@ export function buildToolbar(app: App, actions: ToolbarActions): HTMLElement {
   grid.classList.add('active');
   return h('header.toolbar', {},
     h('div.group', {},
-      btn('new', 'New', shortcutLabel('n', true, mac), actions.newMap),
-      btn('open', 'Open', shortcutLabel('o', true, mac), actions.open),
-      btn('save', 'Save', shortcutLabel('s', true, mac), actions.save),
+      btn('projects', 'Projects', 'Close project and go back to the start screen', actions.projects),
+      btn('open', 'Open', `Open project… (${shortcutLabel('o', true, mac)})`, actions.open),
+      btn('save', 'Save', `Save project (${shortcutLabel('s', true, mac)})`, actions.save),
+      btn('save-as', 'Save as', `Save project as… (${shortcutLabel('s', true, mac, true)})`, actions.saveAs),
+      btn('new', 'New map', `New map (${shortcutLabel('n', true, mac)})`, actions.newMap),
       h('button.primary', { type: 'button', dataset: { action: 'export' }, title: `Export for Roll20 (${shortcutLabel('e', true, mac)})`, onclick: actions.exportMap }, 'Export for Roll20'),
     ),
     h('div.group', {}, undo, redo),

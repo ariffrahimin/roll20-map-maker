@@ -3,10 +3,17 @@ import { PNG } from 'pngjs';
 
 export type RGB = { r: number; g: number; b: number };
 
-/** Open the app and wait until window.__app is ready. */
+/** Open the app, start a blank one-map project from the start screen and wait until the editor shows. */
 export async function openApp(page: Page): Promise<void> {
   await page.goto('/');
-  await page.waitForFunction(() => (window as any).__app?.ready === true, null, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell, null, { timeout: 30_000 });
+  await page.evaluate(() => (window as any).__shell.actions.startBlank());
+  await page.locator('section.start-screen').waitFor({ state: 'hidden' });
+}
+
+/** Wait until the running file action (save, open…) has finished. */
+export async function actionsIdle(page: Page): Promise<void> {
+  await page.evaluate(() => (window as any).__shell.actions.idle());
 }
 
 /** Wait for two animation frames so the renderer has drawn the latest state. */

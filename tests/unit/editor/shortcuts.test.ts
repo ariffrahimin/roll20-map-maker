@@ -38,3 +38,11 @@ test('shortcut labels per platform', async () => {
   expect(shortcutLabel('z', true, false, true)).toBe('Ctrl+Shift+Z');
   expect(shortcutLabel('b', false, true)).toBe('B');
 });
+
+test('Ctrl+Shift+N is new-project and Ctrl+Shift+S is save-as; Ctrl+N stays new', () => {
+  expect(matchShortcut(key('N', { ctrlKey: true, shiftKey: true }), false)).toBe('new-project');
+  expect(matchShortcut(key('N', { metaKey: true, shiftKey: true }), true)).toBe('new-project');
+  expect(matchShortcut(key('S', { ctrlKey: true, shiftKey: true }), false)).toBe('save-as');
+  expect(matchShortcut(key('n', { ctrlKey: true }), false)).toBe('new');
+  expect(matchShortcut(key('s', { ctrlKey: true }), false)).toBe('save');
+});

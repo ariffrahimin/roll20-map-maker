@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openApp } from './helpers';
+import { actionsIdle, openApp } from './helpers';
 
 async function at(page: Page, gx: number, gy: number) {
   return page.evaluate(([x, y]) => {
@@ -76,11 +76,19 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
 
   // Save, then reopen
   const [saved] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="save"]')]);
-  const savePath = info.outputPath('smoke.battlemap');
+  expect(saved.suggestedFilename()).toBe('Untitled project.mapproject');
+  const savePath = info.outputPath('smoke.mapproject');
   await saved.saveAs(savePath);
-  await page.evaluate(() => (window as any).__app.setDoc((window as any).__mapDoc.createMap({ width: 3, height: 3 })));
+  await actionsIdle(page);
+  await page.evaluate(() => (window as any).__shell.actions.startBlank());
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
-  await chooser.setFiles({ name: 'smoke.battlemap', mimeType: 'application/zip', buffer: readFileSync(savePath) });
+  await chooser.setFiles({ name: 'smoke.mapproject', mimeType: 'application/zip', buffer: readFileSync(savePath) });
+  // The project opens on its first map; New map added "Smoke Test" after it.
+  await page.waitForFunction(() => (window as any).__shell.actions.session.maps.length === 2);
+  await page.evaluate(() => {
+    const s = (window as any).__shell.actions.session;
+    s.switchTo(s.maps.find((m: any) => m.name === 'Smoke Test').id);
+  });
   await page.waitForFunction(() => (window as any).__app.doc.name === 'Smoke Test');
 
   // Export for Roll20

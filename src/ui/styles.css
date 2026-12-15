@@ -82,3 +82,24 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .modal .choice:has(input:checked) { border-color: var(--accent); background: #23384f; }
 .modal .choice small { display: block; color: var(--muted); }
 [hidden] { display: none !important; }
+
+.start-screen { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 12vh; background: var(--bg); overflow-y: auto; }
+.start-screen[hidden] { display: none; }
+.start-card { width: min(520px, 90vw); display: flex; flex-direction: column; gap: 18px; }
+.start-card h1 { margin: 0; font-size: 22px; letter-spacing: .08em; text-transform: uppercase; }
+.start-card h2 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.start-buttons { display: flex; gap: 8px; }
+.start-buttons button { padding: 8px 16px; }
+.start-screen .restore:empty { display: none; }
+.start-screen .restore { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; }
+.start-screen .restore p { margin: 0; flex: 1 1 100%; }
+.recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.recent-list .recent { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; padding: 6px 10px;
+  border-radius: 6px; cursor: pointer; }
+.recent-list .recent:hover, .recent-list .recent:focus-visible { background: var(--panel-2); outline: none; }
+.recent-list .recent.missing { cursor: default; color: var(--muted); }
+.recent-list .recent button { grid-row: 1 / span 2; grid-column: 2; }
+.recent-meta, .recent-list .empty { color: var(--muted); font-size: 12px; }
+.recent-list .empty { padding: 6px 10px; }

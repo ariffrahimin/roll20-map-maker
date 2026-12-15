@@ -50,15 +50,16 @@ test('a restored autosave stays unsaved after undo', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {
     const a = (window as any).__app;
-    a.setDoc((window as any).__mapDoc.createMap({ name: 'Recovered', width: 5, height: 5 }));
-    const { saveProject } = (window as any).__project;
-    await a.platform.appDataWrite('autosave.battlemap', saveProject(a.doc, new Map()));
+    const doc = (window as any).__mapDoc.createMap({ name: 'Recovered', width: 5, height: 5 });
+    const { saveProjectArchive } = (window as any).__project;
+    await a.platform.appDataWrite('autosave.mapproject', saveProjectArchive({ name: 'Recovered prep', maps: [{ id: 'abcd1234', name: 'Recovered', doc }] }, new Map()));
   });
   await page.reload();
-  await page.click('dialog button[data-value="ok"]');
+  await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell);
+  await page.click('section.start-screen .restore [data-action="restore"]');
   await page.waitForFunction(() => (window as any).__app?.doc.name === 'Recovered');
   await page.keyboard.press('ControlOrMeta+z');
-  expect((await app(page)).dirty).toBe(true);
+  expect(await page.evaluate(() => (window as any).__shell.actions.session.dirty)).toBe(true);
 });
 
 test('opening a map with a missing and an unreadable image names both', async ({ page }) => {
