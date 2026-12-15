@@ -141,3 +141,61 @@ test('dropOldest keeps a saved state after the dropped step reachable', () => {
 test('dropOldest on an empty history returns false', () => {
   expect(new History(createMap({})).dropOldest()).toBe(false);
 });
+
+test('markSaved at an earlier save point: only the state of that point counts as saved', () => {
+  const d = createMap({});
+  const h = new History(d);
+  h.apply(addObject(obj('a')));
+  const at = h.savePoint();
+  h.apply(addObject(obj('b')));
+  h.markSaved(at);
+  expect(h.dirty).toBe(true);
+  h.undo();
+  expect(h.dirty).toBe(false);
+  h.redo();
+  expect(h.dirty).toBe(true);
+
+  // Undone past the point, then a different step: the saved state is gone.
+  const at2 = h.savePoint();
+  h.undo();
+  h.undo();
+  h.markSaved(at2);
+  expect(h.dirty).toBe(true);
+  h.redo();
+  expect(h.dirty).toBe(true);
+  h.redo();
+  expect(h.dirty).toBe(false);
+  h.undo();
+  h.apply(addObject(obj('c')));
+  expect(h.dirty).toBe(true);
+  const at3 = h.savePoint();
+  h.undo();
+  h.apply(addObject(obj('d')));
+  h.markSaved(at3);
+  expect(h.dirty).toBe(true);
+  h.undo();
+  expect(h.dirty).toBe(true);
+});
+
+test('markSaved at a save point taken on an empty history, and after the oldest steps are dropped', () => {
+  const d = createMap({});
+  const h = new History(d, 2);
+  h.markUnsaved();
+  const empty = h.savePoint();
+  h.apply(addObject(obj('a')));
+  h.markSaved(empty);
+  expect(h.dirty).toBe(true);
+  h.undo();
+  expect(h.dirty).toBe(false);
+
+  h.apply(addObject(obj('a')));
+  const at = h.savePoint();
+  h.apply(addObject(obj('b')));
+  h.apply(addObject(obj('c'))); // limit 2: 'a' is dropped
+  h.markSaved(at);
+  h.undo();
+  h.undo();
+  expect(h.dirty).toBe(true);
+  h.markSaved(empty);
+  expect(h.dirty).toBe(true);
+});

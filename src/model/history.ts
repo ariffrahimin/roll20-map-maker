@@ -11,12 +11,22 @@ export interface Command {
 /** Undo memory budget: big paint strokes on large maps can hold tens of MB each. */
 export const HISTORY_MAX_BYTES = 256 * 1024 * 1024;
 
+/** A state of a history, taken when a save takes its snapshot; see `History.markSaved`. */
+export interface SavePoint {
+  /** The last done step then; null when there was none. */
+  readonly top: Command | null;
+  /** Steps dropped from the oldest end by then. */
+  readonly trimmed: number;
+}
+
 /** Undo/redo stack over one map. Commands mutate the map in place. */
 export class History {
   private done: Command[] = [];
   private undone: Command[] = [];
   /** Length of `done` when last saved; -1 when that state can no longer be reached. */
   private savedAt = 0;
+  /** Steps dropped from the oldest end so far. */
+  private trimmed = 0;
   private listeners = new Set<() => void>();
 
   constructor(private doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
@@ -45,6 +55,7 @@ export class History {
 
   private trimOldest(): void {
     this.done.shift();
+    this.trimmed++;
     this.savedAt = this.savedAt > 0 ? this.savedAt - 1 : -1;
   }
 
@@ -84,9 +95,25 @@ export class History {
     this.emit();
   }
 
-  markSaved(): void {
-    this.savedAt = this.done.length;
+  /** The current state, to mark saved later once the file holding it is written. */
+  savePoint(): SavePoint {
+    return { top: this.done.at(-1) ?? null, trimmed: this.trimmed };
+  }
+
+  /** Marks the state at `at` (default: now) as the saved one; steps made since stay unsaved. */
+  markSaved(at: SavePoint = this.savePoint()): void {
+    this.savedAt = this.positionOf(at);
     this.emit();
+  }
+
+  /** The length `done` has in the state `p`; -1 when that state can no longer be reached. */
+  private positionOf(p: SavePoint): number {
+    if (!p.top) return p.trimmed === this.trimmed ? 0 : -1;
+    const i = this.done.indexOf(p.top);
+    if (i >= 0) return i + 1;
+    // Undone since: reached again by redoing up to and including it.
+    const j = this.undone.indexOf(p.top);
+    return j >= 0 ? this.done.length + this.undone.length - j : -1;
   }
 
   onChange(cb: () => void): () => void {

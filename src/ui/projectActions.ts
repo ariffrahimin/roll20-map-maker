@@ -148,6 +148,8 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     const s = session;
     if (!s) return;
     app.commitPending();
+    // Edits made while the file is written are not in it, so only this point is marked saved.
+    const at = s.savePoint();
     const bytes = snapshot(s);
     let where: string | null;
     if (!ask && s.path && platform.remembersPaths) {
@@ -157,7 +159,7 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
       where = await platform.saveFile(`${s.name}.mapproject`, bytes, PROJECT_FILTER);
     }
     if (!where) return;
-    s.markSaved(platform.remembersPaths ? where : null);
+    s.markSaved(platform.remembersPaths ? where : null, at);
     await remember(s);
     await best(() => autosaver.clear());
   };

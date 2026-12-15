@@ -1,4 +1,4 @@
-import { History, HISTORY_MAX_BYTES } from '../model/history';
+import { History, HISTORY_MAX_BYTES, type SavePoint } from '../model/history';
 import type { AssetId, MapDoc } from '../model/types';
 import type { MapView } from '../render/viewport';
 import { newMapId, type ArchiveMap, type LoadedArchive, type ProjectArchive } from './projectArchive';
@@ -22,6 +22,12 @@ export interface SessionMap {
   readonly problem?: string;
 }
 
+/** The state of a project when a save took its snapshot; see `ProjectSession.markSaved`. */
+export interface ProjectSavePoint {
+  readonly project: number;
+  readonly maps: ReadonlyMap<History, SavePoint>;
+}
+
 /** A map the session holds. The open map's doc, history and view live in the host instead. */
 interface Entry {
   id: string;
@@ -39,6 +45,8 @@ export class ProjectSession {
   /** Map ids, least recently open first. */
   private recency: string[];
   private changed: boolean;
+  /** Counts project changes (list, names), so a save point can tell whether one came after it. */
+  private projectEdits = 0;
   private listeners = new Set<() => void>();
   private unhook: (() => void) | null = null;
 
@@ -204,17 +212,32 @@ export class ProjectSession {
     };
   }
 
-  markSaved(path: string | null): void {
+  /** The project as it is now, to mark saved once the file holding it is written. */
+  savePoint(): ProjectSavePoint {
+    const maps = new Map<History, SavePoint>();
+    for (const h of this.histories()) maps.set(h, h.savePoint());
+    return { project: this.projectEdits, maps };
+  }
+
+  /** Marks the project as saved at `at` (default: now); changes made since stay unsaved. */
+  markSaved(path: string | null, at: ProjectSavePoint = this.savePoint()): void {
     this.path = path;
-    this.changed = false;
-    this.host.history.markSaved();
-    for (const e of this.entries) e.history?.markSaved();
+    this.changed = this.projectEdits !== at.project;
+    for (const h of this.histories()) {
+      const p = at.maps.get(h);
+      if (p) h.markSaved(p);
+    }
     this.touch();
   }
 
   markUnsaved(): void {
     this.changed = true;
+    this.projectEdits++;
     this.touch();
+  }
+
+  private histories(): History[] {
+    return [this.host.history, ...this.entries.flatMap((e) => (e.history ? [e.history] : []))];
   }
 
   /** Keeps total undo memory within `maxBytes`: least recently used other maps first, the open map last. */
@@ -252,7 +275,10 @@ export class ProjectSession {
   }
 
   private touch(project = false): void {
-    if (project) this.changed = true;
+    if (project) {
+      this.changed = true;
+      this.projectEdits++;
+    }
     this.emit();
   }
 

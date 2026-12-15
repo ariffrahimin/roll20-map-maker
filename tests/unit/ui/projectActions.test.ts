@@ -388,3 +388,51 @@ test('with no autosave on offer, New project asks nothing', async () => {
   expect(dialogs.confirmDialog).not.toHaveBeenCalled();
   expect(t.actions.session!.name).toBe('Prep');
 });
+
+test('an edit made while Save is writing leaves the project unsaved; undoing it is clean again', async () => {
+  const t = setup();
+  t.disk.set('/p.mapproject', projectBytes('Prep', 'A', 'B'));
+  t.pick('/p.mapproject');
+  await t.actions.open();
+  edit(t.host);
+  let release!: () => void;
+  const write = t.p.writeFile;
+  t.p.writeFile = async (path, data) => {
+    await new Promise<void>((r) => (release = r));
+    await write(path, data);
+  };
+  const saving = t.actions.save();
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  edit(t.host);
+  t.actions.session!.renameProject('Renamed');
+  release();
+  await saving;
+  expect(loadProjectArchive(t.disk.get('/p.mapproject')!).maps[0].doc!.objects).toHaveLength(1);
+  expect(t.actions.session!.dirty).toBe(true);
+  t.host.history.undo();
+  expect(t.actions.session!.dirty).toBe(true);
+  t.actions.session!.renameProject('Prep');
+  expect(t.actions.session!.dirty).toBe(true);
+});
+
+test('undoing an edit made while Save was writing returns to the saved state', async () => {
+  const t = setup();
+  t.disk.set('/p.mapproject', projectBytes('Prep', 'A', 'B'));
+  t.pick('/p.mapproject');
+  await t.actions.open();
+  const s = t.actions.session!;
+  let release!: () => void;
+  const write = t.p.writeFile;
+  t.p.writeFile = async (path, data) => {
+    await new Promise<void>((r) => (release = r));
+    await write(path, data);
+  };
+  const saving = t.actions.save();
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  edit(t.host);
+  release();
+  await saving;
+  expect(s.dirty).toBe(true);
+  t.host.history.undo();
+  expect(s.dirty).toBe(false);
+});
