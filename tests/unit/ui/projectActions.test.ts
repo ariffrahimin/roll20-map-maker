@@ -436,3 +436,51 @@ test('undoing an edit made while Save was writing returns to the saved state', a
   t.host.history.undo();
   expect(s.dirty).toBe(false);
 });
+
+test('an image this machine cannot read, used by a map that cannot be read, is saved byte for byte', async () => {
+  const { unzipSync, zipSync } = await import('fflate');
+  const t = setup();
+  const lib = new Map<string, { meta: unknown; bytes: Uint8Array }>();
+  Object.assign(t.app, {
+    library: {
+      userAssets: () => lib,
+      addEmbeddedIfReadable: async (id: string, meta: unknown, bytes: Uint8Array) => {
+        if (id === 'user:bbb') return false;
+        lib.set(id, { meta, bytes });
+        return true;
+      },
+    },
+  });
+  const image = (hash: string) => ({
+    meta: { id: `user:${hash}`, name: `${hash}.png`, category: 'object' as const, group: '', pxPerSquare: 256, width: 256, height: 256 },
+    bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, hash.charCodeAt(0), 1, 2, 3]),
+  });
+  const using = (name: string, asset: string) => {
+    const d = named(name);
+    d.objects.push({ id: 'o1', asset, pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    return d;
+  };
+  const files = unzipSync(saveProjectArchive(
+    { name: 'Prep', maps: [{ id: 'map00000', name: 'Good', doc: using('Good', 'user:aaa') }, { id: 'map00001', name: 'Bad', doc: using('Bad', 'user:bbb') }] },
+    new Map([['user:aaa', image('aaa')], ['user:bbb', image('bbb')]]),
+  ));
+  files['maps/map00001/ground/weights-0.bin'] = new Uint8Array(3);
+  const original = zipSync(files);
+  t.disk.set('/p.mapproject', original);
+  t.pick('/p.mapproject');
+  await t.actions.open();
+  expect(t.actions.session!.maps.map((m) => m.openable)).toEqual([true, false]);
+  expect(lib.has('user:bbb')).toBe(false);
+
+  edit(t.host);
+  await t.actions.save();
+  const saved = unzipSync(t.disk.get('/p.mapproject')!);
+  expect(saved['assets/bbb.png']).toEqual(unzipSync(original)['assets/bbb.png']);
+  expect(saved['assets/aaa.png']).toEqual(unzipSync(original)['assets/aaa.png']);
+  expect(JSON.parse(new TextDecoder().decode(saved['assets/index.json'])).map((m: { id: string }) => m.id).sort()).toEqual(['user:aaa', 'user:bbb']);
+
+  // The autosave keeps it too.
+  edit(t.host);
+  expect(await t.actions.autosaver.tick()).toBe(true);
+  expect(unzipSync(t.store.get(AUTOSAVE_KEY)!)['assets/bbb.png']).toEqual(unzipSync(original)['assets/bbb.png']);
+});

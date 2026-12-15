@@ -103,7 +103,9 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     emit();
   };
 
-  const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), app.library.userAssets(), s.keepAssets);
+  /** The library's images over the opened file's own, so images this machine can't read are kept as they were. */
+  const images = (s: ProjectSession) => (s.fileImages.size ? new Map([...s.fileImages, ...app.library.userAssets()]) : app.library.userAssets());
+  const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), images(s), s.keepAssets);
   const autosaver = new Autosaver(platform, () => snapshot(session!), () => session?.dirty ?? false, () => session?.path ?? null);
   const discardOk = async () => !session?.dirty || confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Continue');
   /** On the start screen, asks before New project or opening a project throws away the autosave it offers to restore. */

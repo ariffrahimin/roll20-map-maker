@@ -1,4 +1,5 @@
 import { History, HISTORY_MAX_BYTES, type SavePoint } from '../model/history';
+import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
 import type { MapView } from '../render/viewport';
 import { newMapId, type ArchiveMap, type LoadedArchive, type ProjectArchive } from './projectArchive';
@@ -50,7 +51,11 @@ export class ProjectSession {
   private listeners = new Set<() => void>();
   private unhook: (() => void) | null = null;
 
-  private constructor(private host: EditorHost, public name: string, entries: Entry[], active: string, public path: string | null, changed: boolean, private fileAssets: ReadonlySet<AssetId>) {
+  /**
+   * @param fileImages The opened file's images as stored in it, including ones this machine can't read,
+   *   so a save keeps them even though the library doesn't hold them.
+   */
+  private constructor(private host: EditorHost, public name: string, entries: Entry[], active: string, public path: string | null, changed: boolean, private fileAssets: ReadonlySet<AssetId>, readonly fileImages: ReadonlyMap<AssetId, StoredAsset>) {
     this.entries = entries;
     this.active = active;
     this.recency = [active];
@@ -60,7 +65,7 @@ export class ProjectSession {
   static blank(host: EditorHost, name: string, first: MapDoc): ProjectSession {
     const id = newMapId();
     host.setDoc(first, new History(first), null);
-    return new ProjectSession(host, name, [{ id, name: first.name, doc: null, history: null, view: null }], id, null, true, new Set());
+    return new ProjectSession(host, name, [{ id, name: first.name, doc: null, history: null, view: null }], id, null, true, new Set(), new Map());
   }
 
   static fromArchive(host: EditorHost, a: LoadedArchive, path: string | null): ProjectSession {
@@ -78,7 +83,7 @@ export class ProjectSession {
     host.setDoc(first.doc!, first.history!, null);
     first.doc = null;
     first.history = null;
-    return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets);
+    return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
   }
 
   get maps(): readonly SessionMap[] {
