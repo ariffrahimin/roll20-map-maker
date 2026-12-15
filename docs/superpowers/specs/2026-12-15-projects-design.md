@@ -1,6 +1,6 @@
 # Projects: a start screen and several maps per file
 
-Status: approved by the owner, 2026-12-15.
+Status: for the owner's review, 2026-12-15 (owner's questions answered).
 
 ## Intent
 
