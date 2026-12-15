@@ -1,0 +1,262 @@
+import { History, HISTORY_MAX_BYTES } from '../model/history';
+import type { AssetId, MapDoc } from '../model/types';
+import type { MapView } from '../render/viewport';
+import { newMapId, type ArchiveMap, type LoadedArchive, type ProjectArchive } from './projectArchive';
+import { ProjectFormatError, mapEntries, readMapEntries } from './projectFile';
+
+/** The editor the session swaps maps into; the App satisfies it. Whatever it holds is the open map. */
+export interface EditorHost {
+  doc: MapDoc;
+  history: History;
+  setDoc(doc: MapDoc, history?: History, view?: MapView | null): void;
+  currentView(): MapView;
+  commitPending(): void;
+}
+
+export interface SessionMap {
+  readonly id: string;
+  readonly name: string;
+  readonly openable: boolean;
+  readonly problem?: string;
+}
+
+/** A map the session holds. The open map's doc, history and view live in the host instead. */
+interface Entry {
+  id: string;
+  name: string;
+  doc: MapDoc | null;
+  history: History | null;
+  view: MapView | null;
+  raw?: Record<string, Uint8Array>;
+  problem?: string;
+}
+
+export class ProjectSession {
+  private entries: Entry[];
+  private active: string;
+  /** Map ids, least recently open first. */
+  private recency: string[];
+  private changed: boolean;
+  private listeners = new Set<() => void>();
+  private watched: History | null = null;
+  private unwatch: (() => void) | null = null;
+
+  private constructor(private host: EditorHost, public name: string, entries: Entry[], active: string, public path: string | null, changed: boolean, private fileAssets: ReadonlySet<AssetId>) {
+    this.entries = entries;
+    this.active = active;
+    this.recency = [active];
+    this.changed = changed;
+  }
+
+  static blank(host: EditorHost, name: string, first: MapDoc): ProjectSession {
+    const id = newMapId();
+    host.setDoc(first, new History(first), null);
+    return new ProjectSession(host, name, [{ id, name: first.name, doc: null, history: null, view: null }], id, null, true, new Set());
+  }
+
+  static fromArchive(host: EditorHost, a: LoadedArchive, path: string | null): ProjectSession {
+    const entries: Entry[] = a.maps.map((m) => ({
+      id: m.id,
+      name: m.doc ? m.doc.name : m.name,
+      doc: m.doc,
+      history: m.doc ? new History(m.doc) : null,
+      view: null,
+      raw: m.raw,
+      problem: m.problem,
+    }));
+    const first = entries.find((e) => e.doc);
+    if (!first) throw new ProjectFormatError('None of the maps in this project can be read.');
+    host.setDoc(first.doc!, first.history!, null);
+    first.doc = null;
+    first.history = null;
+    return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets);
+  }
+
+  get maps(): readonly SessionMap[] {
+    return this.entries.map((e) => ({ id: e.id, name: e.id === this.active ? this.host.doc.name : e.doc ? e.doc.name : e.name, openable: this.isOpenable(e), problem: e.problem }));
+  }
+
+  get activeId(): string {
+    return this.active;
+  }
+
+  get dirty(): boolean {
+    return this.changed || this.host.history.dirty || this.entries.some((e) => e.history?.dirty);
+  }
+
+  /** Images in the original file that must be kept while a map can't be read. */
+  get keepAssets(): ReadonlySet<AssetId> {
+    return this.entries.some((e) => !this.isOpenable(e)) ? this.fileAssets : new Set();
+  }
+
+  private isOpenable(e: Entry): boolean {
+    return e.id === this.active || e.doc !== null;
+  }
+
+  private find(id: string): Entry {
+    const e = this.entries.find((x) => x.id === id);
+    if (!e) throw new Error(`No map ${id}`);
+    return e;
+  }
+
+  switchTo(id: string): void {
+    if (id === this.active) return;
+    const target = this.find(id);
+    if (!target.doc) throw new Error('This map can’t be opened.');
+    this.host.commitPending();
+    this.stash();
+    this.show(target);
+    this.touch();
+  }
+
+  /** Moves the host's open map into its entry. */
+  private stash(): void {
+    const cur = this.find(this.active);
+    cur.doc = this.host.doc;
+    cur.history = this.host.history;
+    cur.view = this.host.currentView();
+    cur.name = this.host.doc.name;
+  }
+
+  /** Puts an entry's map in the host and makes it the open one. */
+  private show(e: Entry): void {
+    const { doc, history, view } = e;
+    e.doc = null;
+    e.history = null;
+    e.view = null;
+    this.active = e.id;
+    this.recency = this.recency.filter((x) => x !== e.id).concat(e.id);
+    this.host.setDoc(doc!, history ?? undefined, view);
+  }
+
+  addMap(doc: MapDoc): string {
+    return this.append(doc, this.entries.length);
+  }
+
+  private append(doc: MapDoc, index: number): string {
+    this.host.commitPending();
+    this.stash();
+    const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null };
+    this.entries.splice(index, 0, e);
+    this.show(e);
+    this.touch(true);
+    return e.id;
+  }
+
+  duplicateMap(id: string): string {
+    const e = this.find(id);
+    if (!this.isOpenable(e)) throw new Error('This map can’t be opened.');
+    if (id === this.active) this.host.commitPending();
+    const src = id === this.active ? this.host.doc : e.doc!;
+    const copy = readMapEntries(mapEntries(src));
+    copy.name = `Copy of ${src.name}`;
+    return this.append(copy, this.entries.indexOf(e) + 1);
+  }
+
+  renameMap(id: string, name: string): void {
+    const e = this.find(id);
+    if (!this.isOpenable(e)) throw new Error('This map can’t be renamed.');
+    const doc = id === this.active ? this.host.doc : e.doc!;
+    doc.name = name;
+    e.name = name;
+    this.touch(true);
+  }
+
+  deleteMap(id: string): void {
+    const e = this.find(id);
+    const index = this.entries.indexOf(e);
+    if (this.isOpenable(e) && this.entries.filter((x) => this.isOpenable(x)).length <= 1) throw new Error('A project needs at least one map');
+    if (id === this.active) {
+      const after = this.entries.slice(index + 1).find((x) => x.doc);
+      const before = this.entries.slice(0, index).reverse().find((x) => x.doc);
+      this.host.commitPending();
+      this.entries.splice(index, 1);
+      this.recency = this.recency.filter((x) => x !== id);
+      this.show((after ?? before)!);
+    } else {
+      this.entries.splice(index, 1);
+      this.recency = this.recency.filter((x) => x !== id);
+    }
+    this.touch(true);
+  }
+
+  moveMap(id: string, delta: -1 | 1): void {
+    const i = this.entries.indexOf(this.find(id));
+    const j = i + delta;
+    if (j < 0 || j >= this.entries.length) return;
+    [this.entries[i], this.entries[j]] = [this.entries[j], this.entries[i]];
+    this.touch(true);
+  }
+
+  renameProject(name: string): void {
+    this.name = name;
+    this.touch(true);
+  }
+
+  toArchive(): ProjectArchive {
+    return {
+      name: this.name,
+      maps: this.entries.map((e): ArchiveMap => {
+        const doc = e.id === this.active ? this.host.doc : e.doc;
+        return doc ? { id: e.id, name: doc.name, doc } : { id: e.id, name: e.name, doc: null, raw: e.raw, problem: e.problem };
+      }),
+    };
+  }
+
+  markSaved(path: string | null): void {
+    this.path = path;
+    this.changed = false;
+    this.host.history.markSaved();
+    for (const e of this.entries) e.history?.markSaved();
+    this.touch();
+  }
+
+  markUnsaved(): void {
+    this.changed = true;
+    this.touch();
+  }
+
+  /** Keeps total undo memory within `maxBytes`: least recently used other maps first, the open map last. */
+  enforceUndoBudget(maxBytes = HISTORY_MAX_BYTES): void {
+    const stored = new Map(this.entries.filter((e) => e.history).map((e) => [e.id, e.history!]));
+    const order = this.recency.filter((id) => stored.has(id)).map((id) => stored.get(id)!);
+    for (const e of this.entries) if (e.history && !order.includes(e.history)) order.unshift(e.history);
+    order.push(this.host.history);
+    let total = order.reduce((n, h) => n + h.bytes, 0);
+    for (const h of order) {
+      while (total > maxBytes) {
+        const before = h.bytes;
+        if (!h.dropOldest()) break;
+        total -= before - h.bytes;
+      }
+    }
+  }
+
+  onChange(cb: () => void): () => void {
+    this.listeners.add(cb);
+    this.follow();
+    return () => {
+      this.listeners.delete(cb);
+      this.follow();
+    };
+  }
+
+  /** Listens to the open history only while someone listens to the session. */
+  private follow(): void {
+    const want = this.listeners.size ? this.host.history : null;
+    if (want === this.watched) return;
+    this.unwatch?.();
+    this.watched = want;
+    this.unwatch = want ? want.onChange(() => this.emit()) : null;
+  }
+
+  private touch(project = false): void {
+    if (project) this.changed = true;
+    this.emit();
+  }
+
+  private emit(): void {
+    this.follow();
+    for (const cb of [...this.listeners]) cb();
+  }
+}
