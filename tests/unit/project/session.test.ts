@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { addObject } from '../../../src/model/commands';
 import { History, type Command } from '../../../src/model/history';
-import { createMap } from '../../../src/model/mapDoc';
+import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
 import type { MapDoc, PlacedObject } from '../../../src/model/types';
 import type { MapView } from '../../../src/render/viewport';
 import { ProjectFormatError } from '../../../src/project/projectFile';
@@ -122,12 +122,23 @@ test('addMap and duplicateMap append and switch; duplicate is a separate copy pl
   expect(host.doc.objects).toEqual([obj('x')]);
   s.switchTo(copy);
   expect(host.history.canUndo()).toBe(false);
-  const orig = host.doc;
-  s.switchTo(a);
-  expect(host.doc).not.toBe(orig);
   const m = s.addMap(named('Imported'));
   expect(s.maps.at(-1)!.id).toBe(m);
   expect(s.activeId).toBe(m);
+});
+
+test('painting a duplicated map leaves the original’s ground unchanged', () => {
+  const { host, s, ids } = project('A');
+  const [a] = ids;
+  setWeights(host.doc, 0, 0, [9, 9, 9, 9, 9, 9, 9, 9]);
+  const copy = s.duplicateMap(a);
+  setWeights(host.doc, 0, 0, [200, 0, 0, 0, 0, 0, 0, 0]);
+  setWeights(host.doc, 1, 1, [0, 0, 0, 0, 0, 0, 0, 77]);
+  s.switchTo(a);
+  expect(getWeight(host.doc, 0, 0, 0)).toBe(9);
+  expect(getWeight(host.doc, 7, 1, 1)).not.toBe(77);
+  s.switchTo(copy);
+  expect(getWeight(host.doc, 0, 0, 0)).toBe(200);
 });
 
 test('project changes mark unsaved; undo to the saved state is clean again', () => {

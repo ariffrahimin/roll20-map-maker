@@ -83,6 +83,26 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
   expect(await mapNames(page)).toEqual(['Tavern', 'Copy of Tavern']);
   await expect(page.locator('li.map.active')).toContainText('Copy of Tavern');
 
+  // Painting the copy leaves the original's ground as it was.
+  const tavernGround = await groundHash(page);
+  await page.click('[data-tab-button="ground"]');
+  await page.click('[data-slot="1"]');
+  await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:flagstone"]');
+  const a = await at(page, 4, 4), b = await at(page, 10, 4);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+  await page.mouse.up();
+  const copyGround = await groundHash(page);
+  expect(copyGround).not.toBe(tavernGround);
+  await row(page, 'Tavern').click();
+  await expect(page.locator('li.map.active')).toContainText('Tavern');
+  await expect(page.locator('li.map.active')).not.toContainText('Copy of');
+  expect(await groundHash(page)).toBe(tavernGround);
+  await row(page, 'Copy of Tavern').click();
+  await expect(page.locator('li.map.active')).toContainText('Copy of Tavern');
+  expect(await groundHash(page)).toBe(copyGround);
+
   await addMap(page, 'Cellar');
   await expect(page.locator('li.map')).toHaveCount(3);
   await choose(page, 'Cellar', 'Move up', 'right-click');

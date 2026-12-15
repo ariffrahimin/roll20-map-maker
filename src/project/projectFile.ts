@@ -173,7 +173,8 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   for (const m of [0, 1] as const) {
     const bin = files[`ground/weights-${m}.bin`];
     if (!bin || bin.length !== expected) throw new ProjectFormatError('The ground painting in this file is damaged.');
-    doc.ground.weights[m] = new Uint8ClampedArray(bin.buffer, bin.byteOffset, bin.byteLength);
+    // Copy: the doc must own its weights (painting edits them in place), and a view would pin the whole unzipped file.
+    doc.ground.weights[m] = new Uint8ClampedArray(bin.slice().buffer);
   }
 
   const rIds = files['rooms/ids.bin'], rH = files['rooms/h.bin'], rV = files['rooms/v.bin'];
