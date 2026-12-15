@@ -32,7 +32,8 @@ button, go to **System Settings → Privacy & Security**, scroll down, and press
 **First launch on Windows:** if SmartScreen says "Windows protected your PC", click
 **More info**, then **Run anyway**.
 
-To publish a version: on GitHub go to Releases, then Draft a new release, create a new tag
+To publish a version: first bump the version in `tauri.conf.json` and `package.json` and merge it to
+`main`. Then on GitHub go to Releases, then Draft a new release, create a new tag
 such as `vX.Y.Z`, and click Publish. The Mac and Windows installers are attached to the
 release about 20 minutes later; the tester site serves them once both are there.
 
