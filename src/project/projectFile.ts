@@ -33,23 +33,24 @@ function extFor(bytes: Uint8Array): string {
 }
 
 /** User assets the map refers to (ground slots, objects, scatter area props, path textures), in first-use order. */
-function referencedUserAssets(doc: MapDoc): AssetId[] {
+export function referencedUserAssets(doc: MapDoc): AssetId[] {
   const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset)), ...(doc.paths ?? []).map((p) => p.texture)];
   return [...new Set(ids.filter((id): id is AssetId => !!id && id.startsWith('user:')))];
 }
 
-export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
+/** A map's zip entries (paths as in a .battlemap), without assets. */
+export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
   const { weights, ...ground } = doc.ground;
   const { rooms, scatter, paths, ...rest } = doc;
   const savedAreas: Omit<ScatterArea, 'mask'>[] = [];
-  const maskFiles: Zippable = {};
+  const maskFiles: Record<string, Uint8Array> = {};
   for (const { mask, ...a } of scatter ?? []) {
     const box = maskBounds(doc, mask);
     if (!box) continue;
     maskFiles[`scatter/area-${savedAreas.length}.bin`] = readCells(doc, mask, box);
     savedAreas.push({ ...a, maskBox: box } as Omit<ScatterArea, 'mask'>);
   }
-  const files: Zippable = {
+  const files: Record<string, Uint8Array> = {
     'map.json': strToU8(JSON.stringify({ ...rest, ...(savedAreas.length ? { scatter: savedAreas } : {}), ...(paths?.length ? { paths } : {}), ground })),
     ...maskFiles,
     'ground/weights-0.bin': new Uint8Array(weights[0].buffer, weights[0].byteOffset, weights[0].byteLength),
@@ -61,15 +62,25 @@ export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>):
     files['rooms/h.bin'] = bytes(rooms.h);
     files['rooms/v.bin'] = bytes(rooms.v);
   }
+  return files;
+}
+
+/** The image entries for `ids` (those missing from `userAssets` are skipped) plus assets/index.json; images are stored uncompressed. */
+export function assetEntries(ids: Iterable<AssetId>, userAssets: Map<AssetId, StoredAsset>): Record<string, Uint8Array> {
+  const files: Zippable = {};
   const index: AssetMeta[] = [];
-  for (const id of referencedUserAssets(doc)) {
+  for (const id of ids) {
     const a = userAssets.get(id);
     if (!a) continue;
     index.push(a.meta);
     files[`assets/${hashOf(id)}.${extFor(a.bytes)}`] = [a.bytes, { level: 0 }];
   }
   files['assets/index.json'] = strToU8(JSON.stringify(index));
-  return zipSync(files, { level: 6 });
+  return files as Record<string, Uint8Array>;
+}
+
+export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
+  return zipSync({ ...mapEntries(doc), ...assetEntries(referencedUserAssets(doc), userAssets) } as Zippable, { level: 6 });
 }
 
 const PRESETS_KNOWN: ScatterPreset[] = ['forest', 'rocky', 'scrub', 'custom'];
@@ -135,13 +146,8 @@ function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
   });
 }
 
-export function loadProject(zip: Uint8Array): LoadedProject {
-  let files: Record<string, Uint8Array>;
-  try {
-    files = unzipSync(zip);
-  } catch {
-    throw new ProjectFormatError('This file is not a map project.');
-  }
+/** Reads a map from its entries (paths as in a .battlemap). Throws ProjectFormatError. */
+export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   if (!files['map.json']) throw new ProjectFormatError('This file is not a map project (map.json is missing).');
   let raw: Omit<MapDoc, 'ground'> & { ground: { slots: MapDoc['ground']['slots']; borders?: unknown } };
   try {
@@ -187,6 +193,10 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     delete doc.paths;
   }
 
+  return doc;
+}
+
+export function readAssetEntries(files: Record<string, Uint8Array>): { userAssets: Map<AssetId, StoredAsset>; names: Map<AssetId, string> } {
   const userAssets = new Map<AssetId, StoredAsset>();
   let index: AssetMeta[] = [];
   try {
@@ -199,7 +209,19 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     const name = Object.keys(files).find((f) => f.startsWith(prefix));
     if (name && files[name].length > 0) userAssets.set(meta.id, { meta, bytes: files[name] });
   }
-  const missing = referencedUserAssets(doc).filter((id) => !userAssets.has(id));
   const names = new Map(index.map((m) => [m.id, m.name] as const));
+  return { userAssets, names };
+}
+
+export function loadProject(zip: Uint8Array): LoadedProject {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(zip);
+  } catch {
+    throw new ProjectFormatError('This file is not a map project.');
+  }
+  const doc = readMapEntries(files);
+  const { userAssets, names } = readAssetEntries(files);
+  const missing = referencedUserAssets(doc).filter((id) => !userAssets.has(id));
   return { doc, userAssets, missing, names };
 }
