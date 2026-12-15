@@ -1,7 +1,8 @@
+import { unzipSync } from 'fflate';
 import type { App } from '../app';
 import { createMap } from '../model/mapDoc';
 import { Autosaver } from '../project/autosave';
-import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, isProjectArchive, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
+import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError } from '../project/projectFile';
 import { rememberRecent } from '../project/recent';
 import { ProjectSession } from '../project/session';
@@ -37,7 +38,15 @@ export const UNSAVED_MESSAGE = 'This project has changes that are not saved. Con
 
 /** Parses a `.mapproject`, or a `.battlemap` as a one-map project. Which it is comes from the content. */
 function readArchive(data: Uint8Array): { loaded: LoadedArchive; project: boolean } {
-  const project = isProjectArchive(data);
+  let names: string[];
+  try {
+    names = Object.keys(unzipSync(data, { filter: (f) => f.name === 'project.json' || f.name === 'map.json' }));
+  } catch {
+    names = [];
+  }
+  // Neither a project nor a map: say so plainly, without the .battlemap reader's detail.
+  if (!names.length) throw new ProjectFormatError('This file is not a map project.');
+  const project = names.includes('project.json');
   return { loaded: project ? loadProjectArchive(data) : archiveFromBattlemap(data), project };
 }
 
@@ -168,9 +177,11 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     saveAs: guard('Could not save the project', () => write(true)),
     closeProject: guard('Could not close the project', async () => {
       if (!(await discardOk())) return;
+      // No session first, so no autosave tick writes again; then clear, so the start screen
+      // never offers to restore the changes just thrown away.
       setSession(null);
-      ui.showStart();
       await best(() => autosaver.clear());
+      ui.showStart();
     }),
     restore: (r: Restorable) => guard('Could not restore the project', async () => {
       const s = await openBytes(r.data, 'The autosave', r.path);

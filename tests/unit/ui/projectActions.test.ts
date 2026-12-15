@@ -6,7 +6,7 @@ import { createMap } from '../../../src/model/mapDoc';
 import type { MapDoc } from '../../../src/model/types';
 import type { FileFilter, Platform } from '../../../src/platform/types';
 import type { MapView } from '../../../src/render/viewport';
-import { AUTOSAVE_KEY } from '../../../src/project/autosave';
+import { AUTOSAVE_KEY, Autosaver } from '../../../src/project/autosave';
 import { PROJECT_FILTER, loadProjectArchive, saveProjectArchive } from '../../../src/project/projectArchive';
 import { saveProject } from '../../../src/project/projectFile';
 import { listRecent } from '../../../src/project/recent';
@@ -163,6 +163,15 @@ test('a failed open leaves the current project as it was', async () => {
   expect(t.actions.session).toBe(s);
   expect(t.host.doc).toBe(doc);
 
+  // A zip that holds neither a project nor a map
+  for (const zip of [(await import('fflate')).zipSync({}), (await import('fflate')).zipSync({ 'x.txt': new TextEncoder().encode('hi') })]) {
+    t.disk.set('/empty.mapproject', zip);
+    t.pick('/empty.mapproject');
+    await t.actions.open();
+    expect(dialogs.messageDialog).toHaveBeenLastCalledWith('Could not open project', 'This file is not a map project.');
+    expect(t.actions.session).toBe(s);
+  }
+
   // A project none of whose maps can be read
   const files = (await import('fflate')).unzipSync(projectBytes('Bad', 'A'));
   files['maps/map00000/map.json'] = new TextEncoder().encode('{');
@@ -218,6 +227,23 @@ test('New project asks for a name and a first map; Projects goes back to the sta
   expect(t.ui.shown).toBe(true);
   expect(seen[0]).toBe('Prep');
   expect(seen.at(-1)).toBe(null);
+});
+
+test('closing a project with unsaved changes clears its autosave before the start screen shows', async () => {
+  const t = setup();
+  t.actions.startBlank();
+  edit(t.host);
+  expect(await t.actions.autosaver.tick()).toBe(true);
+  expect(await Autosaver.restore(t.p)).not.toBe(null);
+  let seenAtShow: unknown = 'not shown';
+  t.ui.showStart = function () {
+    this.shown = true;
+    seenAtShow = t.store.get(AUTOSAVE_KEY);
+  };
+  await t.actions.closeProject();
+  expect(t.ui.shown).toBe(true);
+  expect(seenAtShow).toEqual(new Uint8Array());
+  expect(await Autosaver.restore(t.p)).toBe(null);
 });
 
 test('restoring an autosave keeps its path and comes back unsaved; a legacy one becomes a one-map project', async () => {
