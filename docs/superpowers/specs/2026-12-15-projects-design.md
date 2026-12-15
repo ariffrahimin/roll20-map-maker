@@ -1,6 +1,6 @@
 # Projects: a start screen and several maps per file
 
-Status: draft for the owner's review, 2026-12-15.
+Status: approved by the owner, 2026-12-15.
 
 ## Intent
 
@@ -19,7 +19,8 @@ forest road and two dungeon levels kept together as one adventure, and passed wh
 - A project holds one or more maps. The owner can add, rename, duplicate, delete and switch maps.
 - The whole project saves to **one file** (owner's choice) that carries every map and every
   imported image any map uses, so a friend who opens it sees exactly what the owner sees.
-- Old `.battlemap` files still open, and a single map can still be shared as a `.battlemap`.
+- Old `.battlemap` files still open, a single map can still be shared as a `.battlemap`, and a
+  shared `.battlemap` can be brought into an open project with **Import map…** (owner's choice).
 - Nothing the app does today gets worse: autosave, crash restore, "unsaved changes" prompts, export.
 
 ## Non-goals
@@ -76,7 +77,8 @@ Shown when the app opens, and after **Close project**.
 
 - A **Maps** list sits at the top of the left panel, above the art panel, showing each map's name;
   the open map is highlighted. Click a map to switch to it.
-- Map actions (buttons and a right-click menu): **New map** (existing dialog), **Rename**,
+- Map actions (buttons and a right-click menu): **New map** (existing dialog), **Import map…**
+  (see Old files), **Rename**,
   **Duplicate**, **Delete** (asks to confirm; the last map cannot be deleted), and **Move up/down**
   to reorder.
 - **Undo history is per map**: switching maps keeps each map's undo steps, and undo never crosses
@@ -96,6 +98,7 @@ Shown when the app opens, and after **Close project**.
 | Save as… | Ctrl/Cmd+Shift+S | Asks where, then saves the project there |
 | Close project | — | Back to the start screen (asks about unsaved changes first) |
 | New map | Ctrl/Cmd+N | Adds a map to this project |
+| Import map… | — | Adds a `.battlemap` to this project as a new map |
 | Export map as .battlemap… | — | Saves the open map alone, for sharing one map |
 
 Today Save always asks where to save. With projects, Save writes to the project's own file once it
@@ -120,7 +123,7 @@ has one; Save as… is how to pick a new place.
   save, so nothing is lost; it can be deleted (with a confirm) but not opened, edited or
   duplicated (my call).
 - Missing images get today's "Some images are missing" message, listing them once for the project
-  when it opens (and again for a map brought in by Import map, if that is added).
+  when it opens, and for a map brought in by Import map….
 - Only images that some map in the project uses are written on save, so deleting the last map
   that used an image drops it from the file.
 
@@ -130,6 +133,11 @@ has one; Save as… is how to pick a new place.
   The first Save asks where to save it as a `.mapproject`; the `.battlemap` is not changed.
 - **Export map as .battlemap…** writes the open map in today's format, unchanged, so older copies of
   the app and testers who have not updated can still open a shared map.
+- **Import map…** (owner's choice) picks a `.battlemap` and adds it to the open project as a new map
+  at the end of the Maps list, named after the map inside the file, and switches to it. Its images
+  join the project's image store (an image already in the project is kept once). Importing is a
+  project change (marks the project unsaved), not an undo step. A damaged or too-new file gives
+  today's message and changes nothing; missing images give today's message for that map.
 
 ## Autosave and closing
 
@@ -159,6 +167,12 @@ has one; Save as… is how to pick a new place.
 - Where the recent list and the restore snapshot are stored in app data, and their exact format.
 - How the project-level dirty state is combined with each map's undo history.
 - Whether duplicate map names are allowed (my suggestion: allowed, "Copy of …" for duplicates).
+
+## Owner's decisions
+
+- One project file (not a folder).
+- The start screen, Maps list and file behaviour as described above.
+- **Import map…** brings a `.battlemap` into an open project.
 
 ## Calls I made (for the owner to check)
 
