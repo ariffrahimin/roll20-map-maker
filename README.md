@@ -32,8 +32,9 @@ button, go to **System Settings → Privacy & Security**, scroll down, and press
 **First launch on Windows:** if SmartScreen says "Windows protected your PC", click
 **More info**, then **Run anyway**.
 
-Pushing a tag such as `v0.1.0` also builds both installers and attaches them to a draft
-GitHub release.
+To publish a version: on GitHub go to Releases, then Draft a new release, create a new tag
+such as `vX.Y.Z`, and click Publish. The Mac and Windows installers are attached to the
+release about 20 minutes later; the tester site serves them once both are there.
 
 ## Making a map
 

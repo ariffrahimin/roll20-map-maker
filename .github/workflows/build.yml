@@ -1,14 +1,17 @@
 name: Build installers
 
 # Builds unsigned Mac (.dmg) and Windows (.msi / .exe) installers.
-# Run it from the Actions tab ("Run workflow"), or push a tag like v0.1.0 to also create a draft release.
+# Publishing a GitHub release builds both and attaches them to that release.
+# Run it from the Actions tab ("Run workflow") to build without a release (installers are kept as run artifacts).
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
 
 jobs:
   build:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -39,9 +42,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Map Maker {0}', github.ref_name) || '' }}
-          releaseDraft: true
+          releaseId: ${{ github.event_name == 'release' && github.event.release.id || '' }}
       - uses: actions/upload-artifact@v7
         with:
           name: map-maker-${{ matrix.name }}
