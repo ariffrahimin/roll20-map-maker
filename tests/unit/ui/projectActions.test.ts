@@ -389,7 +389,7 @@ test('with no autosave on offer, New project asks nothing', async () => {
   expect(t.actions.session!.name).toBe('Prep');
 });
 
-test('an edit made while Save is writing leaves the project unsaved; undoing it is clean again', async () => {
+test('an edit and a rename made while Save is writing leave the project unsaved, even after undoing the edit', async () => {
   const t = setup();
   t.disk.set('/p.mapproject', projectBytes('Prep', 'A', 'B'));
   t.pick('/p.mapproject');
