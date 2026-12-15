@@ -356,3 +356,35 @@ test('rename, duplicate, move and delete each mark the project unsaved; Delete a
   expect(dialogs.showRenameDialog).toHaveBeenLastCalledWith('Rename project', 'Project name', 'Untitled project');
   expect(s.name).toBe('Crossing');
 });
+
+test('with an autosave on offer, New project, Open and a Recent entry ask before discarding it', async () => {
+  const t = setup();
+  const autosave = projectBytes('Saved prep', 'A');
+  t.store.set(AUTOSAVE_KEY, autosave);
+  t.disk.set('/p.mapproject', projectBytes('Other', 'A'));
+  t.pick('/p.mapproject');
+  const ask = ['Unsaved changes', 'Discard the unsaved changes in “Saved prep” from last time?', 'Discard'];
+
+  for (const run of [() => t.actions.newProject(), () => t.actions.open(), () => t.actions.openRecent('/p.mapproject')]) {
+    vi.mocked(dialogs.confirmDialog).mockClear();
+    vi.mocked(dialogs.confirmDialog).mockResolvedValueOnce(false);
+    await run();
+    expect(dialogs.confirmDialog).toHaveBeenCalledTimes(1);
+    expect(dialogs.confirmDialog).toHaveBeenCalledWith(...ask);
+    expect(dialogs.showNewProjectDialog).not.toHaveBeenCalled();
+    expect(t.actions.session).toBe(null);
+    expect(t.store.get(AUTOSAVE_KEY)).toBe(autosave);
+  }
+
+  await t.actions.open();
+  expect(dialogs.confirmDialog).toHaveBeenLastCalledWith(...ask);
+  expect(t.actions.session!.name).toBe('Other');
+  expect(await Autosaver.restore(t.p)).toBe(null);
+});
+
+test('with no autosave on offer, New project asks nothing', async () => {
+  const t = setup();
+  await t.actions.newProject();
+  expect(dialogs.confirmDialog).not.toHaveBeenCalled();
+  expect(t.actions.session!.name).toBe('Prep');
+});

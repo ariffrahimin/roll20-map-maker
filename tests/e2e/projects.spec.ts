@@ -97,6 +97,40 @@ test('Projects with unsaved changes asks first', async ({ page }) => {
   expect(await session(page)).toBe(null);
 });
 
+test('with a restore on offer, New project asks before discarding it; Cancel keeps the offer', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const a = (window as any).__app;
+    const doc = (window as any).__mapDoc.createMap({ name: 'Crypt', width: 5, height: 5 });
+    const bytes = (window as any).__project.saveProjectArchive({ name: 'Saved prep', maps: [{ id: 'abcd1234', name: 'Crypt', doc }] }, new Map());
+    await a.platform.appDataWrite('autosave.mapproject', bytes);
+  });
+  await page.reload();
+  await waitReady(page);
+  const banner = page.locator('section.start-screen .restore');
+  await expect(banner).toContainText('The app closed with unsaved changes in “Saved prep”.');
+
+  await page.click('[data-action="new-project"]');
+  await expect(page.locator('dialog h2')).toHaveText('Unsaved changes');
+  await expect(page.locator('dialog')).toContainText('Discard the unsaved changes in “Saved prep” from last time?');
+  await expect(page.locator('dialog button[data-value="ok"]')).toHaveText('Discard');
+  await page.click('dialog button[data-value="cancel"]');
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await expect(page.locator('section.start-screen')).toBeVisible();
+  await expect(banner).toContainText('The app closed with unsaved changes in “Saved prep”.');
+  expect(await session(page)).toBe(null);
+
+  await page.click('[data-action="new-project"]');
+  await page.click('dialog button[data-value="ok"]');
+  await expect(page.locator('dialog h2')).toHaveText('New project');
+  await page.click('dialog button[data-value="ok"]');
+  await expect(page.locator('dialog h2')).toHaveText('New map');
+  await page.click('dialog button[data-value="ok"]');
+  await expect(page.locator('section.start-screen')).toBeHidden();
+  await page.evaluate(() => (window as any).__shell.actions.idle());
+  expect(await page.evaluate(async () => (await (window as any).__app.platform.appDataRead('autosave.mapproject'))?.length ?? 0)).toBe(0);
+});
+
 test('a restored autosave appears on the start screen and Restore opens it unsaved', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {

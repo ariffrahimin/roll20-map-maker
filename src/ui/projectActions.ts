@@ -106,6 +106,13 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
   const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), app.library.userAssets(), s.keepAssets);
   const autosaver = new Autosaver(platform, () => snapshot(session!), () => session?.dirty ?? false, () => session?.path ?? null);
   const discardOk = async () => !session?.dirty || confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Continue');
+  /** On the start screen, asks before New project or opening a project throws away the autosave it offers to restore. */
+  const restoreOk = async () => {
+    if (session) return true;
+    const r = await Autosaver.restore(platform).catch(() => null);
+    return !r || confirmDialog('Unsaved changes', `Discard the unsaved changes in “${restorableName(r)}” from last time?`, 'Discard');
+  };
+  const replaceOk = async () => (await discardOk()) && (await restoreOk());
   const remember = (s: ProjectSession) => best(() => (s.path ? rememberRecent(platform, { path: s.path, name: s.name, maps: s.maps.length, editedAt: new Date().toISOString() }) : Promise.resolve()));
 
   /** Opens a file's bytes as the project. On any error tells why and leaves the open project as it was. */
@@ -167,7 +174,7 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     autosaver,
     guard,
     newProject: guard('Could not start a new project', async () => {
-      if (!(await discardOk())) return;
+      if (!(await replaceOk())) return;
       const name = await showNewProjectDialog();
       if (name === null) return;
       const r = await showNewMapDialog();
@@ -220,12 +227,12 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
       if (name !== null && name !== s.name) s.renameProject(name);
     }),
     open: guard('Could not open the project', async () => {
-      if (!(await discardOk())) return;
+      if (!(await replaceOk())) return;
       const f = await platform.openFile(OPEN_FILTER);
       if (f) await opened(await openBytes(f.data, f.name, f.path));
     }),
     openRecent: (path: string) => guard('Could not open the project', async () => {
-      if (!(await discardOk())) return;
+      if (!(await replaceOk())) return;
       // A file that is gone shows as "(not found)" on the start screen.
       if (!(await platform.fileExists(path))) return;
       const f = await platform.openPath(path);
