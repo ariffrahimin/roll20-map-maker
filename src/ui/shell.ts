@@ -1,12 +1,13 @@
 import { App } from '../app';
 import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
-import { saveProject } from '../project/projectFile';
+import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
 import { buildAssetPanel } from './assetPanel';
 import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
+import { buildMapsPanel } from './mapsPanel';
 import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildStartScreen } from './startScreen';
@@ -22,7 +23,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide() });
   start = buildStartScreen(app, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-    Object.assign(window, { __export: { prepareExport, runExport }, __project: { saveProject, saveProjectArchive }, __shell: { actions } });
+    Object.assign(window, { __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions } });
   }
 
   const exportMap = actions.guard('Export failed', async () => {
@@ -35,11 +36,10 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     open: () => void actions.open(),
     save: () => void actions.save(),
     saveAs: () => void actions.saveAs(),
-    newMap: () => void actions.newMap(),
     exportMap: () => void exportMap(),
   };
   app.actions = {
-    new: toolbarActions.newMap,
+    new: () => void actions.newMap(),
     'new-project': () => void actions.newProject(),
     open: toolbarActions.open,
     save: toolbarActions.save,
@@ -48,8 +48,15 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   };
 
   root.prepend(buildToolbar(app, toolbarActions));
+  root.insertBefore(buildMapsPanel(actions, platform.isMac), stage);
   root.insertBefore(buildAssetPanel(app), stage);
-  root.append(buildPropertiesPanel(app));
+  // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
+  let openMapName = '';
+  root.append(buildPropertiesPanel(app, (redraw) => actions.onSessionChange(() => {
+    if (app.doc.name === openMapName) return;
+    openMapName = app.doc.name;
+    redraw();
+  })));
   root.append(start.el);
   start.show();
 

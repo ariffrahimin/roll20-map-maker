@@ -32,8 +32,11 @@ function numberInput(label: string, value: number, min: number, max: number, ste
   return h('label.field', {}, h('span', {}, label), input);
 }
 
-/** Right panel: settings for the active tool, the selection, and the map. */
-export function buildPropertiesPanel(app: App): HTMLElement {
+/**
+ * Right panel: settings for the active tool, the selection, and the map. `watchMap` reports
+ * changes to the open map made outside its undo history (a rename from the Maps list).
+ */
+export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) => void): HTMLElement {
   const body = h('div.props');
 
   const apply = (c: Parameters<App['history']['apply']>[0]) => {
@@ -427,5 +430,6 @@ export function buildPropertiesPanel(app: App): HTMLElement {
   app.on('doc', render);
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
+  watchMap?.(render);
   return h('aside.panel.properties', {}, body);
 }

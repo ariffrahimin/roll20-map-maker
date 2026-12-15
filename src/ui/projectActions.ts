@@ -3,10 +3,10 @@ import type { App } from '../app';
 import { createMap } from '../model/mapDoc';
 import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
-import { ProjectFormatError } from '../project/projectFile';
+import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
 import { rememberRecent } from '../project/recent';
 import { ProjectSession } from '../project/session';
-import { actionGuard, confirmDialog, messageDialog, showNewMapDialog, showNewProjectDialog, type ActionGuard } from './dialogs';
+import { actionGuard, confirmDialog, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard } from './dialogs';
 
 /** An autosave found at startup, as `Autosaver.restore` returns it. */
 export type Restorable = { data: Uint8Array; path: string | null; legacy: boolean };
@@ -18,7 +18,20 @@ export interface ProjectActions {
   /** Runs other user actions (export, import…) one at a time with these. */
   readonly guard: ActionGuard;
   newProject(): Promise<void>;
+  /** Asks for a name and size, then adds the map at the end and opens it. */
   newMap(): Promise<void>;
+  /** Picks a `.battlemap` and adds its map at the end, opened. On any error the project is unchanged. */
+  importMap(): Promise<void>;
+  /** Opens another map of the project. */
+  switchMap(id: string): Promise<void>;
+  renameMap(id: string): Promise<void>;
+  duplicateMap(id: string): Promise<void>;
+  /** Asks first. */
+  deleteMap(id: string): Promise<void>;
+  moveMap(id: string, delta: -1 | 1): Promise<void>;
+  /** Writes one map as a `.battlemap` in the old single-map format. Not a save. */
+  exportMap(id: string): Promise<void>;
+  renameProject(): Promise<void>;
   open(): Promise<void>;
   openRecent(path: string): Promise<void>;
   save(): Promise<void>;
@@ -35,6 +48,9 @@ export interface ProjectActions {
 }
 
 export const UNSAVED_MESSAGE = 'This project has changes that are not saved. Continue and lose them?';
+
+/** A single map file, as Import map… reads and Export as .battlemap… writes it. */
+export const MAP_FILTER = { name: 'Map', extensions: ['battlemap'] };
 
 /** Parses a `.mapproject`, or a `.battlemap` as a one-map project. Which it is comes from the content. */
 function readArchive(data: Uint8Array): { loaded: LoadedArchive; project: boolean } {
@@ -67,9 +83,9 @@ const best = async (work: () => Promise<void>) => {
   }
 };
 
-function missingMessage(n: number, names: string[]): string {
+function missingMessage(n: number, names: string[], what: 'project' | 'map' = 'project'): string {
   const one = n === 1;
-  return `This project uses ${one ? 'an image' : `${n} images`} that ${one ? 'is' : 'are'} missing from the file or can't be read: ${names.join(', ')}. Objects using ${one ? 'it' : 'them'} show as magenta squares, scatter areas leave ${one ? 'it' : 'them'} out and paths draw grey; replace or delete ${one ? 'it' : 'them'}.`;
+  return `This ${what} uses ${one ? 'an image' : `${n} images`} that ${one ? 'is' : 'are'} missing from the file or can't be read: ${names.join(', ')}. Objects using ${one ? 'it' : 'them'} show as magenta squares, scatter areas leave ${one ? 'it' : 'them'} out and paths draw grey; replace or delete ${one ? 'it' : 'them'}.`;
 }
 
 /** New, open, save and close for projects. Every action runs through one `actionGuard`. */
@@ -140,6 +156,10 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
   };
 
   const guard = actionGuard();
+  /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
+  const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
+    if (session) await fn(session);
+  });
   const actions: ProjectActions = {
     get session() {
       return session;
@@ -156,10 +176,48 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
       ui.hideStart();
       await best(() => autosaver.clear());
     }),
-    newMap: guard('Could not add a map', async () => {
-      if (!session) return;
+    newMap: withSession('Could not add a map', async (s) => {
       const r = await showNewMapDialog();
-      if (r) session.addMap(createMap(r));
+      if (r) s.addMap(createMap(r));
+    }),
+    importMap: withSession('Could not import the map', async (s) => {
+      const f = await platform.openFile(MAP_FILTER);
+      if (!f) return;
+      let loaded;
+      try {
+        loaded = loadProject(f.data);
+      } catch (e) {
+        await messageDialog('Could not import map', e instanceof ProjectFormatError ? e.message : `${f.name} could not be read.`);
+        return;
+      }
+      const missing = [...loaded.missing];
+      for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes))) missing.push(id);
+      s.addMap(loaded.doc);
+      const names = loaded.names;
+      if (missing.length) await messageDialog('Some images are missing', missingMessage(missing.length, missing.map((id) => names.get(id) ?? 'an unnamed image'), 'map'));
+    }),
+    switchMap: (id: string) => withSession('Could not open the map', (s) => s.switchTo(id))(),
+    renameMap: (id: string) => withSession('Could not rename the map', async (s) => {
+      const m = s.maps.find((x) => x.id === id);
+      if (!m) return;
+      const name = await showRenameDialog('Rename map', 'Name', m.name);
+      if (name !== null && name !== m.name) s.renameMap(id, name);
+    })(),
+    duplicateMap: (id: string) => withSession('Could not duplicate the map', (s) => void s.duplicateMap(id))(),
+    deleteMap: (id: string) => withSession('Could not delete the map', async (s) => {
+      const m = s.maps.find((x) => x.id === id);
+      if (m && (await confirmDialog('Delete map', `Delete map “${m.name}”? This can't be undone.`, 'Delete'))) s.deleteMap(id);
+    })(),
+    moveMap: (id: string, delta: -1 | 1) => withSession('Could not move the map', (s) => s.moveMap(id, delta))(),
+    exportMap: (id: string) => withSession('Could not export the map', async (s) => {
+      if (id === s.activeId) app.commitPending();
+      const doc = s.toArchive().maps.find((m) => m.id === id)?.doc;
+      if (!doc) return;
+      await platform.saveFile(`${doc.name}.battlemap`, saveProject(doc, app.library.userAssets()), MAP_FILTER);
+    })(),
+    renameProject: withSession('Could not rename the project', async (s) => {
+      const name = await showRenameDialog('Rename project', 'Project name', s.name);
+      if (name !== null && name !== s.name) s.renameProject(name);
     }),
     open: guard('Could not open the project', async () => {
       if (!(await discardOk())) return;

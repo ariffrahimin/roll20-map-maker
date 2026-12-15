@@ -1,0 +1,76 @@
+import { h } from './dom';
+
+export interface MenuItem {
+  label: string;
+  action: () => void;
+  disabled?: boolean;
+  /** Tooltip, e.g. why an item is disabled. */
+  title?: string;
+}
+
+let closeOpen: (() => void) | null = null;
+
+/**
+ * A small pop-up menu at a point on screen (`div.menu` with a `button[data-item]` per item).
+ * Closes when an item is chosen, on Esc, or on a click outside it. Only one is open at a time.
+ */
+export function showMenu(at: { x: number; y: number }, items: MenuItem[]): void {
+  closeOpen?.();
+  const returnFocus = document.activeElement as HTMLElement | null;
+  const buttons = items.map((it) => h('button', {
+    type: 'button', role: 'menuitem', dataset: { item: it.label }, disabled: !!it.disabled, title: it.title,
+    onclick: () => {
+      close();
+      it.action();
+    },
+  }, it.label));
+  const el = h('div.menu', { role: 'menu' }, ...buttons);
+
+  const move = (step: 1 | -1) => {
+    const enabled = buttons.filter((b) => !b.disabled);
+    if (!enabled.length) return;
+    const i = enabled.indexOf(document.activeElement as HTMLButtonElement);
+    enabled[(i + step + enabled.length) % enabled.length].focus();
+  };
+  // Capture on the window, so the editor's own keys (tool shortcuts, Esc, Enter, Space) don't
+  // also act while the menu is open.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+      returnFocus?.focus?.();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      move(e.key === 'ArrowDown' ? 1 : -1);
+    } else if ((e.key === 'Enter' || e.key === ' ') && el.contains(document.activeElement)) {
+      e.stopImmediatePropagation(); // the focused item's own click still happens
+    } else {
+      close();
+    }
+  };
+  const onPointer = (e: Event) => {
+    if (!el.contains(e.target as Node)) close();
+  };
+  const close = () => {
+    if (closeOpen !== close) return;
+    closeOpen = null;
+    el.remove();
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('pointerdown', onPointer, true);
+    window.removeEventListener('blur', close);
+    window.removeEventListener('resize', close);
+  };
+  closeOpen = close;
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('pointerdown', onPointer, true);
+  window.addEventListener('blur', close);
+  window.addEventListener('resize', close);
+
+  document.body.append(el);
+  const r = el.getBoundingClientRect();
+  el.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - r.width - 4))}px`;
+  el.style.top = `${Math.max(4, Math.min(at.y, window.innerHeight - r.height - 4))}px`;
+  buttons.find((b) => !b.disabled)?.focus();
+}

@@ -50,12 +50,36 @@ release about 20 minutes later; the tester site serves them once both are there.
 | Lights | L | Click to add a light, drag to move it |
 
 Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
-Cmd+Shift+Z or Cmd+Y. New, Open, Save and Export are Cmd+N, Cmd+O, Cmd+S and Cmd+E. Scroll to
-zoom, and middle-drag or Space-drag to pan.
+Cmd+Shift+Z or Cmd+Y. Export is Cmd+E. Scroll to zoom, and middle-drag or Space-drag to pan.
 
-Maps save as `.battlemap` files. A `.battlemap` keeps any of your own art it uses, so it opens
-on another computer even without your art folders. The app also autosaves every minute, and
+## Projects and maps
+
+The app opens on a start screen: press **New project**, **Open project…**, or pick a project from
+the **Recent** list. A project holds several maps (say, every map for one adventure) and saves as
+one `.mapproject` file. The file keeps any of your own art its maps use, each image once, so it
+opens on another computer even without your art folders.
+
+The **Maps** list at the top left shows the project's maps. Click a map to open it; each map keeps
+its own undo history and view while the project is open. **New map** and **Import map…** add a map
+at the end. Click the project's name above the list to rename the project. The **⋯** button on a
+map (or right-clicking it) offers Rename, Duplicate, Move up, Move down, Export as .battlemap… and
+Delete. A project always keeps at least one map.
+
+`.battlemap` is the single-map file older versions of the app made. **Open** still opens one, as a
+new project with that one map. **Import map…** adds a `.battlemap` to the open project, and
+**Export as .battlemap…** saves one map as a `.battlemap` for anyone still on an older version.
+
+**Projects** in the toolbar closes the project and goes back to the start screen. The app asks
+before closing a project with changes that aren't saved. It also autosaves every minute, and
 offers to restore your work if it closed unexpectedly.
+
+| Keys (Ctrl on Windows) | What they do |
+|---|---|
+| Cmd+Shift+N | New project |
+| Cmd+N | New map in this project |
+| Cmd+O | Open a project (or a `.battlemap`) |
+| Cmd+S | Save |
+| Cmd+Shift+S | Save as… |
 
 Maps can be from 1 × 1 up to 100 × 100 squares.
 
@@ -103,6 +127,8 @@ npm run tauri dev    # the desktop app
 npm run tauri build  # build an installer for this computer
 ```
 
+In the browser there's no Recent list, and Save and Save as… both download the `.mapproject`.
+
 Checks:
 
 ```bash
@@ -121,7 +147,7 @@ Project layout:
 - `src/render`: PixiJS (WebGL) layers for the ground, objects, walls, lights and grid
 - `src/editor`: tools and keyboard shortcuts
 - `src/export`: the Universal VTT and image exports, and Roll20 size limits
-- `src/project`: `.battlemap` files and autosave
+- `src/project`: `.mapproject` and `.battlemap` files, the open project, recent projects and autosave
 - `src/assets`: the starter art (`src/assets/starter`, with its manifest) and the art library
 - `src/platform`: file access, both in the browser and in the desktop app
 - `src-tauri`: the desktop shell

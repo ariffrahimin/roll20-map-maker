@@ -15,8 +15,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
 
 #app { position: fixed; inset: 0; display: grid;
-  grid-template-columns: 248px 1fr 264px; grid-template-rows: 48px 1fr;
-  grid-template-areas: "toolbar toolbar toolbar" "assets stage props"; }
+  grid-template-columns: 248px 1fr 264px; grid-template-rows: 48px auto 1fr;
+  grid-template-areas: "toolbar toolbar toolbar" "maps stage props" "assets stage props"; }
 
 .toolbar { grid-area: toolbar; display: flex; align-items: center; gap: 16px; padding: 0 12px;
   background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -37,6 +37,31 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .panel { background: var(--panel); overflow-y: auto; min-height: 0; }
 .panel.assets { grid-area: assets; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .panel.properties { grid-area: props; border-left: 1px solid var(--line); }
+
+.maps-panel { grid-area: maps; max-height: 40vh; display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.maps-panel .project-name { background: none; border-color: transparent; text-align: left; font-weight: 600; font-size: 14px;
+  padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maps-panel .project-name:hover { border-color: var(--line); }
+.map-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.map-list .map { display: flex; align-items: center; border: 1px solid transparent; border-radius: 6px; }
+.map-list .map:hover { background: var(--panel-2); }
+.map-list .map.active { background: #23384f; border-color: var(--accent); }
+.map-list .map button { background: none; border-color: transparent; }
+.map-list .map-name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-list .map-menu { padding: 2px 8px; color: var(--muted); }
+.map-list .map-menu:hover { color: var(--text); border-color: var(--line); }
+.map-list .map.broken .map-name { color: var(--muted); cursor: default; }
+.map-list .map.broken .problem { font-style: italic; }
+.maps-buttons { display: flex; gap: 4px; padding-top: 4px; }
+.maps-buttons button { flex: 1; }
+
+.menu { position: fixed; z-index: 20; min-width: 180px; display: flex; flex-direction: column; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.menu button { background: none; border-color: transparent; text-align: left; border-radius: 4px; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--panel-2); outline: none; }
+.menu button:disabled { color: var(--muted); opacity: .6; cursor: default; }
+.menu button[data-item="Delete"]:not(:disabled) { color: var(--danger); }
 
 .tabs { display: flex; gap: 4px; padding: 8px; position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .tabs .tab { flex: 1; }

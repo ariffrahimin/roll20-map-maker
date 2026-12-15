@@ -18,6 +18,7 @@ vi.mock('../../../src/ui/dialogs', async (orig) => ({
   messageDialog: vi.fn(async () => {}),
   showNewMapDialog: vi.fn(async () => ({ name: 'First', width: 10, height: 8 })),
   showNewProjectDialog: vi.fn(async () => 'Prep'),
+  showRenameDialog: vi.fn(async () => null),
 }));
 const dialogs = await import('../../../src/ui/dialogs');
 const { createProjectActions } = await import('../../../src/ui/projectActions');
@@ -280,4 +281,78 @@ test('opening a recent project whose file is gone does nothing and asks nothing'
   t.disk.set('/here.mapproject', projectBytes('Here', 'A'));
   await t.actions.openRecent('/here.mapproject');
   expect(t.actions.session).toMatchObject({ name: 'Here', path: '/here.mapproject', dirty: false });
+});
+
+test('Import map adds a .battlemap as a new map and switches to it; a bad file changes nothing', async () => {
+  const t = setup();
+  t.actions.startBlank();
+  const s = t.actions.session!;
+  t.disk.set('/junk.battlemap', new Uint8Array([1, 2, 3]));
+  t.pick('/junk.battlemap');
+  await t.actions.importMap();
+  expect(dialogs.messageDialog).toHaveBeenCalledWith('Could not import map', 'This file is not a map project.');
+  expect(s.maps.map((m) => m.name)).toEqual(['Untitled map']);
+  expect(s.dirty).toBe(false);
+
+  t.disk.set('/crypt.battlemap', saveProject(named('Crypt'), new Map()));
+  t.pick('/crypt.battlemap');
+  await t.actions.importMap();
+  expect(t.actions.session).toBe(s);
+  expect(s.maps.map((m) => m.name)).toEqual(['Untitled map', 'Crypt']);
+  expect(s.activeId).toBe(s.maps[1].id);
+  expect(t.host.doc.name).toBe('Crypt');
+  expect(s.dirty).toBe(true);
+  expect(s.path).toBe(null);
+});
+
+test('Export as .battlemap writes any map in the old format and leaves the project unsaved', async () => {
+  const t = setup();
+  t.actions.startBlank();
+  const s = t.actions.session!;
+  s.addMap(named('Crypt'));
+  t.answers.push('/first.battlemap');
+  await t.actions.exportMap(s.maps[0].id);
+  expect(t.asked).toEqual([{ name: 'Untitled map.battlemap', filter: { name: 'Map', extensions: ['battlemap'] } }]);
+  const { loadProject } = await import('../../../src/project/projectFile');
+  expect(loadProject(t.disk.get('/first.battlemap')!).doc.name).toBe('Untitled map');
+  expect(s.activeId).toBe(s.maps[1].id);
+  expect(s.dirty).toBe(true);
+  expect(s.path).toBe(null);
+});
+
+test('rename, duplicate, move and delete each mark the project unsaved; Delete asks first', async () => {
+  const t = setup();
+  t.actions.startBlank();
+  const s = t.actions.session!;
+  const id = s.maps[0].id;
+  vi.mocked(dialogs.showRenameDialog).mockResolvedValueOnce('Tavern');
+  await t.actions.renameMap(id);
+  expect(dialogs.showRenameDialog).toHaveBeenCalledWith('Rename map', 'Name', 'Untitled map');
+  expect(s.maps.map((m) => m.name)).toEqual(['Tavern']);
+  expect(s.dirty).toBe(true);
+
+  s.markSaved(null);
+  await t.actions.duplicateMap(id);
+  expect(s.maps.map((m) => m.name)).toEqual(['Tavern', 'Copy of Tavern']);
+  expect(s.dirty).toBe(true);
+
+  s.markSaved(null);
+  await t.actions.moveMap(id, 1);
+  expect(s.maps.map((m) => m.name)).toEqual(['Copy of Tavern', 'Tavern']);
+  expect(s.dirty).toBe(true);
+
+  s.markSaved(null);
+  vi.mocked(dialogs.confirmDialog).mockResolvedValueOnce(false);
+  await t.actions.deleteMap(id);
+  expect(dialogs.confirmDialog).toHaveBeenCalledWith('Delete map', 'Delete map “Tavern”? This can\'t be undone.', 'Delete');
+  expect(s.maps).toHaveLength(2);
+  expect(s.dirty).toBe(false);
+  await t.actions.deleteMap(id);
+  expect(s.maps.map((m) => m.name)).toEqual(['Copy of Tavern']);
+  expect(s.dirty).toBe(true);
+
+  vi.mocked(dialogs.showRenameDialog).mockResolvedValueOnce('Crossing');
+  await t.actions.renameProject();
+  expect(dialogs.showRenameDialog).toHaveBeenLastCalledWith('Rename project', 'Project name', 'Untitled project');
+  expect(s.name).toBe('Crossing');
 });
