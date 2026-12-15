@@ -11,6 +11,10 @@ export interface Command {
 /** Undo memory budget: big paint strokes on large maps can hold tens of MB each. */
 export const HISTORY_MAX_BYTES = 256 * 1024 * 1024;
 
+let clock = 0;
+/** A number no earlier call returned: stamps changes so the newest change anywhere has the largest. */
+export const nextRevision = (): number => ++clock;
+
 /** A state of a history, taken when a save takes its snapshot; see `History.markSaved`. */
 export interface SavePoint {
   /** The last done step then; null when there was none. */
@@ -27,12 +31,19 @@ export class History {
   private savedAt = 0;
   /** Steps dropped from the oldest end so far. */
   private trimmed = 0;
+  private stamp = nextRevision();
   private listeners = new Set<() => void>();
 
   constructor(private doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
 
+  /** Changes on every apply, undo and redo, to a number larger than any revision before it. */
+  get revision(): number {
+    return this.stamp;
+  }
+
   apply(c: Command): void {
     c.do(this.doc);
+    this.stamp = nextRevision();
     if (this.savedAt > this.done.length) this.savedAt = -1;
     this.done.push(c);
     this.undone = [];
@@ -63,6 +74,7 @@ export class History {
     const c = this.done.pop();
     if (!c) return false;
     c.undo(this.doc);
+    this.stamp = nextRevision();
     this.undone.push(c);
     this.emit();
     return true;
@@ -72,6 +84,7 @@ export class History {
     const c = this.undone.pop();
     if (!c) return false;
     c.do(this.doc);
+    this.stamp = nextRevision();
     this.done.push(c);
     this.emit();
     return true;

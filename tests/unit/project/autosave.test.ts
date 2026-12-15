@@ -12,7 +12,7 @@ const text = (d: Uint8Array | undefined) => new TextDecoder().decode(d);
 test('tick writes only when dirty', async () => {
   const { p, store } = memPlatform();
   let dirty = false;
-  const a = new Autosaver(p, () => new Uint8Array([1, 2, 3]), () => dirty, () => null);
+  const a = new Autosaver(p, () => new Uint8Array([1, 2, 3]), () => dirty, () => null, () => 1);
   expect(await a.tick()).toBe(false);
   expect(store.has(AUTOSAVE_KEY)).toBe(false);
   dirty = true;
@@ -22,27 +22,31 @@ test('tick writes only when dirty', async () => {
 
 test('tick writes the project and its path', async () => {
   const { p, store } = memPlatform();
-  const a = new Autosaver(p, () => new Uint8Array([1]), () => true, () => '/maps/a.mapproject');
+  const a = new Autosaver(p, () => new Uint8Array([1]), () => true, () => '/maps/a.mapproject', () => 1);
   await a.tick();
   expect(store.get(AUTOSAVE_KEY)).toEqual(new Uint8Array([1]));
   expect(JSON.parse(text(store.get(AUTOSAVE_META_KEY)))).toEqual({ path: '/maps/a.mapproject' });
   expect(await Autosaver.restore(p)).toEqual({ data: new Uint8Array([1]), path: '/maps/a.mapproject', legacy: false });
 });
 
-test('tick does not rewrite an unchanged snapshot', async () => {
+test('an unchanged project is not zipped again', async () => {
   const { p } = memPlatform();
-  let n = 0;
-  const a = new Autosaver(p, () => new Uint8Array([n]), () => true, () => null);
+  let revision = 1;
+  let snapshots = 0;
+  const a = new Autosaver(p, () => new Uint8Array([++snapshots]), () => true, () => null, () => revision);
   expect(await a.tick()).toBe(true);
   expect(await a.tick()).toBe(false);
-  n = 1;
+  expect(await a.tick()).toBe(false);
+  expect(snapshots).toBe(1);
+  revision = 2;
   expect(await a.tick()).toBe(true);
+  expect(snapshots).toBe(2);
 });
 
 test('a changed path alone is written again', async () => {
   const { p } = memPlatform();
   let path: string | null = null;
-  const a = new Autosaver(p, () => new Uint8Array([1]), () => true, () => path);
+  const a = new Autosaver(p, () => new Uint8Array([1]), () => true, () => path, () => 1);
   expect(await a.tick()).toBe(true);
   path = '/x';
   expect(await a.tick()).toBe(true);
@@ -66,7 +70,7 @@ test('restore prefers the project autosave and tolerates a bad path file', async
 test('clear removes the project, its path and the legacy autosave', async () => {
   const { p, store } = memPlatform();
   store.set(LEGACY_AUTOSAVE_KEY, new Uint8Array([5]));
-  const a = new Autosaver(p, () => new Uint8Array([9]), () => true, () => '/p');
+  const a = new Autosaver(p, () => new Uint8Array([9]), () => true, () => '/p', () => 1);
   expect(await Autosaver.restore(p)).not.toBe(null);
   await a.tick();
   await a.clear();

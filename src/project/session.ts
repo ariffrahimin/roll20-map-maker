@@ -1,4 +1,4 @@
-import { History, HISTORY_MAX_BYTES, type SavePoint } from '../model/history';
+import { History, HISTORY_MAX_BYTES, nextRevision, type SavePoint } from '../model/history';
 import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
 import type { MapView } from '../render/viewport';
@@ -48,6 +48,8 @@ export class ProjectSession {
   private changed: boolean;
   /** Counts project changes (list, names), so a save point can tell whether one came after it. */
   private projectEdits = 0;
+  /** Revision of the last project change. */
+  private projectRevision = nextRevision();
   private listeners = new Set<() => void>();
   private unhook: (() => void) | null = null;
 
@@ -92,6 +94,11 @@ export class ProjectSession {
 
   get activeId(): string {
     return this.active;
+  }
+
+  /** Moves on every change to any map or to the project, never back: equal revisions mean nothing changed. */
+  get revision(): number {
+    return Math.max(this.projectRevision, ...this.histories().map((h) => h.revision));
   }
 
   get dirty(): boolean {
@@ -238,6 +245,7 @@ export class ProjectSession {
   markUnsaved(): void {
     this.changed = true;
     this.projectEdits++;
+    this.projectRevision = nextRevision();
     this.touch();
   }
 
@@ -283,6 +291,7 @@ export class ProjectSession {
     if (project) {
       this.changed = true;
       this.projectEdits++;
+      this.projectRevision = nextRevision();
     }
     this.emit();
   }

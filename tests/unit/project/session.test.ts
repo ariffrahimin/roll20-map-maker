@@ -317,3 +317,41 @@ test('the App satisfies EditorHost', () => {
   const check = (a: App): EditorHost => a;
   expect(check).toBeTypeOf('function');
 });
+
+test('revision moves on every map and project change, and not on switching', () => {
+  const { host, s, ids } = project('A', 'B');
+  const seen = new Set<number>([s.revision]);
+  const moved = () => {
+    expect(seen.has(s.revision)).toBe(false);
+    seen.add(s.revision);
+  };
+  host.history.apply(addObject(obj('b')));
+  moved();
+  host.history.undo();
+  moved();
+  host.history.redo();
+  moved();
+  let r = s.revision;
+  s.switchTo(ids[0]);
+  expect(s.revision).toBe(r);
+  s.markSaved('/p');
+  expect(s.revision).toBe(r);
+  host.history.apply(addObject(obj('a')));
+  moved();
+  s.renameMap(ids[1], 'B2');
+  moved();
+  s.moveMap(ids[1], -1);
+  moved();
+  s.renameProject('Q');
+  moved();
+  s.duplicateMap(ids[0]);
+  moved();
+  r = s.revision;
+  s.deleteMap(ids[1]);
+  moved();
+  host.setDoc(named('From outside'));
+  moved();
+  s.markUnsaved();
+  moved();
+  expect(s.revision).toBeGreaterThan(r);
+});
