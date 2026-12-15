@@ -67,20 +67,29 @@ export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
 
 /** The image entries for `ids` (those missing from `userAssets` are skipped) plus assets/index.json; images are stored uncompressed. */
 export function assetEntries(ids: Iterable<AssetId>, userAssets: Map<AssetId, StoredAsset>): Record<string, Uint8Array> {
-  const files: Zippable = {};
+  const files: Record<string, Uint8Array> = {};
   const index: AssetMeta[] = [];
   for (const id of ids) {
     const a = userAssets.get(id);
     if (!a) continue;
     index.push(a.meta);
-    files[`assets/${hashOf(id)}.${extFor(a.bytes)}`] = [a.bytes, { level: 0 }];
+    files[`assets/${hashOf(id)}.${extFor(a.bytes)}`] = a.bytes;
   }
   files['assets/index.json'] = strToU8(JSON.stringify(index));
-  return files as Record<string, Uint8Array>;
+  return files;
+}
+
+/** Zips entries; images under assets/ are stored uncompressed (they are already compressed), the rest at level 6. */
+export function zipEntries(files: Record<string, Uint8Array>): Uint8Array {
+  const z: Zippable = {};
+  for (const [path, bytes] of Object.entries(files)) {
+    z[path] = path.startsWith('assets/') && path !== 'assets/index.json' ? [bytes, { level: 0 }] : bytes;
+  }
+  return zipSync(z, { level: 6 });
 }
 
 export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
-  return zipSync({ ...mapEntries(doc), ...assetEntries(referencedUserAssets(doc), userAssets) } as Zippable, { level: 6 });
+  return zipEntries({ ...mapEntries(doc), ...assetEntries(referencedUserAssets(doc), userAssets) });
 }
 
 const PRESETS_KNOWN: ScatterPreset[] = ['forest', 'rocky', 'scrub', 'custom'];

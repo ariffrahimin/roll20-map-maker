@@ -1,7 +1,7 @@
-import { unzipSync, zipSync, strFromU8, strToU8, type Zippable } from 'fflate';
+import { unzipSync, strFromU8, strToU8 } from 'fflate';
 import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
-import { ProjectFormatError, assetEntries, loadProject, mapEntries, readAssetEntries, readMapEntries, referencedUserAssets } from './projectFile';
+import { ProjectFormatError, assetEntries, loadProject, mapEntries, readAssetEntries, readMapEntries, referencedUserAssets, zipEntries } from './projectFile';
 
 export const PROJECT_FORMAT = 1;
 export const PROJECT_FILTER = { name: 'Map project', extensions: ['mapproject'] };
@@ -52,7 +52,7 @@ export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, S
   }
   for (const id of keepAssets ?? []) ids.add(id);
   Object.assign(files, assetEntries(ids, userAssets));
-  return zipSync(files as Zippable, { level: 6 });
+  return zipEntries(files);
 }
 
 function unzipOrThrow(zip: Uint8Array): Record<string, Uint8Array> {

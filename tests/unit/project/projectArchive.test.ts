@@ -143,3 +143,15 @@ test('archiveFromBattlemap makes a one-map project named after the map', () => {
   expect([...out.fileAssets]).toEqual(['user:aaa']);
   expect(() => archiveFromBattlemap(new Uint8Array([1, 2]))).toThrow('This file is not a map project.');
 });
+
+test('images are stored uncompressed, other entries are compressed', () => {
+  const big = { meta: ua('aaa').meta, bytes: new Uint8Array(5000).fill(7) };
+  big.bytes.set([137, 80, 78, 71]);
+  const bytes = saveProjectArchive({ name: 'P', maps: [am('aaaaaaaa', map('A', ['aaa']))] }, new Map([['user:aaa', big]]));
+  const method = (name: string) => {
+    const at = Buffer.from(bytes).indexOf(Buffer.from(name));
+    return new DataView(bytes.buffer, bytes.byteOffset).getUint16(at - 30 + 8, true);
+  };
+  expect(method('assets/aaa.png')).toBe(0);
+  expect(method('project.json')).not.toBe(0);
+});
