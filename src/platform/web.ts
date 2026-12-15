@@ -34,6 +34,7 @@ function idb(): Promise<IDBDatabase> {
 /** Browser implementation, used by `npm run dev` and the automated tests. */
 export class WebPlatform implements Platform {
   readonly isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  readonly remembersPaths = false;
   private folders = new Map<string, File[]>();
   private files = new Map<string, File>();
   private nextId = 1;
@@ -67,6 +68,23 @@ export class WebPlatform implements Platform {
   }
 
   async saveFile(suggestedName: string, data: Uint8Array): Promise<string | null> {
+    this.download(suggestedName, data);
+    return suggestedName;
+  }
+
+  async writeFile(path: string, data: Uint8Array): Promise<void> {
+    this.download(path.split(/[\\/]/).filter(Boolean).pop() ?? path, data);
+  }
+
+  async fileExists(): Promise<boolean> {
+    return false;
+  }
+
+  async openPath(): Promise<{ name: string; data: Uint8Array; path: string }> {
+    throw new Error('This browser cannot reopen files by path.');
+  }
+
+  private download(suggestedName: string, data: Uint8Array): void {
     const url = URL.createObjectURL(new Blob([data as BlobPart]));
     const a = document.createElement('a');
     a.href = url;
@@ -75,13 +93,12 @@ export class WebPlatform implements Platform {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return suggestedName;
   }
 
-  async openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array } | null> {
+  async openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array; path: string | null } | null> {
     const [file] = await pickFiles({ directory: false, accept: filter.extensions.map((e) => `.${e}`).join(',') });
     if (!file) return null;
-    return { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+    return { name: file.name, data: new Uint8Array(await file.arrayBuffer()), path: null };
   }
 
   async appDataWrite(key: string, data: Uint8Array): Promise<void> {

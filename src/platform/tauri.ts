@@ -11,6 +11,7 @@ const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? 
 /** Desktop implementation using Tauri's dialog and file-system plugins. */
 export class TauriPlatform implements Platform {
   readonly isMac = /Mac/.test(navigator.userAgent);
+  readonly remembersPaths = true;
 
   async pickFolder(): Promise<FolderRef | null> {
     const path = await open({ directory: true, multiple: false, recursive: true, title: 'Choose a folder of art' });
@@ -45,10 +46,26 @@ export class TauriPlatform implements Platform {
     return path;
   }
 
-  async openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array } | null> {
+  async openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array; path: string | null } | null> {
     const path = await open({ directory: false, multiple: false, filters: [filter] });
     if (typeof path !== 'string') return null;
-    return { name: basename(path), data: await readFile(path) };
+    return { name: basename(path), data: await readFile(path), path };
+  }
+
+  async writeFile(path: string, data: Uint8Array): Promise<void> {
+    await writeFile(path, data);
+  }
+
+  async fileExists(path: string): Promise<boolean> {
+    try {
+      return await exists(path);
+    } catch {
+      return false; // a path the app may not reach counts as missing
+    }
+  }
+
+  async openPath(path: string): Promise<{ name: string; data: Uint8Array; path: string }> {
+    return { name: basename(path), data: await readFile(path), path };
   }
 
   async appDataWrite(key: string, data: Uint8Array): Promise<void> {

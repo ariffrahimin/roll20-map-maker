@@ -75,7 +75,7 @@ test('saveFile writes to the chosen path, or returns null when cancelled', async
 test('openFile reads the chosen file', async () => {
   files.set('/maps/inn.battlemap', new Uint8Array([7]));
   dialog.open.mockResolvedValueOnce('/maps/inn.battlemap');
-  expect(await new TauriPlatform().openFile({ name: 'Map', extensions: ['battlemap'] })).toEqual({ name: 'inn.battlemap', data: new Uint8Array([7]) });
+  expect(await new TauriPlatform().openFile({ name: 'Map', extensions: ['battlemap'] })).toEqual({ name: 'inn.battlemap', data: new Uint8Array([7]), path: '/maps/inn.battlemap' });
 });
 
 test('app data round-trips and is null when absent', async () => {
@@ -108,4 +108,40 @@ test('closing the window with unsaved changes asks first, and stays open if the 
   await closeHandler!(e3);
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(e3.preventDefault).not.toHaveBeenCalled();
+});
+
+test('openFile returns the path', async () => {
+  files.set('/maps/a.mapproject', new Uint8Array([1]));
+  dialog.open.mockResolvedValueOnce('/maps/a.mapproject');
+  const f = await new TauriPlatform().openFile({ name: 'Map', extensions: ['mapproject'] });
+  expect(f?.path).toBe('/maps/a.mapproject');
+  dialog.open.mockResolvedValueOnce(null);
+  expect(await new TauriPlatform().openFile({ name: 'Map', extensions: ['mapproject'] })).toBe(null);
+});
+
+test('writeFile writes without asking', async () => {
+  const p = new TauriPlatform();
+  expect(p.remembersPaths).toBe(true);
+  await p.writeFile('/maps/b.mapproject', new Uint8Array([4, 5]));
+  expect(files.get('/maps/b.mapproject')).toEqual(new Uint8Array([4, 5]));
+  expect(dialog.save).not.toHaveBeenCalled();
+});
+
+test('fileExists', async () => {
+  files.set('/maps/c.mapproject', new Uint8Array([1]));
+  const p = new TauriPlatform();
+  expect(await p.fileExists('/maps/c.mapproject')).toBe(true);
+  expect(await p.fileExists('/maps/none.mapproject')).toBe(false);
+});
+
+test('fileExists is false when the path is refused', async () => {
+  const fs = await import('@tauri-apps/plugin-fs');
+  const spy = vi.spyOn(fs, 'exists').mockRejectedValueOnce(new Error('forbidden path'));
+  expect(await new TauriPlatform().fileExists('/secret')).toBe(false);
+  spy.mockRestore();
+});
+
+test('openPath reads a known path', async () => {
+  files.set('/maps/d.mapproject', new Uint8Array([9]));
+  expect(await new TauriPlatform().openPath('/maps/d.mapproject')).toEqual({ name: 'd.mapproject', data: new Uint8Array([9]), path: '/maps/d.mapproject' });
 });

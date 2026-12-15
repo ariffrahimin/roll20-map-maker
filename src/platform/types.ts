@@ -16,12 +16,20 @@ export interface ImageEntry {
 /** Everything the app needs from the operating system. Only src/platform may touch Tauri or browser file APIs. */
 export interface Platform {
   readonly isMac: boolean;
+  /** True on desktop, where files have paths that can be remembered and reopened. */
+  readonly remembersPaths: boolean;
   pickFolder(): Promise<FolderRef | null>;
   listImages(f: FolderRef): Promise<ImageEntry[]>;
   readFile(path: string): Promise<Uint8Array>;
   /** Returns where it was saved, or null if the user cancelled. */
   saveFile(suggestedName: string, data: Uint8Array, filter: FileFilter): Promise<string | null>;
-  openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array } | null>;
+  /** `path` is null where files have no path (the browser). */
+  openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array; path: string | null } | null>;
+  /** Writes to a known path without asking. The browser downloads it under the path's base name. */
+  writeFile(path: string, data: Uint8Array): Promise<void>;
+  fileExists(path: string): Promise<boolean>;
+  /** Reads a path remembered from an earlier open or save. Desktop only; the browser throws. */
+  openPath(path: string): Promise<{ name: string; data: Uint8Array; path: string }>;
   appDataWrite(key: string, data: Uint8Array): Promise<void>;
   appDataRead(key: string): Promise<Uint8Array | null>;
   /**

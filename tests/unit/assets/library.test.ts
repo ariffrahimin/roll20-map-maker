@@ -7,6 +7,10 @@ function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }
   const store = new Map<string, Uint8Array>();
   return {
     isMac: false,
+    remembersPaths: false,
+    writeFile: async () => {},
+    fileExists: async () => false,
+    openPath: async () => { throw new Error('unused'); },
     pickFolder: async () => null,
     listImages: async () => Object.entries(files).map(([path, f]) => ({ path, group: f.group, name: path.split('/').pop()! })),
     readFile: async (p) => files[p].bytes,

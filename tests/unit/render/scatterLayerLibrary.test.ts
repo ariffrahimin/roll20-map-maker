@@ -7,6 +7,10 @@ import { ScatterLayer } from '../../../src/render/scatterLayer';
 
 const platform: Platform = {
   isMac: false,
+  remembersPaths: false,
+  writeFile: async () => {},
+  fileExists: async () => false,
+  openPath: async () => { throw new Error('unused'); },
   pickFolder: async () => null,
   listImages: async () => [{ path: '/art/late.png', group: '', name: 'late.png' }],
   readFile: async () => new Uint8Array([1]),
