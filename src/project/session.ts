@@ -11,6 +11,8 @@ export interface EditorHost {
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void;
   currentView(): MapView;
   commitPending(): void;
+  /** Fires when the open map's undo history changes ('history') or another map is swapped in ('doc'). */
+  on(event: 'history' | 'doc', cb: () => void): () => void;
 }
 
 export interface SessionMap {
@@ -38,8 +40,7 @@ export class ProjectSession {
   private recency: string[];
   private changed: boolean;
   private listeners = new Set<() => void>();
-  private watched: History | null = null;
-  private unwatch: (() => void) | null = null;
+  private unhook: (() => void) | null = null;
 
   private constructor(private host: EditorHost, public name: string, entries: Entry[], active: string, public path: string | null, changed: boolean, private fileAssets: ReadonlySet<AssetId>) {
     this.entries = entries;
@@ -223,31 +224,31 @@ export class ProjectSession {
     for (const e of this.entries) if (e.history && !order.includes(e.history)) order.unshift(e.history);
     order.push(this.host.history);
     let total = order.reduce((n, h) => n + h.bytes, 0);
+    let dropped = false;
     for (const h of order) {
       while (total > maxBytes) {
         const before = h.bytes;
         if (!h.dropOldest()) break;
+        dropped = true;
         total -= before - h.bytes;
       }
     }
+    if (dropped) this.emit();
   }
 
   onChange(cb: () => void): () => void {
     this.listeners.add(cb);
-    this.follow();
+    if (!this.unhook) {
+      const offs = (['history', 'doc'] as const).map((e) => this.host.on(e, () => this.emit()));
+      this.unhook = () => offs.forEach((off) => off());
+    }
     return () => {
       this.listeners.delete(cb);
-      this.follow();
+      if (!this.listeners.size) {
+        this.unhook?.();
+        this.unhook = null;
+      }
     };
-  }
-
-  /** Listens to the open history only while someone listens to the session. */
-  private follow(): void {
-    const want = this.listeners.size ? this.host.history : null;
-    if (want === this.watched) return;
-    this.unwatch?.();
-    this.watched = want;
-    this.unwatch = want ? want.onChange(() => this.emit()) : null;
   }
 
   private touch(project = false): void {
@@ -256,7 +257,6 @@ export class ProjectSession {
   }
 
   private emit(): void {
-    this.follow();
     for (const cb of [...this.listeners]) cb();
   }
 }

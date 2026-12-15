@@ -6,6 +6,7 @@ import type { MapDoc, PlacedObject } from '../../../src/model/types';
 import type { MapView } from '../../../src/render/viewport';
 import { ProjectFormatError } from '../../../src/project/projectFile';
 import type { LoadedArchive } from '../../../src/project/projectArchive';
+import type { App } from '../../../src/app';
 import { ProjectSession, type EditorHost } from '../../../src/project/session';
 
 const obj = (id: string): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
@@ -25,15 +26,28 @@ class FakeHost implements EditorHost {
   constructor() {
     this.doc = createMap({});
     this.history = new History(this.doc);
+    this.watch();
   }
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void {
     this.calls.push({ doc, history, view });
     this.doc = doc;
     this.history = history ?? new History(doc);
+    this.watch();
     if (view) this.view = view;
+    this.subs.doc.forEach((cb) => cb());
   }
   currentView(): MapView {
     return this.view;
+  }
+  private subs = { history: new Set<() => void>(), doc: new Set<() => void>() };
+  private unwatch: (() => void) | null = null;
+  on(event: 'history' | 'doc', cb: () => void): () => void {
+    this.subs[event].add(cb);
+    return () => this.subs[event].delete(cb);
+  }
+  private watch(): void {
+    this.unwatch?.();
+    this.unwatch = this.history.onChange(() => this.subs.history.forEach((cb) => cb()));
   }
   commitPending(): void {
     const p = this.pending;
@@ -264,4 +278,31 @@ test('a map opened for the first time gets a null view', () => {
   const { host, s } = project('A');
   s.addMap(named('B'));
   expect(host.calls.at(-1)!.view).toBeNull();
+});
+
+test('onChange follows the history of a doc swapped in from outside', () => {
+  const { host, s } = project('A');
+  let n = 0;
+  s.onChange(() => n++);
+  host.setDoc(named('New'));
+  const base = n;
+  host.history.apply(addObject(obj('a')));
+  expect(n).toBe(base + 1);
+});
+
+test('no duplicate firings after several switches, and enforceUndoBudget notifies', () => {
+  const { host, s, ids } = project('A', 'B');
+  let n = 0;
+  s.onChange(() => n++);
+  for (let i = 0; i < 4; i++) s.switchTo(ids[i % 2]);
+  n = 0;
+  host.history.apply(sized(100));
+  expect(n).toBe(1);
+  s.enforceUndoBudget(0);
+  expect(n).toBeGreaterThanOrEqual(2);
+});
+
+test('the App satisfies EditorHost', () => {
+  const check = (a: App): EditorHost => a;
+  expect(check).toBeTypeOf('function');
 });
