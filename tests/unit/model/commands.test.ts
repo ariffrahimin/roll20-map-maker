@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import {
+  setWallLook,
   replaceWall,
   addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
@@ -270,4 +271,23 @@ test('replaceWall swaps a wall in place and undo restores it, room link included
   expect(doc.walls[1]).toEqual({ id: 'w', points: [{ x: 2, y: 2 }, { x: 4, y: 2 }], kinds: ['door'] });
   h.undo();
   expect(doc.walls[1]).toEqual({ id: 'w', points: [{ x: 1, y: 1 }, { x: 3, y: 1 }], kinds: ['wall'], room: true });
+});
+
+test('setWallLook restyles walls in one step and undo removes fields that were absent', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  doc.walls.push({ id: 'a', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], kinds: ['wall'] });
+  doc.walls.push({ id: 'b', points: [{ x: 0, y: 2 }, { x: 1, y: 2 }], kinds: ['wall'], style: 'rough', thickness: 'thin' });
+  doc.walls.push({ id: 'c', points: [{ x: 0, y: 4 }, { x: 1, y: 4 }], kinds: ['wall'] });
+  const before = structuredClone(doc.walls);
+  const h = new History(doc);
+  h.apply(setWallLook(['a', 'b'], { style: 'wood' }));
+  expect(doc.walls[0]).toEqual({ ...before[0], style: 'wood' });
+  expect(doc.walls[1]).toEqual({ ...before[1], style: 'wood' });
+  expect(doc.walls[2]).toEqual(before[2]);
+  expect(h.canUndo()).toBe(true);
+  h.undo();
+  expect(doc.walls).toEqual(before);
+  expect('style' in doc.walls[0]).toBe(false);
+  h.apply(setWallLook(['c'], { thickness: 'thick' }));
+  expect(doc.walls[2]).toEqual({ ...before[2], thickness: 'thick' });
 });

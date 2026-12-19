@@ -148,6 +148,32 @@ export function placeOpening(wallId: string, index: number, start: Vec2, end: Ve
   };
 }
 
+/** Sets the style and/or thickness of the listed walls, as one step. Undo restores each wall's own values. */
+export function setWallLook(ids: string[], patch: Partial<Pick<Wall, 'style' | 'thickness'>>): Command {
+  const prev = new Map<string, Pick<Wall, 'style' | 'thickness'>>();
+  /** Sets or, for undefined, removes the fields `patch` names. */
+  const put = (w: Wall, v: Pick<Wall, 'style' | 'thickness'>) => {
+    if ('style' in patch && patch.style !== undefined) { if (v.style === undefined) delete w.style; else w.style = v.style; }
+    if ('thickness' in patch && patch.thickness !== undefined) { if (v.thickness === undefined) delete w.thickness; else w.thickness = v.thickness; }
+  };
+  return {
+    label: 'Change wall style',
+    do: (d) => {
+      for (const w of d.walls) {
+        if (!ids.includes(w.id)) continue;
+        prev.set(w.id, { style: w.style, thickness: w.thickness });
+        put(w, patch);
+      }
+    },
+    undo: (d) => {
+      for (const w of d.walls) {
+        const p = prev.get(w.id);
+        if (p) put(w, p);
+      }
+    },
+  };
+}
+
 /** Puts `next` in place of the wall with its id (geometry, kinds and room link). */
 export function replaceWall(next: Wall, label: string): Command {
   let prev: Wall | null = null;

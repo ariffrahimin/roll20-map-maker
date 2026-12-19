@@ -1,0 +1,23 @@
+import { expect, test } from 'vitest';
+import { DEFAULT_WALL_LOOK, WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, wallWidth } from '../../../src/model/wallLook';
+
+test('a wall with no look is plain and standard', () => {
+  expect(lookOf({})).toEqual({ style: 'plain', thickness: 'standard' });
+  expect(lookOf({ style: 'wood' })).toEqual({ style: 'wood', thickness: 'standard' });
+});
+
+test('new walls default to standard masonry', () => {
+  expect(DEFAULT_WALL_LOOK).toEqual({ style: 'masonry', thickness: 'standard' });
+});
+
+test('widths per style and thickness', () => {
+  expect([wallWidth({ style: 'plain', thickness: 'thin' }), wallWidth({ style: 'plain', thickness: 'standard' }), wallWidth({ style: 'plain', thickness: 'thick' })]).toEqual([0.12, 0.24, 0.44]);
+  for (const style of ['masonry', 'rough', 'wood'] as const) {
+    expect([wallWidth({ style, thickness: 'thin' }), wallWidth({ style, thickness: 'standard' }), wallWidth({ style, thickness: 'thick' })]).toEqual([0.16, 0.32, 0.55]);
+  }
+});
+
+test('labels', () => {
+  expect(WALL_STYLE_LABELS).toEqual({ plain: 'Plain', masonry: 'Masonry', rough: 'Rough stone', wood: 'Wood' });
+  expect(WALL_THICKNESS_LABELS).toEqual({ thin: 'Thin', standard: 'Standard', thick: 'Thick' });
+});

@@ -40,6 +40,9 @@ export interface PlacedObject {
 }
 
 export type WallKind = 'wall' | 'door' | 'window';
+/** How a wall is drawn. Plain is the original flat line. */
+export type WallStyle = 'plain' | 'masonry' | 'rough' | 'wood';
+export type WallThickness = 'thin' | 'standard' | 'thick';
 
 export interface Wall {
   id: string;
@@ -48,6 +51,10 @@ export interface Wall {
   kinds: WallKind[];
   /** Made by the Rooms tool; otherwise an ordinary wall. */
   room?: true;
+  /** Absent: plain (maps made before wall styles). */
+  style?: WallStyle;
+  /** Absent: standard. */
+  thickness?: WallThickness;
 }
 
 export interface Light {
