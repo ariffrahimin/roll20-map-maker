@@ -1,6 +1,7 @@
 import { addWall, placeOpening, setSegmentKind } from '../../model/commands';
 import { clampToMap, distToSegment, openingSpan, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Vec2, WallKind } from '../../model/types';
+import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 /** Squares: how close a click must be to a segment to convert it. */
@@ -12,6 +13,8 @@ export { distToSegment };
 export class WallTool implements Tool {
   readonly id = 'wall';
   kind: WallKind = 'wall';
+  /** Style and thickness of the walls drawn next. */
+  look: WallLook = { ...DEFAULT_WALL_LOOK };
   private points: Vec2[] = [];
 
   constructor(private ctx: ToolContext) {}
@@ -65,7 +68,7 @@ export class WallTool implements Tool {
     const pts = this.points;
     this.cancel();
     if (pts.length < 2) return;
-    this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill(this.kind) }));
+    this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill(this.kind), style: this.look.style, thickness: this.look.thickness }));
     this.ctx.refresh();
   }
 

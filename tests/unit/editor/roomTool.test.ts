@@ -258,3 +258,19 @@ test('making a 100x100 room through the tool takes under 1000 ms', async () => {
   expect(performance.now() - t0).toBeLessThan(1000);
   expect(roomWalls(ctx.doc)).toHaveLength(4);
 });
+
+test('room walls take the tool look and keep their own when the room grows', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  t.look = { style: 'wood', thickness: 'thin' };
+  drag(t, [2.5, 2.5], [3.5, 3.5]);
+  expect(roomWalls(ctx.doc).every((w) => w.style === 'wood' && w.thickness === 'thin')).toBe(true);
+  t.look = { style: 'masonry', thickness: 'thick' };
+  drag(t, [4.5, 2.5], [5.5, 3.5]);
+  const looks = (pred: (w: Wall) => boolean) => [...new Set(roomWalls(ctx.doc).filter(pred).map((w) => `${w.style}/${w.thickness}`))];
+  // The first room's left side, untouched, is still wood; the new right side is masonry.
+  expect(looks((w) => w.points.every((p) => p.x === 2))).toEqual(['wood/thin']);
+  expect(looks((w) => w.points.every((p) => p.x === 6))).toEqual(['masonry/thick']);
+  // The top edge runs on across both looks: two walls, one per look.
+  expect(looks((w) => w.points.every((p) => p.y === 2)).sort()).toEqual(['masonry/thick', 'wood/thin']);
+});

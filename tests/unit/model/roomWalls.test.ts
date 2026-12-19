@@ -120,3 +120,16 @@ test("erasing a 100x100 room's edges takes under 1000 ms", () => {
   expect(performance.now() - t).toBeLessThan(1000);
   expect(walls).toHaveLength(0);
 });
+
+test('rebuilt room walls keep each edge look; walls made before styles stay without one', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  const { next, added, removed } = planRoomChange(doc, box(1, 1, 2, 1), 'add');
+  doc.walls = applyEdgeChanges([], added, removed, ids(), { style: 'rough', thickness: 'thick' });
+  doc.rooms = next;
+  expect(doc.walls.every((w) => w.style === 'rough' && w.thickness === 'thick')).toBe(true);
+  const r = planRoomChange(doc, box(3, 1, 3, 1), 'add');
+  doc.walls = applyEdgeChanges(doc.walls, r.added, r.removed, ids());
+  const top = doc.walls.filter((w) => w.points.every((p) => p.y === 1));
+  expect(top.map((w) => [w.points[0].x, w.points[1].x, w.style ?? null]).sort()).toEqual([[1, 3, 'rough'], [3, 4, null]]);
+  expect(top.find((w) => w.style === undefined)).not.toHaveProperty('thickness');
+});

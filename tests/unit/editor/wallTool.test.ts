@@ -120,3 +120,14 @@ test('commitPending reports whether it threw away an unfinished wall', async () 
   expect(t.commitPending()).toBe(true);
   expect(t.commitPending()).toBe(false);
 });
+
+test('new walls take the tool look: standard masonry by default, or the one chosen', async () => {
+  const ctx = await fakeCtx();
+  const t = new WallTool(ctx);
+  t.onPointerDown(ptr(1, 1)); t.onPointerDown(ptr(3, 1)); t.onKey(key('Enter'));
+  expect(ctx.doc.walls[0]).toMatchObject({ style: 'masonry', thickness: 'standard' });
+  t.look = { style: 'wood', thickness: 'thick' };
+  t.onPointerDown(ptr(1, 3)); t.onPointerDown(ptr(3, 3)); t.onKey(key('Enter'));
+  expect(ctx.doc.walls[1]).toMatchObject({ style: 'wood', thickness: 'thick' });
+  expect(ctx.doc.walls[0]).toMatchObject({ style: 'masonry', thickness: 'standard' });
+});

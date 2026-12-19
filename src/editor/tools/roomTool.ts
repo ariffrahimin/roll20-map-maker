@@ -3,6 +3,7 @@ import { clampToMap } from '../../model/geometry';
 import { readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
 import { planRoomChange, roomsOf } from '../../model/rooms';
 import { applyEdgeChanges } from '../../model/roomWalls';
+import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
 import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import type { Command } from '../../model/history';
 import { MASK_PX_PER_SQUARE, type AssetId, type MapDoc, type Vec2 } from '../../model/types';
@@ -27,6 +28,8 @@ export class RoomTool implements Tool {
   readonly id = 'room';
   shape: 'box' | 'shape' = 'box';
   floor: AssetId | null = 'starter:flagstone';
+  /** Style and thickness of the walls rooms are made with. */
+  look: WallLook = { ...DEFAULT_WALL_LOOK };
 
   private box: { start: Square; erase: boolean } | null = null;
   private points: Vec2[] = [];
@@ -154,7 +157,7 @@ export class RoomTool implements Tool {
       }
     }
     if (!roomsChanged && cmds.length === 0) return;
-    cmds.push(setRooms(next, applyEdgeChanges(doc.walls, added, removed, newId)));
+    cmds.push(setRooms(next, applyEdgeChanges(doc.walls, added, removed, newId, this.look)));
     this.ctx.history.apply(batch(mode === 'add' ? 'Make room' : 'Erase rooms', cmds));
     if (rect) this.ctx.markGroundDirty(rect);
     this.ctx.refresh();

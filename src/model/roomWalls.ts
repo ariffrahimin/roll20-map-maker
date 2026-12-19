@@ -1,20 +1,29 @@
 import type { Edge } from './rooms';
 import type { Vec2, Wall, WallKind } from './types';
+import type { WallLook } from './wallLook';
+
+/** A room wall's look as stored: absent fields stay absent. */
+type Look = Pick<Wall, 'style' | 'thickness'>;
+type UnitEdge = { dir: 'h' | 'v'; x: number; y: number; kind: WallKind; look: Look };
+const sameLook = (a: Look, b: Look) => a.style === b.style && a.thickness === b.thickness;
 
 const EPS = 1e-6;
 const key = (dir: 'h' | 'v', x: number, y: number) => `${dir}:${x},${y}`;
 const isInt = (n: number) => Number.isInteger(n);
 
 /** Unit edges of a wall lying wholly on grid lines with integer corners; null otherwise. */
-function unitEdges(w: Wall): { dir: 'h' | 'v'; x: number; y: number; kind: WallKind }[] | null {
-  const out: { dir: 'h' | 'v'; x: number; y: number; kind: WallKind }[] = [];
+function unitEdges(w: Wall): UnitEdge[] | null {
+  const out: UnitEdge[] = [];
+  const look: Look = {};
+  if (w.style !== undefined) look.style = w.style;
+  if (w.thickness !== undefined) look.thickness = w.thickness;
   for (let i = 0; i < w.points.length - 1; i++) {
     const a = w.points[i], b = w.points[i + 1], kind = w.kinds[i];
     if (![a.x, a.y, b.x, b.y].every(isInt)) return null;
     if (a.y === b.y) {
-      for (let x = Math.min(a.x, b.x); x < Math.max(a.x, b.x); x++) out.push({ dir: 'h', x, y: a.y, kind });
+      for (let x = Math.min(a.x, b.x); x < Math.max(a.x, b.x); x++) out.push({ dir: 'h', x, y: a.y, kind, look });
     } else if (a.x === b.x) {
-      for (let y = Math.min(a.y, b.y); y < Math.max(a.y, b.y); y++) out.push({ dir: 'v', x: a.x, y, kind });
+      for (let y = Math.min(a.y, b.y); y < Math.max(a.y, b.y); y++) out.push({ dir: 'v', x: a.x, y, kind, look });
     } else return null;
   }
   return out;
@@ -58,11 +67,13 @@ function covered(cov: Map<string, [number, number][]>, e: Edge): boolean {
  * Updates room walls after room edges flipped. Pure. Hand-drawn walls come first, unchanged and
  * in order; room walls are rebuilt as one wall per maximal straight run of one kind, after
  * removing `removed` edges and adding `added` ones (skipping edges a hand-drawn wall covers).
- * Room walls that were moved off the grid become hand-drawn walls.
+ * Room walls that were moved off the grid become hand-drawn walls. Each edge keeps its wall's
+ * look; added edges take `look` (none if not given), and a run only joins edges of one look.
  */
-export function applyEdgeChanges(walls: Wall[], added: Edge[], removed: Edge[], newId: () => string): Wall[] {
+export function applyEdgeChanges(walls: Wall[], added: Edge[], removed: Edge[], newId: () => string, look?: WallLook): Wall[] {
   const hand: Wall[] = [];
-  const room = new Map<string, { dir: 'h' | 'v'; x: number; y: number; kind: WallKind }>();
+  const room = new Map<string, UnitEdge>();
+  const addedLook: Look = look ? { style: look.style, thickness: look.thickness } : {};
   for (const w of walls) {
     if (!w.room) { hand.push(w); continue; }
     const edges = unitEdges(w);
@@ -73,37 +84,37 @@ export function applyEdgeChanges(walls: Wall[], added: Edge[], removed: Edge[], 
   const cov = coverage(hand);
   for (const e of added) {
     if (covered(cov, e)) continue;
-    room.set(key(e.dir, e.x, e.y), { dir: e.dir, x: e.x, y: e.y, kind: 'wall' });
+    room.set(key(e.dir, e.x, e.y), { dir: e.dir, x: e.x, y: e.y, kind: 'wall', look: addedLook });
   }
 
   const has = (dir: 'h' | 'v', x: number, y: number) => room.has(key(dir, x, y));
   const hs = [...room.values()].filter((e) => e.dir === 'h').sort((a, b) => a.y - b.y || a.x - b.x);
   const vs = [...room.values()].filter((e) => e.dir === 'v').sort((a, b) => a.x - b.x || a.y - b.y);
   const rebuilt: Wall[] = [];
-  const emit = (a: Vec2, b: Vec2, kind: WallKind) => rebuilt.push({ id: newId(), points: [a, b], kinds: [kind], room: true });
+  const emit = (a: Vec2, b: Vec2, kind: WallKind, l: Look) => rebuilt.push({ id: newId(), points: [a, b], kinds: [kind], room: true, ...l });
 
-  let run: { x: number; y: number; end: number; kind: WallKind } | null = null;
+  let run: { x: number; y: number; end: number; kind: WallKind; look: Look } | null = null;
   for (const e of hs) {
     // Another room edge meeting grid point (x,y) from above or below ends a horizontal run there.
-    if (run && run.y === e.y && run.end === e.x && run.kind === e.kind && !has('v', e.x, e.y) && !has('v', e.x, e.y - 1)) {
+    if (run && run.y === e.y && run.end === e.x && run.kind === e.kind && sameLook(run.look, e.look) && !has('v', e.x, e.y) && !has('v', e.x, e.y - 1)) {
       run.end = e.x + 1;
       continue;
     }
-    if (run) emit({ x: run.x, y: run.y }, { x: run.end, y: run.y }, run.kind);
-    run = { x: e.x, y: e.y, end: e.x + 1, kind: e.kind };
+    if (run) emit({ x: run.x, y: run.y }, { x: run.end, y: run.y }, run.kind, run.look);
+    run = { x: e.x, y: e.y, end: e.x + 1, kind: e.kind, look: e.look };
   }
-  if (run) emit({ x: run.x, y: run.y }, { x: run.end, y: run.y }, run.kind);
+  if (run) emit({ x: run.x, y: run.y }, { x: run.end, y: run.y }, run.kind, run.look);
 
   run = null;
   for (const e of vs) {
-    if (run && run.x === e.x && run.end === e.y && run.kind === e.kind && !has('h', e.x, e.y) && !has('h', e.x - 1, e.y)) {
+    if (run && run.x === e.x && run.end === e.y && run.kind === e.kind && sameLook(run.look, e.look) && !has('h', e.x, e.y) && !has('h', e.x - 1, e.y)) {
       run.end = e.y + 1;
       continue;
     }
-    if (run) emit({ x: run.x, y: run.y }, { x: run.x, y: run.end }, run.kind);
-    run = { x: e.x, y: e.y, end: e.y + 1, kind: e.kind };
+    if (run) emit({ x: run.x, y: run.y }, { x: run.x, y: run.end }, run.kind, run.look);
+    run = { x: e.x, y: e.y, end: e.y + 1, kind: e.kind, look: e.look };
   }
-  if (run) emit({ x: run.x, y: run.y }, { x: run.x, y: run.end }, run.kind);
+  if (run) emit({ x: run.x, y: run.y }, { x: run.x, y: run.end }, run.kind, run.look);
 
   return [...hand, ...rebuilt];
 }
