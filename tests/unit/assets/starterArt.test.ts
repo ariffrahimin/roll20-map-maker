@@ -1,12 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { STARTER_PROPS, STARTER_TEXTURES, starterImageUrl, starterSize, starterVersions } from '../../../src/assets/starterArt';
+import { STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterImageUrl, starterSize, starterVersions } from '../../../src/assets/starterArt';
 
 const manifest = JSON.parse(readFileSync(new URL('../../../src/assets/starter/manifest.json', import.meta.url), 'utf8')) as {
   entries: { file: string; id: string; version: number; width: number; height: number }[];
 };
-// The building pieces' art is painted in a later step of the buildings plan (Task 8), which adds them here.
-const ids = [...STARTER_TEXTURES, ...Object.keys(STARTER_PROPS).filter((k) => STARTER_PROPS[k].group !== 'Buildings')].map((k) => `starter:${k}`);
+const ids = [...STARTER_TEXTURES, ...STARTER_ROOF_TEXTURES, ...Object.keys(STARTER_PROPS)].map((k) => `starter:${k}`);
 
 test('sizes come from the manifest and version counts from the files', () => {
   expect(starterVersions('starter:tree')).toBe(3);
@@ -31,7 +30,7 @@ test('sizes come from the manifest and version counts from the files', () => {
 });
 
 test('every starter id has a url for each version', () => {
-  expect(ids).toHaveLength(25);
+  expect(ids).toHaveLength(38);
   const urls = new Set<string>();
   let images = 0;
   for (const id of ids) {
@@ -47,5 +46,5 @@ test('every starter id has a url for each version', () => {
     expect(starterImageUrl(id, n)).toBeUndefined();
   }
   expect(urls.size).toBe(images);
-  expect(images).toBe(10 + 23);
+  expect(images).toBe(10 + 4 + 23 + 9);
 });

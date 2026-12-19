@@ -30,10 +30,11 @@ const props = PIECES.filter((p) => p.kind === 'prop');
 const propJobs = props.flatMap((p) => Array.from({ length: p.versions }, (_, i) => ({ piece: p, version: i + 1 })));
 
 test('every starter piece has its files', () => {
-  // 10 textures and 23 prop images (tree, bush, rock 3 each; crate, barrel 2 each; 10 props with 1)
-  expect(textures).toHaveLength(10);
-  expect(propJobs).toHaveLength(23);
-  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(23);
+  // 10 ground and 4 roof textures, 23 prop images (tree, bush, rock 3 each; crate, barrel 2 each; 10 props with 1)
+  // and 9 building pieces
+  expect(textures).toHaveLength(14);
+  expect(propJobs).toHaveLength(32);
+  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(32);
   for (const f of files()) expect(existsSync(join(DIR, f)), f).toBe(true);
   expect(existsSync(join(DIR, 'manifest.json'))).toBe(true);
   // no extra versions beyond the plan's counts
@@ -55,7 +56,7 @@ test('props fit their footprint', async () => {
     const meta = await sharp(join(DIR, `${stemFor(piece, version)}.webp`)).metadata();
     const { w, h } = piece.footprint;
     expect((meta.width ?? 0) * h, piece.name).toBe((meta.height ?? 0) * w);
-    expect((meta.width ?? 0) / w, piece.name).toBeGreaterThanOrEqual(PX_PER_SQUARE);
+    expect((meta.width ?? 0) / w, piece.name).toBeGreaterThanOrEqual(piece.pxPerSquare ?? PX_PER_SQUARE);
   }
 });
 

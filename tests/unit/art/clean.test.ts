@@ -218,6 +218,13 @@ describe('fitToFootprint', () => {
     expect(Math.abs(minX - (out.width - 1 - maxX))).toBeLessThanOrEqual(1);
   });
 
+  test("fitToFootprint uses the piece's pixel density", () => {
+    const src = paint(blank(400, 300, [0, 0, 0, 0]), (x, y) => (x >= 50 && x < 350 && y >= 60 && y < 240 ? [200, 100, 50, 255] : null));
+    const out = fitToFootprint(src, { w: 2, h: 1 }, false, 128);
+    expect([out.width, out.height]).toEqual([256, 128]);
+    expect(px(out, 128, 64)[3]).toBe(255);
+  });
+
   test('edgeToEdge touches left and right only', () => {
     const src = paint(blank(300, 200, [0, 0, 0, 0]), (x, y) =>
       x >= 20 && x < 280 && y >= 70 && y < 130 ? [90, 60, 30, 255] : null,

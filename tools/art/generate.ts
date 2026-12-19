@@ -184,7 +184,7 @@ async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
   if (borderOpaque / border > BORDER_OPAQUE_MAX) throw new Error('the background was not a flat key colour (the image border is not clear)');
   const leftover = countKeyPixels(keyed, key, KEY_LEFTOVER_RADIUS);
   if (leftover / visible > KEY_LEFTOVER_MAX) throw new Error(`key colour still present in ${leftover} pixels`);
-  return encode(fitToFootprint(keyed, piece.footprint, piece.edgeToEdge === true), PROP_QUALITY);
+  return encode(fitToFootprint(keyed, piece.footprint, piece.edgeToEdge === true, piece.pxPerSquare), PROP_QUALITY);
 }
 
 async function cleanJob(job: Job): Promise<void> {

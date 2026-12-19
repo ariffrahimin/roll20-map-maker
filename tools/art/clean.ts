@@ -400,13 +400,13 @@ export function opaqueBounds(img: Img, threshold = 8): { x0: number; y0: number;
 export const BORDER_MARGIN = 4;
 
 /**
- * Trims transparent margins and scales the prop to footprint x 256 px, centred, with a clear
+ * Trims transparent margins and scales the prop to footprint x `pxPerSquare` (256) px, centred, with a clear
  * border. With `edgeToEdge` it stretches horizontally to touch the left and right edges
  * (door frames, which join the wall squares beside them).
  */
-export function fitToFootprint(img: Img, footprint: { w: number; h: number }, edgeToEdge: boolean): Img {
-  const W = footprint.w * PX_PER_SQUARE;
-  const H = footprint.h * PX_PER_SQUARE;
+export function fitToFootprint(img: Img, footprint: { w: number; h: number }, edgeToEdge: boolean, pxPerSquare = PX_PER_SQUARE): Img {
+  const W = footprint.w * pxPerSquare;
+  const H = footprint.h * pxPerSquare;
   const box = opaqueBounds(img);
   if (!box) throw new Error('image has no visible pixels to fit');
   const bw = box.x1 - box.x0 + 1;

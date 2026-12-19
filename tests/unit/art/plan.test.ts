@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { planRun, type Job } from '../../../tools/art/plan';
 import { PIECES, buildPrompt, stemFor } from '../../../tools/art/pieces';
+import { STARTER_PROPS } from '../../../src/assets/starterArt';
 
 const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
 const stem = (j: Job): string => stemFor(j.piece, j.version);
@@ -40,5 +41,23 @@ test('texture prompts never mention battle-map squares', () => {
   for (const p of PIECES.filter((q) => q.kind === 'texture')) {
     expect(buildPrompt(p), p.name).not.toMatch(/square/i);
     expect(buildPrompt(p), p.name).toContain('No grid');
+  }
+});
+
+test('pieces include the roof textures and buildings at their footprints', () => {
+  const by = (n: string) => PIECES.find((p) => p.name === n)!;
+  for (const n of ['roof-thatch', 'roof-slate', 'roof-wood', 'roof-flat']) {
+    expect(by(n), n).toMatchObject({ kind: 'texture', footprint: { w: 6, h: 6 }, versions: 1 });
+    expect(buildPrompt(by(n))).not.toMatch(/ground/i);
+  }
+  expect(buildPrompt(by('roof-thatch'))).toMatch(/laid in straight rows that run horizontally across the image/);
+  const buildings: Record<string, [number, number]> = {
+    cottage: [4, 6], house: [6, 8], tavern: [8, 12], barn: [6, 10], windmill: [4, 4],
+    'windmill-sails': [10, 10], 'round-tower': [6, 6], 'square-tower': [6, 6], gatehouse: [8, 6],
+  };
+  for (const [n, [w, h]] of Object.entries(buildings)) {
+    expect(by(n), n).toMatchObject({ kind: 'prop', footprint: { w, h }, versions: 1, pxPerSquare: 128 });
+    // The app places them at the same footprints.
+    expect(STARTER_PROPS[n], n).toMatchObject({ w, h });
   }
 });

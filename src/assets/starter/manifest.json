@@ -101,6 +101,46 @@
       "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down ground texture of smooth, glossy wet dark brown mud with a few shallow puddles catching the light, soft churned ruts and a few pebbles, no plants. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. No grid and no guide lines of any kind."
     },
     {
+      "file": "roof-thatch.webp",
+      "id": "starter:roof-thatch",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down texture of a roof covering of thick golden straw thatch, the bundles combed smooth, laid in straight rows that run horizontally across the image. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about four and a half metres across. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "roof-slate.webp",
+      "id": "starter:roof-slate",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down texture of a roof covering of grey slate tiles, overlapping, with slight variations of blue and green grey, laid in straight rows that run horizontally across the image. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about four and a half metres across. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "roof-wood.webp",
+      "id": "starter:roof-wood",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down texture of a roof covering of weathered brown wooden shingles, overlapping, with a little moss, laid in straight rows that run horizontally across the image. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about four and a half metres across. No grid and no guide lines of any kind."
+    },
+    {
+      "file": "roof-flat.webp",
+      "id": "starter:roof-flat",
+      "version": 1,
+      "width": 1536,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Seamless tileable top-down texture of flat stone roof slabs with lead seams. It fills the image edge to edge with even lighting, no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. The area shown is about four and a half metres across. No grid and no guide lines of any kind."
+    },
+    {
       "file": "crate-1.webp",
       "id": "starter:crate",
       "version": 1,
@@ -340,6 +380,105 @@
       "source": "generated",
       "model": "gemini-3-pro-image",
       "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. A small campfire with a ring of stones, charred logs and glowing orange flames, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "cottage.webp",
+      "id": "starter:cottage",
+      "version": 1,
+      "width": 512,
+      "height": 768,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The roof of a small rectangular country cottage: a golden straw thatch hip roof with its ridge running from top to bottom and a small stone chimney, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "house.webp",
+      "id": "starter:house",
+      "version": 1,
+      "width": 768,
+      "height": 1024,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The roof of a rectangular town house: grey slate tiles on a hip roof with its ridge running from top to bottom and two brick chimneys, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "tavern.webp",
+      "id": "starter:tavern",
+      "version": 1,
+      "width": 1024,
+      "height": 1536,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The roof of a large rectangular tavern, drawn flat like a floor plan with no perspective and no walls visible: a tall rectangle of weathered wooden shingles on a hip roof, its long ridge running from top to bottom down the middle, short hips at the top and bottom ends, a square stone chimney beside the ridge, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "barn.webp",
+      "id": "starter:barn",
+      "version": 1,
+      "width": 768,
+      "height": 1280,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The roof of a long rectangular farm barn: a weathered wooden plank roof with its ridge running from top to bottom and a little moss, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "windmill.webp",
+      "id": "starter:windmill",
+      "version": 1,
+      "width": 512,
+      "height": 512,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The round thatched cap of a windmill tower: a circular cone of straw thatch with a small wooden hub at its centre, no sails, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "windmill-sails.webp",
+      "id": "starter:windmill-sails",
+      "version": 1,
+      "width": 1280,
+      "height": 1280,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. Four wooden lattice windmill sails in an X, joined at a small round hub in the centre, each sail an open wooden lattice frame, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "round-tower.webp",
+      "id": "starter:round-tower",
+      "version": 1,
+      "width": 768,
+      "height": 768,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The crenellated top of a round stone castle tower: a circular stone parapet with square merlons around a flagstone roof with a wooden trapdoor, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "square-tower.webp",
+      "id": "starter:square-tower",
+      "version": 1,
+      "width": 768,
+      "height": 768,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The crenellated top of a square stone castle tower: a square stone parapet with square merlons around a flagstone roof with a wooden trapdoor, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
+      "key": "magenta"
+    },
+    {
+      "file": "gatehouse.webp",
+      "id": "starter:gatehouse",
+      "version": 1,
+      "width": 1024,
+      "height": 768,
+      "source": "generated",
+      "model": "gemini-3-pro-image",
+      "prompt": "Hand-painted digital illustration in the style of a premium fantasy tabletop RPG battle map asset: painterly brush strokes, rich but natural colours, soft top-left lighting, subtle texture detail. The flat rooftop of a castle gatehouse drawn flat like a floor plan with no perspective and no walls visible, filling a 4:3 rectangle: at the left and right two tall rectangular crenellated stone tower tops, each as tall as the whole gatehouse and three eighths of its width, joined across the middle by a narrow crenellated stone walkway; above and below the walkway the gap between the towers is empty background, seen from directly above (top-down orthographic view, as on a battle map), centred, on a flat solid magenta (#FF00FF) background, no cast shadow, nothing else in the image, no text, lettering, numbers or labels.",
       "key": "magenta"
     },
     {

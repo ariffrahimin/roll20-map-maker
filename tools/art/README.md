@@ -30,7 +30,7 @@ The key is read from `GEMINI_API_KEY` and sent as `x-goog-api-key` only if set; 
 ## Output
 
 - `out/raw/<name>.png` - what Gemini returned, kept so cleaning can be re-run.
-- `out/<name>.webp`, or `out/<name>-N.webp` for multi-version props - cleaned images: textures opaque 1536 x 1536 and seamless; props with alpha at footprint x 256 px, no shadow, clear border (door frame touches left and right).
+- `out/<name>.webp`, or `out/<name>-N.webp` for multi-version props - cleaned images: textures opaque 1536 x 1536 and seamless; props with alpha at footprint x 256 px (building pieces x 128 px), no shadow, clear border (door frame touches left and right). Roof textures (`roof-*`) are cleaned like ground textures; their rows run across the image.
 - `out/sheet.png` - at most 4096 px on the long side: each texture tiled 3 x 3, each prop version on grass with the app shadow, a sample map, with labels.
 - `out/manifest.json` - `{ "entries": [{ file, id, version, width, height, source: "generated", model, prompt, key? }] }`, built from the files present.
 
@@ -39,4 +39,4 @@ The key is read from `GEMINI_API_KEY` and sent as `x-goog-api-key` only if set; 
 - Textures: downscaled from 2K to 1536, lighting and colour evened out (8 x 8 block gain per channel, interpolated), made seamless one axis at a time (the border is replaced by a copy shifted by about half a tile, joined to the original along the cheapest cut with a short feather, so nothing is double-exposed), then evened out again, and saved as WebP at quality 98. Rejected if the saved file's seam score (edge difference vs interior difference) exceeds 1.5 or its patch score exceeds 0.12; at lower quality WebP smooths the interior detail but not the seam.
 - Props: background keyed out (magenta, or green for props with purple or pink) against the shade actually painted (the border's median colour, which must be within 100 of the key colour), colour spill removed, trimmed, scaled and centred on footprint x 256 px. Rejected if the background was not a flat key colour or key-coloured pixels survive.
 
-Aspect ratios: 1:1 for 1 x 1 and 2 x 2 pieces, 16:9 for 2 x 1, 9:16 for 1 x 2.
+Aspect ratios: 1:1 for square footprints, 16:9 for wide ones, 9:16 for tall ones. Building pieces are cleaned at 128 px per square (`Piece.pxPerSquare`) to keep the set small.
