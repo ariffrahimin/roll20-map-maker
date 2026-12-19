@@ -48,3 +48,22 @@ test('the Select button or the armed thumbnail stops placing', async ({ page }) 
   expect(await placing(page)).toBe(null);
   await expect(page.locator(chest)).not.toHaveClass(/active/);
 });
+
+test('walls, their corners and doors can be dragged after placing', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.walls.push({ id: 'a', points: [{ x: 2, y: 2 }, { x: 4, y: 2 }, { x: 5, y: 2 }, { x: 8, y: 2 }], kinds: ['wall', 'door', 'wall'] });
+    app.doc.walls.push({ id: 'b', points: [{ x: 2, y: 5 }, { x: 6, y: 5 }], kinds: ['wall'] });
+    app.refresh();
+  });
+  const walls = () => page.evaluate(() => (window as any).__app.doc.walls.map((w: any) => w.points.map((p: any) => [p.x, p.y])));
+  await drag(page, [4, 5], [4, 7]);
+  expect((await walls())[1]).toEqual([[2, 7], [6, 7]]);
+  await drag(page, [6, 7], [7, 8]);
+  expect((await walls())[1]).toEqual([[2, 7], [7, 8]]);
+  await drag(page, [4.5, 2], [6.5, 2]);
+  expect((await walls())[0]).toEqual([[2, 2], [6, 2], [7, 2], [8, 2]]);
+  await page.keyboard.press('Control+z');
+  expect((await walls())[0]).toEqual([[2, 2], [4, 2], [5, 2], [8, 2]]);
+});

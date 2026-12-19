@@ -1,10 +1,11 @@
-import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setPathPoints, updateObject } from '../../model/commands';
-import { segmentsOf } from '../../model/geometry';
+import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, updateObject } from '../../model/commands';
+import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { pathIndexFor } from '../../model/pathGeometry';
 import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { AssetId, MapPath, PlacedObject, ScatterArea, Vec2 } from '../../model/types';
+import type { AssetId, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
+import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
@@ -48,6 +49,27 @@ export function hitPath(ctx: ToolContext, p: Vec2): MapPath | null {
   return pathIndexFor(ctx.doc).hit(p, 4 / ctx.pxPerSquare());
 }
 
+/** The wall segment under `p`: the nearest within reach, a door or window winning a tie (at its end dots). */
+export function hitSegment(ctx: ToolContext, p: Vec2): { wall: Wall; index: number } | null {
+  let best: { wall: Wall; index: number } | null = null, bestD = Infinity;
+  for (const wall of ctx.doc.walls) {
+    segmentsOf(wall).forEach((s, index) => {
+      const d = distToSegment(p, s.a, s.b);
+      if (d > SEGMENT_HIT) return;
+      if (d < bestD - 1e-9 || (d <= bestD + 1e-9 && s.kind !== 'wall' && best && best.wall.kinds[best.index] === 'wall')) { best = { wall, index }; bestD = d; }
+    });
+  }
+  return best;
+}
+
+/** `w` moved by `d`; a moved wall is no longer tied to a room. */
+function movedWall(w: Wall, d: Vec2): Wall {
+  const { room: _room, ...rest } = w;
+  return { ...rest, points: w.points.map((p) => ({ x: p.x + d.x, y: p.y + d.y })) };
+}
+
+const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
+
 const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
 
 /** Place objects from the asset panel, or select, move, rotate, scale, flip, reorder and delete them. */
@@ -64,15 +86,25 @@ export class SelectTool implements Tool {
     paths: Map<string, MapPath>;
     /** The delta the paths were last moved by. */
     pathDelta: Vec2;
+    /** Selected walls as stored when the drag began, and the delta they were last moved by. */
+    walls: Map<string, Wall>;
+    wallDelta: Vec2;
     free: boolean;
     moved: boolean;
+  } | null = null;
+  /** Reshaping walls at a corner, or sliding a door or window. Walls as stored when it began. */
+  private edit: {
+    start: Vec2;
+    orig: Map<string, Wall>;
+    moved: boolean;
+    what: { kind: 'corner'; refs: { wallId: string; index: number }[] } | { kind: 'slide'; wallId: string; seg: number };
   } | null = null;
 
   constructor(private ctx: ToolContext) {}
 
   onPointerDown(e: ToolPointer): void {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
-    if (this.drag) this.commitPending();
+    if (this.drag || this.edit) this.commitPending();
     if (e.button !== 0) return;
     if (this.placeAsset) {
       const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
@@ -90,9 +122,23 @@ export class SelectTool implements Tool {
       this.grab(e.shift ? toggle(cur, hit.id) : cur.includes(hit.id) ? cur : [hit.id], e);
       return;
     }
-    const wall = this.ctx.doc.walls.find((w) => segmentsOf(w).some((s) => distToSegment(e.grid, s.a, s.b) <= SEGMENT_HIT));
-    if (wall) {
-      this.ctx.select([wall.id]);
+    const walls = this.ctx.doc.walls;
+    const corner = cornerAt(walls, e.grid, Math.max(0.12, 8 / this.ctx.pxPerSquare()));
+    if (corner) {
+      this.ctx.select([corner.refs[0].wallId]);
+      const orig = new Map<string, Wall>();
+      for (const r of corner.refs) orig.set(r.wallId, walls.find((w) => w.id === r.wallId)!);
+      this.edit = { start: e.grid, orig, moved: false, what: { kind: 'corner', refs: corner.refs } };
+      return;
+    }
+    const seg = hitSegment(this.ctx, e.grid);
+    if (seg && seg.wall.kinds[seg.index] !== 'wall') {
+      this.ctx.select([seg.wall.id]);
+      this.edit = { start: e.grid, orig: new Map([[seg.wall.id, seg.wall]]), moved: false, what: { kind: 'slide', wallId: seg.wall.id, seg: seg.index } };
+      return;
+    }
+    if (seg) {
+      this.grab(e.shift ? toggle(cur, seg.wall.id) : cur.includes(seg.wall.id) ? cur : [seg.wall.id], e);
       return;
     }
     // Area props draw below objects and walls, so they are hit last. Areas never move.
@@ -110,17 +156,20 @@ export class SelectTool implements Tool {
     if (!e.shift) this.ctx.select([]);
   }
 
-  /** Selects `ids` and starts dragging the objects and paths among them. */
+  /** Selects `ids` and starts dragging the objects, paths and walls among them. */
   private grab(ids: string[], e: ToolPointer): void {
     this.ctx.select(ids);
     const origin = new Map<string, Vec2>();
     for (const o of this.ctx.doc.objects) if (ids.includes(o.id)) origin.set(o.id, { ...o.pos });
     const paths = new Map<string, MapPath>();
     for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) paths.set(p.id, p);
-    this.drag = { start: e.grid, origin, paths, pathDelta: { x: 0, y: 0 }, free: e.alt, moved: false };
+    const walls = new Map<string, Wall>();
+    for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) walls.set(w.id, w);
+    this.drag = { start: e.grid, origin, paths, pathDelta: { x: 0, y: 0 }, walls, wallDelta: { x: 0, y: 0 }, free: e.alt, moved: false };
   }
 
   onPointerMove(e: ToolPointer): void {
+    if (this.edit) return this.moveEdit(e);
     if (!this.drag) return;
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
     if (!this.drag.moved && Math.hypot(dx, dy) < 0.05) return;
@@ -137,7 +186,62 @@ export class SelectTool implements Tool {
       this.drag.pathDelta = d;
       this.putPaths((orig) => (d.x === 0 && d.y === 0 ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint({ x: q.x + d.x, y: q.y + d.y }, this.ctx.doc.width, this.ctx.doc.height)) }));
     }
+    // Walls move by whole squares (free with Alt), all by the same delta, and stay on the map.
+    if (this.drag.walls.size) {
+      const raw = free ? { x: dx, y: dy } : { x: Math.round(dx), y: Math.round(dy) };
+      const wd = clampDelta([...this.drag.walls.values()].flatMap((w) => w.points), raw, this.ctx.doc.width, this.ctx.doc.height);
+      if (wd.x !== this.drag.wallDelta.x || wd.y !== this.drag.wallDelta.y) {
+        this.drag.wallDelta = wd;
+        this.putWalls(this.drag.walls, (orig) => (wd.x === 0 && wd.y === 0 ? orig : movedWall(orig, wd)));
+      }
+    }
     this.ctx.refresh();
+  }
+
+  /** Live reshape or slide: the map holds the edited walls until release. */
+  private moveEdit(e: ToolPointer): void {
+    const ed = this.edit!;
+    const dx = e.grid.x - ed.start.x, dy = e.grid.y - ed.start.y;
+    if (!ed.moved && Math.hypot(dx, dy) < 0.05) return;
+    ed.moved = true;
+    const what = ed.what;
+    if (what.kind === 'corner') {
+      const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
+      this.putWalls(ed.orig, (orig) => {
+        const idx = what.refs.filter((r) => r.wallId === orig.id).map((r) => r.index);
+        if (idx.every((i) => orig.points[i].x === p.x && orig.points[i].y === p.y)) return orig;
+        const { room: _room, ...rest } = orig;
+        return { ...rest, points: orig.points.map((q, i) => (idx.includes(i) ? { ...p } : q)) };
+      });
+    } else {
+      this.putWalls(ed.orig, (orig) => {
+        const next = slideOpening(orig, what.seg, { x: dx, y: dy }, e.alt);
+        return samePoints(next.points, orig.points) ? orig : { ...orig, ...next };
+      });
+    }
+    this.ctx.refresh();
+  }
+
+  /** Replaces each wall in `stored` with `f` of its stored version. */
+  private putWalls(stored: Map<string, Wall>, f: (orig: Wall) => Wall): void {
+    const walls = this.ctx.doc.walls;
+    for (let i = 0; i < walls.length; i++) {
+      const orig = stored.get(walls[i].id);
+      if (orig) walls[i] = f(orig);
+    }
+  }
+
+  /** Puts the stored walls back; returns a replaceWall command for each one that had changed. */
+  private restoreWalls(stored: Map<string, Wall>, label: string): Command[] {
+    const cmds: Command[] = [];
+    const walls = this.ctx.doc.walls;
+    for (let i = 0; i < walls.length; i++) {
+      const orig = stored.get(walls[i].id);
+      if (!orig || walls[i] === orig) continue;
+      cmds.push(replaceWall(walls[i], label));
+      walls[i] = orig;
+    }
+    return cmds;
   }
 
   /** Replaces each dragged path in the map with `f` of its stored version. */
@@ -154,6 +258,16 @@ export class SelectTool implements Tool {
   }
 
   commitPending(): boolean {
+    const ed = this.edit;
+    this.edit = null;
+    if (ed) {
+      const label = ed.what.kind === 'corner' ? 'Reshape wall'
+        : ed.orig.get(ed.what.wallId)!.kinds[ed.what.seg] === 'door' ? 'Move door' : 'Move window';
+      const cmds = this.restoreWalls(ed.orig, label);
+      if (cmds.length) this.ctx.history.apply(batch(label, cmds));
+      this.ctx.refresh();
+      return false;
+    }
     const d = this.drag;
     this.drag = null;
     if (!d || !d.moved) return false;
@@ -173,8 +287,9 @@ export class SelectTool implements Tool {
       paths[i] = orig;
       if (to !== orig.points) cmds.push(setPathPoints(orig.id, orig.points, to));
     }
+    cmds.push(...this.restoreWalls(d.walls, 'Move wall'));
     // A drag that ends where it began (after snapping) records nothing.
-    if (cmds.length) this.ctx.history.apply(batch(d.paths.size ? 'Move' : 'Move objects', cmds));
+    if (cmds.length) this.ctx.history.apply(batch(d.paths.size || d.walls.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
     return false;
   }
@@ -186,7 +301,13 @@ export class SelectTool implements Tool {
         if (from) o.pos = from;
       }
       this.putPaths((orig) => orig);
+      this.putWalls(this.drag.walls, (orig) => orig);
       this.drag = null;
+      this.ctx.refresh();
+    }
+    if (this.edit) {
+      this.putWalls(this.edit.orig, (orig) => orig);
+      this.edit = null;
       this.ctx.refresh();
     }
     this.placeAsset = null;

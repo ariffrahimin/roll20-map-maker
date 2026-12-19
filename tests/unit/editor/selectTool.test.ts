@@ -299,3 +299,97 @@ test('moving a path far off the map is clamped so the map still saves and reopen
   expect(Math.max(...xs)).toBeLessThanOrEqual(1010);
   expect(() => loadProject(saveProject(ctx.doc, new Map()))).not.toThrow();
 });
+
+test('dragging a wall line moves the whole wall by whole squares, in one undo step', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'] });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(3, 1.05));
+  t.onPointerMove(ptr(3.8, 1.6));
+  t.onPointerMove(ptr(4.4, 2.2));
+  t.onPointerUp(ptr(4.4, 2.2));
+  expect(ctx.calls.selected).toEqual(['w']);
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 2, y: 2 }, { x: 6, y: 2 }]);
+  ctx.history.undo();
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 1 }]);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('a moved room wall loses its room link; a drag back to the start records nothing', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'], room: true });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(3, 1)); t.onPointerMove(ptr(3, 1.4)); t.onPointerUp(ptr(3, 1.4));
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(ctx.doc.walls[0].room).toBe(true);
+  t.onPointerDown(ptr(3, 1)); t.onPointerMove(ptr(3, 3)); t.onPointerUp(ptr(3, 3));
+  expect(ctx.doc.walls[0]).toEqual({ id: 'w', points: [{ x: 1, y: 3 }, { x: 5, y: 3 }], kinds: ['wall'] });
+});
+
+test('a wall cannot be dragged off the map', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'] });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(3, 1)); t.onPointerMove(ptr(12, -4)); t.onPointerUp(ptr(12, -4));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 6, y: 0 }, { x: 10, y: 0 }]);
+});
+
+test('a selected object and wall move together', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push({ id: 'o', asset: 'starter:crate', pos: { x: 7.5, y: 7.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'] });
+  ctx.select(['o', 'w']);
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(3, 1)); t.onPointerMove(ptr(2, 2)); t.onPointerUp(ptr(2, 2));
+  expect(ctx.calls.selected).toEqual(['o', 'w']);
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 0, y: 2 }, { x: 4, y: 2 }]);
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 6.5, y: 8.5 });
+  ctx.history.undo();
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 7.5, y: 7.5 });
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 1 }]);
+});
+
+test('dragging a corner reshapes its wall and the wall joined there', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'a', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'] });
+  ctx.doc.walls.push({ id: 'b', points: [{ x: 5, y: 1 }, { x: 5, y: 5 }], kinds: ['wall'], room: true });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(5.03, 1.02));
+  t.onPointerMove(ptr(6.1, 1.9));
+  t.onPointerUp(ptr(6.1, 1.9));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 6, y: 2 }]);
+  expect(ctx.doc.walls[1]).toEqual({ id: 'b', points: [{ x: 6, y: 2 }, { x: 5, y: 5 }], kinds: ['wall'] });
+  ctx.history.undo();
+  expect(ctx.doc.walls[0].points[1]).toEqual({ x: 5, y: 1 });
+  expect(ctx.doc.walls[1].points[0]).toEqual({ x: 5, y: 1 });
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('dragging a door slides it along its wall; its end dots slide it too', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 0, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 6, y: 2 }], kinds: ['wall', 'door', 'wall'] });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(2.5, 2.02));
+  t.onPointerMove(ptr(4.6, 3));
+  t.onPointerUp(ptr(4.6, 3));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 0, y: 2 }, { x: 4, y: 2 }, { x: 5, y: 2 }, { x: 6, y: 2 }]);
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'door', 'wall']);
+  t.onPointerDown(ptr(4, 2));
+  t.onPointerMove(ptr(2, 2));
+  t.onPointerUp(ptr(2, 2));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 0, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 6, y: 2 }]);
+  ctx.history.undo();
+  ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('cancelling mid-drag (tool switch) puts a dragged corner back', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'] });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(2, 3));
+  expect(ctx.doc.walls[0].points[0]).toEqual({ x: 2, y: 3 });
+  t.cancel();
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 1 }]);
+  expect(ctx.history.canUndo()).toBe(false);
+});

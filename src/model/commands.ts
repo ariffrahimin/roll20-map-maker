@@ -148,6 +148,23 @@ export function placeOpening(wallId: string, index: number, start: Vec2, end: Ve
   };
 }
 
+/** Puts `next` in place of the wall with its id (geometry, kinds and room link). */
+export function replaceWall(next: Wall, label: string): Command {
+  let prev: Wall | null = null;
+  const swap = (d: MapDoc, w: Wall) => {
+    const i = d.walls.findIndex((x) => x.id === w.id);
+    if (i < 0) throw new Error(`No item with id ${w.id}`);
+    const old = d.walls[i];
+    d.walls[i] = w;
+    return old;
+  };
+  return {
+    label,
+    do: (d) => void (prev = swap(d, next)),
+    undo: (d) => void swap(d, prev!),
+  };
+}
+
 export function deleteWall(id: string): Command {
   let removed: { index: number; wall: Wall } | null = null;
   return {

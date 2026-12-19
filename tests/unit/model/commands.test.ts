@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import {
+  replaceWall,
   addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
   reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
@@ -258,4 +259,15 @@ test('paintArea bytes count only the rect', () => {
   const c = paintArea('a1', r, new Uint8Array(256), new Uint8Array(256));
   expect(c.bytes).toBe(512);
   expect(addArea(area(d)).bytes).toBe(80 * 80);
+});
+
+test('replaceWall swaps a wall in place and undo restores it, room link included', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  doc.walls.push({ id: 'x', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], kinds: ['wall'] });
+  doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 3, y: 1 }], kinds: ['wall'], room: true });
+  const h = new History(doc);
+  h.apply(replaceWall({ id: 'w', points: [{ x: 2, y: 2 }, { x: 4, y: 2 }], kinds: ['door'] }, 'Move wall'));
+  expect(doc.walls[1]).toEqual({ id: 'w', points: [{ x: 2, y: 2 }, { x: 4, y: 2 }], kinds: ['door'] });
+  h.undo();
+  expect(doc.walls[1]).toEqual({ id: 'w', points: [{ x: 1, y: 1 }, { x: 3, y: 1 }], kinds: ['wall'], room: true });
 });
