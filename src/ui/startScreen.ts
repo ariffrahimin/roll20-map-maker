@@ -3,6 +3,7 @@ import { START_SCREEN_SHORTCUTS, matchShortcut } from '../editor/shortcuts';
 import { Autosaver } from '../project/autosave';
 import { forgetRecent, listRecent, type RecentEntry } from '../project/recent';
 import { h } from './dom';
+import { icon } from './icons';
 import { restorableName, type ProjectActions } from './projectActions';
 
 function edited(iso: string): string {
@@ -19,7 +20,7 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
   const recent = h('div.recent-section', {}, h('h2', {}, 'Recent'), list);
   const el = h('section.start-screen', {},
     h('div.start-card', {},
-      h('h1', {}, 'Map Maker'),
+      h('div.start-brand', {}, icon('map', 30), h('h1', {}, 'Map Maker')),
       banner,
       h('div.start-buttons', {},
         h('button.primary', { type: 'button', dataset: { action: 'new-project' }, onclick: () => void actions.newProject() }, 'New project'),

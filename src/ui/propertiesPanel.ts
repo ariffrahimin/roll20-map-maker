@@ -11,6 +11,7 @@ import { versionOf } from '../model/variants';
 import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import { h } from './dom';
+import { thumbnailUrl } from './thumbnails';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
 function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = (v: number) => v.toFixed(2), oncommit?: (v: number) => void) {
@@ -158,7 +159,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         dataset: { scatterMore: m.id },
         onclick: () => edit(v.picks.map((p) => (p.asset === m.id ? { ...p, more: !p.more } : { ...p }))),
       }, 'more');
-      return h('div.row', {}, h('label.field', {}, box, h('span', {}, m.name)), more);
+      return h('label.scatter-pick-row', { title: m.name }, box,
+        h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span.pick-name', {}, m.name), more);
     });
     const sizeSlider = (label: string, key: 'sizeMin' | 'sizeMax', attr: string) => {
       const start = v[key];
@@ -188,7 +190,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     brushSlider.querySelector('input')!.setAttribute('data-scatter-brush', '');
     const all: (HTMLElement | null)[] = [
       h('label.field', {}, h('span', {}, 'Preset'), preset),
-      h('div.field', {}, h('span', {}, 'Props'), ...rows),
+      h('div.field.stacked', {}, h('span', {}, 'Props'), h('div.scatter-picks', {}, ...rows)),
       density,
       sizeSlider('Size min', 'sizeMin', 'data-scatter-size-min'),
       sizeSlider('Size max', 'sizeMax', 'data-scatter-size-max'),
