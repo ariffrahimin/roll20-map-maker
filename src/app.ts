@@ -256,10 +256,14 @@ export class App implements ToolContext {
     this.setMemory(afterLayersChanged(this.doc, this.mem, this.layersBefore));
     this.layersBefore = this.doc.layers;
     const state = layerStateOf(this.doc);
-    if (state === this.layerState) return;
+    const layersChanged = state !== this.layerState;
     this.layerState = state;
     const kept = pruneSelection(this.doc, this.selection);
-    if (kept.length !== this.selection.length) this.setSelection(kept);
+    if (kept.length === this.selection.length) return;
+    // A tool mid-gesture may delete what it had selected; leave that to afterHistory. Prune now when a layer was hidden or
+    // locked, or when a selected item still exists but was moved onto a closed layer.
+    const movedAway = this.selection.some((id) => !kept.includes(id) && itemExists(this.doc, id));
+    if (layersChanged || movedAway) this.setSelection(kept);
   }
 
   private afterHistory(): void {
@@ -363,3 +367,8 @@ export class App implements ToolContext {
 }
 
 const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|');
+
+function itemExists(doc: MapDoc, id: string): boolean {
+  const lists: { id: string }[][] = [doc.objects, doc.scatter ?? [], doc.paths ?? [], doc.walls, doc.lights];
+  return lists.some((list) => list.some((item) => item.id === id));
+}

@@ -159,3 +159,22 @@ test('the library footer stays in view, and the selected layer row scrolls into 
   expect(r.y).toBeGreaterThanOrEqual(p.y - 1);
   expect(r.y + r.height).toBeLessThanOrEqual(p.y + p.height + 1);
 });
+
+test('moving the selection onto a locked layer drops it from the selection', async ({ page }) => {
+  await openApp(page);
+  await page.locator('section.layers-panel [data-action="add-layer"]').click();
+  await page.locator('div.menu [data-action="add-object-layer"]').click();
+  const upper: string = await page.evaluate(() => (window as any).__app.layerId);
+  await page.evaluate((up) => {
+    const app = (window as any).__app;
+    app.history.apply((window as any).__layerCommands.setLayerLocked(up, true));
+    app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 2.5, y: 2.5 }, rotation: 0, scale: 1, flipX: false, z: 0, layer: 'objects' });
+    app.refresh();
+    app.select(['crate']);
+  }, upper);
+  const select = page.locator('aside.panel.properties select[data-layer-select]');
+  await select.selectOption(upper);
+  expect(await page.evaluate(() => (window as any).__app.doc.objects[0].layer)).toBe(upper);
+  // It sits on a locked layer now, so nothing can act on it.
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
+});
