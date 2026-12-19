@@ -1,17 +1,30 @@
 import type { App } from '../app';
 import type { AssetCategory } from '../assets/types';
 import { setGroundSlot } from '../model/commands';
-import type { AssetId } from '../model/types';
+import { GROUND_SLOTS, type AssetId, type PaintLayer } from '../model/types';
 import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
 import { h } from './dom';
 import { icon } from './icons';
 import { chooseSlotFor, filterAssets } from './libraryFilter';
 import { showMenu } from './menu';
 import { thumbnailUrl } from './thumbnails';
-import { baseGround } from '../model/layers';
+import { baseLayer } from '../model/layers';
+
+/** The paint layer textures go onto now: the selected one, else the one used last, else the base. */
+function paintTarget(app: App): PaintLayer {
+  const l = app.layerTarget('paint');
+  return l?.kind === 'paint' ? l : baseLayer(app.doc);
+}
+
+/** The target layer's slots; a layer not painted yet has all of them free. */
+function targetSlots(app: App): (AssetId | null)[] {
+  return paintTarget(app).ground?.slots ?? new Array(GROUND_SLOTS).fill(null);
+}
 
 function slotInUse(app: App, slot: number): boolean {
-  const w = baseGround(app.doc).weights[slot >> 2];
+  const g = paintTarget(app).ground;
+  if (!g) return false;
+  const w = g.weights[slot >> 2];
   const c = slot & 3;
   for (let i = c; i < w.length; i += 4) if (w[i] > 0) return true;
   return false;
@@ -47,6 +60,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   const swapHint = h('div.swap-hint');
   const lists: Record<AssetCategory, HTMLElement> = { ground: h('div.asset-list', { dataset: { tab: 'ground' } }), object: h('div.asset-list', { dataset: { tab: 'object' } }) };
   const noMatches = h('p.no-matches', {}, 'No matches');
+  const footer = h('p.library-footer', { dataset: { layerStatus: '' } });
 
   const chooseSlot = (slot: number) => {
     app.tools.brush.slot = slot;
@@ -54,29 +68,38 @@ export function buildLibraryPanel(app: App): HTMLElement {
     render();
   };
 
-  /** Puts `id` in `slot`, asking first when that slot is painted on the map. */
+  /** Puts `id` in `slot` of the paint target, asking first when that slot is painted on the map. */
   const replaceSlot = async (slot: number, id: AssetId) => {
-    const cur = baseGround(app.doc).slots[slot];
+    const layer = paintTarget(app);
+    const cur = targetSlots(app)[slot];
     if (cur && cur !== id && slotInUse(app, slot)) {
       const was = app.library.get(cur)?.name ?? 'This texture';
       const ok = await confirmDialog('Replace texture?', `${was} is painted on the map. Everywhere it is painted will change to the new texture.`, 'Replace');
       if (!ok) return;
     }
-    if (cur !== id) app.history.apply(setGroundSlot(slot, id));
+    // The layer may have gone while the question was open.
+    if (!app.doc.layers.includes(layer)) return;
+    if (cur !== id) app.history.apply(setGroundSlot(slot, id, layer.id));
     app.refresh();
+    app.markGroundDirty(undefined, layer.id);
     chooseSlot(slot);
   };
 
   const pickTexture = (id: AssetId, from: HTMLElement) => {
+    // Selects the paint layer used last; a hidden or locked one shows its notice instead.
+    if (!app.useLayer('paint')) {
+      swapSlot = null;
+      return void render();
+    }
     if (swapSlot !== null) {
       const slot = swapSlot;
       swapSlot = null;
       return void replaceSlot(slot, id);
     }
-    const choice = chooseSlotFor(baseGround(app.doc).slots, id);
+    const choice = chooseSlotFor(targetSlots(app), id);
     if (!('full' in choice)) return void replaceSlot(choice.slot, id);
     const r = from.getBoundingClientRect();
-    showMenu({ x: r.left, y: r.bottom + 2 }, baseGround(app.doc).slots.map((cur, i) => ({
+    showMenu({ x: r.left, y: r.bottom + 2 }, targetSlots(app).map((cur, i) => ({
       id: `replace-slot-${i}`, label: `Replace ${app.library.get(cur!)?.name ?? `texture ${i + 1}`}`, action: () => void replaceSlot(i, id),
     })));
   };
@@ -92,12 +115,12 @@ export function buildLibraryPanel(app: App): HTMLElement {
   const slotMenu = (i: number, at: { x: number; y: number }) => showMenu(at, [{ label: 'Swap texture…', action: () => { swapSlot = i; render(); } }]);
 
   function renderSlots(): void {
-    slotsRow.replaceChildren(...baseGround(app.doc).slots.flatMap((id, i) => {
+    slotsRow.replaceChildren(...targetSlots(app).flatMap((id, i) => {
       if (!id) return [];
       const name = app.library.get(id)?.name ?? 'Missing texture';
       const more = h('button.slot-more', { type: 'button', dataset: { slotMenu: String(i) }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
         onclick: () => { const r = more.getBoundingClientRect(); slotMenu(i, { x: r.left, y: r.bottom + 2 }); } }, icon('more', 14));
-      const b = h('button.slot', { type: 'button', dataset: { slot: String(i) }, title: i === 0 ? `${name} (base)` : name, 'aria-pressed': String(app.tools.brush.slot === i),
+      const b = h('button.slot', { type: 'button', dataset: { slot: String(i) }, title: i === 0 && paintTarget(app) === baseLayer(app.doc) ? `${name} (base)` : name, 'aria-pressed': String(app.tools.brush.slot === i),
         onclick: () => chooseSlot(i), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); slotMenu(i, { x: e.clientX, y: e.clientY }); } },
       h('img', { src: thumbnailUrl(app.library, id), alt: '' }));
       b.classList.toggle('active', app.tools.brush.slot === i && app.activeTool.id === 'brush');
@@ -123,7 +146,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     el.replaceChildren(h('div.tiles', {}, ...items.map((m) => {
       const active = tab === 'object'
         ? app.activeTool.id === 'select' && app.tools.select.placeAsset === m.id
-        : app.activeTool.id === 'brush' && baseGround(app.doc).slots[app.tools.brush.slot] === m.id;
+        : app.activeTool.id === 'brush' && targetSlots(app)[app.tools.brush.slot] === m.id;
       const b = h('button.asset-tile', { type: 'button', title: m.name, dataset: { asset: m.id } },
         h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span', {}, m.name));
       b.classList.toggle('active', active);
@@ -145,13 +168,24 @@ export function buildLibraryPanel(app: App): HTMLElement {
     onMapLabel.hidden = slotsRow.hidden = !textures;
     swapHint.hidden = swapSlot === null;
     if (swapSlot !== null) {
-      const name = app.library.get(baseGround(app.doc).slots[swapSlot]!)?.name ?? 'this texture';
+      const name = app.library.get(targetSlots(app)[swapSlot]!)?.name ?? 'this texture';
       swapHint.replaceChildren(h('span', {}, `Choose a texture to put in place of ${name}.`),
         h('button', { type: 'button', dataset: { action: 'cancel-swap' }, onclick: () => { swapSlot = null; render(); } }, 'Cancel'));
     }
     renderChips();
     if (textures) renderSlots();
     renderTiles();
+    renderFooter();
+  }
+
+  /** Where the next texture or object goes. */
+  function renderFooter(): void {
+    if (tab === 'ground') footer.textContent = `Painting on ${paintTarget(app).name}`;
+    else {
+      const l = app.layerTarget('objects');
+      footer.textContent = l ? `Placing on ${l.name}` : 'Placing on a new Objects layer';
+    }
+    footer.title = footer.textContent;
   }
 
   const addFolder = actionGuard()('Could not add the art folder', async () => {
@@ -168,8 +202,16 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   app.on('doc', render);
   app.on('tool', render);
-  // Undo can swap a texture back; only the on-map row needs redrawing for that.
-  app.on('history', () => { if (tab === 'ground') renderSlots(); });
+  // Undo can swap a texture back, and layer changes move the target: the on-map row and footer follow.
+  const follow = () => {
+    if (tab === 'ground') {
+      renderSlots();
+      renderTiles();
+    }
+    renderFooter();
+  };
+  app.on('history', follow);
+  app.on('layer', follow);
   app.library.onChange(render);
   render();
   return h('aside.panel.library', {},
@@ -186,5 +228,6 @@ export function buildLibraryPanel(app: App): HTMLElement {
     lists.object,
     noMatches,
     h('button.add-folder', { type: 'button', onclick: addFolder }, 'Add art folder…'),
+    footer,
   );
 }

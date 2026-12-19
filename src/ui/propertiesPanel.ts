@@ -12,7 +12,8 @@ import type { GroundState, Light, MapPath, PathSettings, PathStyle, ScatterArea,
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import { h } from './dom';
 import { thumbnailUrl } from './thumbnails';
-import { baseGround } from '../model/layers';
+import { baseLayer, layerOfItem, objectLayers } from '../model/layers';
+import { moveToLayer } from '../model/layerCommands';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
 function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = (v: number) => v.toFixed(2), oncommit?: (v: number) => void) {
@@ -330,14 +331,19 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'brush') {
       const b = app.tools.brush;
-      const slotName = baseGround(app.doc).slots[b.slot] ? app.library.get(baseGround(app.doc).slots[b.slot]!)?.name : null;
+      const target = app.layerTarget('paint');
+      const upper = target?.kind === 'paint' && target !== baseLayer(app.doc);
+      const slotAsset = (target?.kind === 'paint' ? target.ground?.slots[b.slot] : null) ?? null;
+      const slotName = slotAsset ? app.library.get(slotAsset)?.name : null;
+      // Erase lowers an upper layer's coverage; the base layer has none to lower.
+      const opRow = upper ? segmented<'paint' | 'erase'>('brushOp', [['paint', 'Paint'], ['erase', 'Erase']], b.erase ? 'erase' : 'paint', (v) => (b.erase = v === 'erase')) : null;
       const painting = h('p', {}, slotName ? `Painting: ${slotName} (slot ${b.slot + 1})` : `Slot ${b.slot + 1} is empty. Choose a texture on the left.`);
       const modeRow = segmented<PaintMode>('paintMode', [['squares', 'Squares'], ['soft', 'Soft brush']], b.mode, (v) => (b.mode = v));
       const bordersBox = h('input', { type: 'checkbox', checked: bordersOn(app.doc), dataset: { borders: '' } });
       bordersBox.addEventListener('change', () => apply(setBorders(bordersBox.checked)));
       const bordersRow = h('label.field', {}, bordersBox, h('span', {}, 'Borders between textures'));
       if (b.mode === 'soft') {
-        return h('section', {}, h('h2', {}, 'Paint'), modeRow, bordersRow, painting,
+        return h('section', {}, h('h2', {}, 'Paint'), opRow, modeRow, bordersRow, painting,
           slider('Size', b.radius, 0.25, 10, 0.25, (v) => (b.radius = v), (v) => `${v} sq`),
           slider('Strength', b.strength, 0.05, 1, 0.05, (v) => (b.strength = v)),
           slider('Hardness', b.hardness, 0, 1, 0.05, (v) => (b.hardness = v)));
@@ -348,7 +354,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         rect: 'Drag a box; every square inside is painted when you let go. Esc cancels.',
         fill: 'Click a square to paint every connected square of the same texture.',
       };
-      return h('section', {}, h('h2', {}, 'Paint'), modeRow, bordersRow, painting, shapeRow,
+      return h('section', {}, h('h2', {}, 'Paint'), opRow, modeRow, bordersRow, painting, shapeRow,
         b.shape === 'pencil'
           ? h('div.field', {}, h('span', {}, 'Size (squares)'), segmented<'1' | '2' | '3'>('squareSize', [['1', '1'], ['2', '2'], ['3', '3']], String(b.squareSize) as '1' | '2' | '3', (v) => (b.squareSize = Number(v) as 1 | 2 | 3)))
           : null,
@@ -445,8 +451,28 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       h('p', {}, `${app.doc.width} × ${app.doc.height} squares`));
   }
 
+  /** "Layer": the object layer the selected objects, areas and paths sit on; changing it moves them there (one step). */
+  function layerField(): HTMLElement | null {
+    const doc = app.doc, ids = new Set(app.selected());
+    const items = [...doc.objects, ...(doc.scatter ?? []), ...(doc.paths ?? [])].filter((x) => ids.has(x.id)).map((x) => x.id);
+    if (!items.length) return null;
+    const on = new Set(items.map((id) => layerOfItem(doc, id)?.id));
+    const several = on.size > 1;
+    const select = h('select', { dataset: { layerSelect: '' } },
+      several ? h('option', { value: '', disabled: true }, 'Several layers') : null,
+      ...objectLayers(doc).reverse().map((l) => h('option', { value: l.id }, l.name)));
+    select.value = several ? '' : [...on][0] ?? '';
+    select.addEventListener('change', () => {
+      if (select.value) apply(moveToLayer(items, select.value));
+    });
+    return h('label.field', {}, h('span', {}, 'Layer'), select);
+  }
+
   function render(): void {
-    body.replaceChildren(...[toolSection(), selectionSection(), mapSection()].filter((x): x is HTMLElement => !!x));
+    const selection = selectionSection();
+    const layer = selection && layerField();
+    if (selection && layer) selection.insertBefore(layer, selection.children[1] ?? null);
+    body.replaceChildren(...[toolSection(), selection, mapSection()].filter((x): x is HTMLElement => !!x));
   }
 
   app.on('tool', render);
@@ -454,6 +480,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.on('doc', render);
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
+  app.on('layer', render);     // the Paint section's Erase and slot follow the target layer
   watchMap?.(render);
   return h('aside.panel.properties', {}, top, body);
 }
