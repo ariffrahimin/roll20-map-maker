@@ -1,0 +1,37 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openApp } from './helpers';
+
+async function clickMap(page: Page, gx: number, gy: number) {
+  const p = await page.evaluate(([x, y]) => {
+    const app = (window as any).__app;
+    const s = app.renderer.viewport.gridToScreen({ x, y });
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [gx, gy]);
+  await page.mouse.click(p.x, p.y);
+}
+
+test("the Library's Buildings chip lists the nine pieces", async ({ page }) => {
+  await openApp(page);
+  await page.locator('[data-group-chip="Buildings"]').click();
+  const ids = await page.locator('aside.library .asset-tile').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.asset));
+  expect(ids.sort()).toEqual([
+    'starter:barn', 'starter:cottage', 'starter:gatehouse', 'starter:house', 'starter:round-tower',
+    'starter:square-tower', 'starter:tavern', 'starter:windmill', 'starter:windmill-sails',
+  ]);
+});
+
+test('placing a windmill places its sails on top, both selected', async ({ page }) => {
+  await openApp(page);
+  await page.locator('aside.library [data-asset="starter:windmill"]').click();
+  await clickMap(page, 6, 6);
+  const objs = await page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => ({ asset: o.asset, pos: o.pos, z: o.z, layer: o.layer, id: o.id })));
+  expect(objs.map((o: any) => o.asset)).toEqual(['starter:windmill', 'starter:windmill-sails']);
+  expect(objs[1].pos).toEqual(objs[0].pos);
+  expect(objs[1].layer).toBe(objs[0].layer);
+  expect(objs[1].z).toBe(objs[0].z + 1);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(objs.map((o: any) => o.id));
+  // One step: a single undo takes both away.
+  await page.evaluate(() => (window as any).__app.undo());
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(0);
+});

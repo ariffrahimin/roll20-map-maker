@@ -55,3 +55,10 @@ test('serializeUvtt round-trips through JSON.parse', () => {
   const u = buildUvtt(d, 'AAAA', 70);
   expect(JSON.parse(serializeUvtt(u))).toEqual(u);
 });
+
+test('uvtt carries building outlines as walls', () => {
+  const d = createMap({ width: 20, height: 20 });
+  d.objects.push({ id: 'b', asset: 'starter:cottage', pos: { x: 5, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 0, layer: 'objects' });
+  const u = buildUvtt(d, 'AAAA', 70);
+  expect(u.line_of_sight).toEqual([[{ x: 3, y: 2 }, { x: 7, y: 2 }, { x: 7, y: 8 }, { x: 3, y: 8 }, { x: 3, y: 2 }]]);
+});

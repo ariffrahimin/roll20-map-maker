@@ -90,5 +90,8 @@ test('search and source chips filter the tiles; no match says so', async ({ page
   await expect(tiles).toHaveCount(all);
   await expect(page.locator('[data-group-chip=""]')).toHaveClass(/active/);
   await page.locator('[data-group-chip="Starter"]').click();
-  await expect(tiles).toHaveCount(all);
+  // The nine building pieces have their own chip.
+  await expect(tiles).toHaveCount(all - 9);
+  await page.locator('[data-group-chip="Buildings"]').click();
+  await expect(tiles).toHaveCount(9);
 });

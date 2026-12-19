@@ -15,8 +15,8 @@ export const STARTER_TEXTURES = [
 /** Roof textures: drawn on roofs only, never offered as ground. Ids are `starter:roof-<material>`. */
 export const STARTER_ROOF_TEXTURES = ['roof-thatch', 'roof-slate', 'roof-wood', 'roof-flat'] as const;
 
-/** Starter props and their footprints, in squares. */
-export const STARTER_PROPS: Record<string, { w: number; h: number; label: string }> = {
+/** Starter props and their footprints, in squares, by Library group ('Starter' when not given). */
+export const STARTER_PROPS: Record<string, { w: number; h: number; label: string; group?: string }> = {
   crate: { w: 1, h: 1, label: 'Crate' },
   barrel: { w: 1, h: 1, label: 'Barrel' },
   table: { w: 2, h: 1, label: 'Table' },
@@ -32,7 +32,19 @@ export const STARTER_PROPS: Record<string, { w: number; h: number; label: string
   well: { w: 1, h: 1, label: 'Well' },
   campfire: { w: 1, h: 1, label: 'Campfire' },
   statue: { w: 1, h: 1, label: 'Statue' },
+  cottage: { w: 4, h: 6, label: 'Cottage', group: 'Buildings' },
+  house: { w: 6, h: 8, label: 'House', group: 'Buildings' },
+  tavern: { w: 8, h: 12, label: 'Tavern', group: 'Buildings' },
+  barn: { w: 6, h: 10, label: 'Barn', group: 'Buildings' },
+  windmill: { w: 4, h: 4, label: 'Windmill', group: 'Buildings' },
+  'windmill-sails': { w: 10, h: 10, label: 'Windmill sails', group: 'Buildings' },
+  'round-tower': { w: 6, h: 6, label: 'Round tower', group: 'Buildings' },
+  'square-tower': { w: 6, h: 6, label: 'Square tower', group: 'Buildings' },
+  gatehouse: { w: 8, h: 6, label: 'Gatehouse', group: 'Buildings' },
 };
+
+/** Placing the first piece also places the second on top of it, as one step. */
+export const STARTER_COMPANIONS: Record<AssetId, AssetId> = { 'starter:windmill': 'starter:windmill-sails' };
 
 /** Nominal size of the starter art: textures and props alike are painted at 256 px per square. */
 export const STARTER_PX_PER_SQUARE = 256;

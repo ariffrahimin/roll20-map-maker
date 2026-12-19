@@ -1,3 +1,4 @@
+import { STARTER_COMPANIONS } from '../../assets/starterArt';
 import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, setRoofMaterial, updateObject } from '../../model/commands';
 import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
@@ -131,9 +132,12 @@ export class SelectTool implements Tool {
       if (!layer) return;
       const z = this.ctx.doc.objects.reduce((m, o) => Math.max(m, o.z + 1), 0);
       const o: PlacedObject = { id: newId(), asset: this.placeAsset, pos, rotation: 0, scale: 1, flipX: false, z, layer: layer.id };
-      this.ctx.history.apply(addObject(o));
+      // A piece with a companion (the windmill's sails) brings it along on top, in the same step.
+      const companion = STARTER_COMPANIONS[o.asset];
+      const placed = companion ? [o, { ...o, id: newId(), asset: companion, z: z + 1 }] : [o];
+      this.ctx.history.apply(placed.length > 1 ? batch('Place', placed.map(addObject)) : addObject(o));
       if (!e.shift) this.stopPlacing();
-      this.ctx.select([o.id]);
+      this.ctx.select(placed.map((p) => p.id));
       this.ctx.refresh();
       return;
     }

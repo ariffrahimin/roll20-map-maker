@@ -69,7 +69,7 @@ export class AssetLibrary {
     for (const [kind, p] of Object.entries(STARTER_PROPS)) {
       const id = `starter:${kind}`;
       const size = starterSize(id, 0) ?? { width: p.w * STARTER_PX_PER_SQUARE, height: p.h * STARTER_PX_PER_SQUARE };
-      this.metas.set(id, { id, name: p.label, category: 'object', group: 'Starter', pxPerSquare: size.width / p.w, ...size });
+      this.metas.set(id, { id, name: p.label, category: 'object', group: p.group ?? 'Starter', pxPerSquare: size.width / p.w, ...size });
     }
   }
 
