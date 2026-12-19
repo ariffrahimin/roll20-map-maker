@@ -100,3 +100,15 @@ for (const scheme of ['light', 'dark'] as const) test(`small window keeps the zo
     expect(b.x + b.width).toBeLessThanOrEqual(bar.x + bar.width);
   }
 });
+
+test('clicking an open menu\'s button closes it; another menu button switches to that menu', async ({ page }) => {
+  await openApp(page);
+  await page.locator('[data-menu="file"]').click();
+  await expect(page.locator('div.menu')).toHaveCount(1);
+  await page.locator('[data-menu="file"]').click();
+  await expect(page.locator('div.menu')).toHaveCount(0);
+  await page.locator('[data-menu="file"]').click();
+  await page.locator('[data-menu="edit"]').click();
+  await expect(page.locator('div.menu [data-action="undo"]')).toBeVisible();
+  await expect(page.locator('div.menu')).toHaveCount(1);
+});

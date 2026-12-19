@@ -2,7 +2,7 @@ import type { App } from '../app';
 import { shortcutLabel } from '../editor/shortcuts';
 import { h } from './dom';
 import { icon } from './icons';
-import { showMenu, type MenuItem } from './menu';
+import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
 import type { ThemeChoice } from './theme';
 
 export interface TopBarActions {
@@ -47,8 +47,9 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
   };
   const menuButtons = (Object.keys(menus) as (keyof typeof menus)[]).map((id) => {
     const b = h('button.menu-button', { type: 'button', dataset: { menu: id }, 'aria-haspopup': 'menu', onclick: () => {
+      if (menuOpenFrom(b)) return closeMenu();
       const r = b.getBoundingClientRect();
-      showMenu({ x: r.left, y: r.bottom + 2 }, menus[id].items());
+      showMenu({ x: r.left, y: r.bottom + 2 }, menus[id].items(), b);
     } }, menus[id].label);
     return b;
   });

@@ -17,12 +17,25 @@ export interface MenuItem {
 }
 
 let closeOpen: (() => void) | null = null;
+/** The button that opened the menu now showing, if one was given. */
+let openAnchor: HTMLElement | null = null;
+
+/** Whether the menu now showing was opened from `anchor`. */
+export function menuOpenFrom(anchor: HTMLElement): boolean {
+  return closeOpen !== null && openAnchor === anchor;
+}
+
+/** Closes the menu now showing, if any. */
+export function closeMenu(): void {
+  closeOpen?.();
+}
 
 /**
  * A small pop-up menu at a point on screen (`div.menu` with a `button[data-item]` per item).
  * Closes when an item is chosen, on Esc, or on a click outside it. Only one is open at a time.
+ * A press on `anchor` (the button that opened it) is not "outside": that button's own click decides.
  */
-export function showMenu(at: { x: number; y: number }, items: MenuItem[]): void {
+export function showMenu(at: { x: number; y: number }, items: MenuItem[], anchor?: HTMLElement): void {
   closeOpen?.();
   const returnFocus = document.activeElement as HTMLElement | null;
   const buttons = items.map((it) => {
@@ -64,11 +77,12 @@ export function showMenu(at: { x: number; y: number }, items: MenuItem[]): void 
     }
   };
   const onPointer = (e: Event) => {
-    if (!el.contains(e.target as Node)) close();
+    if (!el.contains(e.target as Node) && !anchor?.contains(e.target as Node)) close();
   };
   const close = () => {
     if (closeOpen !== close) return;
     closeOpen = null;
+    openAnchor = null;
     el.remove();
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerdown', onPointer, true);
@@ -76,6 +90,7 @@ export function showMenu(at: { x: number; y: number }, items: MenuItem[]): void 
     window.removeEventListener('resize', close);
   };
   closeOpen = close;
+  openAnchor = anchor ?? null;
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('pointerdown', onPointer, true);
   window.addEventListener('blur', close);
