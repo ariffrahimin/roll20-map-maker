@@ -1,6 +1,7 @@
 import type { Platform } from './platform/types';
 import { WebPlatform } from './platform/web';
 import { startShell } from './ui/shell';
+import './ui/fonts';
 import './ui/styles.css';
 
 async function pickPlatform(): Promise<Platform> {

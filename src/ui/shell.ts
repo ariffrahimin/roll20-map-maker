@@ -12,18 +12,21 @@ import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildStartScreen } from './startScreen';
 import { buildToolbar } from './toolbar';
+import { THEMES, createThemeController, cssVariables, type ThemeMode } from './theme';
 
 /** Builds the window layout around the canvas, the start screen over it, and wires file actions. */
 export async function startShell(root: HTMLElement, platform: Platform): Promise<App> {
+  const theme = await createThemeController(platform, window.matchMedia('(prefers-color-scheme: dark)'), applyTheme);
   const stage = h('main.stage');
   root.append(stage);
   const app = await App.create(stage, platform);
+  app.theme = theme;
 
   let start: ReturnType<typeof buildStartScreen> | null = null;
   const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide() });
   start = buildStartScreen(app, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-    Object.assign(window, { __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions } });
+    Object.assign(window, { __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme });
   }
 
   const exportMap = actions.guard('Export failed', async () => {
@@ -80,4 +83,11 @@ async function reloadArtFolders(app: App): Promise<void> {
     await messageDialog('Some art folders could not be loaded', `These art folders could not be read: ${failed.join(', ')}. They may have been moved or renamed. Add them again with "Add art folder…".`);
   }
   app.refresh();
+}
+
+/** Puts one look's colours and type onto the page. */
+function applyTheme(mode: ThemeMode): void {
+  const html = document.documentElement;
+  html.dataset.theme = mode;
+  for (const [k, v] of Object.entries(cssVariables(THEMES[mode]))) html.style.setProperty(k, v);
 }

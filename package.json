@@ -15,6 +15,10 @@
     "art": "tsx tools/art/generate.ts"
   },
   "dependencies": {
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
+    "@fontsource/source-sans-3": "^5.3.2",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-fs": "^2.8.0",

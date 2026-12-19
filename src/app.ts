@@ -18,6 +18,7 @@ import { pruneSelection } from './model/selection';
 import type { MapDoc, MapPath, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
+import type { ThemeController } from './ui/theme';
 import type { MapView } from './render/viewport';
 
 type Listener = () => void;
@@ -30,6 +31,8 @@ export class App implements ToolContext {
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
   actions: Partial<Record<ShortcutAction, () => void>> = {};
+  /** The light or dark look, set by the shell before the window is built. */
+  theme!: ThemeController;
 
   private selection: string[] = [];
   private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>() };
