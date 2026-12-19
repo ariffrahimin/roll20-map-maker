@@ -1,4 +1,4 @@
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type Layer, type LightsLayer, type MapDoc, type ObjectsLayer, type PaintLayer, type WallsLayer } from './types';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, type Layer, type LightsLayer, type MapDoc, type MapPath, type ObjectsLayer, type PaintLayer, type PlacedObject, type ScatterArea, type WallsLayer } from './types';
 
 /** The layers a new map starts with, and an update-1 map is converted to: today's draw order. */
 export function defaultLayers(ground: GroundState): Layer[] {
@@ -59,4 +59,51 @@ export function ensureGround(doc: Pick<MapDoc, 'width' | 'height'>, layer: Paint
     layer.ground = { slots: new Array(GROUND_SLOTS).fill(null), weights: [new Uint8ClampedArray(n), new Uint8ClampedArray(n)] };
   }
   return layer.ground;
+}
+
+export const canAddPaintLayer = (doc: Pick<MapDoc, 'layers'>): boolean => paintLayers(doc).length < MAX_PAINT_LAYERS;
+
+/** "Paint layer N" / "Object layer N": N is one more than the layers of that kind, raised until the name is free. */
+export function newLayerName(doc: Pick<MapDoc, 'layers'>, kind: 'paint' | 'objects'): string {
+  const stem = kind === 'paint' ? 'Paint layer' : 'Object layer';
+  const names = new Set(doc.layers.map((l) => l.name));
+  let n = doc.layers.filter((l) => l.kind === kind).length + 1;
+  while (names.has(`${stem} ${n}`)) n++;
+  return `${stem} ${n}`;
+}
+
+/** A name as typed, trimmed; null when blank (the old name stays). */
+export function cleanLayerName(name: string): string | null {
+  const t = name.trim();
+  return t ? t : null;
+}
+
+/** What an object layer holds, in draw order within each kind. */
+export function layerContents(doc: MapDoc, id: string): { objects: PlacedObject[]; areas: ScatterArea[]; paths: MapPath[] } {
+  const on = (item: { layer?: string }) => itemLayer(doc, item)?.id === id;
+  return { objects: doc.objects.filter(on), areas: (doc.scatter ?? []).filter(on), paths: (doc.paths ?? []).filter(on) };
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const parts = (list: [number, string][]) => list.filter(([n]) => n > 0).map(([n, s]) => count(n, s)).join(' · ') || 'Empty';
+
+/** The line under a layer's name in the Layers panel. */
+export function layerSummary(doc: MapDoc, layer: Layer): string {
+  if (layer.hidden) return layer.kind === 'walls' || layer.kind === 'lights' ? 'Hidden · kept for dynamic lighting' : 'Hidden · left out of export';
+  switch (layer.kind) {
+    case 'paint': {
+      const n = layer.ground?.slots.filter((s) => s !== null).length ?? 0;
+      return n ? `Paint · ${count(n, 'texture')}` : 'Paint · empty';
+    }
+    case 'objects': {
+      const c = layerContents(doc, layer.id);
+      return parts([[c.objects.length, 'object'], [c.areas.length, 'scatter area'], [c.paths.length, 'path']]);
+    }
+    case 'walls': {
+      const kinds = doc.walls.flatMap((w) => w.kinds);
+      return parts([[doc.walls.length, 'wall'], [kinds.filter((k) => k === 'door').length, 'door'], [kinds.filter((k) => k === 'window').length, 'window']]);
+    }
+    case 'lights':
+      return parts([[doc.lights.length, 'light']]);
+  }
 }
