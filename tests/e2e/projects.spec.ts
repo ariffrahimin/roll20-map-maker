@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openApp } from './helpers';
+import { openApp, menuAction } from './helpers';
 
 async function waitReady(page: Page) {
   await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell, null, { timeout: 30_000 });
@@ -51,7 +51,7 @@ test('Save downloads <project>.mapproject and Open brings back both maps', async
     s.addMap((window as any).__mapDoc.createMap({ name: 'Second', width: 6, height: 5 }));
   });
   await expect(page).toHaveTitle('Map Maker — Two maps — Second •');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="save"]')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
   expect(download.suggestedFilename()).toBe('Two maps.mapproject');
   const path = info.outputPath('two.mapproject');
   await download.saveAs(path);
@@ -60,7 +60,7 @@ test('Save downloads <project>.mapproject and Open brings back both maps', async
 
   await page.evaluate(() => (window as any).__shell.actions.startBlank());
   expect(await session(page)).toMatchObject({ name: 'Untitled project', maps: ['Untitled map'] });
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
   await chooser.setFiles({ name: 'two.mapproject', mimeType: 'application/zip', buffer: readFileSync(path) });
   await page.waitForFunction(() => (window as any).__shell.actions.session.name === 'Two maps');
   expect(await session(page)).toEqual({ name: 'Two maps', maps: ['Untitled map', 'Second'], path: null, dirty: false });
@@ -73,7 +73,7 @@ test('opening a .battlemap makes a one-map project', async ({ page }) => {
     const doc = (window as any).__mapDoc.createMap({ name: 'Goblin Cave', width: 7, height: 6 });
     return Array.from((window as any).__project.saveProject(doc, new Map()) as Uint8Array);
   });
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
   await chooser.setFiles({ name: 'cave.battlemap', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
   await page.waitForFunction(() => (window as any).__shell.actions.session.name === 'Goblin Cave');
   expect(await session(page)).toEqual({ name: 'Goblin Cave', maps: ['Goblin Cave'], path: null, dirty: true });
@@ -84,13 +84,13 @@ test('opening a .battlemap makes a one-map project', async ({ page }) => {
 test('Projects with unsaved changes asks first', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => (window as any).__app.history.apply({ label: 'x', do: () => {}, undo: () => {} }));
-  await page.click('[data-action="projects"]');
+  await menuAction(page, 'projects');
   await expect(page.locator('dialog')).toContainText('This project has changes that are not saved. Continue and lose them?');
   await page.click('dialog button[data-value="cancel"]');
   await expect(page.locator('section.start-screen')).toBeHidden();
   expect(await session(page)).toMatchObject({ dirty: true });
 
-  await page.click('[data-action="projects"]');
+  await menuAction(page, 'projects');
   await page.click('dialog button[data-value="ok"]');
   await expect(page.locator('section.start-screen')).toBeVisible();
   await expect(page).toHaveTitle('Map Maker');

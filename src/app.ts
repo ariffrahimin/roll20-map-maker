@@ -35,7 +35,7 @@ export class App implements ToolContext {
   theme!: ThemeController;
 
   private selection: string[] = [];
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   private spaceDown = false;
@@ -131,6 +131,7 @@ export class App implements ToolContext {
       this.renderer.viewport.fit(doc, width, height);
     }
     this.emit('doc');
+    this.emit('view');
   }
 
   currentView(): MapView {
@@ -140,6 +141,18 @@ export class App implements ToolContext {
   /** Finishes any half-drawn wall, path or stroke into the open map's history. */
   commitPending(): void {
     this.activeTool.commitPending();
+  }
+
+  /** Zooms in (factor > 1) or out about the centre of the canvas. */
+  zoomBy(factor: number): void {
+    const { width, height } = this.renderer.screenSize;
+    this.renderer.viewport.zoomAt({ x: width / 2, y: height / 2 }, factor);
+    this.emit('view');
+  }
+
+  setGridVisible(visible: boolean): void {
+    this.renderer.setGridVisible(visible);
+    this.emit('view');
   }
 
   undo(): void {
@@ -194,7 +207,7 @@ export class App implements ToolContext {
       case 'tool:light': return this.setTool('light');
       case 'tool:scatter': return this.setTool('scatter');
       case 'tool:path': return this.setTool('path');
-      case 'grid': return this.renderer.setGridVisible(!this.renderer.gridVisible);
+      case 'grid': return this.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();
       case 'redo': return this.redo();
       default: this.actions[a]?.();
@@ -218,6 +231,7 @@ export class App implements ToolContext {
       if (this.panning) {
         this.renderer.viewport.panBy(e.clientX - this.panning.last.x, e.clientY - this.panning.last.y);
         this.panning.last = { x: e.clientX, y: e.clientY };
+        this.emit('view');
         return;
       }
       this.activeTool.onPointerMove(this.pointer(e));
@@ -238,6 +252,7 @@ export class App implements ToolContext {
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       this.renderer.viewport.zoomAt({ x: e.clientX - r.left, y: e.clientY - r.top }, Math.exp(-e.deltaY * 0.0015));
+      this.emit('view');
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {

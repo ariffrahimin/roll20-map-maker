@@ -11,7 +11,9 @@ import { buildMapsPanel } from './mapsPanel';
 import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildStartScreen } from './startScreen';
-import { buildToolbar } from './toolbar';
+import { buildStatusBar } from './statusBar';
+import { buildToolRail } from './toolRail';
+import { buildTopBar } from './topBar';
 import { THEMES, createThemeController, cssVariables, type ThemeMode } from './theme';
 
 /** Builds the window layout around the canvas, the start screen over it, and wires file actions. */
@@ -35,6 +37,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     await exportWithDialog(app);
   });
   const toolbarActions = {
+    newProject: () => void actions.newProject(),
     projects: () => void actions.closeProject(),
     open: () => void actions.open(),
     save: () => void actions.save(),
@@ -50,7 +53,17 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     export: toolbarActions.exportMap,
   };
 
-  root.prepend(buildToolbar(app, toolbarActions));
+  // Until the map switcher arrives, the top bar just names the open project and map.
+  const names = h('span.map-names');
+  const syncNames = () => {
+    names.textContent = actions.session ? `${actions.session.name} / ${app.doc.name}` : '';
+    names.title = names.textContent;
+  };
+  actions.onSessionChange(syncNames);
+  app.on('doc', syncNames);
+  app.on('history', syncNames);
+  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, names));
+  root.insertBefore(buildToolRail(app), stage);
   root.insertBefore(buildMapsPanel(actions, platform.isMac), stage);
   root.insertBefore(buildAssetPanel(app), stage);
   // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
@@ -60,6 +73,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     openMapName = app.doc.name;
     redraw();
   })));
+  root.append(buildStatusBar(app));
   root.append(start.el);
   start.show();
 

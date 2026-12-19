@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { actionsIdle, openApp } from './helpers';
+import { actionsIdle, openApp, menuAction } from './helpers';
 
 async function at(page: Page, gx: number, gy: number) {
   return page.evaluate(([x, y]) => {
@@ -75,13 +75,13 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
   expect(doc.ground.slots.slice(0, 3)).toEqual(['starter:grass', 'starter:flagstone', 'starter:dirt']);
 
   // Save, then reopen
-  const [saved] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="save"]')]);
+  const [saved] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
   expect(saved.suggestedFilename()).toBe('Untitled project.mapproject');
   const savePath = info.outputPath('smoke.mapproject');
   await saved.saveAs(savePath);
   await actionsIdle(page);
   await page.evaluate(() => (window as any).__shell.actions.startBlank());
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
   await chooser.setFiles({ name: 'smoke.mapproject', mimeType: 'application/zip', buffer: readFileSync(savePath) });
   // The project opens on its first map; New map added "Smoke Test" after it.
   await page.waitForFunction(() => (window as any).__shell.actions.session.maps.length === 2);
@@ -92,7 +92,7 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
   await page.waitForFunction(() => (window as any).__app.doc.name === 'Smoke Test');
 
   // Export for Roll20
-  await page.click('[data-action="export"]');
+  await menuAction(page, 'export');
   const [exported] = await Promise.all([page.waitForEvent('download'), page.click('dialog button[data-value="ok"]')]);
   expect(exported.suggestedFilename()).toBe('Smoke Test.uvtt');
   const u = JSON.parse(readFileSync(await exported.path()!, 'utf8'));

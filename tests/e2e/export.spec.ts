@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, addSolidGrounds, decodePng, openApp, pixelAtGrid, pushForest } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, openApp, pixelAtGrid, pushForest, menuAction } from './helpers';
 
 type Prepared = { width: number; height: number; bytes: number; issues: { kind: string; blocking: boolean }[]; filename: string; base64: string | null };
 
@@ -119,7 +119,7 @@ test('100×100 at 175 is blocked with an offer of 140', async ({ page }) => {
   const p = await prepare(page, { kind: 'image', ppg: 175 });
   expect(p.base64).toBe(null);
   expect(p.issues.some((i) => i.blocking && i.kind === 'side-over-canvas-limit')).toBe(true);
-  await page.click('[data-action="export"]');
+  await menuAction(page, 'export');
   await page.selectOption('dialog select[name="ppg"]', '175');
   await expect(page.locator('dialog button[data-value="ok"]')).toBeDisabled();
   await page.click('dialog button[data-fix="ppg"]');
@@ -131,7 +131,7 @@ test('100×100 at 175 is blocked with an offer of 140', async ({ page }) => {
 test('export dialog saves a .uvtt file by default', async ({ page }) => {
   await openApp(page);
   await newMap(page, 6, 4);
-  await page.click('[data-action="export"]');
+  await menuAction(page, 'export');
   await expect(page.locator('dialog select[name="ppg"]')).toHaveValue('70');
   await expect(page.locator('dialog .size')).toContainText('420 × 280');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('dialog button[data-value="ok"]')]);
@@ -142,7 +142,7 @@ test('export dialog saves a .uvtt file by default', async ({ page }) => {
 test('image-only export tells you the page size in squares', async ({ page }) => {
   await openApp(page);
   await newMap(page, 6, 4);
-  await page.click('[data-action="export"]');
+  await menuAction(page, 'export');
   await page.check('dialog input[value="image"]');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('dialog button[data-value="ok"]')]);
   expect(download.suggestedFilename()).toBe('Test.png');

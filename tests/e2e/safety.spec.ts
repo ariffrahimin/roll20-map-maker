@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp } from './helpers';
+import { openApp, menuAction } from './helpers';
 
 const app = (page: Page) => page.evaluate(() => {
   const a = (window as any).__app;
@@ -76,7 +76,7 @@ test('opening a map with a missing and an unreadable image names both', async ({
   });
   const files = unzipSync(Uint8Array.from(zip));
   delete files['assets/aaa.png'];
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
   await chooser.setFiles({ name: 'broken.battlemap', mimeType: 'application/zip', buffer: Buffer.from(zipSync(files)) });
   const dialog = page.locator('dialog');
   await expect(dialog).toContainText('Goblin statue');
@@ -92,7 +92,7 @@ test('a failed save says why and leaves the map unsaved', async ({ page }) => {
     a.history.markUnsaved();
     a.platform.saveFile = async () => { throw new Error('The disk is full.'); };
   });
-  await page.click('[data-action="save"]');
+  await menuAction(page, 'save');
   await expect(page.locator('dialog')).toContainText('The disk is full.');
   expect((await app(page)).dirty).toBe(true);
 });
@@ -118,9 +118,9 @@ test('clicking Save again while a save is running does not save twice', async ({
       return new Promise((res) => { (window as any).__finishSave = () => res('x.battlemap'); });
     };
   });
-  await page.click('[data-action="save"]');
+  await menuAction(page, 'save');
   await page.waitForFunction(() => (window as any).__saves === 1);
-  await page.click('[data-action="save"]');
+  await menuAction(page, 'save');
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as any).__saves)).toBe(1);
   await page.evaluate(() => (window as any).__finishSave());

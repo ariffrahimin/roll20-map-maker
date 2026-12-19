@@ -144,3 +144,17 @@ export async function pushPath(page: Page, path: unknown): Promise<void> {
   }, path);
   await frames(page);
 }
+
+const MENU_OF: Record<string, string> = {
+  'new-project': 'file', open: 'file', save: 'file', 'save-as': 'file', export: 'file', projects: 'file',
+  undo: 'edit', redo: 'edit',
+  grid: 'view', 'theme-system': 'view', 'theme-light': 'view', 'theme-dark': 'view',
+};
+
+/** Open the top-bar menu that holds an action and choose it. */
+export async function menuAction(page: Page, action: string): Promise<void> {
+  const menu = MENU_OF[action];
+  if (!menu) throw new Error(`No menu holds "${action}"`);
+  await page.locator(`header.top-bar [data-menu="${menu}"]`).click();
+  await page.locator(`div.menu [data-action="${action}"]`).click();
+}

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { unzipSync, strFromU8 } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
-import { actionsIdle, addSolidAsset, openApp } from './helpers';
+import { actionsIdle, addSolidAsset, openApp, menuAction } from './helpers';
 
 const UNSAVED = 'This project has changes that are not saved. Continue and lose them?';
 
@@ -181,7 +181,7 @@ test('Import map… adds a .battlemap as a new map and an image both maps use is
   await expect(page.locator('li.map.active')).toContainText('Crypt');
   await expect(page).toHaveTitle('Map Maker — Untitled project — Crypt •');
 
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="save"]')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
   const path = info.outputPath('imported.mapproject');
   await download.saveAs(path);
   await actionsIdle(page);
@@ -219,7 +219,7 @@ test('a renamed map alone counts as unsaved', async ({ page }) => {
   await page.click('dialog button[data-value="ok"]');
   await expect(page).toHaveTitle('Map Maker — Untitled project — Tavern •');
   expect(await page.evaluate(() => (window as any).__app.history.dirty)).toBe(false);
-  await page.click('[data-action="projects"]');
+  await menuAction(page, 'projects');
   await expect(page.locator('dialog')).toContainText(UNSAVED);
   await page.click('dialog button[data-value="cancel"]');
   await expect(page.locator('section.start-screen')).toBeHidden();
@@ -242,11 +242,11 @@ test('undo after switching back undoes that map\'s own last step', async ({ page
   expect(await lights()).toBe(2);
 
   await row(page, 'Untitled map').click();
-  await page.click('[data-action="undo"]');
+  await menuAction(page, 'undo');
   expect(await lights()).toBe(0);
   await row(page, 'Second').click();
   expect(await lights()).toBe(2);
-  await page.click('[data-action="undo"]');
+  await menuAction(page, 'undo');
   expect(await lights()).toBe(1);
 });
 
@@ -260,7 +260,7 @@ test('an unreadable map shows (can\'t be opened), can\'t be opened and only offe
   });
   const files = unzipSync(Uint8Array.from(zip));
   files['maps/bad00001/map.json'] = new TextEncoder().encode('{ not json');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="open"]')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
   await chooser.setFiles({ name: 'damaged.mapproject', mimeType: 'application/zip', buffer: Buffer.from(zipSync(files)) });
   await expect(page.locator('dialog')).toContainText('These maps could not be read and are kept unchanged: Broken.');
   await page.click('dialog button[data-value="ok"]');

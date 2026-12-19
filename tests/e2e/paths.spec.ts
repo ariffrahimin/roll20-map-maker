@@ -344,9 +344,9 @@ async function clickAt(page: Page, gx: number, gy: number): Promise<void> {
 /** Draws a road with three clicks and Enter, with the Paths tool. */
 async function drawRoad(page: Page): Promise<void> {
   await page.keyboard.press('p');
-  await clickAt(page, 4, 12.5);
+  await clickAt(page, 5.5, 12.5);
   await clickAt(page, 9, 13.5);
-  await clickAt(page, 15, 12.5);
+  await clickAt(page, 14.5, 12.5);
   await page.keyboard.press('Enter');
   await frames(page);
 }
@@ -363,7 +363,7 @@ const historyLength = (page: Page) => page.evaluate(() => (window as any).__app.
 
 test('the toolbar has Paths after Scatter', async ({ page }) => {
   await setup(page);
-  const tools = await page.locator('.toolbar .tool').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool));
+  const tools = await page.locator('.tool-rail [data-tool]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool));
   expect(tools.indexOf('path')).toBe(tools.indexOf('scatter') + 1);
   await expect(page.locator('[data-tool="path"]')).toHaveAttribute('title', 'Paths (P)');
   await page.keyboard.press('p');

@@ -6,6 +6,14 @@ export interface MenuItem {
   disabled?: boolean;
   /** Tooltip, e.g. why an item is disabled. */
   title?: string;
+  /** Shortcut shown at the right of the item, e.g. "Ctrl+S". */
+  hint?: string;
+  /** Makes the item a radio/check item showing this state. */
+  checked?: boolean;
+  /** Copied to the item's `data-action`, so the UI and tests can find it. */
+  id?: string;
+  /** Draws a divider above the item. */
+  separatorBefore?: boolean;
 }
 
 let closeOpen: (() => void) | null = null;
@@ -17,14 +25,19 @@ let closeOpen: (() => void) | null = null;
 export function showMenu(at: { x: number; y: number }, items: MenuItem[]): void {
   closeOpen?.();
   const returnFocus = document.activeElement as HTMLElement | null;
-  const buttons = items.map((it) => h('button', {
-    type: 'button', role: 'menuitem', dataset: { item: it.label }, disabled: !!it.disabled, title: it.title,
-    onclick: () => {
-      close();
-      it.action();
-    },
-  }, it.label));
-  const el = h('div.menu', { role: 'menu' }, ...buttons);
+  const buttons = items.map((it) => {
+    const b = h('button', {
+      type: 'button', role: it.checked === undefined ? 'menuitem' : 'menuitemradio', dataset: { item: it.label }, disabled: !!it.disabled, title: it.title,
+      onclick: () => {
+        close();
+        it.action();
+      },
+    }, h('span.check', { 'aria-hidden': 'true' }, it.checked ? '✓' : ''), h('span.label', {}, it.label), it.hint ? h('span.hint', {}, it.hint) : '');
+    if (it.checked !== undefined) b.setAttribute('aria-checked', String(it.checked));
+    if (it.id) b.dataset.action = it.id;
+    return b;
+  });
+  const el = h('div.menu', { role: 'menu' }, ...items.flatMap((it, i) => it.separatorBefore ? [h('hr.menu-separator', { role: 'separator' }), buttons[i]] : [buttons[i]]));
 
   const move = (step: 1 | -1) => {
     const enabled = buttons.filter((b) => !b.disabled);
