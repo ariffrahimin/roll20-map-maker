@@ -3,6 +3,8 @@ import { prepareExport, type ExportOptions } from '../export/exportFlow';
 import { DEFAULT_PPG, PPG_OPTIONS, checkDimensions, exportPixelSize, largestAllowedPpg } from '../export/sizing';
 import { messageDialog, showDialog } from './dialogs';
 import { h } from './dom';
+import { roofsLayer } from '../model/layers';
+import { roofGroups } from '../model/roofs';
 
 /** Asks for export settings. Resolves with the chosen options, or null if cancelled. */
 function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | null> {
@@ -16,6 +18,10 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
     const size = h('p.size');
     const issue = h('p.error');
     const fix = h('button', { type: 'button', dataset: { fix: 'ppg' }, hidden: true });
+    // Roofs cover the rooms' insides; say how to export those instead.
+    const roofHint = !roofsLayer(doc).hidden && roofGroups(doc).length > 0
+      ? h('p.hint', { dataset: { roofHint: '' } }, 'Roofs are shown. Hide the Roofs layer to export the inside.')
+      : null;
     const ok = h('button.primary', { type: 'button', dataset: { value: 'ok' } }, 'Export');
     const cancel = h('button', { type: 'button', dataset: { value: 'cancel' } }, 'Cancel');
     const read = (): ExportOptions => ({
@@ -47,7 +53,7 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
         radio('image', 'Image only', 'Just the picture. You draw walls in Roll20 yourself.'),
         h('label.field', {}, h('span', {}, 'Resolution'), ppg),
         h('label.field', {}, h('span', {}, 'Image format'), format),
-        size, issue, fix),
+        size, roofHint, issue, fix),
       h('div.buttons', {}, cancel, ok));
     const close = (v: ExportOptions | null) => {
       dlg.close();

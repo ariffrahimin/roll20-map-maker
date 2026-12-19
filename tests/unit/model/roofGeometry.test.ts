@@ -111,3 +111,14 @@ describe('roof geometry', () => {
     expect(performance.now() - t0).toBeLessThan(150);
   });
 });
+
+test('cells wholly on one slope are merged along their row', () => {
+  // A 5x5 roof with overhang is 22x22 quarter-square cells, 1936 triangles before merging.
+  const { triangles } = roofTriangles(group(rect(2, 2, 5, 5)), W);
+  expect(triangles.length).toBeLessThan(400);
+  const area = triangles.reduce((s, t) => {
+    const [a, b, c] = t.pts;
+    return s + Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
+  }, 0);
+  expect(area).toBeCloseTo(5.5 * 5.5, 9);
+});

@@ -286,3 +286,31 @@ test('painted props keep their full detail when exported at 175 px per square', 
   expect(placed, 'hand-placed props').toBeGreaterThan(3.2);
   expect(forest, 'forest').toBeGreaterThan(2.15);
 });
+
+test('the export dialog hints about shown roofs', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 8, 6);
+  const hint = page.locator('dialog p[data-roof-hint]');
+  const open = async () => { await menuAction(page, 'export'); await expect(page.locator('dialog select[name="ppg"]')).toBeVisible(); };
+  const close = () => page.click('dialog button[data-value="cancel"]');
+  // No roofs: no hint.
+  await open();
+  await expect(hint).toHaveCount(0);
+  await close();
+  await page.evaluate(() => {
+    const app = (window as any).__app, rc = (window as any).__roomCommands;
+    const { next } = rc.planRoomChange(app.doc, [{ x: 1, y: 1 }, { x: 2, y: 1 }], 'add', 'thatch');
+    app.history.apply(rc.setRooms(next, app.doc.walls));
+    app.refresh();
+  });
+  await open();
+  await expect(hint).toHaveText('Roofs are shown. Hide the Roofs layer to export the inside.');
+  await close();
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.layers.find((l: any) => l.kind === 'roofs').hidden = true;
+    app.refresh();
+  });
+  await open();
+  await expect(hint).toHaveCount(0);
+});

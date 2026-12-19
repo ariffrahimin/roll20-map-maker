@@ -104,7 +104,8 @@ const Q = 0.25;
 /**
  * A group's roof as triangles over its squares plus the overhang, each on one slope, and the
  * ridges, hips and valleys between slopes. Every slope boundary runs along the sides or diagonals
- * of a 0.25-square cell, so labelling each cell's four triangles by their centroids is exact.
+ * of a 0.25-square cell, so labelling each cell's four triangles by their centroids is exact. Runs
+ * of cells along a row that lie wholly on one slope are merged into rectangles.
  */
 export function roofTriangles(group: RoofGroup, width: number): { edges: RoofEdge[]; triangles: RoofTriangle[]; lines: [Vec2, Vec2][] } {
   const edges = roofEdges(group.squares, width);
@@ -131,8 +132,37 @@ export function roofTriangles(group: RoofGroup, width: number): { edges: RoofEdg
         const { edge, h } = facetAndHeight(edges, cen);
         if (edge < 0 || (!inside(cen) && h > ROOF_OVERHANG)) return;
         label[(r * cols + c) * 4 + k] = edge;
-        triangles.push({ pts, edge });
       });
+    }
+  }
+
+  // Triangles: a run of cells along a row whose four triangles share one slope is one rectangle
+  // (two triangles); any other cell gives its labelled triangles.
+  const whole = (r: number, c: number) => {
+    const i = (r * cols + c) * 4, e = label[i];
+    return e >= 0 && label[i + 1] === e && label[i + 2] === e && label[i + 3] === e ? e : -1;
+  };
+  for (let r = 0; r < rows; r++) {
+    const y = oy + r * Q;
+    for (let c = 0; c < cols;) {
+      const e = whole(r, c);
+      if (e >= 0) {
+        let end = c + 1;
+        while (end < cols && whole(r, end) === e) end++;
+        const xa = ox + c * Q, xb = ox + end * Q;
+        const tl = { x: xa, y }, tr = { x: xb, y }, br = { x: xb, y: y + Q }, bl = { x: xa, y: y + Q };
+        triangles.push({ pts: [tl, tr, br], edge: e }, { pts: [tl, br, bl], edge: e });
+        c = end;
+        continue;
+      }
+      const x = ox + c * Q;
+      const tl = { x, y }, tr = { x: x + Q, y }, br = { x: x + Q, y: y + Q }, bl = { x, y: y + Q }, m = { x: x + Q / 2, y: y + Q / 2 };
+      const tris: [Vec2, Vec2, Vec2][] = [[tl, tr, m], [tr, br, m], [br, bl, m], [bl, tl, m]];
+      tris.forEach((pts, k) => {
+        const edge = label[(r * cols + c) * 4 + k];
+        if (edge >= 0) triangles.push({ pts, edge });
+      });
+      c++;
     }
   }
 

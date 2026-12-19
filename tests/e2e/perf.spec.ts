@@ -447,3 +447,63 @@ test('panning over 30 paths in 3 textures adds little to a frame', async ({ page
   console.log(`pan 100x100, 30 paths: idle frame ${idle.toFixed(1)} ms, panning frame ${pan.toFixed(1)} ms`);
   expectDrawAdds('30 paths, panning frame', pan - idle);
 });
+
+/** A 50x50 map with 64 roofed 5x5 rooms (a square apart, the four materials in turn). */
+const ROOFED_50 = `
+  app.setDoc(window.__mapDoc.createMap({ width: 50, height: 50 }));
+  const rc = window.__roomCommands, mats = ['thatch', 'slate', 'wood', 'flat'];
+  for (let by = 0; by < 8; by++) for (let bx = 0; bx < 8; bx++) {
+    const sq = [];
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) sq.push({ x: 1 + bx * 6 + x, y: 1 + by * 6 + y });
+    const { next } = rc.planRoomChange(app.doc, sq, 'add', mats[(bx + by) % 4]);
+    app.history.apply(rc.setRooms(next, app.doc.walls));
+  }
+  app.refresh();
+`;
+
+test('painting on a 50x50 map full of roofed rooms stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate((setup) => { new Function('app', setup)((window as any).__app); }, ROOFED_50);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const r = await measure(page, "app.doc.layers[0].ground.slots[1] = 'starter:dirt'; app.setTool('brush'); app.tools.brush.mode = 'soft'; app.tools.brush.slot = 1; return [5, 5];", 200);
+  console.log(`brush 50x50 roofed: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expectMoveAdds(r);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
+test('making a room on a 50x50 roofed map takes under 200 ms', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate((setup) => { new Function('app', setup)((window as any).__app); }, ROOFED_50);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const ms = await page.evaluate(async () => {
+    const app = (window as any).__app, r20 = app.renderer as any;
+    const canvas: HTMLCanvasElement = r20.canvas, r = canvas.getBoundingClientRect();
+    const ev = (type: string, gx: number, gy: number) => {
+      const s = r20.viewport.gridToScreen({ x: gx, y: gy });
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+    };
+    app.setTool('room');
+    app.tools.room.roof = 'slate';
+    const gl: WebGL2RenderingContext = r20.pixi.gl, px = new Uint8Array(4);
+    const times: number[] = [];
+    // Each room joins two neighbouring roofed rooms across their gap, so their roofs are rebuilt.
+    for (let i = 0; i < 5; i++) {
+      r20.app.ticker.stop();
+      const y = 1.5 + i * 6;
+      const t0 = performance.now();
+      ev('pointerdown', 4.5, y);
+      ev('pointermove', 8.5, y + 2);
+      ev('pointerup', 8.5, y + 2);
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      times.push(performance.now() - t0);
+      r20.app.ticker.start();
+      await new Promise((res) => requestAnimationFrame(res));
+    }
+    return times.sort((a, b) => a - b)[2];
+  });
+  test.info().annotations.push({ type: 'room time', description: `${ms.toFixed(1)} ms` });
+  console.log(`room on 50x50 roofed map: median ${ms.toFixed(1)} ms`);
+  if (TIMING_CHECKED) expect(ms).toBeLessThan(200);
+});
