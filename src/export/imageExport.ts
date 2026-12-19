@@ -56,7 +56,9 @@ export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibr
   const paths = new PathLayer(lib, r.textures, { lodBias: EXPORT_LOD_BIAS });
   const scatter = new ScatterLayer(lib, r.textures);
   const objects = new ObjectLayer(lib, r.textures);
-  const walls = new WallLayer();
+  const walls = new WallLayer(r.textures);
+  // The export never bakes in the flat colours shown while wall textures load.
+  await walls.settled();
   walls.draw(doc);
   root.addChild(ground, paths, scatter, objects, walls);
   paths.sync(doc);

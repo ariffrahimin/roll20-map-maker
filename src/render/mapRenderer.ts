@@ -27,7 +27,7 @@ export class MapRenderer {
   readonly scatter: ScatterLayer;
   private objects: ObjectLayer;
   private lights = new LightLayer();
-  private walls = new WallLayer();
+  private walls: WallLayer;
   private selection = new Graphics();
   private previewRect = new Graphics();
   private previewCircle = new Graphics();
@@ -47,6 +47,8 @@ export class MapRenderer {
     this.paths = new PathLayer(lib, this.textures);
     this.scatter = new ScatterLayer(lib, this.textures);
     this.objects = new ObjectLayer(lib, this.textures);
+    // Styled walls draw in flat colours until their textures arrive, then again with them.
+    this.walls = new WallLayer(this.textures, () => this.walls.draw(this.doc, this.preview, { editor: true }));
     app.stage.addChild(this.world);
     // The ground goes in below the paths (setDoc).
     this.world.addChild(this.paths, this.scatter, this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect, this.previewCircle, this.handles);
@@ -108,7 +110,7 @@ export class MapRenderer {
 
   /** Resolves when every texture the map needs has loaded. */
   async settled(): Promise<void> {
-    await Promise.all([this.paths.settled(), this.scatter.settled(), this.objects.settled(), this.ground.settled()]);
+    await Promise.all([this.paths.settled(), this.scatter.settled(), this.objects.settled(), this.ground.settled(), this.walls.settled()]);
   }
 
   setSelection(ids: string[]): void {

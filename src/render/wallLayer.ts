@@ -1,31 +1,86 @@
-import { Graphics } from 'pixi.js';
+import { Graphics, Matrix, type Texture } from 'pixi.js';
 import { segmentsOf, type WallSegment } from '../model/geometry';
-import type { MapDoc, Vec2, WallKind } from '../model/types';
+import type { AssetId, MapDoc, Vec2, Wall, WallKind, WallStyle } from '../model/types';
+import { lookOf, wallWidth } from '../model/wallLook';
+import type { TextureCache } from './textures';
 
-/** Wall thickness in squares. */
+/** Standard plain wall thickness in squares (walls made before wall styles). */
 export const WALL_WIDTH = 0.24;
 
 const STONE_EDGE = 0x5a544c, STONE = 0x2f2b27;
 const DOOR_EDGE = 0x3e2410, DOOR = 0x8a5228;
 const GLASS = 0x9fd4f0;
 
+type Textured = Exclude<WallStyle, 'plain'>;
+
+/** How each textured style is drawn: its texture, squares per texture tile, tint, outline, and flat colour while loading. */
+const STYLE: Record<Textured, { texture: AssetId; tile: number; tint: number; outline: number; fallback: number }> = {
+  masonry: { texture: 'starter:flagstone', tile: 1.4, tint: 0xb9b2a6, outline: 0x1d1a17, fallback: 0x6f685e },
+  rough: { texture: 'starter:cobblestone', tile: 1.6, tint: 0xc4bcae, outline: 0x1d1a17, fallback: 0x6f685e },
+  wood: { texture: 'starter:wood-planks', tile: 1.0, tint: 0xd9a777, outline: 0x1f120a, fallback: 0x7a5230 },
+};
+const POST = 0x6b4626;
+const DOOR_SLAB_EDGE = 0x24140a, DOOR_SLAB_TINT = 0xe0a060, KNOB = 0xe8c477;
+const PANE = 0x8ccbe8;
+
+/** Runs of consecutive segments of one kind, as polylines. */
+function runs(w: Wall, kind: (k: WallKind) => boolean): Vec2[][] {
+  const out: Vec2[][] = [];
+  let cur: Vec2[] | null = null;
+  w.kinds.forEach((k, i) => {
+    if (!kind(k)) { cur = null; return; }
+    if (!cur) { cur = [w.points[i]]; out.push(cur); }
+    cur.push(w.points[i + 1]);
+  });
+  return out;
+}
+
 /**
  * Walls, doors and windows as map art. The same drawing is used in the editor and baked into exports,
  * so what you see is what Roll20 shows. The walls' line-of-sight data is exported separately.
  */
 export class WallLayer extends Graphics {
+  private tex = new Map<AssetId, Texture>();
+  private loading: Promise<void>;
+
+  /** Without `textures`, textured styles draw in flat colours. `onLoaded` runs once their textures arrive. */
+  constructor(textures?: TextureCache, onLoaded?: () => void) {
+    super();
+    const ids = [...new Set(Object.values(STYLE).map((s) => s.texture))];
+    this.loading = !textures ? Promise.resolve() : Promise.all(ids.map(async (id) => {
+      const t = await textures.get(id);
+      if (textures.isMissing(t)) return;
+      t.source.style.addressMode = 'repeat';
+      t.source.style.update();
+      this.tex.set(id, t);
+    })).then(() => { if (!this.destroyed) onLoaded?.(); });
+  }
+
+  /** Resolves when the wall textures have loaded (or failed to). */
+  settled(): Promise<void> {
+    return this.loading;
+  }
+
   draw(doc: MapDoc, preview: { points: Vec2[]; kind: WallKind } | null = null, opts: { editor?: boolean } = {}): void {
     this.clear();
-    const segs = doc.walls.flatMap((w) => segmentsOf(w));
-    // Stone first so doors and windows sit on top of the wall ends they meet.
-    for (const s of segs) if (s.kind === 'wall') this.line(s.a, s.b, WALL_WIDTH + 0.04, STONE_EDGE, 1, 'round');
-    for (const s of segs) if (s.kind === 'wall') this.line(s.a, s.b, WALL_WIDTH - 0.04, STONE, 1, 'round');
-    for (const s of segs) if (s.kind !== 'wall') this.opening(s, 1);
+    const plain = doc.walls.filter((w) => lookOf(w).style === 'plain');
+    const textured = doc.walls.filter((w) => lookOf(w).style !== 'plain');
+    // Plain walls: stone first so doors and windows sit on top of the wall ends they meet.
+    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) + 0.04, STONE_EDGE, 1, 'round');
+    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) - 0.04, STONE, 1, 'round');
+    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind !== 'wall') this.opening(s, wallWidth(lookOf(w)), 1);
+    // Textured walls: every shadow, then every outline, then bodies, so walls that meet join cleanly.
+    for (const w of textured) this.shadow(w);
+    for (const w of textured) this.outline(w);
+    for (const w of textured) this.body(w);
+    // Posts go under doors and windows, which then run between them.
+    for (const w of textured) if (w.style === 'wood') this.posts(w);
+    for (const w of textured) this.openings(w);
     if (preview && preview.points.length > 1) {
       for (let i = 0; i < preview.points.length - 1; i++) {
         const s = { a: preview.points[i], b: preview.points[i + 1], kind: preview.kind };
         if (s.kind === 'wall') this.stone(s, 0.6);
-        else this.opening(s, 0.6);
+        else this.opening(s, WALL_WIDTH, 0.6);
       }
     }
     if (opts.editor) {
@@ -37,20 +92,162 @@ export class WallLayer extends Graphics {
     this.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width, color, alpha, cap, join: 'round' });
   }
 
+  private polyline(pts: Vec2[], d: Vec2 = { x: 0, y: 0 }): this {
+    pts.forEach((p, i) => (i ? this.lineTo(p.x + d.x, p.y + d.y) : this.moveTo(p.x + d.x, p.y + d.y)));
+    return this;
+  }
+
   private stone({ a, b }: WallSegment, alpha: number): void {
     this.line(a, b, WALL_WIDTH + 0.04, STONE_EDGE, alpha, 'round');
     this.line(a, b, WALL_WIDTH - 0.04, STONE, alpha, 'round');
   }
 
-  private opening({ a, b, kind }: WallSegment, alpha: number): void {
+  /** A plain wall's door or window. */
+  private opening({ a, b, kind }: WallSegment, width: number, alpha: number): void {
     if (kind === 'door') {
-      this.line(a, b, WALL_WIDTH * 0.8, DOOR_EDGE, alpha, 'butt');
-      this.line(a, b, WALL_WIDTH * 0.55, DOOR, alpha, 'butt');
+      this.line(a, b, width * 0.8, DOOR_EDGE, alpha, 'butt');
+      this.line(a, b, width * 0.55, DOOR, alpha, 'butt');
     } else {
-      this.line(a, b, WALL_WIDTH * 0.8, STONE, alpha, 'butt');
-      this.line(a, b, WALL_WIDTH * 0.4, GLASS, alpha, 'butt');
+      this.line(a, b, width * 0.8, STONE, alpha, 'butt');
+      this.line(a, b, width * 0.4, GLASS, alpha, 'butt');
     }
     // Jambs at both ends.
-    for (const p of [a, b]) this.circle(p.x, p.y, WALL_WIDTH * 0.55).fill({ color: STONE, alpha });
+    for (const p of [a, b]) this.circle(p.x, p.y, width * 0.55).fill({ color: STONE, alpha });
+  }
+
+  /** A soft shadow cast down and to the right, faked with a few translucent strokes. */
+  private shadow(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const d = { x: W * 0.18, y: W * 0.28 };
+    for (const grow of [0.1, 0.05, 0]) {
+      this.polyline(w.points, d).stroke({ width: W * 1.15 + grow, color: 0x000000, alpha: 0.16, cap: 'round', join: 'round' });
+    }
+  }
+
+  private outline(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const s = STYLE[w.style as Textured];
+    for (const r of runs(w, (k) => k === 'wall')) {
+      this.polyline(r).stroke({ width: W + Math.max(0.04, W * 0.16), color: s.outline, cap: 'butt', join: 'miter' });
+    }
+  }
+
+  private body(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const s = STYLE[w.style as Textured];
+    const t = this.tex.get(s.texture);
+    if (w.style === 'wood') {
+      // Planks run along each segment.
+      for (const seg of segmentsOf(w)) {
+        if (seg.kind !== 'wall') continue;
+        if (t) this.alongSegment(seg, W, t, s.tile, s.tint);
+        else this.line(seg.a, seg.b, W, s.fallback, 1, 'butt');
+        this.seams(seg, W, false);
+      }
+      return;
+    }
+    for (const r of runs(w, (k) => k === 'wall')) {
+      if (!t) { this.polyline(r).stroke({ width: W, color: s.fallback, cap: 'butt', join: 'miter' }); continue; }
+      const matrix = new Matrix().scale(s.tile / t.source.width, s.tile / t.source.height);
+      this.polyline(r).stroke({ width: W, texture: t, color: s.tint, matrix, textureSpace: 'global', cap: 'butt', join: 'miter' });
+      // A little light on the upper-left edge.
+      this.polyline(r, { x: -W * 0.12, y: -W * 0.12 }).stroke({ width: W * 0.35, color: 0xffffff, alpha: 0.08, cap: 'butt', join: 'miter' });
+    }
+  }
+
+  /** Fill the rectangle `width` wide around segment a→b with `t`, its rows running along the segment. */
+  private alongSegment({ a, b }: WallSegment, width: number, t: Texture, tile: number, tint: number, across = false): void {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len === 0) return;
+    const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    const nx = -uy * (width / 2), ny = ux * (width / 2);
+    const angle = Math.atan2(uy, ux) + (across ? Math.PI / 2 : 0);
+    const matrix = new Matrix().scale(tile / t.source.width, tile / t.source.height).rotate(angle).translate(a.x, a.y);
+    this.poly([a.x + nx, a.y + ny, b.x + nx, b.y + ny, b.x - nx, b.y - ny, a.x - nx, a.y - ny])
+      .fill({ texture: t, color: tint, matrix, textureSpace: 'global' });
+  }
+
+  /** Doors and windows of a textured wall. */
+  private openings(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const s = STYLE[w.style as Textured];
+    const wood = this.tex.get(STYLE.wood.texture);
+    for (const seg of segmentsOf(w)) {
+      if (seg.kind === 'door') {
+        const t = Math.max(0.13, W * 0.8);
+        this.line(seg.a, seg.b, t + 0.04, DOOR_SLAB_EDGE, 1, 'butt');
+        if (wood) this.alongSegment(this.inset(seg, 0.03), t, wood, 0.9, DOOR_SLAB_TINT, true);
+        else this.line(seg.a, seg.b, t, DOOR, 1, 'butt');
+        this.seams(this.inset(seg, 0.03), t, true);
+        const knob = this.inset(seg, 0.13).b;
+        this.circle(knob.x, knob.y, 0.035).fill({ color: KNOB });
+      } else if (seg.kind === 'window') {
+        const t = Math.max(0.09, W * 0.45);
+        this.line(seg.a, seg.b, t + 0.06, s.outline, 1, 'butt');
+        const pane = this.inset(seg, 0.03);
+        this.line(pane.a, pane.b, t, PANE, 1, 'butt');
+        const shine = this.inset({ ...seg, b: this.lerp(seg.a, seg.b, 0.4) }, 0.08);
+        this.line(this.offset(shine.a, seg, -t * 0.2), this.offset(shine.b, seg, -t * 0.2), Math.max(0.02, t * 0.25), 0xffffff, 0.75, 'butt');
+        // A bar across the middle of the pane.
+        const mid = this.lerp(seg.a, seg.b, 0.5);
+        this.line(this.offset(mid, seg, -t / 2), this.offset(mid, seg, t / 2), 0.045, s.outline, 1, 'butt');
+      }
+    }
+  }
+
+  /**
+   * Plank seams, drawn as lines so they show at any zoom (the texture's own fine lines blur away
+   * when it is shrunk to map scale). Planks run along the segment, or across it for a door.
+   */
+  private seams(seg: WallSegment, width: number, across: boolean): void {
+    const len = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y);
+    if (len === 0) return;
+    const style = { width: Math.max(0.012, width * 0.05), color: 0x1f120a, alpha: 0.55, cap: 'butt' as const };
+    const at = (t: number, d: number) => this.offset(this.lerp(seg.a, seg.b, t), seg, d);
+    if (across) {
+      const planks = Math.max(2, Math.round(len / 0.22));
+      for (let i = 1; i < planks; i++) this.moveTo(at(i / planks, -width / 2).x, at(i / planks, -width / 2).y).lineTo(at(i / planks, width / 2).x, at(i / planks, width / 2).y).stroke(style);
+      return;
+    }
+    const rows = Math.max(2, Math.round(width / 0.1));
+    for (let r = 1; r < rows; r++) {
+      const d = -width / 2 + (width * r) / rows;
+      this.moveTo(at(0, d).x, at(0, d).y).lineTo(at(1, d).x, at(1, d).y).stroke(style);
+    }
+    // Butt joints, staggered row by row.
+    for (let r = 0; r < rows; r++) {
+      const d0 = -width / 2 + (width * r) / rows, d1 = d0 + width / rows;
+      for (let x = 0.45 + (r % 2) * 0.45; x < len - 0.1; x += 0.9) {
+        const t = x / len;
+        this.moveTo(at(t, d0).x, at(t, d0).y).lineTo(at(t, d1).x, at(t, d1).y).stroke(style);
+      }
+    }
+  }
+
+  /** Square posts at every point of a wood wall. */
+  private posts(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const side = W * 1.25, edge = Math.max(0.03, W * 0.1);
+    for (const p of w.points) {
+      this.rect(p.x - side / 2 - edge, p.y - side / 2 - edge, side + 2 * edge, side + 2 * edge).fill({ color: STYLE.wood.outline });
+      this.rect(p.x - side / 2, p.y - side / 2, side, side).fill({ color: POST });
+    }
+  }
+
+  private lerp(a: Vec2, b: Vec2, t: number): Vec2 {
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  }
+
+  /** The segment shortened by `d` squares at each end. */
+  private inset(seg: WallSegment, d: number): WallSegment {
+    const len = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y);
+    const k = len > 2 * d ? d / len : 0;
+    return { ...seg, a: this.lerp(seg.a, seg.b, k), b: this.lerp(seg.a, seg.b, 1 - k) };
+  }
+
+  /** `p` moved `d` squares to the left of the segment's direction. */
+  private offset(p: Vec2, seg: WallSegment, d: number): Vec2 {
+    const len = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y) || 1;
+    return { x: p.x + ((seg.b.y - seg.a.y) / len) * d, y: p.y - ((seg.b.x - seg.a.x) / len) * d };
   }
 }
