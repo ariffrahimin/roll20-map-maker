@@ -100,7 +100,7 @@ other object, on object layers.
 
 - Roofs over rooms that always match the rooms, in four materials, with convincing ridges.
 - One switch (the Roofs layer) between outside and inside, in the editor and in exports.
-- Nine painted building pieces plus windmill sails, consistent with the existing art.
+- Nine painted building pieces (eight buildings and the windmill sails), consistent with the existing art.
 - Placed buildings block sight and movement in Roll20 with no extra work.
 - Castle walls of any length without new art.
 
