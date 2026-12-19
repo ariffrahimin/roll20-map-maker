@@ -393,3 +393,11 @@ test('cancelling mid-drag (tool switch) puts a dragged corner back', async () =>
   expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 5, y: 1 }]);
   expect(ctx.history.canUndo()).toBe(false);
 });
+
+test('a click anywhere on a thick wall selects it', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 3 }, { x: 6, y: 3 }], kinds: ['wall'], style: 'masonry', thickness: 'thick' });
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(3.5, 3.26)); t.onPointerUp(ptr(3.5, 3.26));
+  expect(ctx.calls.selected).toEqual(['w']);
+});

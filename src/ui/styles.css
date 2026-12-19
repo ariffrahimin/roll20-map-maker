@@ -94,6 +94,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .field input[type=color] { width: 48px; height: 26px; padding: 0; border: 1px solid var(--line); background: none; }
 .row, .segmented { display: flex; gap: 4px; flex-wrap: wrap; }
 .segmented button { flex: 1; }
+.field.stacked { grid-template-columns: 1fr; }
+.segmented.cols-2 { display: grid; grid-template-columns: 1fr 1fr; }
+.segmented.cols-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; }
 
 .modal { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
   padding: 18px 20px; min-width: 340px; max-width: 520px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }

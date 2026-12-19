@@ -1,14 +1,15 @@
 import { starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { bordersOn } from '../model/mapDoc';
 import { floorSlotFor } from '../editor/tools/roomTool';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { versionOf } from '../model/variants';
-import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
+import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
+import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import { h } from './dom';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
@@ -71,6 +72,20 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       type: 'button', className: current === v ? 'active' : '', dataset: { [key]: v },
       onclick: () => { pick(v); render(); },
     }, label)));
+  }
+
+  /** Style and thickness rows for walls: a tool's look for new walls, or the selected walls'. */
+  function wallLookRows(current: WallLook, pick: (patch: Partial<WallLook>) => void): HTMLElement[] {
+    const styles = (['masonry', 'rough', 'wood', 'plain'] as WallStyle[]).map((v): [WallStyle, string] => [v, WALL_STYLE_LABELS[v]]);
+    const sizes = (['thin', 'standard', 'thick'] as WallThickness[]).map((v): [WallThickness, string] => [v, WALL_THICKNESS_LABELS[v]]);
+    const styleRow = segmented<WallStyle>('wallStyle', styles, current.style, (v) => pick({ style: v }));
+    const sizeRow = segmented<WallThickness>('wallThickness', sizes, current.thickness, (v) => pick({ thickness: v }));
+    styleRow.classList.add('cols-2');
+    sizeRow.classList.add('cols-3');
+    return [
+      h('div.field.stacked', {}, h('span', {}, 'Style'), styleRow),
+      h('div.field.stacked', {}, h('span', {}, 'Thickness'), sizeRow),
+    ];
   }
 
   /** Where scatter controls read from and write to: a selected area (with history) or the tool's settings for the next one. */
@@ -343,6 +358,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
           type: 'button', className: w.kind === k ? 'active' : '', dataset: { kind: k },
           onclick: () => { w.kind = k; render(); },
         }, label))),
+        ...wallLookRows(w.look, (patch) => (w.look = { ...w.look, ...patch })),
         h('p.hint', {}, 'Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to place freely. With Door or Window chosen, click an existing wall segment to convert it.'));
     }
     if (t === 'room') {
@@ -359,6 +375,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       return h('section', {}, h('h2', {}, 'Rooms'),
         segmented<'box' | 'shape'>('roomShape', [['box', 'Box'], ['shape', 'Shape']], r.shape, (v) => (r.shape = v)),
         h('label.field', {}, h('span', {}, 'Floor'), floor),
+        ...wallLookRows(r.look, (patch) => (r.look = { ...r.look, ...patch })),
         h('p.hint', {}, hint),
         r.floor && !floorSlotFor(app.doc, r.floor) ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
     }
@@ -405,7 +422,10 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         h('button.danger', { type: 'button', onclick: () => { apply(deleteLight(light.id)); app.select([]); } }, 'Delete'));
     }
     if (walls.length) {
-      return h('section', {}, h('h2', {}, 'Wall'), h('p', {}, `${walls[0].points.length - 1} segment(s)`),
+      const ids = walls.map((w) => w.id);
+      return h('section', {}, h('h2', {}, walls.length > 1 ? `${walls.length} walls` : 'Wall'),
+        walls.length === 1 ? h('p', {}, `${walls[0].points.length - 1} segment(s)`) : null,
+        ...wallLookRows(lookOf(walls[0]), (patch) => apply(setWallLook(ids, patch))),
         h('button.danger', { type: 'button', onclick: () => { apply(batch('Delete', walls.map((w) => deleteWall(w.id)))); app.select([]); } }, 'Delete'));
     }
     return null;

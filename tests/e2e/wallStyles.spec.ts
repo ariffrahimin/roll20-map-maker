@@ -78,3 +78,51 @@ test('the exported image shows the textured walls', async ({ page }) => {
   for (const c of cs) expect(near(c, GRASS, 20)).toBe(false);
   expect(Math.max(...cs.map(lum)) - Math.min(...cs.map(lum))).toBeGreaterThan(20);
 });
+
+test('the Wall tool draws in the chosen style and thickness', async ({ page }) => {
+  await mapWith(page, []);
+  await page.click('[data-tool="wall"]');
+  await expect(page.locator('[data-wall-style="masonry"]')).toHaveClass(/active/);
+  await expect(page.locator('[data-wall-thickness="standard"]')).toHaveClass(/active/);
+  await page.click('[data-wall-style="wood"]');
+  await page.click('[data-wall-thickness="thick"]');
+  await expect(page.locator('[data-wall-style="wood"]')).toHaveClass(/active/);
+  const at = (x: number, y: number) => page.evaluate(([x, y]) => {
+    const app = (window as any).__app;
+    const s = app.renderer.viewport.gridToScreen({ x, y });
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [x, y]);
+  for (const [x, y] of [[2, 2], [6, 2]]) { const p = await at(x, y); await page.mouse.click(p.x, p.y); }
+  await page.keyboard.press('Enter');
+  const w = await page.evaluate(() => (window as any).__app.doc.walls[0]);
+  expect([w.style, w.thickness]).toEqual(['wood', 'thick']);
+});
+
+test('the Rooms tool offers the same choices', async ({ page }) => {
+  await mapWith(page, []);
+  await page.click('[data-tool="room"]');
+  await page.click('[data-wall-style="rough"]');
+  await page.click('[data-wall-thickness="thin"]');
+  const look = await page.evaluate(() => (window as any).__app.tools.room.look);
+  expect(look).toEqual({ style: 'rough', thickness: 'thin' });
+});
+
+test('selected walls can be restyled together in one undo step', async ({ page }) => {
+  await mapWith(page, [
+    { id: 'a', points: [{ x: 1, y: 2 }, { x: 4, y: 2 }], kinds: ['wall'] },
+    { id: 'b', points: [{ x: 1, y: 4 }, { x: 4, y: 4 }], kinds: ['wall'], style: 'wood', thickness: 'thin' },
+  ]);
+  await page.evaluate(() => (window as any).__app.select(['a', 'b']));
+  // Shows the first selected wall's look: plain, standard.
+  await expect(page.locator('[data-wall-style="plain"]')).toHaveClass(/active/);
+  await page.click('[data-wall-style="rough"]');
+  await page.click('[data-wall-thickness="thick"]');
+  const looks = () => page.evaluate(() => (window as any).__app.doc.walls.map((w: any) => [w.style ?? null, w.thickness ?? null]));
+  expect(await looks()).toEqual([['rough', 'thick'], ['rough', 'thick']]);
+  await expect(page.locator('[data-wall-style="rough"]')).toHaveClass(/active/);
+  await page.keyboard.press('Control+z');
+  expect(await looks()).toEqual([['rough', null], ['rough', 'thin']]);
+  await page.keyboard.press('Control+z');
+  expect(await looks()).toEqual([[null, null], ['wood', 'thin']]);
+});

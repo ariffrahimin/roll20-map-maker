@@ -6,6 +6,7 @@ import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { AssetId, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
+import { lookOf, wallWidth } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
@@ -53,9 +54,11 @@ export function hitPath(ctx: ToolContext, p: Vec2): MapPath | null {
 export function hitSegment(ctx: ToolContext, p: Vec2): { wall: Wall; index: number } | null {
   let best: { wall: Wall; index: number } | null = null, bestD = Infinity;
   for (const wall of ctx.doc.walls) {
+    // Anywhere on the drawn wall counts, however thick it is.
+    const reach = Math.max(SEGMENT_HIT, wallWidth(lookOf(wall)) / 2 + 0.04);
     segmentsOf(wall).forEach((s, index) => {
       const d = distToSegment(p, s.a, s.b);
-      if (d > SEGMENT_HIT) return;
+      if (d > reach) return;
       if (d < bestD - 1e-9 || (d <= bestD + 1e-9 && s.kind !== 'wall' && best && best.wall.kinds[best.index] === 'wall')) { best = { wall, index }; bestD = d; }
     });
   }
