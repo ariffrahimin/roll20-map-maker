@@ -81,7 +81,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
 
   /** Style and thickness rows for walls: a tool's look for new walls, or the selected walls'. */
   function wallLookRows(current: WallLook, pick: (patch: Partial<WallLook>) => void): HTMLElement[] {
-    const styles = (['masonry', 'rough', 'wood', 'plain'] as WallStyle[]).map((v): [WallStyle, string] => [v, WALL_STYLE_LABELS[v]]);
+    const styles = (['masonry', 'rough', 'wood', 'battlement', 'plain'] as WallStyle[]).map((v): [WallStyle, string] => [v, WALL_STYLE_LABELS[v]]);
     const sizes = (['thin', 'standard', 'thick'] as WallThickness[]).map((v): [WallThickness, string] => [v, WALL_THICKNESS_LABELS[v]]);
     const styleRow = segmented<WallStyle>('wallStyle', styles, current.style, (v) => pick({ style: v }));
     const sizeRow = segmented<WallThickness>('wallThickness', sizes, current.thickness, (v) => pick({ thickness: v }));

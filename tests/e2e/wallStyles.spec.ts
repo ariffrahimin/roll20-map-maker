@@ -126,3 +126,28 @@ test('selected walls can be restyled together in one undo step', async ({ page }
   await page.keyboard.press('Control+z');
   expect(await looks()).toEqual([[null, null], ['wood', 'thin']]);
 });
+
+test('the Walls, Rooms and selection panels offer Battlements after Wood', async ({ page }) => {
+  await mapWith(page, [{ id: 'a', points: [{ x: 1, y: 2 }, { x: 4, y: 2 }], kinds: ['wall'] }]);
+  const styles = () => page.locator('[data-wall-style]').evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset.wallStyle}:${e.textContent}`));
+  const expected = ['masonry:Masonry', 'rough:Rough stone', 'wood:Wood', 'battlement:Battlements', 'plain:Plain'];
+  await page.click('[data-tool="wall"]');
+  expect(await styles()).toEqual(expected);
+  await page.click('[data-tool="room"]');
+  expect(await styles()).toEqual(expected);
+  await page.click('[data-tool="select"]');
+  await page.evaluate(() => (window as any).__app.select(['a']));
+  expect(await styles()).toEqual(expected);
+  await page.click('[data-wall-style="battlement"]');
+  expect(await page.evaluate(() => (window as any).__app.doc.walls[0].style)).toBe('battlement');
+});
+
+test('a battlement wall draws merlons', async ({ page }) => {
+  await mapWith(page, [{ id: 'b', points: [{ x: 1, y: 3 }, { x: 8, y: 3 }], kinds: ['wall'], style: 'battlement', thickness: 'thick' }]);
+  // Thick: 0.55 wide; merlons 0.1925 square, centred 0.179 from the centre line, at x = 1.25, 1.75, …
+  const MERLON = hex('#8c867c');
+  const merlons = await pixelsAtGrid(page, [2.25, 3.25, 4.25, 5.25].flatMap((x) => [[x, 2.821], [x, 3.179]] as [number, number][]));
+  const between = await pixelsAtGrid(page, [2.5, 3.5, 4.5, 5.5].flatMap((x) => [[x, 2.821], [x, 3.179]] as [number, number][]));
+  for (const c of merlons) expect(near(c, MERLON, 8), JSON.stringify(c)).toBe(true);
+  expect(between.filter((c) => !near(c, MERLON, 8)).length).toBeGreaterThan(4);
+});

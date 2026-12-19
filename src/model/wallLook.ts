@@ -9,7 +9,7 @@ export interface WallLook {
 /** What new walls are drawn with until another look is chosen. */
 export const DEFAULT_WALL_LOOK: Readonly<WallLook> = { style: 'masonry', thickness: 'standard' };
 
-export const WALL_STYLE_LABELS: Record<WallStyle, string> = { plain: 'Plain', masonry: 'Masonry', rough: 'Rough stone', wood: 'Wood' };
+export const WALL_STYLE_LABELS: Record<WallStyle, string> = { plain: 'Plain', masonry: 'Masonry', rough: 'Rough stone', wood: 'Wood', battlement: 'Battlements' };
 export const WALL_THICKNESS_LABELS: Record<WallThickness, string> = { thin: 'Thin', standard: 'Standard', thick: 'Thick' };
 
 /** A wall's look, filling in what maps made before wall styles leave out. */

@@ -43,7 +43,7 @@ export interface PlacedObject {
 
 export type WallKind = 'wall' | 'door' | 'window';
 /** How a wall is drawn. Plain is the original flat line. */
-export type WallStyle = 'plain' | 'masonry' | 'rough' | 'wood';
+export type WallStyle = 'plain' | 'masonry' | 'rough' | 'wood' | 'battlement';
 export type WallThickness = 'thin' | 'standard' | 'thick';
 
 export interface Wall {

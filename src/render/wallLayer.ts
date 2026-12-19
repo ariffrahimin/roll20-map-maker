@@ -18,7 +18,10 @@ const STYLE: Record<Textured, { texture: AssetId; tile: number; tint: number; ou
   masonry: { texture: 'starter:flagstone', tile: 1.4, tint: 0xb9b2a6, outline: 0x1d1a17, fallback: 0x6f685e },
   rough: { texture: 'starter:cobblestone', tile: 1.6, tint: 0xc4bcae, outline: 0x1d1a17, fallback: 0x6f685e },
   wood: { texture: 'starter:wood-planks', tile: 1.0, tint: 0xd9a777, outline: 0x1f120a, fallback: 0x7a5230 },
+  battlement: { texture: 'starter:flagstone', tile: 1.4, tint: 0xa9a49a, outline: 0x1d1a17, fallback: 0x6f685e },
 };
+/** Battlements' merlons: squares this share of the wall's width, every MERLON_STEP squares along both edges. */
+const MERLON_SIZE = 0.35, MERLON_STEP = 0.5, MERLON = 0x8c867c;
 const POST = 0x6b4626;
 const DOOR_SLAB_EDGE = 0x24140a, DOOR_SLAB_TINT = 0xe0a060, KNOB = 0xe8c477;
 const PANE = 0x8ccbe8;
@@ -75,6 +78,7 @@ export class WallLayer extends Graphics {
     for (const w of textured) this.body(w);
     // Posts go under doors and windows, which then run between them.
     for (const w of textured) if (w.style === 'wood') this.posts(w);
+    for (const w of textured) if (w.style === 'battlement') this.merlons(w);
     for (const w of textured) this.openings(w);
     if (preview && preview.points.length > 1) {
       for (let i = 0; i < preview.points.length - 1; i++) {
@@ -122,6 +126,31 @@ export class WallLayer extends Graphics {
     for (const grow of [0.1, 0.05, 0]) {
       this.polyline(w.points, d).stroke({ width: W * 1.15 + grow, color: 0x000000, alpha: 0.16, cap: 'round', join: 'round' });
     }
+  }
+
+  /** Square merlons along both edges of each wall segment, inside the wall, evenly spaced. */
+  private merlons(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const side = MERLON_SIZE * W, off = W / 2 - side / 2;
+    for (const seg of segmentsOf(w)) {
+      if (seg.kind !== 'wall') continue;
+      const dx = seg.b.x - seg.a.x, dy = seg.b.y - seg.a.y, len = Math.hypot(dx, dy);
+      if (len === 0) continue;
+      const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+      const n = Math.max(1, Math.round(len / MERLON_STEP));
+      for (let i = 0; i < n; i++) {
+        const t = ((i + 0.5) * len) / n;
+        for (const s of [-1, 1]) {
+          const cx = seg.a.x + ux * t + nx * off * s, cy = seg.a.y + uy * t + ny * off * s;
+          const h = side / 2;
+          this.poly([
+            cx + (-ux - nx) * h, cy + (-uy - ny) * h, cx + (ux - nx) * h, cy + (uy - ny) * h,
+            cx + (ux + nx) * h, cy + (uy + ny) * h, cx + (-ux + nx) * h, cy + (-uy + ny) * h,
+          ]);
+        }
+      }
+    }
+    this.fill({ color: MERLON }).stroke({ width: Math.max(0.015, W * 0.06), color: STYLE.battlement.outline });
   }
 
   private outline(w: Wall): void {

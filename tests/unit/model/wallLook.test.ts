@@ -18,6 +18,12 @@ test('widths per style and thickness', () => {
 });
 
 test('labels', () => {
-  expect(WALL_STYLE_LABELS).toEqual({ plain: 'Plain', masonry: 'Masonry', rough: 'Rough stone', wood: 'Wood' });
+  expect(WALL_STYLE_LABELS).toEqual({ plain: 'Plain', masonry: 'Masonry', rough: 'Rough stone', wood: 'Wood', battlement: 'Battlements' });
   expect(WALL_THICKNESS_LABELS).toEqual({ thin: 'Thin', standard: 'Standard', thick: 'Thick' });
+});
+
+test('battlements are a textured style with textured widths', () => {
+  expect(WALL_STYLE_LABELS.battlement).toBe('Battlements');
+  expect([wallWidth({ style: 'battlement', thickness: 'thin' }), wallWidth({ style: 'battlement', thickness: 'standard' }), wallWidth({ style: 'battlement', thickness: 'thick' })]).toEqual([0.16, 0.32, 0.55]);
+  expect(lookOf({ style: 'battlement' })).toEqual({ style: 'battlement', thickness: 'standard' });
 });
