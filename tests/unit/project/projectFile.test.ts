@@ -128,6 +128,35 @@ test('a map without rooms loads with no rooms', () => {
   expect(out.doc.rooms).toBeUndefined();
 });
 
+test('roofs survive save and open', () => {
+  const d = createMap({ width: 6, height: 5 });
+  d.rooms = planRoomChange(d, [{ x: 1, y: 1 }, { x: 2, y: 1 }], 'add', 'slate').next;
+  const files = unzipSync(saveProject(d, new Map()));
+  expect(files['rooms/roofs.bin']).toBeDefined();
+  const out = loadProject(saveProject(d, new Map()));
+  expect(out.doc.rooms!.roofs).toEqual(d.rooms.roofs);
+});
+
+test('a map without a roofs file opens with no roofs', () => {
+  const d = createMap({ width: 6, height: 5 });
+  d.rooms = planRoomChange(d, [{ x: 1, y: 1 }], 'add').next;
+  expect(unzipSync(saveProject(d, new Map()))['rooms/roofs.bin']).toBeUndefined();
+  expect(loadProject(saveProject(d, new Map())).doc.rooms!.roofs).toBeUndefined();
+});
+
+test('a roofs file of the wrong length or with a value above 4, or a roof outside any room, is damaged', () => {
+  const d = createMap({ width: 4, height: 4 });
+  d.rooms = planRoomChange(d, [{ x: 1, y: 1 }], 'add', 'thatch').next;
+  const damaged = (change: (roofs: Uint8Array) => Uint8Array<ArrayBufferLike>) => {
+    const files = unzipSync(saveProject(d, new Map()));
+    files['rooms/roofs.bin'] = new Uint8Array(change(files['rooms/roofs.bin'].slice()));
+    expect(() => loadProject(zipSync(files))).toThrow('The rooms in this file are damaged.');
+  };
+  damaged((r) => r.slice(0, 15));
+  damaged((r) => { r[5] = 5; return r; });
+  damaged((r) => { r[0] = 1; return r; });
+});
+
 test('damaged room data is reported', () => {
   const d = createMap({ width: 4, height: 4 });
   d.rooms = planRoomChange(d, [{ x: 1, y: 1 }], 'add').next;

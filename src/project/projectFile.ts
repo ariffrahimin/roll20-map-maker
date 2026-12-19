@@ -72,6 +72,7 @@ export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
     files['rooms/ids.bin'] = bytes(rooms.ids);
     files['rooms/h.bin'] = bytes(rooms.h);
     files['rooms/v.bin'] = bytes(rooms.v);
+    if (rooms.roofs) files['rooms/roofs.bin'] = bytes(rooms.roofs);
   }
   return files;
 }
@@ -270,6 +271,14 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
     }
     // Copy: zip entries may be unaligned for a Uint16Array view.
     doc.rooms = { ids: new Uint16Array(rIds.slice().buffer), h: rH.slice(), v: rV.slice() };
+    const rRoofs = files['rooms/roofs.bin'];
+    if (rRoofs) {
+      const ids = doc.rooms.ids;
+      if (rRoofs.length !== w * ht || rRoofs.some((c, i) => c > 4 || (c !== 0 && ids[i] === 0))) {
+        throw new ProjectFormatError('The rooms in this file are damaged.');
+      }
+      if (rRoofs.some((c) => c !== 0)) doc.rooms.roofs = rRoofs.slice();
+    }
   } else {
     delete doc.rooms;
   }

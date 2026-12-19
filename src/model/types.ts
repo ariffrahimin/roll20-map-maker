@@ -78,6 +78,8 @@ export interface RoomState {
   h: Uint8Array;
   /** (width+1)*height. v[y*(width+1)+x] is the edge from (x,y) to (x,y+1): the left edge of square (x,y). */
   v: Uint8Array;
+  /** width*height roof codes (see model/roofs): nonzero only on room squares. Missing when no square has a roof. */
+  roofs?: Uint8Array;
 }
 
 export type LayerKind = 'paint' | 'objects' | 'walls' | 'lights';

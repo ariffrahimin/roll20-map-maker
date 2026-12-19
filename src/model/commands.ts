@@ -1,6 +1,7 @@
 import type { Command } from './history';
 import { baseGround, baseLayer, ensureGround, layerById } from './layers';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
+import { roofCode, roofGroupById, withRoofs, type RoofMaterial } from './roofs';
 import { writeCells, type CellRect } from './scatterMask';
 import { type AssetId, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
@@ -302,7 +303,7 @@ export function setBorders(on: boolean): Command {
   };
 }
 
-const roomBytes = (r: RoomState | undefined) => (r ? r.ids.byteLength + r.h.byteLength + r.v.byteLength : 0);
+const roomBytes = (r: RoomState | undefined) => (r ? r.ids.byteLength + r.h.byteLength + r.v.byteLength + (r.roofs?.byteLength ?? 0) : 0);
 
 /** One undo step for a room change: the new room state and the reconciled wall list. */
 export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
@@ -322,6 +323,15 @@ export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
       d.walls = prev!.walls;
     },
   };
+  return c;
+}
+
+/** Gives a whole roof another material, or removes it (the rooms stay): one step, or null when there is no such roof. */
+export function setRoofMaterial(doc: MapDoc, groupId: string, material: RoofMaterial | null): Command | null {
+  const group = roofGroupById(doc, groupId);
+  if (!group || !doc.rooms) return null;
+  const c = setRooms(withRoofs(doc.rooms, group.squares, roofCode(material)), doc.walls);
+  c.label = material ? 'Change roof' : 'Remove roof';
   return c;
 }
 

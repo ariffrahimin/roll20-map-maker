@@ -1,4 +1,5 @@
 import type { Square } from './squares';
+import { roofCode, type RoofMaterial } from './roofs';
 import type { MapDoc, RoomState } from './types';
 
 /** A unit grid edge: 'h' runs from (x,y) to (x+1,y), 'v' from (x,y) to (x,y+1). */
@@ -14,9 +15,10 @@ export const roomsOf = (doc: MapDoc): RoomState => doc.rooms ?? emptyRooms(doc);
 
 /**
  * What making (`add`) or erasing room squares does: the new state and the edges whose
- * room-edge flag flipped. Pure; squares outside the map are ignored.
+ * room-edge flag flipped. Pure; squares outside the map are ignored. Added squares take `roof`
+ * (none by default); erased squares lose theirs.
  */
-export function planRoomChange(doc: MapDoc, squares: Square[], mode: 'add' | 'erase'): { next: RoomState; added: Edge[]; removed: Edge[] } {
+export function planRoomChange(doc: MapDoc, squares: Square[], mode: 'add' | 'erase', roof: RoofMaterial | null = null): { next: RoomState; added: Edge[]; removed: Edge[] } {
   const { width: w, height: h } = doc;
   const old = roomsOf(doc);
   const next: RoomState = { ids: old.ids.slice(), h: old.h.slice(), v: old.v.slice() };
@@ -50,6 +52,13 @@ export function planRoomChange(doc: MapDoc, squares: Square[], mode: 'add' | 'er
     const oid = old.ids[oi];
     return oid === 0 || !merged.has(oid) ? 1 : 0;
   };
+
+  const code = mode === 'add' ? roofCode(roof) : 0;
+  if (old.roofs || code) {
+    const roofs = old.roofs ? old.roofs.slice() : new Uint8Array(w * h);
+    for (const i of list) roofs[i] = code;
+    if (roofs.some((c) => c !== 0)) next.roofs = roofs;
+  }
 
   for (const i of list) {
     const x = i % w, y = (i - x) / w;
