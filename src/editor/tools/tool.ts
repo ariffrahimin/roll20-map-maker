@@ -2,7 +2,7 @@ import type { AssetLibrary } from '../../assets/library';
 import type { History } from '../../model/history';
 import type { GroundRect } from '../../model/mapDoc';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
+import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
 
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {
@@ -25,6 +25,13 @@ export interface ToolContext {
   pxPerSquare(): number;
   select(ids: string[]): void;
   selected(): string[];
+  /**
+   * The layer new things of this kind go on: selected unless `select` is false; an "Objects" layer is
+   * added (its own undo step) when there is none. Null, after a notice, when it is hidden or locked.
+   */
+  useLayer(kind: LayerKind, opts?: { select?: boolean }): Layer | null;
+  /** A short notice in the status bar. */
+  notify(text: string): void;
   /** The props an area shows now (empty for an unknown area). */
   instancesOf(areaId: string): ScatterInstance[];
 }

@@ -6,15 +6,15 @@ import { applyEdgeChanges } from '../../model/roomWalls';
 import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
 import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import type { Command } from '../../model/history';
-import { MASK_PX_PER_SQUARE, type AssetId, type MapDoc, type Vec2 } from '../../model/types';
+import { MASK_PX_PER_SQUARE, type AssetId, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
-import { baseGround } from '../../model/layers';
+import { baseGround, ensureGround } from '../../model/layers';
 
 /** The ground slot to paint a room floor with: one already holding `asset`, else the first empty one, else null. */
-export function floorSlotFor(doc: MapDoc, asset: AssetId): { slot: number; assign: boolean } | null {
-  const have = baseGround(doc).slots.indexOf(asset);
+export function floorSlotFor(doc: MapDoc, asset: AssetId, ground: GroundState = baseGround(doc)): { slot: number; assign: boolean } | null {
+  const have = ground.slots.indexOf(asset);
   if (have >= 0) return { slot: have, assign: false };
-  const empty = baseGround(doc).slots.indexOf(null);
+  const empty = ground.slots.indexOf(null);
   return empty >= 0 ? { slot: empty, assign: true } : null;
 }
 
@@ -39,6 +39,8 @@ export class RoomTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
+    // A room's floor and walls go on the paint layer used last and the walls layer: both must be open.
+    if (!this.box && this.points.length === 0 && !this.layers()) return;
     if (this.shape === 'box' || e.alt) {
       this.cancel();
       this.box = { start: squareAt(e.grid), erase: e.alt };
@@ -128,31 +130,42 @@ export class RoomTool implements Tool {
     this.apply(polygonSquares(this.ctx.doc, pts), 'add');
   }
 
+  /** The paint layer for floors and the walls layer, without changing the selected layer; null (after a notice) if either is hidden or locked. */
+  private layers(): { paint: PaintLayer } | null {
+    const paint = this.ctx.useLayer('paint', { select: false });
+    if (paint?.kind !== 'paint' || !this.ctx.useLayer('walls', { select: false })) return null;
+    return { paint };
+  }
+
   /** One undo step: floor, slot and room change together. Nothing is recorded when nothing changes. */
   private apply(squares: Square[], mode: 'add' | 'erase'): void {
     const doc = this.ctx.doc;
     if (!squares.some((s) => inMap(doc, s))) return;
+    const layers = this.layers();
+    if (!layers) return;
+    const { paint } = layers;
     const { next, added, removed } = planRoomChange(doc, squares, mode);
     const old = roomsOf(doc);
     const roomsChanged = !same(next.ids, old.ids) || !same(next.h, old.h) || !same(next.v, old.v);
     const cmds: Command[] = [];
     let rect: GroundRect | null = null;
     if (mode === 'add') {
-      const f = this.floor ? floorSlotFor(doc, this.floor) : null;
-      if (this.floor && f) {
+      const ground = this.floor ? ensureGround(doc, paint) : null;
+      const f = this.floor && ground ? floorSlotFor(doc, this.floor, ground) : null;
+      if (this.floor && ground && f) {
         // Paint on the map to learn what changes, then put it back: the command redoes it.
         const bounds = this.boundsOf(squares);
         if (bounds) {
-          const before = readGroundRect(doc, bounds);
-          fillSquares(doc, squares, f.slot);
-          const after = readGroundRect(doc, bounds);
-          writeGroundRect(doc, bounds, before);
+          const before = readGroundRect(doc, bounds, ground);
+          fillSquares(doc, squares, f.slot, ground);
+          const after = readGroundRect(doc, bounds, ground);
+          writeGroundRect(doc, bounds, before, ground);
           if (!same(before[0], after[0]) || !same(before[1], after[1])) {
             rect = bounds;
-            if (f.assign) cmds.push(setGroundSlot(f.slot, this.floor));
-            cmds.push(paintGround(bounds, before, after));
+            if (f.assign) cmds.push(setGroundSlot(f.slot, this.floor, paint.id));
+            cmds.push(paintGround(bounds, before, after, paint.id));
           } else if (f.assign) {
-            cmds.push(setGroundSlot(f.slot, this.floor));
+            cmds.push(setGroundSlot(f.slot, this.floor, paint.id));
           }
         }
       }
@@ -160,7 +173,7 @@ export class RoomTool implements Tool {
     if (!roomsChanged && cmds.length === 0) return;
     cmds.push(setRooms(next, applyEdgeChanges(doc.walls, added, removed, newId, this.look)));
     this.ctx.history.apply(batch(mode === 'add' ? 'Make room' : 'Erase rooms', cmds));
-    if (rect) this.ctx.markGroundDirty(rect);
+    if (rect) this.ctx.markGroundDirty(rect, paint.id);
     this.ctx.refresh();
   }
 

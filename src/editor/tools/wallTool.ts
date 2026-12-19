@@ -21,6 +21,7 @@ export class WallTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
+    if (this.points.length === 0 && !this.ctx.useLayer('walls')) return;
     if (this.points.length === 0 && this.kind !== 'wall' && this.convertSegment(e.grid)) return;
     const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
     const last = this.points[this.points.length - 1];

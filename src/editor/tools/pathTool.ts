@@ -1,6 +1,7 @@
 import { addPath, batch, deletePath, setPathPoints } from '../../model/commands';
 import { smoothPath } from '../../model/pathGeometry';
 import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, pathHitExtent } from '../../model/pathStyles';
+import { pruneSelection } from '../../model/selection';
 import type { MapPath, PathSettings, Vec2 } from '../../model/types';
 import { hitPath } from './selectTool';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -127,6 +128,8 @@ export class PathTool implements Tool {
     this.press = null;
     if (!p || Math.hypot(e.screen.x - p.screen.x, e.screen.y - p.screen.y) >= CLICK_SLOP) return;
     if (this.draft.length >= MAX_PATH_POINTS) return;
+    // A new path needs its object layer visible and unlocked.
+    if (this.draft.length === 0 && !this.ctx.useLayer('objects')) return;
     this.draft.push(this.clamp(p.grid));
     this.hover = p.grid;
     this.showDraft();
@@ -166,7 +169,8 @@ export class PathTool implements Tool {
       this.showHandles();
       return true;
     }
-    const doomed = (this.ctx.doc.paths ?? []).filter((p) => this.ctx.selected().includes(p.id));
+    const live = pruneSelection(this.ctx.doc, this.ctx.selected());
+    const doomed = (this.ctx.doc.paths ?? []).filter((p) => live.includes(p.id));
     if (doomed.length && (k.key === 'Delete' || k.key === 'Backspace')) {
       this.ctx.history.apply(doomed.length === 1 ? deletePath(doomed[0].id) : batch('Delete', doomed.map((p) => deletePath(p.id))));
       this.ctx.select(this.ctx.selected().filter((id) => !doomed.some((p) => p.id === id)));
@@ -207,7 +211,7 @@ export class PathTool implements Tool {
   private selectedPath(): MapPath | null {
     const paths = this.ctx.doc.paths;
     if (!paths) return null;
-    for (const id of this.ctx.selected()) {
+    for (const id of pruneSelection(this.ctx.doc, this.ctx.selected())) {
       const p = paths.find((x) => x.id === id);
       if (p) return p;
     }
@@ -241,7 +245,9 @@ export class PathTool implements Tool {
     const n = points.length;
     if (n >= 2 && Math.hypot(points[n - 1].x - points[n - 2].x, points[n - 1].y - points[n - 2].y) < DUPLICATE) points = points.slice(0, -1);
     if (points.length < 2) return false;
-    const path: MapPath = { ...this.settings, id: newId(), points };
+    const layer = this.ctx.useLayer('objects');
+    if (!layer) return false;
+    const path: MapPath = { ...this.settings, id: newId(), points, layer: layer.id };
     this.ctx.history.apply(addPath(path));
     this.ctx.select([path.id]);
     this.ctx.refresh();

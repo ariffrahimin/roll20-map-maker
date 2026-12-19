@@ -1,4 +1,5 @@
 import { addLight, deleteLight, updateLight } from '../../model/commands';
+import { pruneSelection } from '../../model/selection';
 import type { Light, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
@@ -14,6 +15,8 @@ export class LightTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
+    // Adding and moving lights both need the lights layer visible and unlocked.
+    if (!this.ctx.useLayer('lights')) return;
     const hit = this.ctx.doc.lights.find((l) => Math.hypot(l.pos.x - e.grid.x, l.pos.y - e.grid.y) <= LIGHT_HIT);
     if (hit) {
       this.ctx.select([hit.id]);
@@ -63,7 +66,7 @@ export class LightTool implements Tool {
 
   onKey(k: KeyboardEvent): boolean {
     if (k.key !== 'Delete' && k.key !== 'Backspace') return false;
-    const ids = this.ctx.selected().filter((id) => this.ctx.doc.lights.some((l) => l.id === id));
+    const ids = pruneSelection(this.ctx.doc, this.ctx.selected()).filter((id) => this.ctx.doc.lights.some((l) => l.id === id));
     if (!ids.length) return false;
     for (const id of ids) this.ctx.history.apply(deleteLight(id));
     this.ctx.select([]);

@@ -5,6 +5,8 @@ import { drawZ, type ScatterInstance } from '../../model/scatterPlace';
 import { DEFAULT_SETTINGS } from '../../model/scatterPresets';
 import type { MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec2 } from '../../model/types';
 import { versionOf } from '../../model/variants';
+import { isOpen, itemLayer, openInOrder } from '../../model/layers';
+import { pruneSelection } from '../../model/selection';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 /** Screen pixels a press may move and still count as a click. */
@@ -14,7 +16,7 @@ export type ScatterSettings = { preset: ScatterPreset; picks: ScatterPick[]; den
 
 /** The last area in `doc.scatter` whose mask holds `p` (later areas draw on top). */
 export function areaAt(doc: MapDoc, p: Vec2): ScatterArea | null {
-  const areas = doc.scatter ?? [];
+  const areas = openInOrder(doc, doc.scatter ?? []);
   for (let i = areas.length - 1; i >= 0; i--) if (maskAt(doc, areas[i].mask, p)) return areas[i];
   return null;
 }
@@ -31,6 +33,7 @@ export function breakApart(doc: MapDoc, area: ScatterArea, instances: ScatterIns
   const objects: PlacedObject[] = drawn.map((i, k) => ({
     id: newId(), asset: i.asset, pos: { ...i.pos }, rotation: i.rotation, scale: i.scale, flipX: i.flipX, z: minZ - n + k,
     variant: versionOf(i.asset, `${area.id}:${i.key}`),
+    ...(area.layer !== undefined ? { layer: area.layer } : {}),
   }));
   return batch('Break apart', [deleteArea(area.id), ...objects.map(addObject)]);
 }
@@ -85,7 +88,10 @@ export class ScatterTool implements Tool {
     if (!press) return;
     if (!this.stroke) {
       if (Math.hypot(e.screen.x - press.screen.x, e.screen.y - press.screen.y) < CLICK_SLOP) return;
-      this.begin(press.alt);
+      if (!this.begin(press.alt)) {
+        this.press = null;
+        return;
+      }
       this.lineTo(e.grid, new Set(this.stampAt(press.grid)));
       return;
     }
@@ -115,7 +121,7 @@ export class ScatterTool implements Tool {
       this.commitPending();
       // Every selected area goes, as one step; anything else selected (from Select) stays selected.
       const ids = new Set((this.ctx.doc.scatter ?? []).map((a) => a.id));
-      const gone = this.ctx.selected().filter((id) => ids.has(id));
+      const gone = pruneSelection(this.ctx.doc, this.ctx.selected()).filter((id) => ids.has(id));
       if (!gone.length) return false;
       this.ctx.history.apply(gone.length === 1 ? deleteArea(gone[0]) : batch('Delete scatter areas', gone.map(deleteArea)));
       this.ctx.select(this.ctx.selected().filter((id) => !ids.has(id)));
@@ -175,7 +181,7 @@ export class ScatterTool implements Tool {
 
   private selectedArea(): ScatterArea | null {
     const areas = this.ctx.doc.scatter ?? [];
-    for (const id of this.ctx.selected()) {
+    for (const id of pruneSelection(this.ctx.doc, this.ctx.selected())) {
       const a = areas.find((x) => x.id === id);
       if (a) return a;
     }
@@ -186,23 +192,27 @@ export class ScatterTool implements Tool {
     this.ctx.setPreviewCircle({ x: p.x, y: p.y, r: this.brush / 2 });
   }
 
-  private begin(alt: boolean): void {
+  /** Starts a stroke; false (and the press is dropped) when the object layer for a new area is hidden or locked. */
+  private begin(alt: boolean): boolean {
     const doc = this.ctx.doc;
     const selected = this.selectedArea();
     const s: Stroke = { value: alt ? 0 : 1, cutAll: alt && !selected, targets: new Map(), created: null, last: this.press!.grid };
     if (selected) {
       s.targets.set(selected.id, { before: selected.mask.slice(), rect: null });
     } else if (!alt) {
+      const layer = this.ctx.useLayer('objects');
+      if (!layer) return false;
       const st = this.settings;
       const area: ScatterArea = {
         id: newId(), preset: st.preset, picks: st.picks.map((p) => ({ ...p })), density: st.density, sizeMin: st.sizeMin, sizeMax: st.sizeMax,
-        seed: crypto.getRandomValues(new Uint32Array(1))[0], mask: emptyMask(doc),
+        seed: crypto.getRandomValues(new Uint32Array(1))[0], mask: emptyMask(doc), layer: layer.id,
       };
       s.created = { id: area.id, hadScatter: 'scatter' in doc };
       (doc.scatter ??= []).push(area);
       s.targets.set(area.id, { before: emptyMask(doc), rect: null });
     }
     this.stroke = s;
+    return true;
   }
 
   /** Stamps along the segment from the last stamp to `p`, then shows the changed areas (and those in `changed` already). */
@@ -233,7 +243,7 @@ export class ScatterTool implements Tool {
     const out: string[] = [];
     for (const area of doc.scatter ?? []) {
       let t = s.targets.get(area.id);
-      if (!t && !s.cutAll) continue;
+      if (!t && !(s.cutAll && isOpen(itemLayer(doc, area)))) continue;
       const before = readCells(doc, area.mask, rect);
       stamp(doc, area.mask, p, this.brush, s.value);
       if (sameBytes(before, readCells(doc, area.mask, rect))) continue;

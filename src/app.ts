@@ -1,5 +1,6 @@
 import { decodeImageSize } from './assets/decode';
 import { AssetLibrary } from './assets/library';
+import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { matchShortcut, type ShortcutAction } from './editor/shortcuts';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
@@ -14,8 +15,10 @@ import { WallTool } from './editor/tools/wallTool';
 import { History } from './model/history';
 import { createMap, type GroundRect } from './model/mapDoc';
 import type { ScatterInstance } from './model/scatterPlace';
+import * as layerCommands from './model/layerCommands';
+import { layerById, layerOfItem } from './model/layers';
 import { pruneSelection } from './model/selection';
-import type { MapDoc, MapPath, Vec2, WallKind } from './model/types';
+import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 import type { ThemeController } from './ui/theme';
@@ -34,8 +37,17 @@ export class App implements ToolContext {
   /** The light or dark look, set by the shell before the window is built. */
   theme!: ThemeController;
 
+  /** A short message for the status bar ("House floor is locked"), cleared after 4 s. */
+  notice: string | null = null;
+
   private selection: string[] = [];
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>() };
+  private mem: LayerMemory;
+  /** The layer list as it was before the last history change: where a deleted selected layer sat. */
+  private layersBefore: readonly Layer[];
+  /** Ids, hidden and locked of every layer, to tell when the selection needs pruning. */
+  private layerState = '';
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   private spaceDown = false;
@@ -47,6 +59,9 @@ export class App implements ToolContext {
     readonly renderer: MapRenderer,
   ) {
     this.history = new History(doc);
+    this.mem = initialMemory(doc);
+    this.layersBefore = doc.layers;
+    this.layerState = layerStateOf(doc);
     this.watchHistory();
     this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this) };
     this.activeTool = this.tools.select;
@@ -61,7 +76,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings });
     }
     app.ready = true;
     return app;
@@ -96,6 +111,13 @@ export class App implements ToolContext {
     return this.renderer.viewport.pxPerSquare;
   }
   select(ids: string[]): void {
+    // Selecting something on the map selects its layer.
+    const layer = ids.length ? layerOfItem(this.doc, ids[0]) : undefined;
+    if (layer) this.setMemory(remember(this.mem, layer));
+    // Things on hidden or locked layers can't be selected.
+    this.setSelection(pruneSelection(this.doc, ids));
+  }
+  private setSelection(ids: string[]): void {
     this.selection = ids;
     this.renderer.setSelection(ids);
     this.activeTool.sync?.();
@@ -107,12 +129,53 @@ export class App implements ToolContext {
   instancesOf(areaId: string): ScatterInstance[] {
     return this.renderer.scatter.instancesOf(areaId);
   }
+  useLayer(kind: LayerKind, opts?: { select?: boolean }): Layer | null {
+    const r = claimLayer(this.doc, this.history, this.mem, kind, opts?.select ?? true);
+    this.setMemory(r.mem);
+    if (r.notice) this.notify(r.notice);
+    return r.layer;
+  }
+  notify(text: string): void {
+    this.notice = text;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      this.notice = null;
+      this.emit('notice');
+    }, 4000);
+    this.emit('notice');
+  }
+
+  /** The selected layer's id. */
+  get layerId(): string {
+    return this.mem.selected;
+  }
+
+  selectLayer(id: string): void {
+    const layer = layerById(this.doc, id);
+    if (layer) this.setMemory(remember(this.mem, layer));
+  }
+
+  /** Where things of this kind would go now (no layer is added or selected); null when an "Objects" layer would be added first. */
+  layerTarget(kind: LayerKind): Layer | null {
+    return resolveTarget(this.doc, this.mem, kind).layer;
+  }
+
+  private setMemory(mem: LayerMemory): void {
+    if (mem === this.mem) return;
+    const changed = mem.selected !== this.mem.selected;
+    this.mem = mem;
+    if (changed) this.emit('layer');
+  }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
     // Picking Select again while placing an object stops placing.
     if (this.activeTool.id === id) return void (id === 'select' && this.tools.select.stopPlacing());
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
+    // The Paint tool selects the paint layer used last; Walls and Lights select their layers.
+    const kind = id === 'brush' ? 'paint' : id === 'wall' ? 'walls' : id === 'light' ? 'lights' : null;
+    const layer = kind && this.layerTarget(kind);
+    if (layer) this.setMemory(remember(this.mem, layer));
     this.activeTool.sync?.();
     this.emit('tool');
   }
@@ -122,8 +185,12 @@ export class App implements ToolContext {
     this.activeTool.cancel();
     this.doc = doc;
     this.history = history ?? new History(doc);
+    this.mem = initialMemory(doc);
+    this.layersBefore = doc.layers;
+    this.layerState = layerStateOf(doc);
     this.watchHistory();
     this.select([]);
+    this.emit('layer');
     this.renderer.setDoc(doc);
     if (view) this.renderer.viewport.setView(view);
     else {
@@ -174,16 +241,30 @@ export class App implements ToolContext {
 
   private watchHistory(): void {
     this.unsubHistory();
-    this.unsubHistory = this.history.onChange(() => this.emit('history'));
+    this.unsubHistory = this.history.onChange(() => {
+      this.afterLayersChange();
+      this.emit('history');
+    });
   }
 
   private emit(event: keyof App['listeners']): void {
     for (const cb of this.listeners[event]) cb();
   }
 
+  /** Keeps the selected and last-used layers pointing at layers that exist, and drops selected items whose layer was hidden or locked. */
+  private afterLayersChange(): void {
+    this.setMemory(afterLayersChanged(this.doc, this.mem, this.layersBefore));
+    this.layersBefore = this.doc.layers;
+    const state = layerStateOf(this.doc);
+    if (state === this.layerState) return;
+    this.layerState = state;
+    const kept = pruneSelection(this.doc, this.selection);
+    if (kept.length !== this.selection.length) this.setSelection(kept);
+  }
+
   private afterHistory(): void {
     const kept = pruneSelection(this.doc, this.selection);
-    if (kept.length !== this.selection.length) this.select(kept);
+    if (kept.length !== this.selection.length) this.setSelection(kept);
     this.activeTool.sync?.();
     this.renderer.refresh();
     this.renderer.markGroundDirty();
@@ -280,3 +361,5 @@ export class App implements ToolContext {
     });
   }
 }
+
+const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|');

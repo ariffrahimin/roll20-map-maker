@@ -1,0 +1,91 @@
+import type { History } from '../model/history';
+import { addLayer } from '../model/layerCommands';
+import { baseLayer, layerById, objectLayers } from '../model/layers';
+import type { Layer, LayerKind, MapDoc, ObjectsLayer } from '../model/types';
+
+/** The selected layer, and the paint and object layers used last. */
+export interface LayerMemory {
+  selected: string;
+  lastPaint: string | null;
+  lastObjects: string | null;
+}
+
+export function initialMemory(doc: MapDoc): LayerMemory {
+  return { selected: (objectLayers(doc)[0] ?? baseLayer(doc)).id, lastPaint: baseLayer(doc).id, lastObjects: null };
+}
+
+/** An "Objects" layer to add when there is no object layer, with an id not yet used. */
+function newObjectsLayer(doc: MapDoc): ObjectsLayer {
+  let id = 'objects', n = 2;
+  while (layerById(doc, id)) id = `objects-${n++}`;
+  return { id, kind: 'objects', name: 'Objects' };
+}
+
+/** Where things of this kind go now; `create` when an object layer has to be added first. */
+export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): { layer: Layer | null; create?: ObjectsLayer } {
+  const sel = layerById(doc, mem.selected);
+  if (kind === 'paint') {
+    if (sel?.kind === 'paint') return { layer: sel };
+    const last = mem.lastPaint !== null ? layerById(doc, mem.lastPaint) : undefined;
+    return { layer: last?.kind === 'paint' ? last : baseLayer(doc) };
+  }
+  if (kind === 'objects') {
+    if (sel?.kind === 'objects') return { layer: sel };
+    const last = mem.lastObjects !== null ? layerById(doc, mem.lastObjects) : undefined;
+    if (last?.kind === 'objects') return { layer: last };
+    const bottom = objectLayers(doc)[0];
+    return bottom ? { layer: bottom } : { layer: null, create: newObjectsLayer(doc) };
+  }
+  return { layer: doc.layers.find((l) => l.kind === kind) ?? null };
+}
+
+/** Why nothing can be done on this layer, or null when it is open. */
+export function blockedReason(layer: Layer): string | null {
+  if (layer.locked) return `${layer.name} is locked`;
+  if (layer.hidden) return `${layer.name} is hidden`;
+  return null;
+}
+
+/** `mem` with `layer` selected (unless `select` is false) and remembered as the last of its kind. */
+export function remember(mem: LayerMemory, layer: Layer, select = true): LayerMemory {
+  return {
+    selected: select ? layer.id : mem.selected,
+    lastPaint: layer.kind === 'paint' ? layer.id : mem.lastPaint,
+    lastObjects: layer.kind === 'objects' ? layer.id : mem.lastObjects,
+  };
+}
+
+/** Drops ids that no longer name a layer: the selection moves to the layer that was below it (else the base). */
+export function afterLayersChanged(doc: MapDoc, mem: LayerMemory, before?: readonly Layer[]): LayerMemory {
+  let selected = mem.selected;
+  if (!layerById(doc, selected)) {
+    selected = baseLayer(doc).id;
+    const old = before ?? [];
+    for (let i = old.findIndex((l) => l.id === mem.selected) - 1; i >= 0; i--) {
+      if (layerById(doc, old[i].id)) { selected = old[i].id; break; }
+    }
+  }
+  const lastPaint = mem.lastPaint !== null && layerById(doc, mem.lastPaint)?.kind === 'paint' ? mem.lastPaint : baseLayer(doc).id;
+  const lastObjects = mem.lastObjects !== null && layerById(doc, mem.lastObjects)?.kind === 'objects' ? mem.lastObjects : null;
+  if (selected === mem.selected && lastPaint === mem.lastPaint && lastObjects === mem.lastObjects) return mem;
+  return { selected, lastPaint, lastObjects };
+}
+
+/**
+ * What `useLayer` does, for the App and test contexts: resolves the target, adds the "Objects" layer
+ * if needed (its own undo step), selects it unless `select` is false, and gives a notice instead of
+ * the layer when it is hidden or locked.
+ */
+export function claimLayer(doc: MapDoc, history: History, mem: LayerMemory, kind: LayerKind, select = true): { layer: Layer | null; mem: LayerMemory; notice?: string } {
+  const t = resolveTarget(doc, mem, kind);
+  let layer = t.layer;
+  if (!layer && t.create) {
+    const topPaint = doc.layers.reduce((m, l, i) => (l.kind === 'paint' ? i : m), 0);
+    history.apply(addLayer(t.create, topPaint + 1));
+    layer = layerById(doc, t.create.id) ?? null;
+  }
+  if (!layer) return { layer: null, mem };
+  const next = remember(mem, layer, select);
+  const notice = blockedReason(layer);
+  return notice ? { layer: null, mem: next, notice } : { layer, mem: next };
+}

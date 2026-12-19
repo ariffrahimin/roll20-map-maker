@@ -36,6 +36,19 @@ export const objectLayers = (doc: Pick<MapDoc, 'layers'>): ObjectsLayer[] => doc
 export const wallsLayer = (doc: Pick<MapDoc, 'layers'>): WallsLayer => doc.layers.find((l): l is WallsLayer => l.kind === 'walls')!;
 export const lightsLayer = (doc: Pick<MapDoc, 'layers'>): LightsLayer => doc.layers.find((l): l is LightsLayer => l.kind === 'lights')!;
 
+/** True when the layer's contents can be selected and changed: it exists, and is neither hidden nor locked. */
+export const isOpen = (layer: Layer | undefined): boolean => !!layer && !layer.hidden && !layer.locked;
+
+/** The items on visible, unlocked layers, bottom to top: by layer, then in list order. */
+export function openInOrder<T extends { layer?: string }>(doc: Pick<MapDoc, 'layers'>, list: T[]): T[] {
+  const at = new Map<T, number>();
+  for (const item of list) {
+    const l = itemLayer(doc, item);
+    if (isOpen(l)) at.set(item, layerIndex(doc, l!.id));
+  }
+  return list.filter((item) => at.has(item)).sort((a, b) => at.get(a)! - at.get(b)!);
+}
+
 /** The object layer an object, scatter area or path sits on: its own, or the bottom-most object layer when that is missing or not an object layer. */
 export function itemLayer(doc: Pick<MapDoc, 'layers'>, item: { layer?: string }): ObjectsLayer | undefined {
   const own = item.layer !== undefined ? layerById(doc, item.layer) : undefined;

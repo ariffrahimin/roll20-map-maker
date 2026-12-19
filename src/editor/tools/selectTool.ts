@@ -1,11 +1,13 @@
 import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, updateObject } from '../../model/commands';
 import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
-import { pathIndexFor } from '../../model/pathGeometry';
+import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
 import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { AssetId, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
+import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
+import { isOpen, itemLayer, layerIndex, openInOrder, wallsLayer } from '../../model/layers';
+import { pruneSelection } from '../../model/selection';
 import { lookOf, wallWidth } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
@@ -28,30 +30,43 @@ function covers(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale' | 'pos
   return Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2;
 }
 
+/** The topmost object under `p` on a visible, unlocked layer: the higher layer wins, then the higher z. */
 export function hitObject(ctx: ToolContext, p: Vec2): PlacedObject | null {
-  let best: PlacedObject | null = null;
-  ctx.doc.objects.forEach((o) => {
-    if (covers(ctx, o, p) && (!best || o.z >= best.z)) best = o;
-  });
+  let best: PlacedObject | null = null, bestLayer = -1;
+  for (const o of ctx.doc.objects) {
+    const l = itemLayer(ctx.doc, o);
+    if (!isOpen(l) || !covers(ctx, o, p)) continue;
+    const li = layerIndex(ctx.doc, l!.id);
+    if (!best || li > bestLayer || (li === bestLayer && o.z >= best.z)) { best = o; bestLayer = li; }
+  }
   return best;
 }
 
-/** The area owning a prop under `p` (later areas draw on top, so they win), or null. */
+/** The area owning a prop under `p` (higher layers, then later areas, draw on top, so they win), or null. */
 export function hitAreaProp(ctx: ToolContext, p: Vec2, instancesOf: (areaId: string) => ScatterInstance[]): ScatterArea | null {
-  const areas = ctx.doc.scatter ?? [];
+  const areas = openInOrder(ctx.doc, ctx.doc.scatter ?? []);
   for (let i = areas.length - 1; i >= 0; i--) {
     if (instancesOf(areas[i].id).some((inst) => covers(ctx, inst, p))) return areas[i];
   }
   return null;
 }
 
-/** The topmost path under `p`: anywhere on the drawn path (ragged edge included), and never less than 4 screen pixels. */
+const hitIndexes = new WeakMap<MapDoc, { list: MapPath[]; index: PathIndex }>();
+
+/** The topmost path under `p` on a visible, unlocked layer: anywhere on the drawn path (ragged edge included), and never less than 4 screen pixels. */
 export function hitPath(ctx: ToolContext, p: Vec2): MapPath | null {
-  return pathIndexFor(ctx.doc).hit(p, 4 / ctx.pxPerSquare());
+  const list = openInOrder(ctx.doc, ctx.doc.paths ?? []);
+  let c = hitIndexes.get(ctx.doc);
+  if (!c || c.list.length !== list.length || !c.list.every((x, i) => x === list[i])) {
+    c = { list, index: buildPathIndex(list) };
+    hitIndexes.set(ctx.doc, c);
+  }
+  return c.index.hit(p, 4 / ctx.pxPerSquare());
 }
 
 /** The wall segment under `p`: the nearest within reach, a door or window winning a tie (at its end dots). */
 export function hitSegment(ctx: ToolContext, p: Vec2): { wall: Wall; index: number } | null {
+  if (!isOpen(wallsLayer(ctx.doc))) return null;
   let best: { wall: Wall; index: number } | null = null, bestD = Infinity;
   for (const wall of ctx.doc.walls) {
     // Anywhere on the drawn wall counts, however thick it is.
@@ -111,8 +126,10 @@ export class SelectTool implements Tool {
     if (e.button !== 0) return;
     if (this.placeAsset) {
       const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
+      const layer = this.ctx.useLayer('objects');
+      if (!layer) return;
       const z = this.ctx.doc.objects.reduce((m, o) => Math.max(m, o.z + 1), 0);
-      const o: PlacedObject = { id: newId(), asset: this.placeAsset, pos, rotation: 0, scale: 1, flipX: false, z };
+      const o: PlacedObject = { id: newId(), asset: this.placeAsset, pos, rotation: 0, scale: 1, flipX: false, z, layer: layer.id };
       this.ctx.history.apply(addObject(o));
       if (!e.shift) this.stopPlacing();
       this.ctx.select([o.id]);
@@ -126,7 +143,7 @@ export class SelectTool implements Tool {
       return;
     }
     const walls = this.ctx.doc.walls;
-    const corner = cornerAt(walls, e.grid, Math.max(0.12, 8 / this.ctx.pxPerSquare()));
+    const corner = isOpen(wallsLayer(this.ctx.doc)) && cornerAt(walls, e.grid, Math.max(0.12, 8 / this.ctx.pxPerSquare()));
     if (corner) {
       this.ctx.select([corner.refs[0].wallId]);
       const orig = new Map<string, Wall>();
@@ -322,7 +339,8 @@ export class SelectTool implements Tool {
       else this.ctx.select([]);
       return true;
     }
-    const ids = this.ctx.selected();
+    // Items on hidden or locked layers are never changed, even if still selected.
+    const ids = pruneSelection(this.ctx.doc, this.ctx.selected());
     if (ids.length === 0) return false;
     const objs = this.ctx.doc.objects.filter((o) => ids.includes(o.id));
     const mod = k.ctrlKey || k.metaKey;

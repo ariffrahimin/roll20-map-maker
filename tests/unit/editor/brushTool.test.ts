@@ -207,7 +207,7 @@ async function upperLayer() {
   const layer: PaintLayer = { id: 'p2', kind: 'paint', name: 'Paint layer 2' };
   ctx.doc.layers.splice(1, 0, layer);
   const t = new BrushTool(ctx);
-  t.layerId = 'p2';
+  ctx.selectLayer('p2');
   return { ctx, layer, t };
 }
 const total = (g: GroundState, mx: number, my: number, mw: number) => {

@@ -1,9 +1,11 @@
 import { AssetLibrary } from '../../../src/assets/library';
+import { afterLayersChanged, claimLayer, initialMemory, remember } from '../../../src/editor/layerTargets';
 import type { ToolContext } from '../../../src/editor/tools/tool';
+import { layerById } from '../../../src/model/layers';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
 import { placeArea } from '../../../src/model/scatterPlace';
-import type { MapDoc, MapPath, Vec2, WallKind } from '../../../src/model/types';
+import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
 
 const noPlatform = {} as Platform;
@@ -11,10 +13,18 @@ const noPlatform = {} as Platform;
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { groundDirty: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewCircle: null as { x: number; y: number; r: number } | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null };
-  const ctx: ToolContext & { calls: typeof calls } = {
+  const calls = { groundDirty: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewCircle: null as { x: number; y: number; r: number } | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
+  const history = new History(doc);
+  // The selected and last-used layers, kept as the App keeps them.
+  let mem = initialMemory(doc);
+  let layersBefore: readonly Layer[] = doc.layers;
+  history.onChange(() => {
+    mem = afterLayersChanged(doc, mem, layersBefore);
+    layersBefore = doc.layers;
+  });
+  const ctx: ToolContext & { calls: typeof calls; layerId: () => string; selectLayer: (id: string) => void } = {
     doc,
-    history: new History(doc),
+    history,
     lib,
     calls,
     markGroundDirty: () => void calls.groundDirty++,
@@ -27,6 +37,18 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     pxPerSquare: () => 70,
     select: (ids: string[]) => void (calls.selected = ids),
     selected: () => calls.selected,
+    useLayer: (kind: LayerKind, opts?: { select?: boolean }) => {
+      const r = claimLayer(doc, history, mem, kind, opts?.select ?? true);
+      mem = r.mem;
+      if (r.notice) calls.notices.push(r.notice);
+      return r.layer;
+    },
+    notify: (text: string) => void calls.notices.push(text),
+    layerId: () => mem.selected,
+    selectLayer: (id: string) => {
+      const l = layerById(doc, id);
+      if (l) mem = remember(mem, l);
+    },
     instancesOf: (id: string) => {
       const a = doc.scatter?.find((x) => x.id === id);
       return a ? placeArea(doc, a, lib) : [];

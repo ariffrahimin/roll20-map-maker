@@ -27,7 +27,7 @@ const undoAll = (ctx: Ctx) => {
   while (ctx.history.undo()) n++;
   return n;
 };
-const settingsOf = ({ id: _id, points: _p, ...s }: MapPath) => s;
+const settingsOf = ({ id: _id, points: _p, layer: _l, ...s }: MapPath) => s;
 const pts = (...xy: [number, number][]): Vec2[] => xy.map(([x, y]) => ({ x, y }));
 
 /** A 20x20 map with one selected straight path through (1,5), (5,5), (9,5), and the tool. */

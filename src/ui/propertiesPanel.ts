@@ -8,7 +8,7 @@ import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { versionOf } from '../model/variants';
-import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
+import type { GroundState, Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import { h } from './dom';
 import { thumbnailUrl } from './thumbnails';
@@ -380,7 +380,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         h('label.field', {}, h('span', {}, 'Floor'), floor),
         ...wallLookRows(r.look, (patch) => (r.look = { ...r.look, ...patch })),
         h('p.hint', {}, hint),
-        r.floor && !floorSlotFor(app.doc, r.floor) ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
+        r.floor && floorGround(app) && !floorSlotFor(app.doc, r.floor, floorGround(app)) ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
@@ -455,4 +455,10 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
   watchMap?.(render);
   return h('aside.panel.properties', {}, body);
+}
+
+/** The ground room floors are painted on: the paint layer used last (none yet: every slot is free). */
+function floorGround(app: App): GroundState | undefined {
+  const layer = app.layerTarget('paint');
+  return layer?.kind === 'paint' ? layer.ground : undefined;
 }

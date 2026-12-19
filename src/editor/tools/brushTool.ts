@@ -3,7 +3,7 @@ import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
 import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
 import type { Tool, ToolContext, ToolPointer } from './tool';
-import { baseLayer, ensureGround, layerById } from '../../model/layers';
+import { baseLayer, ensureGround } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
 export type SquareShape = 'pencil' | 'rect' | 'fill';
@@ -22,7 +22,7 @@ export class BrushTool implements Tool {
   radius = 1.5;
   strength = 0.5;
   hardness = 0.3;
-  /** The paint layer strokes go on; null means the base layer. */
+  /** The paint layer the last stroke went on (null before the first). */
   layerId: string | null = null;
   /** Lower coverage instead of painting. Upper paint layers only: ignored on the base layer. */
   erase = false;
@@ -38,8 +38,9 @@ export class BrushTool implements Tool {
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
     const doc = this.ctx.doc;
-    const found = this.layerId === null ? baseLayer(doc) : layerById(doc, this.layerId);
-    const layer = found?.kind === 'paint' ? found : baseLayer(doc);
+    const layer = this.ctx.useLayer('paint');
+    if (layer?.kind !== 'paint') return;
+    this.layerId = layer.id;
     const ground = ensureGround(doc, layer);
     const w = ground.weights;
     this.stroke = { layer, ground, base: layer === baseLayer(doc), before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };
