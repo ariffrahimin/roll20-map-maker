@@ -4,14 +4,12 @@ import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { smoothPath } from '../model/pathGeometry';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
+import type { ScatterInstance } from '../model/scatterPlace';
 import { GridOverlay } from './gridOverlay';
-import { GroundLayer } from './groundLayer';
-import { LightLayer } from './lightLayer';
-import { ObjectLayer, objectFootprint } from './objectLayer';
-import { PathLayer } from './pathLayer';
-import { ScatterLayer } from './scatterLayer';
-import { WallLayer } from './wallLayer';
+import { LayerStack } from './layerStack';
+import { objectFootprint } from './objectLayer';
 import { TextureCache } from './textures';
+import type { WallLayer } from './wallLayer';
 import { Viewport } from './viewport';
 
 /** Draws a map on screen. Everything inside `world` is in grid units; the viewport maps it to pixels. */
@@ -19,15 +17,11 @@ export class MapRenderer {
   readonly viewport = new Viewport();
   readonly textures: TextureCache;
   private world = new Container();
-  private ground!: GroundLayer;
-  /** Paths, between the ground and the scatter props. */
-  readonly paths: PathLayer;
+  /** The map's layers, bottom to top. */
+  private stack: LayerStack;
   private grid = new GridOverlay();
-  /** Scatter area props, below hand-placed objects. Public so tools can read placed instances. */
-  readonly scatter: ScatterLayer;
-  private objects: ObjectLayer;
-  private lights = new LightLayer();
-  private walls: WallLayer;
+  /** Scatter area props, for tools that need the placed instances. */
+  readonly scatter: { instancesOf(areaId: string): ScatterInstance[] };
   private selection = new Graphics();
   private previewRect = new Graphics();
   private previewCircle = new Graphics();
@@ -48,14 +42,11 @@ export class MapRenderer {
 
   private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
     this.textures = new TextureCache(lib);
-    this.paths = new PathLayer(lib, this.textures);
-    this.scatter = new ScatterLayer(lib, this.textures);
-    this.objects = new ObjectLayer(lib, this.textures);
     // Styled walls draw in flat colours until their textures arrive, then again with them.
-    this.walls = new WallLayer(this.textures, () => this.walls.draw(this.doc, this.preview, { editor: true }));
+    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => this.stack.drawWalls(this.doc, this.preview) });
+    this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     app.stage.addChild(this.world);
-    // The ground goes in below the paths (setDoc).
-    this.world.addChild(this.paths, this.scatter, this.objects, this.lights, this.walls, this.selection, this.grid, this.previewRect, this.previewCircle, this.handles);
+    this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCircle, this.handles);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -96,35 +87,32 @@ export class MapRenderer {
     this.doc = doc;
     this.previewPath = null;
     this.setPathHandles(null);
-    if (this.ground) {
-      this.world.removeChild(this.ground);
-      this.ground.destroy();
-    }
-    this.ground = new GroundLayer(doc, this.lib, this.textures);
-    this.world.addChildAt(this.ground, 0);
     this.grid.draw(doc);
     this.refresh();
   }
 
-  /** The ground weights changed. The whole mask is re-uploaded once per frame; borders are re-checked inside `rect` (everywhere without it). */
-  markGroundDirty(rect?: GroundRect): void {
-    this.ground.markDirty(rect);
+  /**
+   * A paint layer's weights changed (no `layerId`: every paint layer). Its mask is re-uploaded once per
+   * frame; borders are re-checked inside `rect` (everywhere without it).
+   */
+  markGroundDirty(rect?: GroundRect, layerId?: string): void {
+    this.stack.markGroundDirty(layerId, rect);
+  }
+
+  /** The wall drawing (the map has one walls layer). */
+  get walls(): WallLayer {
+    return this.stack.walls;
   }
 
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
-    this.ground.syncSlots();
-    this.paths.sync(this.doc, this.previewPath);
-    this.scatter.sync(this.doc);
-    this.objects.sync(this.doc);
-    this.lights.sync(this.doc);
-    this.walls.draw(this.doc, this.preview, { editor: true });
+    this.stack.sync(this.doc, { path: this.previewPath, wall: this.preview });
     this.drawSelection();
   }
 
   /** Resolves when every texture the map needs has loaded. */
   async settled(): Promise<void> {
-    await Promise.all([this.paths.settled(), this.scatter.settled(), this.objects.settled(), this.ground.settled(), this.walls.settled()]);
+    await this.stack.settled();
   }
 
   setSelection(ids: string[]): void {
@@ -135,13 +123,13 @@ export class MapRenderer {
   /** Show an in-progress wall (or null to clear it). */
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.preview = points ? { points, kind } : null;
-    this.walls.draw(this.doc, this.preview, { editor: true });
+    this.stack.drawWalls(this.doc, this.preview);
   }
 
   /** Show an unfinished path, drawn exactly as a real one on top of the others (or null to clear it). */
   setPreviewPath(p: MapPath | null): void {
     this.previewPath = p;
-    this.paths.sync(this.doc, p);
+    this.stack.syncPaths(this.doc, p);
   }
 
   /** Show round handles at these points (grid squares), or null to clear them. */
@@ -175,7 +163,7 @@ export class MapRenderer {
   }
 
   setLightsVisible(v: boolean): void {
-    this.lights.visible = v;
+    this.stack.lights.visible = v;
   }
 
   private drawSelection(): void {
@@ -236,13 +224,13 @@ export class MapRenderer {
     this.world.position.set(this.viewport.offset.x, this.viewport.offset.y);
     this.world.scale.set(this.viewport.pxPerSquare);
     const maxTextureSize = this.maxTextureSize();
-    this.scatter.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, maxTextureSize);
+    this.stack.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, maxTextureSize);
     if (this.selectionZoom !== this.viewport.pxPerSquare && this.selectedIds.some((id) => this.doc.scatter?.some((a) => a.id === id) || this.doc.paths?.some((p) => p.id === id))) {
       this.drawSelection();
     }
     if (this.handlePoints && this.handlesZoom !== this.viewport.pxPerSquare) this.drawHandles();
-    this.ground.flush();
-    this.paths.prepare(this.app.renderer, {
+    this.stack.flush();
+    this.stack.prepare(this.app.renderer, {
       scale: this.viewport.pxPerSquare, x: this.viewport.offset.x, y: this.viewport.offset.y,
       width: this.app.screen.width, height: this.app.screen.height, resolution: this.app.renderer.resolution, maxTextureSize,
     });

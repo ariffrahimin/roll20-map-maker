@@ -1,12 +1,8 @@
 import { Container, ImageSource, Rectangle, RenderTexture, Sprite, Texture } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { MapDoc } from '../model/types';
-import { GroundLayer } from '../render/groundLayer';
+import { LayerStack } from '../render/layerStack';
 import type { MapRenderer } from '../render/mapRenderer';
-import { ObjectLayer } from '../render/objectLayer';
-import { PathLayer } from '../render/pathLayer';
-import { ScatterLayer } from '../render/scatterLayer';
-import { WallLayer } from '../render/wallLayer';
 import { exportPixelSize } from './sizing';
 
 /** GPU tile size for export rendering; the final image is stitched from tiles. */
@@ -46,27 +42,21 @@ function drawPropsFullSize(root: Container): Texture[] {
 }
 
 /**
- * Render the map's ground, paths, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
+ * Render the map's visible layers: ground, paths, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
  * The result is exactly doc.width*ppg x doc.height*ppg.
  */
 export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
   const { width, height } = exportPixelSize(doc, ppg);
   const root = new Container();
-  const ground = new GroundLayer(doc, lib, r.textures, { lodBias: EXPORT_LOD_BIAS });
-  const paths = new PathLayer(lib, r.textures, { lodBias: EXPORT_LOD_BIAS });
-  const scatter = new ScatterLayer(lib, r.textures);
-  const objects = new ObjectLayer(lib, r.textures);
-  const walls = new WallLayer(r.textures);
+  // Hidden layers and lights are left out.
+  const stack = new LayerStack(lib, r.textures, { editor: false, lodBias: EXPORT_LOD_BIAS });
   // The export never bakes in the flat colours shown while wall textures load.
-  await walls.settled();
-  walls.draw(doc);
-  root.addChild(ground, paths, scatter, objects, walls);
-  paths.sync(doc);
-  scatter.sync(doc);
-  objects.sync(doc);
-  await Promise.all([ground.settled(), paths.settled(), scatter.settled(), objects.settled()]);
-  ground.markDirty();
-  ground.flush();
+  await stack.walls.settled();
+  root.addChild(stack);
+  stack.sync(doc);
+  await stack.settled();
+  stack.markGroundDirty();
+  stack.flush();
   root.scale.set(ppg);
   const fullSize = drawPropsFullSize(root);
 
@@ -83,7 +73,7 @@ export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibr
         const tw = Math.min(EXPORT_TILE_PX, width - tx), th = Math.min(EXPORT_TILE_PX, height - ty);
         root.position.set(-tx, -ty);
         // Paths draw their coverage for exactly this tile first, as the screen does for its view.
-        paths.prepare(r.pixi, { scale: ppg, x: -tx, y: -ty, width: rt.width, height: rt.height, resolution: 1, maxTextureSize });
+        stack.prepare(r.pixi, { scale: ppg, x: -tx, y: -ty, width: rt.width, height: rt.height, resolution: 1, maxTextureSize });
         r.pixi.render({ container: root, target: rt, clear: true, clearColor: [0, 0, 0, 0] });
         const tile = r.pixi.extract.canvas({ target: rt, frame: new Rectangle(0, 0, tw, th) }) as HTMLCanvasElement;
         ctx.drawImage(tile, tx, ty);

@@ -41,8 +41,9 @@ export class ObjectLayer extends Container {
   private pending = new Set<Promise<unknown>>();
   /** Texture loads a re-sync is already queued for. */
   private waiting = new Set<Promise<unknown>>();
-  /** The map last synced, which a queued re-sync draws. */
+  /** The map and objects last synced, which a queued re-sync draws. */
   private doc: MapDoc | null = null;
+  private objects: PlacedObject[] = [];
 
   constructor(private lib: AssetLibrary, private textures: TextureCache) {
     super({ sortableChildren: true });
@@ -50,10 +51,12 @@ export class ObjectLayer extends Container {
     this.addChild(this.shadowLayer);
   }
 
-  sync(doc: MapDoc): void {
+  /** Draws `objects` (by default all the map's; a layer passes its own). */
+  sync(doc: MapDoc, objects: PlacedObject[] = doc.objects): void {
     this.doc = doc;
+    this.objects = objects;
     const seen = new Set<string>();
-    for (const o of doc.objects) {
+    for (const o of objects) {
       seen.add(o.id);
       let s = this.sprites.get(o.id);
       if (!s) {
@@ -86,7 +89,7 @@ export class ObjectLayer extends Container {
     this.waiting.add(loading);
     const p = loading.then(() => {
       this.waiting.delete(loading);
-      this.sync(this.doc!);
+      this.sync(this.doc!, this.objects);
     });
     this.pending.add(p);
     void p.finally(() => this.pending.delete(p));

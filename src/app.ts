@@ -71,8 +71,8 @@ export class App implements ToolContext {
   get lib(): AssetLibrary {
     return this.library;
   }
-  markGroundDirty(rect?: GroundRect): void {
-    this.renderer.markGroundDirty(rect);
+  markGroundDirty(rect?: GroundRect, layerId?: string): void {
+    this.renderer.markGroundDirty(rect, layerId);
   }
   refresh(): void {
     this.renderer.refresh();

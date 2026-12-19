@@ -1,6 +1,7 @@
 import { segmentsOf } from '../model/geometry';
+import { baseGround } from '../model/layers';
 import { solidSlot } from '../model/squares';
-import type { MapDoc } from '../model/types';
+import type { GroundState, MapDoc } from '../model/types';
 
 /** Squares x0..x1 × y0..y1, inclusive. */
 export type SquareSpan = { x0: number; y0: number; x1: number; y1: number };
@@ -46,13 +47,13 @@ export function wallEdges(doc: MapDoc): WallEdges {
  * Recomputes R and B inside `span` and G one square further out, since a change can add or remove a
  * neighbour's border.
  */
-export function updateSolidMap(doc: MapDoc, out: Uint8Array, span: SquareSpan, walls: WallEdges = wallEdges(doc)): void {
+export function updateSolidMap(doc: MapDoc, out: Uint8Array, span: SquareSpan, walls: WallEdges = wallEdges(doc), ground: GroundState = baseGround(doc)): void {
   const w = doc.width, h = doc.height;
   const H = walls.h, V = walls.v, vw = w + 1;
   for (let y = span.y0; y <= span.y1; y++) {
     for (let x = span.x0; x <= span.x1; x++) {
       const i = (y * w + x) * 4;
-      out[i] = solidSlot(doc, { x, y }) + 1;
+      out[i] = solidSlot(doc, { x, y }, ground) + 1;
       out[i + 2] = V[y * vw + x] | (H[y * w + x] << 1) | (V[y * vw + x + 1] << 2) | (H[(y + 1) * w + x] << 3);
     }
   }

@@ -1,0 +1,201 @@
+import { Container, type Renderer } from 'pixi.js';
+import type { AssetLibrary } from '../assets/library';
+import { isBase, itemLayer, layerContents } from '../model/layers';
+import type { GroundRect } from '../model/mapDoc';
+import type { ScatterInstance } from '../model/scatterPlace';
+import type { Layer, MapDoc, MapPath, PaintLayer, Vec2, WallKind } from '../model/types';
+import { GroundLayer } from './groundLayer';
+import { LightLayer } from './lightLayer';
+import { ObjectLayer } from './objectLayer';
+import { PathLayer, type PathView } from './pathLayer';
+import { ScatterLayer } from './scatterLayer';
+import type { TextureCache } from './textures';
+import { WallLayer } from './wallLayer';
+
+type WallPreview = { points: Vec2[]; kind: WallKind } | null;
+
+/** What one layer draws, inside a holder that is hidden with the layer. */
+type View =
+  | { kind: 'paint'; holder: Container; ground: GroundLayer | null }
+  | { kind: 'objects'; holder: Container; paths: PathLayer; scatter: ScatterLayer; objects: ObjectLayer }
+  | { kind: 'walls' | 'lights'; holder: Container };
+
+/**
+ * The map's layers, bottom to top, for the screen (`editor`) or an export. Paint layers draw their
+ * ground (upper ones see-through where unpainted), object layers their paths, scatter areas and
+ * objects in that order, then the walls and (on screen only) the lights where their layers sit.
+ * Hidden layers are not drawn. Everything is in grid units.
+ */
+export class LayerStack extends Container {
+  /** The one wall and light drawing, moved into whichever holder the map's walls and lights layers have. */
+  readonly walls: WallLayer;
+  readonly lights = new LightLayer();
+  private views = new Map<string, View>();
+  private doc: MapDoc | null = null;
+  private wallPreview: WallPreview = null;
+  private lodBias: number;
+
+  constructor(private lib: AssetLibrary, private textures: TextureCache, private opts: { editor: boolean; lodBias?: number; onWallsLoaded?: () => void }) {
+    super();
+    this.lodBias = opts.lodBias ?? 0;
+    this.walls = new WallLayer(textures, opts.onWallsLoaded);
+  }
+
+  /** Re-read the layers and everything on them; `preview` is an unfinished path or wall drawn as a real one. */
+  sync(doc: MapDoc, preview: { path?: MapPath | null; wall?: WallPreview } = {}): void {
+    if (this.doc !== doc) this.clearViews();
+    this.doc = doc;
+    this.wallPreview = preview.wall ?? null;
+    const live = new Set<string>();
+    doc.layers.forEach((layer, i) => {
+      live.add(layer.id);
+      let v = this.views.get(layer.id);
+      if (v && v.kind !== layer.kind) {
+        this.dropView(layer.id);
+        v = undefined;
+      }
+      if (!v) {
+        v = this.makeView(layer);
+        this.views.set(layer.id, v);
+      }
+      if (this.children[i] !== v.holder) this.addChildAt(v.holder, Math.min(i, this.children.length));
+      v.holder.visible = !layer.hidden && (layer.kind !== 'lights' || this.opts.editor);
+      this.fill(doc, layer, v, preview.path ?? null);
+    });
+    for (const id of [...this.views.keys()]) if (!live.has(id)) this.dropView(id);
+  }
+
+  /** Re-read only the paths, with an unfinished one drawn on its layer. */
+  syncPaths(doc: MapDoc, preview: MapPath | null): void {
+    for (const layer of doc.layers) {
+      const v = this.views.get(layer.id);
+      if (v?.kind === 'objects') v.paths.sync(doc, this.previewFor(doc, layer, preview), layerContents(doc, layer.id).paths);
+    }
+  }
+
+  /** Re-draw the walls, with an unfinished one (or null). */
+  drawWalls(doc: MapDoc, preview: WallPreview): void {
+    this.wallPreview = preview;
+    this.walls.draw(doc, preview, { editor: this.opts.editor });
+  }
+
+  /** A paint layer's weights changed (no id: every paint layer). Re-checks borders inside `rect` (everywhere without it). */
+  markGroundDirty(layerId?: string, rect?: GroundRect): void {
+    const doc = this.doc;
+    if (!doc) return;
+    for (const layer of doc.layers) {
+      if (layer.kind !== 'paint' || (layerId !== undefined && layer.id !== layerId)) continue;
+      const v = this.views.get(layer.id);
+      // The layer's ground may have just been created (first stroke): draw it from now on.
+      if (v?.kind === 'paint') this.fillPaint(doc, layer, v);
+      if (v?.kind === 'paint') v.ground?.markDirty(rect);
+    }
+  }
+
+  /** Upload changed weights; once per frame. */
+  flush(): void {
+    for (const v of this.views.values()) if (v.kind === 'paint') v.ground?.flush();
+  }
+
+  /** Draw path coverage for this view (each frame on screen, each tile in an export). */
+  prepare(renderer: Renderer, view: PathView): void {
+    for (const v of this.views.values()) if (v.kind === 'objects' && v.holder.visible) v.paths.prepare(renderer, view);
+  }
+
+  cacheFor(pxPerSquare: number, screenPixels: number, resolution: number, maxTextureSize?: number): void {
+    for (const v of this.views.values()) if (v.kind === 'objects') v.scatter.cacheFor(pxPerSquare, screenPixels, resolution, maxTextureSize);
+  }
+
+  instancesOf(areaId: string): ScatterInstance[] {
+    for (const v of this.views.values()) {
+      if (v.kind !== 'objects') continue;
+      const found = v.scatter.instancesOf(areaId);
+      if (found.length) return found;
+    }
+    return [];
+  }
+
+  async settled(): Promise<void> {
+    const waits: Promise<unknown>[] = [this.walls.settled()];
+    for (const v of this.views.values()) {
+      if (v.kind === 'paint' && v.ground) waits.push(v.ground.settled());
+      if (v.kind === 'objects') waits.push(v.paths.settled(), v.scatter.settled(), v.objects.settled());
+    }
+    await Promise.all(waits);
+  }
+
+  override destroy(options?: Parameters<Container['destroy']>[0]): void {
+    this.clearViews();
+    this.walls.destroy();
+    this.lights.destroy({ children: true });
+    super.destroy(options);
+  }
+
+  private makeView(layer: Layer): View {
+    const holder = new Container();
+    switch (layer.kind) {
+      case 'paint':
+        return { kind: 'paint', holder, ground: null };
+      case 'objects': {
+        const paths = new PathLayer(this.lib, this.textures, { lodBias: this.lodBias });
+        const scatter = new ScatterLayer(this.lib, this.textures);
+        const objects = new ObjectLayer(this.lib, this.textures);
+        holder.addChild(paths, scatter, objects);
+        return { kind: 'objects', holder, paths, scatter, objects };
+      }
+      case 'walls':
+        holder.addChild(this.walls);
+        return { kind: 'walls', holder };
+      case 'lights':
+        holder.addChild(this.lights);
+        return { kind: 'lights', holder };
+    }
+  }
+
+  private fill(doc: MapDoc, layer: Layer, v: View, previewPath: MapPath | null): void {
+    if (layer.kind === 'paint' && v.kind === 'paint') {
+      this.fillPaint(doc, layer, v);
+      v.ground?.syncSlots();
+    } else if (v.kind === 'objects') {
+      const c = layerContents(doc, layer.id);
+      v.paths.sync(doc, this.previewFor(doc, layer, previewPath), c.paths);
+      v.scatter.sync(doc, c.areas);
+      v.objects.sync(doc, c.objects);
+    } else if (v.kind === 'walls') {
+      if (this.walls.parent !== v.holder) v.holder.addChild(this.walls);
+      this.walls.draw(doc, this.wallPreview, { editor: this.opts.editor });
+    } else if (this.opts.editor) {
+      if (this.lights.parent !== v.holder) v.holder.addChild(this.lights);
+      this.lights.sync(doc);
+    }
+  }
+
+  /** (Re)builds a paint layer's ground drawing when its ground appeared or was replaced. */
+  private fillPaint(doc: MapDoc, layer: PaintLayer, v: Extract<View, { kind: 'paint' }>): void {
+    if (v.ground?.ground === layer.ground) return;
+    v.ground?.destroy();
+    v.ground = layer.ground ? new GroundLayer(doc, layer.ground, this.lib, this.textures, { lodBias: this.lodBias, coverage: !isBase(doc, layer) }) : null;
+    if (v.ground) {
+      v.holder.addChild(v.ground);
+      v.ground.markDirty();
+    }
+  }
+
+  private previewFor(doc: MapDoc, layer: Layer, preview: MapPath | null): MapPath | null {
+    return preview && itemLayer(doc, preview)?.id === layer.id ? preview : null;
+  }
+
+  private dropView(id: string): void {
+    const v = this.views.get(id);
+    if (!v) return;
+    this.views.delete(id);
+    // The shared wall and light drawings outlive their holder.
+    v.holder.removeChild(this.walls);
+    v.holder.removeChild(this.lights);
+    v.holder.destroy({ children: true });
+  }
+
+  private clearViews(): void {
+    for (const id of [...this.views.keys()]) this.dropView(id);
+  }
+}

@@ -90,8 +90,8 @@ export class PathLayer extends Container {
   }
 
   /** Re-read the map's paths, plus an unfinished one drawn on top (as if it were the last path). */
-  sync(doc: MapDoc, preview?: MapPath | null): void {
-    const list: [string, MapPath][] = (doc.paths ?? []).map((p) => [p.id, p]);
+  sync(doc: MapDoc, preview?: MapPath | null, paths: MapPath[] = doc.paths ?? []): void {
+    const list: [string, MapPath][] = paths.map((p) => [p.id, p]);
     if (preview) list.push([PREVIEW_KEY, preview]);
     if (doc.width !== this.mapW || doc.height !== this.mapH) this.layoutDirty = true;
     this.mapW = doc.width;

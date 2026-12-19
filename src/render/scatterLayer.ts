@@ -110,8 +110,8 @@ export class ScatterLayer extends Container {
     super.destroy(options);
   }
 
-  sync(doc: MapDoc): void {
-    const areas = doc.scatter ?? [];
+  /** Draws `areas` (by default all the map's; a layer passes its own). Props still hide under every path on the map. */
+  sync(doc: MapDoc, areas: ScatterArea[] = doc.scatter ?? []): void {
     const sig = wallSignature(doc);
     const libChanged = this.libRevision !== this.placedRevision;
     const wallsChanged = sig !== this.walls || libChanged;

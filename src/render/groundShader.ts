@@ -44,6 +44,7 @@ uniform vec4 uTileA;     // squares per texture tile, slots 0-3
 uniform vec4 uTileB;     // slots 4-7
 uniform float uBorders;  // 1 = draw borders
 uniform float uLodBias;  // added to every mip level: 0 on screen, negative for export (see GroundLayer)
+uniform float uCoverage; // 1 = an upper paint layer: alpha is the summed weight; 0 = the base layer, always opaque
 
 const float REACH = 0.22;       // squares the upper texture reaches into the lower one, on average
 const float WOBBLE = 0.12;      // +/- variation of that reach (so 0.10 - 0.34)
@@ -117,8 +118,10 @@ void main() {
          + col[4] * b.r + col[5] * b.g + col[6] * b.b + col[7] * b.a;
   float total = dot(a, vec4(1.0)) + dot(b, vec4(1.0));
   vec3 color = c / max(total, 0.0001);
+  // Upper paint layers are see-through where their weights sum to less than full (premultiplied alpha).
+  float cov = uCoverage > 0.5 ? clamp(total, 0.0, 1.0) : 1.0;
   float aa = max(fwidth(sq.x), fwidth(sq.y));
-  finalColor = vec4(color, 1.0);
+  finalColor = vec4(color * cov, cov);
   if (uBorders < 0.5) return;
 
   vec2 cellF = floor(sq);
@@ -128,7 +131,7 @@ void main() {
   int S = int(own.r * 255.0 + 0.5) - 1;
   if (S < 0) return;
   color = col[S];
-  finalColor = vec4(color, 1.0);
+  finalColor = vec4(color * cov, cov);
   if (own.g < 0.5) return;   // no higher texture next to this square: nothing to draw
 
   vec2 off[8];
@@ -164,5 +167,5 @@ void main() {
     float alpha = 1.0 - smoothstep(-aa, aa, d - r);
     color = mix(color, col[t], alpha);
   }
-  finalColor = vec4(color, 1.0);
+  finalColor = vec4(color * cov, cov);
 }`;

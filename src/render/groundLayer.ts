@@ -1,11 +1,10 @@
 import { BufferImageSource, Mesh, MeshGeometry, Shader, UniformGroup, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { bordersOn, maskSize, type GroundRect } from '../model/mapDoc';
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc } from '../model/types';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc } from '../model/types';
 import { groundFragment, groundVertex } from './groundShader';
 import { updateSolidMap, wallEdges, type SquareSpan, type WallEdges } from './solidMap';
 import type { TextureCache } from './textures';
-import { baseGround } from '../model/layers';
 
 
 function splatSource(data: Uint8ClampedArray, w: number, h: number): BufferImageSource {
@@ -41,16 +40,18 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   /**
    * `lodBias` is added to the mip level of every texture sample (never going below full size). The screen
    * leaves it at 0, where a sharper level would shimmer when panning; export uses EXPORT_LOD_BIAS.
+   * `coverage`: an upper paint layer, see-through where its weights sum to less than full; the base layer is opaque.
    */
-  constructor(private doc: MapDoc, private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0 } = {}) {
+  constructor(private doc: MapDoc, readonly ground: GroundState, private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0, coverage = false } = {}) {
     const { w, h } = maskSize(doc);
-    const splats: [BufferImageSource, BufferImageSource] = [splatSource(baseGround(doc).weights[0], w, h), splatSource(baseGround(doc).weights[1], w, h)];
+    const splats: [BufferImageSource, BufferImageSource] = [splatSource(ground.weights[0], w, h), splatSource(ground.weights[1], w, h)];
     const uniforms = new UniformGroup({
       uMapSize: { value: new Float32Array([doc.width, doc.height]), type: 'vec2<f32>' },
       uTileA: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uTileB: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uBorders: { value: 1, type: 'f32' },
       uLodBias: { value: lodBias, type: 'f32' },
+      uCoverage: { value: coverage ? 1 : 0, type: 'f32' },
     });
     const solid = new Uint8Array(doc.width * doc.height * 4);
     const solidSource = new BufferImageSource({
@@ -82,7 +83,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       this.updateSolid({ x0: 0, y0: 0, x1: this.doc.width - 1, y1: this.doc.height - 1 });
     }
     const tiles = new Float32Array(GROUND_SLOTS).fill(2);
-    baseGround(this.doc).slots.forEach((id, i) => {
+    this.ground.slots.forEach((id, i) => {
       const meta = id ? this.lib.get(id) : undefined;
       if (meta) tiles[i] = meta.width / meta.pxPerSquare;
       if (this.slotIds[i] === id) return;
@@ -146,7 +147,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   }
 
   private updateSolid(span: SquareSpan): void {
-    updateSolidMap(this.doc, this.solid, span, this.walls);
+    updateSolidMap(this.doc, this.solid, span, this.walls, this.ground);
     this.solidSource.update();
   }
 }

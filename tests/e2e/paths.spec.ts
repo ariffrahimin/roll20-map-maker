@@ -293,7 +293,7 @@ test('redrawing around an edited path gives exactly the full redraw', async ({ p
     const app = (window as any).__app;
     const r20 = app.renderer as any;
     const pixi = r20.pixi;
-    const layer = r20.paths;
+    const layer = r20.stack.views.get('objects').paths; // the bottom object layer's paths
     const frame = () => new Promise((res) => requestAnimationFrame(res));
     const coverage = () => [...layer.groups.values()].map((g: any) => Array.from(pixi.extract.pixels(g.coverage).pixels as Uint8ClampedArray));
     const partial: boolean[] = [];
