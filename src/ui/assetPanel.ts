@@ -63,6 +63,8 @@ export function buildAssetPanel(app: App): HTMLElement {
         const active = c === 'object' ? app.activeTool.id === 'select' && app.tools.select.placeAsset === m.id : app.doc.ground.slots[app.tools.brush.slot] === m.id;
         grid.append(tile(m.id, m.name, () => {
           if (c === 'ground') return void assignGround(m.id);
+          // Clicking the armed thumbnail again stops placing.
+          if (app.activeTool.id === 'select' && app.tools.select.placeAsset === m.id) return void app.tools.select.stopPlacing();
           app.setTool('select');
           app.tools.select.placeAsset = m.id;
           render();

@@ -364,7 +364,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Esc to stop placing.' : 'Click an object or wall to select it. Drag to move. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it. Drag to move. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
   }
 
   function selectionSection(): HTMLElement | null {

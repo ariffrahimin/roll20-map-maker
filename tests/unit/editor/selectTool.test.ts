@@ -17,6 +17,44 @@ test('place mode adds an object centred on a half-square', async () => {
   expect(ctx.calls.selected).toEqual([ctx.doc.objects[0].id]);
 });
 
+test('placing an object ends place mode, so the next press drags it', async () => {
+  const ctx = await fakeCtx();
+  const t = new SelectTool(ctx);
+  t.placeAsset = 'starter:crate';
+  t.onPointerDown(ptr(3.5, 3.5)); t.onPointerUp(ptr(3.5, 3.5));
+  expect(t.placeAsset).toBe(null);
+  t.onPointerDown(ptr(3.5, 3.5));
+  t.onPointerMove(ptr(6.5, 3.5));
+  t.onPointerUp(ptr(6.5, 3.5));
+  expect(ctx.doc.objects).toHaveLength(1);
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 6.5, y: 3.5 });
+});
+
+test('shift-click keeps placing the same asset', async () => {
+  const ctx = await fakeCtx();
+  const t = new SelectTool(ctx);
+  t.placeAsset = 'starter:crate';
+  t.onPointerDown(ptr(2.5, 2.5, { shift: true })); t.onPointerUp(ptr(2.5, 2.5));
+  t.onPointerDown(ptr(4.5, 2.5, { shift: true })); t.onPointerUp(ptr(4.5, 2.5));
+  expect(t.placeAsset).toBe('starter:crate');
+  t.onPointerDown(ptr(6.5, 2.5)); t.onPointerUp(ptr(6.5, 2.5));
+  expect(ctx.doc.objects.map((o) => o.pos.x)).toEqual([2.5, 4.5, 6.5]);
+  expect(t.placeAsset).toBe(null);
+});
+
+test('leaving place mode notifies, by placing or by Escape', async () => {
+  const ctx = await fakeCtx();
+  const t = new SelectTool(ctx);
+  let n = 0;
+  t.onPlacingChange = () => void n++;
+  t.placeAsset = 'starter:crate';
+  t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
+  expect(n).toBe(1);
+  t.placeAsset = 'starter:crate';
+  t.onKey(key('Escape'));
+  expect(n).toBe(2);
+});
+
 test('click selects the topmost object, shift adds, empty click clears', async () => {
   const ctx = await fakeCtx();
   ctx.doc.objects.push({ id: 'a', asset: 'starter:crate', pos: { x: 2.5, y: 2.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });

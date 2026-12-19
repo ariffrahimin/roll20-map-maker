@@ -21,13 +21,30 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.up();
 }
 
-test('repro: a just-placed object can be dragged', async ({ page }) => {
+const placing = (page: Page) => page.evaluate(() => (window as any).__app.tools.select.placeAsset);
+const chest = '[data-tab="object"] .asset-tile[data-asset="starter:chest"]';
+
+test('a just-placed object can be dragged straight away', async ({ page }) => {
   await openApp(page);
   await page.click('[data-tab-button="object"]');
-  await page.click('[data-tab="object"] .asset-tile[data-asset="starter:chest"]');
+  await page.click(chest);
   await click(page, 5, 5);
+  await expect(page.locator(chest)).not.toHaveClass(/active/);
   await drag(page, [5, 5], [8, 5]);
   const objs = await page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => o.pos));
-  console.log(JSON.stringify(objs));
   expect(objs).toEqual([{ x: 8, y: 5 }]);
+});
+
+test('the Select button or the armed thumbnail stops placing', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tab-button="object"]');
+  await page.click(chest);
+  await expect(page.locator(chest)).toHaveClass(/active/);
+  await page.click('[data-tool="select"]');
+  expect(await placing(page)).toBe(null);
+  await expect(page.locator(chest)).not.toHaveClass(/active/);
+  await page.click(chest);
+  await page.click(chest);
+  expect(await placing(page)).toBe(null);
+  await expect(page.locator(chest)).not.toHaveClass(/active/);
 });

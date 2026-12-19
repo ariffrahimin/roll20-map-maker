@@ -60,7 +60,6 @@ test('placing an object, rotating with R and dragging it', async ({ page }) => {
   });
   const s = await screenOf(page, 3.5, 3.5);
   await page.mouse.click(s.x, s.y);
-  await page.keyboard.press('Escape');
   await page.keyboard.press('r');
   const t = await screenOf(page, 6.5, 4.5);
   await page.mouse.move(s.x, s.y);

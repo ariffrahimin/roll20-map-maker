@@ -47,6 +47,7 @@ export class App implements ToolContext {
     this.watchHistory();
     this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this) };
     this.activeTool = this.tools.select;
+    this.tools.select.onPlacingChange = () => this.emit('tool');
     this.bindInput();
   }
 
@@ -105,7 +106,8 @@ export class App implements ToolContext {
   }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
-    if (this.activeTool.id === id) return;
+    // Picking Select again while placing an object stops placing.
+    if (this.activeTool.id === id) return void (id === 'select' && this.tools.select.stopPlacing());
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
     this.activeTool.sync?.();

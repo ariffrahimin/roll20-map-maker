@@ -53,8 +53,10 @@ const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i)
 /** Place objects from the asset panel, or select, move, rotate, scale, flip, reorder and delete them. */
 export class SelectTool implements Tool {
   readonly id = 'select';
-  /** When set, a click places this asset. */
+  /** When set, a click places this asset; Shift+click keeps placing it. */
   placeAsset: AssetId | null = null;
+  /** Called when place mode ends on its own (after placing, or Escape). */
+  onPlacingChange: () => void = () => {};
   private drag: {
     start: Vec2;
     origin: Map<string, Vec2>;
@@ -77,6 +79,7 @@ export class SelectTool implements Tool {
       const z = this.ctx.doc.objects.reduce((m, o) => Math.max(m, o.z + 1), 0);
       const o: PlacedObject = { id: newId(), asset: this.placeAsset, pos, rotation: 0, scale: 1, flipX: false, z };
       this.ctx.history.apply(addObject(o));
+      if (!e.shift) this.stopPlacing();
       this.ctx.select([o.id]);
       this.ctx.refresh();
       return;
@@ -191,7 +194,7 @@ export class SelectTool implements Tool {
 
   onKey(k: KeyboardEvent): boolean {
     if (k.key === 'Escape') {
-      if (this.placeAsset) this.placeAsset = null;
+      if (this.placeAsset) this.stopPlacing();
       else this.ctx.select([]);
       return true;
     }
@@ -231,6 +234,13 @@ export class SelectTool implements Tool {
       }
     }
     return false;
+  }
+
+  /** Ends place mode and tells the app, so the art panel and hint update. */
+  stopPlacing(): void {
+    if (!this.placeAsset) return;
+    this.placeAsset = null;
+    this.onPlacingChange();
   }
 
   private reorder(objs: PlacedObject[], dir: 'up' | 'down'): boolean {
