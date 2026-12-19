@@ -6,6 +6,7 @@ import { prepareExport, runExport } from '../export/exportFlow';
 import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
+import { buildLayersPanel } from './layersPanel';
 import { buildLibraryPanel } from './libraryPanel';
 import { buildMapSwitcher } from './mapSwitcher';
 import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
@@ -68,7 +69,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     if (app.doc.name === openMapName) return;
     openMapName = app.doc.name;
     redraw();
-  })));
+  }), buildLayersPanel(app)));
   root.append(buildStatusBar(app));
   root.append(start.el);
   start.show();

@@ -2,7 +2,7 @@
 export type IconName =
   | 'select' | 'paint' | 'walls' | 'rooms' | 'scatter' | 'paths' | 'lights' | 'grid'
   | 'undo' | 'redo' | 'export' | 'search' | 'chevron-down' | 'chevron-right' | 'plus' | 'more'
-  | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map';
+  | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map' | 'objects';
 
 export const ICON_PATHS: Record<IconName, string> = {
   select: 'M4 3l15 7.5-6.5 1.8L10.5 19z',
@@ -29,6 +29,7 @@ export const ICON_PATHS: Record<IconName, string> = {
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
   unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 017.7-1.5',
   map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15',
+  objects: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
 };
 
 const SVG = 'http://www.w3.org/2000/svg';

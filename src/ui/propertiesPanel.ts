@@ -39,7 +39,8 @@ function numberInput(label: string, value: number, min: number, max: number, ste
  * Right panel: settings for the active tool, the selection, and the map. `watchMap` reports
  * changes to the open map made outside its undo history (a rename from the Maps list).
  */
-export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) => void): HTMLElement {
+/** The right panel: `top` (the Layers panel) above the tool, selection and map sections. */
+export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) => void, top?: HTMLElement): HTMLElement {
   const body = h('div.props');
 
   const apply = (c: Parameters<App['history']['apply']>[0]) => {
@@ -454,7 +455,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
   watchMap?.(render);
-  return h('aside.panel.properties', {}, body);
+  return h('aside.panel.properties', {}, top, body);
 }
 
 /** The ground room floors are painted on: the paint layer used last (none yet: every slot is free). */
