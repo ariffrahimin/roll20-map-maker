@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp } from './helpers';
 
-const slots = (page: Page) => page.evaluate(() => [...(window as any).__app.doc.ground.slots]);
+const slots = (page: Page) => page.evaluate(() => [...(window as any).__app.doc.layers[0].ground.slots]);
 
 async function clickMap(page: Page, gx: number, gy: number) {
   const p = await page.evaluate(([x, y]) => {
@@ -40,7 +40,7 @@ test('ninth texture asks which to replace', async ({ page }) => {
   const ninth = await page.evaluate(() => {
     const app = (window as any).__app;
     const ids = app.library.list('ground').map((m: any) => m.id);
-    ids.slice(0, 8).forEach((id: string, i: number) => (app.doc.ground.slots[i] = id));
+    ids.slice(0, 8).forEach((id: string, i: number) => (app.doc.layers[0].ground.slots[i] = id));
     app.refresh();
     return ids[8];
   });
@@ -61,8 +61,8 @@ test('swap texture replaces everywhere', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[1] = 'starter:dirt';
-    app.doc.ground.weights[0][1] = 255;
+    app.doc.layers[0].ground.slots[1] = 'starter:dirt';
+    app.doc.layers[0].ground.weights[0][1] = 255;
     app.refresh();
   });
   await page.locator('[data-tab-button="ground"]').click();

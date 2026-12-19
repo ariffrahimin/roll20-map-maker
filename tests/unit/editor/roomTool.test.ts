@@ -4,10 +4,11 @@ import { createMap, getWeight } from '../../../src/model/mapDoc';
 import { placeOpening } from '../../../src/model/commands';
 import type { MapDoc, Wall } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
+import { baseGround } from '../../../src/model/layers';
 
 const snapshot = (d: MapDoc) => ({
-  w: [Array.from(d.ground.weights[0]), Array.from(d.ground.weights[1])],
-  slots: [...d.ground.slots],
+  w: [Array.from(baseGround(d).weights[0]), Array.from(baseGround(d).weights[1])],
+  slots: [...baseGround(d).slots],
   walls: JSON.stringify(d.walls),
   rooms: d.rooms ? [Array.from(d.rooms.ids), Array.from(d.rooms.h), Array.from(d.rooms.v)] : null,
 });
@@ -37,7 +38,7 @@ test('dragging a box makes a floored, walled room in one undo step', async () =>
   const t = new RoomTool(ctx);
   drag(t, [2.5, 2.5], [4.5, 3.5]);
   for (let x = 2; x <= 4; x++) for (let y = 2; y <= 3; y++) expect(solid(ctx.doc, 1, x, y)).toBe(true);
-  expect(ctx.doc.ground.slots[1]).toBe('starter:flagstone');
+  expect(baseGround(ctx.doc).slots[1]).toBe('starter:flagstone');
   expect(roomWalls(ctx.doc)).toHaveLength(4);
   expect(ctx.calls.groundDirty).toBeGreaterThan(0);
   expect(ctx.calls.previewRect).toBeNull();
@@ -117,13 +118,13 @@ test('floor uses an existing slot, else the first empty one, else is blocked', a
   const ctx = await fakeCtx();
   const t = new RoomTool(ctx);
   drag(t, [0.5, 0.5], [1.5, 1.5]);
-  expect(ctx.doc.ground.slots[1]).toBe('starter:flagstone');
+  expect(baseGround(ctx.doc).slots[1]).toBe('starter:flagstone');
   drag(t, [5.5, 5.5], [6.5, 6.5]);
-  expect(ctx.doc.ground.slots[2]).toBeNull();
+  expect(baseGround(ctx.doc).slots[2]).toBeNull();
   expect(solid(ctx.doc, 1, 5, 5)).toBe(true);
   expect(floorSlotFor(ctx.doc, 'starter:flagstone')).toEqual({ slot: 1, assign: false });
   expect(floorSlotFor(ctx.doc, 'starter:snow')).toEqual({ slot: 2, assign: true });
-  for (let i = 2; i < 8; i++) ctx.doc.ground.slots[i] = `starter:other${i}`;
+  for (let i = 2; i < 8; i++) baseGround(ctx.doc).slots[i] = `starter:other${i}`;
   expect(floorSlotFor(ctx.doc, 'starter:snow')).toBeNull();
   t.floor = 'starter:snow';
   const w0 = snapshot(ctx.doc).w;
@@ -142,7 +143,7 @@ test('No floor leaves the ground alone', async () => {
   const w0 = snapshot(ctx.doc).w;
   drag(t, [2.5, 2.5], [4.5, 3.5]);
   expect(snapshot(ctx.doc).w).toEqual(w0);
-  expect(ctx.doc.ground.slots[1]).toBeNull();
+  expect(baseGround(ctx.doc).slots[1]).toBeNull();
   expect(roomWalls(ctx.doc)).toHaveLength(4);
 });
 

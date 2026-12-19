@@ -12,6 +12,7 @@ import type { Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick,
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import { h } from './dom';
 import { thumbnailUrl } from './thumbnails';
+import { baseGround } from '../model/layers';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
 function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = (v: number) => v.toFixed(2), oncommit?: (v: number) => void) {
@@ -328,7 +329,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'brush') {
       const b = app.tools.brush;
-      const slotName = app.doc.ground.slots[b.slot] ? app.library.get(app.doc.ground.slots[b.slot]!)?.name : null;
+      const slotName = baseGround(app.doc).slots[b.slot] ? app.library.get(baseGround(app.doc).slots[b.slot]!)?.name : null;
       const painting = h('p', {}, slotName ? `Painting: ${slotName} (slot ${b.slot + 1})` : `Slot ${b.slot + 1} is empty. Choose a texture on the left.`);
       const modeRow = segmented<PaintMode>('paintMode', [['squares', 'Squares'], ['soft', 'Soft brush']], b.mode, (v) => (b.mode = v));
       const bordersBox = h('input', { type: 'checkbox', checked: bordersOn(app.doc), dataset: { borders: '' } });

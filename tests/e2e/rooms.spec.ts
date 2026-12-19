@@ -28,7 +28,7 @@ test('dragging a box with the Rooms tool makes a floored, walled room that expor
   await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
     app.tools.room.floor = 'user:cobblestone';
     app.refresh();
   });
@@ -84,7 +84,7 @@ test('the panel offers floors and warns when slots are full', async ({ page }) =
   await expect(page.locator('[data-room-floor]')).toHaveValue('starter:flagstone');
   await page.evaluate(() => {
     const app = (window as any).__app;
-    ['grass', 'dirt', 'cobblestone', 'wood-planks', 'sand', 'water', 'cave-rock', 'mud'].forEach((k, i) => (app.doc.ground.slots[i] = `starter:${k}`));
+    ['grass', 'dirt', 'cobblestone', 'wood-planks', 'sand', 'water', 'cave-rock', 'mud'].forEach((k, i) => (app.doc.layers[0].ground.slots[i] = `starter:${k}`));
     app.refresh();
   });
   await page.selectOption('[data-room-floor]', { label: 'Snow' });

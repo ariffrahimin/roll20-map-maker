@@ -1,5 +1,6 @@
 import { maskSize, type GroundRect } from './mapDoc';
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type Vec2 } from './types';
+import { baseGround } from './layers';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type Vec2 } from './types';
 
 /** A whole grid square: x is the column, y the row. */
 export type Square = { x: number; y: number };
@@ -38,10 +39,10 @@ export function lineSquares(a: Square, b: Square): Square[] {
 }
 
 /** The ground slot with the most weight in a square (ties: the lowest slot). */
-export function dominantSlot(doc: MapDoc, s: Square): number {
+export function dominantSlot(doc: MapDoc, s: Square, ground: GroundState = baseGround(doc)): number {
   const { w: mw } = maskSize(doc);
   const totals = new Array<number>(GROUND_SLOTS).fill(0);
-  const [w0, w1] = doc.ground.weights;
+  const [w0, w1] = ground.weights;
   for (let my = s.y * MASK_PX_PER_SQUARE; my < (s.y + 1) * MASK_PX_PER_SQUARE; my++) {
     for (let mx = s.x * MASK_PX_PER_SQUARE; mx < (s.x + 1) * MASK_PX_PER_SQUARE; mx++) {
       const i = (my * mw + mx) * 4;
@@ -57,12 +58,12 @@ export function dominantSlot(doc: MapDoc, s: Square): number {
 }
 
 /** Squares connected to `start` (up, down, left, right) that have the same texture. */
-export function floodSquares(doc: MapDoc, start: Square): Square[] {
+export function floodSquares(doc: MapDoc, start: Square, ground: GroundState = baseGround(doc)): Square[] {
   if (!inMap(doc, start)) return [];
   const slots = new Int8Array(doc.width * doc.height).fill(-1);
   const slotOf = (s: Square) => {
     const i = s.y * doc.width + s.x;
-    if (slots[i] < 0) slots[i] = dominantSlot(doc, s);
+    if (slots[i] < 0) slots[i] = dominantSlot(doc, s, ground);
     return slots[i];
   };
   const target = slotOf(start);
@@ -83,9 +84,9 @@ export function floodSquares(doc: MapDoc, start: Square): Square[] {
 }
 
 /** Makes each in-map square solid in `slot`. Returns the mask area written, or null if no square was in the map. */
-export function fillSquares(doc: MapDoc, squares: Square[], slot: number): GroundRect | null {
+export function fillSquares(doc: MapDoc, squares: Square[], slot: number, ground: GroundState = baseGround(doc)): GroundRect | null {
   const { w: mw } = maskSize(doc);
-  const [w0, w1] = doc.ground.weights;
+  const [w0, w1] = ground.weights;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const s of squares) {
     if (!inMap(doc, s)) continue;
@@ -108,15 +109,15 @@ export function fillSquares(doc: MapDoc, squares: Square[], slot: number): Groun
 export const SOLID_MIN = 250;
 
 /** The slot that solidly fills square `s` (weight ≥ SOLID_MIN at all its mask pixels), or -1 if none or outside the map. */
-export function solidSlot(doc: MapDoc, s: Square): number {
+export function solidSlot(doc: MapDoc, s: Square, ground: GroundState = baseGround(doc)): number {
   if (!inMap(doc, s)) return -1;
   const { w: mw } = maskSize(doc);
   const x0 = s.x * MASK_PX_PER_SQUARE, y0 = s.y * MASK_PX_PER_SQUARE;
   const first = (y0 * mw + x0) * 4;
   let slot = -1;
-  for (let k = 0; k < GROUND_SLOTS; k++) if (doc.ground.weights[k >> 2][first + (k & 3)] >= SOLID_MIN) slot = k;
+  for (let k = 0; k < GROUND_SLOTS; k++) if (ground.weights[k >> 2][first + (k & 3)] >= SOLID_MIN) slot = k;
   if (slot < 0) return -1;
-  const map = doc.ground.weights[slot >> 2], ch = slot & 3;
+  const map = ground.weights[slot >> 2], ch = slot & 3;
   for (let my = y0; my < y0 + MASK_PX_PER_SQUARE; my++) {
     for (let i = (my * mw + x0) * 4 + ch, end = i + MASK_PX_PER_SQUARE * 4; i < end; i += 4) if (map[i] < SOLID_MIN) return -1;
   }

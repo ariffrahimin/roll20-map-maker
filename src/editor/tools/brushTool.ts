@@ -3,6 +3,7 @@ import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
 import { blockSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type Vec2 } from '../../model/types';
 import type { Tool, ToolContext, ToolPointer } from './tool';
+import { baseGround } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
 export type SquareShape = 'pencil' | 'rect' | 'fill';
@@ -32,7 +33,7 @@ export class BrushTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
-    const w = this.ctx.doc.ground.weights;
+    const w = baseGround(this.ctx.doc).weights;
     this.stroke = { before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };
     if (this.mode === 'soft') {
       this.dab(e.grid);
@@ -103,8 +104,7 @@ export class BrushTool implements Tool {
     this.stroke = null;
     if (!s || !s.bounds) return false;
     const doc = this.ctx.doc;
-    const beforeDoc = { ...doc, ground: { ...doc.ground, weights: s.before } } as MapDoc;
-    const before = readGroundRect(beforeDoc, s.bounds);
+    const before = readGroundRect(doc, s.bounds, { ...baseGround(doc), weights: s.before });
     const after = readGroundRect(doc, s.bounds);
     if (sameBytes(before[0], after[0]) && sameBytes(before[1], after[1])) return false;
     this.ctx.history.apply(paintGround(s.bounds, before, after));
@@ -161,7 +161,7 @@ export class BrushTool implements Tool {
     const y0 = Math.max(0, Math.floor((p.y - r) * MASK_PX_PER_SQUARE));
     const y1 = Math.min(mh - 1, Math.ceil((p.y + r) * MASK_PX_PER_SQUARE));
     if (x0 > x1 || y0 > y1) return;
-    const [w0, w1] = doc.ground.weights;
+    const [w0, w1] = baseGround(doc).weights;
     const px = new Array<number>(GROUND_SLOTS);
     for (let my = y0; my <= y1; my++) {
       for (let mx = x0; mx <= x1; mx++) {

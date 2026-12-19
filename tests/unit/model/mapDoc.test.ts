@@ -1,16 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import { createMap, getWeight, maskSize, setWeights } from '../../../src/model/mapDoc';
+import { baseGround } from '../../../src/model/layers';
 
 describe('createMap', () => {
   test('defaults to 30x20 with base texture filling slot 0', () => {
     const d = createMap({});
     expect([d.width, d.height]).toEqual([30, 20]);
     expect(d.name).toBe('Untitled map');
-    expect(d.ground.slots).toHaveLength(8);
-    expect(d.ground.slots[0]).toBe('starter:grass');
-    expect(d.ground.slots.slice(1).every((s) => s === null)).toBe(true);
-    expect(d.ground.weights[0].length).toBe(30 * 16 * 20 * 16 * 4);
-    expect(d.ground.weights[1].length).toBe(30 * 16 * 20 * 16 * 4);
+    expect(baseGround(d).slots).toHaveLength(8);
+    expect(baseGround(d).slots[0]).toBe('starter:grass');
+    expect(baseGround(d).slots.slice(1).every((s: string | null) => s === null)).toBe(true);
+    expect(baseGround(d).weights[0].length).toBe(30 * 16 * 20 * 16 * 4);
+    expect(baseGround(d).weights[1].length).toBe(30 * 16 * 20 * 16 * 4);
     expect(getWeight(d, 0, 0, 0)).toBe(255);
     expect(getWeight(d, 0, 30 * 16 - 1, 20 * 16 - 1)).toBe(255);
     expect(getWeight(d, 3, 5, 5)).toBe(0);
@@ -28,12 +29,12 @@ describe('createMap', () => {
   test('uses given name and base texture', () => {
     const d = createMap({ name: 'Crypt', baseTexture: 'starter:flagstone' });
     expect(d.name).toBe('Crypt');
-    expect(d.ground.slots[0]).toBe('starter:flagstone');
+    expect(baseGround(d).slots[0]).toBe('starter:flagstone');
   });
 
   test('starts with no objects, walls or lights', () => {
     const d = createMap({});
-    expect(d.version).toBe(1);
+    expect(d.version).toBe(2);
     expect(d.objects).toEqual([]);
     expect(d.walls).toEqual([]);
     expect(d.lights).toEqual([]);
@@ -57,10 +58,10 @@ describe('weights', () => {
 test('bordersOn is true for a new map and when borders is missing, false only for false', async () => {
   const { bordersOn } = await import('../../../src/model/mapDoc');
   const d = createMap({});
-  expect('borders' in d.ground).toBe(false);
+  expect('borders' in baseGround(d)).toBe(false);
   expect(bordersOn(d)).toBe(true);
-  d.ground.borders = true;
+  baseGround(d).borders = true;
   expect(bordersOn(d)).toBe(true);
-  d.ground.borders = false;
+  baseGround(d).borders = false;
   expect(bordersOn(d)).toBe(false);
 });

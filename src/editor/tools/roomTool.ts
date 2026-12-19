@@ -8,12 +8,13 @@ import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square 
 import type { Command } from '../../model/history';
 import { MASK_PX_PER_SQUARE, type AssetId, type MapDoc, type Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { baseGround } from '../../model/layers';
 
 /** The ground slot to paint a room floor with: one already holding `asset`, else the first empty one, else null. */
 export function floorSlotFor(doc: MapDoc, asset: AssetId): { slot: number; assign: boolean } | null {
-  const have = doc.ground.slots.indexOf(asset);
+  const have = baseGround(doc).slots.indexOf(asset);
   if (have >= 0) return { slot: have, assign: false };
-  const empty = doc.ground.slots.indexOf(null);
+  const empty = baseGround(doc).slots.indexOf(null);
   return empty >= 0 ? { slot: empty, assign: true } : null;
 }
 

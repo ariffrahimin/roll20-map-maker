@@ -1,7 +1,8 @@
 import type { Command } from './history';
+import { baseGround, baseLayer, ensureGround, layerById } from './layers';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { writeCells, type CellRect } from './scatterMask';
-import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type MapPath, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
+import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -31,12 +32,20 @@ export function paintWeights(px: number[], slot: number, amount: number): number
   return out;
 }
 
-export function paintGround(rect: GroundRect, before: GroundPatch, after: GroundPatch): Command {
+/** The paint layer with this id (the base layer when `layerId` is missing). */
+function paintLayerOf(d: MapDoc, layerId?: string): PaintLayer {
+  const l = layerId === undefined ? baseLayer(d) : layerById(d, layerId);
+  if (!l || l.kind !== 'paint') throw new Error(`No paint layer ${layerId}`);
+  return l;
+}
+
+/** One stroke's weights before and after, on a paint layer (the base layer when `layerId` is missing). */
+export function paintGround(rect: GroundRect, before: GroundPatch, after: GroundPatch, layerId?: string): Command {
   return {
     label: 'Paint ground',
     bytes: before[0].byteLength + before[1].byteLength + after[0].byteLength + after[1].byteLength,
-    do: (d) => writeGroundRect(d, rect, after),
-    undo: (d) => writeGroundRect(d, rect, before),
+    do: (d) => writeGroundRect(d, rect, after, ensureGround(d, paintLayerOf(d, layerId))),
+    undo: (d) => writeGroundRect(d, rect, before, ensureGround(d, paintLayerOf(d, layerId))),
   };
 }
 
@@ -249,15 +258,17 @@ export function batch(label: string, commands: Command[]): Command {
   };
 }
 
-export function setGroundSlot(slot: number, asset: AssetId | null): Command {
+/** Puts a texture in (or clears) a slot of a paint layer (the base layer when `layerId` is missing). */
+export function setGroundSlot(slot: number, asset: AssetId | null, layerId?: string): Command {
   let prev: AssetId | null = null;
   return {
     label: 'Change ground texture',
     do: (d) => {
-      prev = d.ground.slots[slot];
-      d.ground.slots[slot] = asset;
+      const g = ensureGround(d, paintLayerOf(d, layerId));
+      prev = g.slots[slot];
+      g.slots[slot] = asset;
     },
-    undo: (d) => void (d.ground.slots[slot] = prev),
+    undo: (d) => void (ensureGround(d, paintLayerOf(d, layerId)).slots[slot] = prev),
   };
 }
 
@@ -268,13 +279,15 @@ export function setBorders(on: boolean): Command {
   return {
     label: on ? 'Turn texture borders on' : 'Turn texture borders off',
     do: (d) => {
-      had = 'borders' in d.ground;
-      prev = d.ground.borders;
-      d.ground.borders = on;
+      const g = baseGround(d);
+      had = 'borders' in g;
+      prev = g.borders;
+      g.borders = on;
     },
     undo: (d) => {
-      if (had) d.ground.borders = prev;
-      else delete d.ground.borders;
+      const g = baseGround(d);
+      if (had) g.borders = prev;
+      else delete g.borders;
     },
   };
 }

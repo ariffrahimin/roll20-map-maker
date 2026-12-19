@@ -35,6 +35,8 @@ export interface PlacedObject {
   scale: number;
   flipX: boolean;
   z: number;
+  /** Id of the object layer it sits on. Missing or unknown means the bottom-most object layer (see itemLayer). */
+  layer?: string;
   /** 0-based image version of a starter prop that has several; missing means the automatic pick. */
   variant?: number;
 }
@@ -78,13 +80,41 @@ export interface RoomState {
   v: Uint8Array;
 }
 
+export type LayerKind = 'paint' | 'objects' | 'walls' | 'lights';
+
+export interface LayerBase {
+  id: string;
+  kind: LayerKind;
+  name: string;
+  hidden?: boolean;
+  locked?: boolean;
+}
+
+/**
+ * Painted ground. The bottom layer (the base) is fully covered: its weights sum to 255. Every other paint
+ * layer's weights sum to 0..255, the coverage (0 = see-through). `ground` is missing until first used;
+ * the base layer always has it.
+ */
+export interface PaintLayer extends LayerBase {
+  kind: 'paint';
+  ground?: GroundState;
+}
+export interface ObjectsLayer extends LayerBase { kind: 'objects' }
+export interface WallsLayer extends LayerBase { kind: 'walls' }
+export interface LightsLayer extends LayerBase { kind: 'lights' }
+export type Layer = PaintLayer | ObjectsLayer | WallsLayer | LightsLayer;
+
+/** Paint layers a map may hold (a 100x100 map's paint layer is about 20 MB). */
+export const MAX_PAINT_LAYERS = 8;
+
 export interface MapDoc {
-  version: 1;
+  version: 2;
   name: string;
   /** Squares. */
   width: number;
   height: number;
-  ground: GroundState;
+  /** Bottom to top. layers[0] is the base paint layer; exactly one walls and one lights layer. */
+  layers: Layer[];
   objects: PlacedObject[];
   walls: Wall[];
   lights: Light[];
@@ -100,6 +130,8 @@ export type PathStyle = 'dirt-road' | 'cobblestone-road' | 'trail' | 'river' | '
 
 export interface MapPath {
   id: string;
+  /** Id of the object layer it sits on (see PlacedObject.layer). */
+  layer?: string;
   /** Squares. */
   points: Vec2[];
   style: PathStyle;
@@ -109,7 +141,7 @@ export interface MapPath {
   bank: boolean;
 }
 
-export type PathSettings = Omit<MapPath, 'id' | 'points'>;
+export type PathSettings = Omit<MapPath, 'id' | 'points' | 'layer'>;
 
 export interface ScatterPick {
   asset: AssetId;
@@ -121,6 +153,8 @@ export type ScatterPreset = 'forest' | 'rocky' | 'scrub' | 'custom';
 
 export interface ScatterArea {
   id: string;
+  /** Id of the object layer it sits on (see PlacedObject.layer). */
+  layer?: string;
   preset: ScatterPreset;
   picks: ScatterPick[];
   density: number;

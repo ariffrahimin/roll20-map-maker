@@ -2,8 +2,9 @@ import { expect, test } from 'vitest';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
 import { fakeCtx, key, ptr } from './fakeCtx';
+import { baseGround } from '../../../src/model/layers';
 
-const snapshot = (d: ReturnType<typeof createMap>) => [Array.from(d.ground.weights[0]), Array.from(d.ground.weights[1])];
+const snapshot = (d: ReturnType<typeof createMap>) => [Array.from(baseGround(d).weights[0]), Array.from(baseGround(d).weights[1])];
 
 test('brush paints only within radius', async () => {
   const ctx = await fakeCtx();

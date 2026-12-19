@@ -1,11 +1,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import type { AssetMeta, StoredAsset } from '../assets/types';
+import { defaultLayers } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, SIZE_RANGE } from '../model/scatterPresets';
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
-import type { AssetId, MapDoc, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
+import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {
@@ -34,14 +35,24 @@ function extFor(bytes: Uint8Array): string {
 
 /** User assets the map refers to (ground slots, objects, scatter area props, path textures), in first-use order. */
 export function referencedUserAssets(doc: MapDoc): AssetId[] {
-  const ids = [...doc.ground.slots, ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset)), ...(doc.paths ?? []).map((p) => p.texture)];
+  const ids = [...doc.layers.flatMap((l) => (l.kind === 'paint' ? l.ground?.slots ?? [] : [])), ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset)), ...(doc.paths ?? []).map((p) => p.texture)];
   return [...new Set(ids.filter((id): id is AssetId => !!id && id.startsWith('user:')))];
 }
 
 /** A map's zip entries (paths as in a .battlemap), without assets. */
 export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
-  const { weights, ...ground } = doc.ground;
-  const { rooms, scatter, paths, ...rest } = doc;
+  const { rooms, scatter, paths, layers, ...rest } = doc;
+  const weightFiles: Record<string, Uint8Array> = {};
+  const bytesOf = (a: Uint8ClampedArray) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  // Layer metadata goes in map.json; each paint layer's weights in its own files (the base layer's where version 1 kept them).
+  const savedLayers = layers.map((l, i) => {
+    if (l.kind !== 'paint' || !l.ground) return l;
+    const { weights, ...ground } = l.ground;
+    const stem = i === 0 ? 'ground/weights' : `ground/layer-${i}-weights`;
+    weightFiles[`${stem}-0.bin`] = bytesOf(weights[0]);
+    weightFiles[`${stem}-1.bin`] = bytesOf(weights[1]);
+    return { ...l, ground };
+  });
   const savedAreas: Omit<ScatterArea, 'mask'>[] = [];
   const maskFiles: Record<string, Uint8Array> = {};
   for (const { mask, ...a } of scatter ?? []) {
@@ -51,10 +62,9 @@ export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
     savedAreas.push({ ...a, maskBox: box } as Omit<ScatterArea, 'mask'>);
   }
   const files: Record<string, Uint8Array> = {
-    'map.json': strToU8(JSON.stringify({ ...rest, ...(savedAreas.length ? { scatter: savedAreas } : {}), ...(paths?.length ? { paths } : {}), ground })),
+    'map.json': strToU8(JSON.stringify({ ...rest, layers: savedLayers, ...(savedAreas.length ? { scatter: savedAreas } : {}), ...(paths?.length ? { paths } : {}) })),
     ...maskFiles,
-    'ground/weights-0.bin': new Uint8Array(weights[0].buffer, weights[0].byteOffset, weights[0].byteLength),
-    'ground/weights-1.bin': new Uint8Array(weights[1].buffer, weights[1].byteOffset, weights[1].byteLength),
+    ...weightFiles,
   };
   if (rooms) {
     const bytes = (a: Uint16Array | Uint8Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -117,6 +127,7 @@ function loadArea(doc: MapDoc, raw: any, bin: Uint8Array | undefined): ScatterAr
   const sizeMax = Math.max(sizeMin, clampTo(raw.sizeMax, SIZE_RANGE, DEFAULT_SETTINGS.sizeMax));
   return {
     id: raw.id,
+    ...(typeof raw.layer === 'string' ? { layer: raw.layer } : {}),
     preset: PRESETS_KNOWN.includes(raw.preset) ? raw.preset : 'custom',
     picks,
     density: clampTo(raw.density, DENSITY_RANGE, DEFAULT_SETTINGS.density),
@@ -145,6 +156,7 @@ function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
     });
     return {
       id: r.id,
+      ...(typeof r.layer === 'string' ? { layer: r.layer } : {}),
       points,
       style: PATH_STYLES_KNOWN.includes(r.style) ? r.style : 'custom',
       texture: typeof r.texture === 'string' && r.texture ? r.texture : defaults.texture,
@@ -155,26 +167,66 @@ function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
   });
 }
 
+const layersDamaged = () => new ProjectFormatError('The layers in this file are damaged.');
+
+/** A version-2 layer list, with each paint layer's ground read by `ground` (index in the list). */
+function readLayers(raw: unknown, ground: (meta: any, index: number) => GroundState | null): Layer[] {
+  if (!Array.isArray(raw)) throw layersDamaged();
+  return raw.map((r: any, i): Layer => {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || typeof r.name !== 'string') throw layersDamaged();
+    if (!['paint', 'objects', 'walls', 'lights'].includes(r.kind)) throw layersDamaged();
+    // Keys in the order createMap uses, so a reopened map reads the same.
+    const layer = { id: r.id, kind: r.kind, name: r.name, ...(r.hidden === true ? { hidden: true } : {}), ...(r.locked === true ? { locked: true } : {}) } as Layer;
+    if (r.kind === 'paint' && r.ground) {
+      const g = ground(r.ground, i);
+      if (!g) throw new ProjectFormatError('The ground painting in this file is damaged.');
+      (layer as PaintLayer).ground = g;
+    }
+    return layer;
+  });
+}
+
 /** Reads a map from its entries (paths as in a .battlemap). Throws ProjectFormatError. */
 export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   if (!files['map.json']) throw new ProjectFormatError('This file is not a map project (map.json is missing).');
-  let raw: Omit<MapDoc, 'ground'> & { ground: { slots: MapDoc['ground']['slots']; borders?: unknown } };
+  let raw: any;
   try {
     raw = JSON.parse(strFromU8(files['map.json']));
   } catch {
     throw new ProjectFormatError('The map data in this file is damaged.');
   }
-  if (raw.version !== 1) throw new ProjectFormatError(`This map was made by a newer version of the app (format ${raw.version}).`);
+  if (raw?.version !== 1 && raw?.version !== 2) throw new ProjectFormatError(`This map was made by a newer version of the app (format ${raw?.version}).`);
 
-  const doc = { ...raw, ground: { slots: raw.ground.slots, weights: [new Uint8ClampedArray(0), new Uint8ClampedArray(0)] } } as MapDoc;
-  if (typeof raw.ground.borders === 'boolean') doc.ground.borders = raw.ground.borders;
+  const { ground: v1Ground, layers: rawLayers, ...rest } = raw;
+  // Same key order as createMap, so a saved and reopened map reads the same.
+  const doc = { version: 2, name: rest.name, width: rest.width, height: rest.height, layers: [] as Layer[], ...rest } as MapDoc;
+  doc.version = 2;
   const { w, h } = maskSize(doc);
   const expected = w * h * 4;
-  for (const m of [0, 1] as const) {
-    const bin = files[`ground/weights-${m}.bin`];
-    if (!bin || bin.length !== expected) throw new ProjectFormatError('The ground painting in this file is damaged.');
-    // Copy: the doc must own its weights (painting edits them in place), and a view would pin the whole unzipped file.
-    doc.ground.weights[m] = new Uint8ClampedArray(bin.slice().buffer);
+  /** A paint layer's ground from its saved slots and weight files; null if its files are missing or the wrong size. */
+  const readGround = (meta: any, stem: string): GroundState | null => {
+    const weights: Uint8ClampedArray[] = [];
+    for (const m of [0, 1] as const) {
+      const bin = files[`${stem}-${m}.bin`];
+      if (!bin || bin.length !== expected) return null;
+      // Copy: the doc must own its weights (painting edits them in place), and a view would pin the whole unzipped file.
+      weights.push(new Uint8ClampedArray(bin.slice().buffer));
+    }
+    const g: GroundState = { slots: meta.slots, weights: weights as [Uint8ClampedArray, Uint8ClampedArray] };
+    if (typeof meta.borders === 'boolean') g.borders = meta.borders;
+    return g;
+  };
+
+  if (raw.version === 1) {
+    // Update-1 maps: the ground becomes the base layer, everything else goes on one Objects layer (today's draw order).
+    const ground = readGround(v1Ground ?? {}, 'ground/weights');
+    if (!ground) throw new ProjectFormatError('The ground painting in this file is damaged.');
+    doc.layers = defaultLayers(ground);
+    for (const o of doc.objects) o.layer = 'objects';
+    for (const a of raw.scatter ?? []) if (a && typeof a === 'object') a.layer = 'objects';
+    for (const p of raw.paths ?? []) if (p && typeof p === 'object') p.layer = 'objects';
+  } else {
+    doc.layers = readLayers(rawLayers, (meta, i) => readGround(meta, i === 0 ? 'ground/weights' : `ground/layer-${i}-weights`));
   }
 
   const rIds = files['rooms/ids.bin'], rH = files['rooms/h.bin'], rV = files['rooms/v.bin'];
@@ -192,7 +244,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   for (const o of doc.objects) if ('variant' in o && !validVariant(o.asset, o.variant)) delete o.variant;
 
   if (Array.isArray(raw.scatter) && raw.scatter.length) {
-    doc.scatter = raw.scatter.map((a, i) => loadArea(doc, a, files[`scatter/area-${i}.bin`]));
+    doc.scatter = raw.scatter.map((a: unknown, i: number) => loadArea(doc, a, files[`scatter/area-${i}.bin`]));
   } else {
     delete doc.scatter;
   }

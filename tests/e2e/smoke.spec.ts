@@ -71,7 +71,7 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
   expect(doc.walls[0].kinds).toEqual(['wall', 'window', 'wall', 'wall', 'wall', 'door', 'wall', 'wall']);
   expect(doc.walls[0].points).toEqual(expect.arrayContaining([{ x: 7, y: 2 }, { x: 8, y: 2 }, { x: 7, y: 8 }, { x: 6, y: 8 }]));
   expect(doc.lights).toHaveLength(1);
-  expect(doc.ground.slots.slice(0, 3)).toEqual(['starter:grass', 'starter:flagstone', 'starter:dirt']);
+  expect(doc.layers[0].ground.slots.slice(0, 3)).toEqual(['starter:grass', 'starter:flagstone', 'starter:dirt']);
 
   // Save, then reopen
   const [saved] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);

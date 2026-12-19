@@ -10,6 +10,7 @@ import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
 import { brushCells, emptyMask, readCells, stamp } from '../../../src/model/scatterMask';
 import type { MapDoc, PlacedObject, ScatterArea, Wall } from '../../../src/model/types';
+import { baseGround } from '../../../src/model/layers';
 
 const obj = (id: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z });
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
@@ -120,13 +121,13 @@ test('setGroundSlot assigns a texture and undo restores it', async () => {
   const d = createMap({});
   const h = new History(d);
   h.apply(setGroundSlot(2, 'starter:water'));
-  expect(d.ground.slots[2]).toBe('starter:water');
+  expect(baseGround(d).slots[2]).toBe('starter:water');
   h.apply(setGroundSlot(0, 'starter:dirt'));
-  expect(d.ground.slots[0]).toBe('starter:dirt');
+  expect(baseGround(d).slots[0]).toBe('starter:dirt');
   h.undo();
   h.undo();
-  expect(d.ground.slots[0]).toBe('starter:grass');
-  expect(d.ground.slots[2]).toBe(null);
+  expect(baseGround(d).slots[0]).toBe('starter:grass');
+  expect(baseGround(d).slots[2]).toBe(null);
 });
 
 test('paintGround reports the memory its before/after copies hold', async () => {
@@ -146,10 +147,10 @@ test('setBorders turns borders off and undo brings back the missing key', async 
   expect(bordersOn(d)).toBe(false);
   expect(h.dirty).toBe(true);
   h.undo();
-  expect('borders' in d.ground).toBe(false);
+  expect('borders' in baseGround(d)).toBe(false);
   expect(bordersOn(d)).toBe(true);
   h.redo();
-  expect(d.ground.borders).toBe(false);
+  expect(baseGround(d).borders).toBe(false);
 });
 
 test('setRooms is one undo step and restores walls and missing rooms', () => {

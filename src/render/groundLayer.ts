@@ -5,6 +5,7 @@ import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc } from '../model/types';
 import { groundFragment, groundVertex } from './groundShader';
 import { updateSolidMap, wallEdges, type SquareSpan, type WallEdges } from './solidMap';
 import type { TextureCache } from './textures';
+import { baseGround } from '../model/layers';
 
 
 function splatSource(data: Uint8ClampedArray, w: number, h: number): BufferImageSource {
@@ -43,7 +44,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
    */
   constructor(private doc: MapDoc, private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0 } = {}) {
     const { w, h } = maskSize(doc);
-    const splats: [BufferImageSource, BufferImageSource] = [splatSource(doc.ground.weights[0], w, h), splatSource(doc.ground.weights[1], w, h)];
+    const splats: [BufferImageSource, BufferImageSource] = [splatSource(baseGround(doc).weights[0], w, h), splatSource(baseGround(doc).weights[1], w, h)];
     const uniforms = new UniformGroup({
       uMapSize: { value: new Float32Array([doc.width, doc.height]), type: 'vec2<f32>' },
       uTileA: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
@@ -81,7 +82,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       this.updateSolid({ x0: 0, y0: 0, x1: this.doc.width - 1, y1: this.doc.height - 1 });
     }
     const tiles = new Float32Array(GROUND_SLOTS).fill(2);
-    this.doc.ground.slots.forEach((id, i) => {
+    baseGround(this.doc).slots.forEach((id, i) => {
       const meta = id ? this.lib.get(id) : undefined;
       if (meta) tiles[i] = meta.width / meta.pxPerSquare;
       if (this.slotIds[i] === id) return;

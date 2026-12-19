@@ -84,7 +84,7 @@ test('painting on a 50x50 map stays responsive', async ({ page }) => {
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
-    app.doc.ground.slots[1] = 'starter:dirt';
+    app.doc.layers[0].ground.slots[1] = 'starter:dirt';
     app.refresh();
   });
   const r = await measure(page, "app.setTool('brush'); app.tools.brush.mode = 'soft'; app.tools.brush.slot = 1; return [5, 5];", 200);
@@ -99,7 +99,7 @@ test('painted textures in all 8 slots keep painting responsive', async ({ page }
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
     const kinds = ['grass', 'dirt', 'flagstone', 'cobblestone', 'wood-planks', 'sand', 'water', 'snow'];
-    kinds.forEach((k, i) => (app.doc.ground.slots[i] = 'starter:' + k));
+    kinds.forEach((k, i) => (app.doc.layers[0].ground.slots[i] = 'starter:' + k));
     app.refresh();
     await app.renderer.settled();
   });
@@ -130,7 +130,7 @@ test('painting squares with borders on a 50x50 map stays responsive', async ({ p
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
-    app.doc.ground.slots[1] = 'starter:dirt';
+    app.doc.layers[0].ground.slots[1] = 'starter:dirt';
     app.refresh();
   });
   const r = await measure(page, "app.setTool('brush'); Object.assign(app.tools.brush, { mode: 'squares', shape: 'pencil', squareSize: 1, slot: 1 }); return [5, 5];", 200);
@@ -143,7 +143,7 @@ test('borders add little to a frame where no textures meet', async ({ page }) =>
   await openApp(page);
   const idle = (borders: boolean) => page.evaluate(async (borders) => {
     const app = (window as any).__app;
-    app.doc.ground.borders = borders;
+    app.doc.layers[0].ground.borders = borders;
     app.refresh();
     const r20 = app.renderer as any;
     const gl: WebGL2RenderingContext = r20.pixi.gl;

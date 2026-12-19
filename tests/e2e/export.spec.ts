@@ -156,13 +156,13 @@ test('exported image includes the texture borders', async ({ page }) => {
   await page.evaluate(() => {
     const app = (window as any).__app;
     const doc = app.doc;
-    doc.ground.slots[0] = 'user:grass';
-    doc.ground.slots[1] = 'user:water';
+    doc.layers[0].ground.slots[0] = 'user:grass';
+    doc.layers[0].ground.slots[1] = 'user:water';
     const mw = doc.width * 16;
     for (let my = 2 * 16; my < 10 * 16; my++) for (let mx = 3 * 16; mx < 7 * 16; mx++) {
       const i = (my * mw + mx) * 4;
-      doc.ground.weights[0][i] = 0;
-      doc.ground.weights[0][i + 1] = 255;
+      doc.layers[0].ground.weights[0][i] = 0;
+      doc.layers[0].ground.weights[0][i + 1] = 255;
     }
     app.refresh();
   });
@@ -172,7 +172,7 @@ test('exported image includes the texture borders', async ({ page }) => {
   };
   const on = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
   expect(on.b).toBeGreaterThan(on.g);
-  await page.evaluate(() => { (window as any).__app.doc.ground.borders = false; });
+  await page.evaluate(() => { (window as any).__app.doc.layers[0].ground.borders = false; });
   const off = at(png(await prepare(page, { kind: 'image', ppg: 70 })));
   expect(off.g).toBeGreaterThan(off.b);
 });
@@ -199,7 +199,7 @@ test('export matches the screen at a crossing', async ({ page }) => {
   await addSolidGrounds(page);
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
     const river = { style: 'river', texture: 'user:water', width: 3, edges: 0.5, bank: true };
     app.doc.paths = [
       { ...river, id: 'h', points: [{ x: 0, y: 6 }, { x: 5, y: 5.5 }, { x: 12, y: 6.5 }] },
@@ -269,7 +269,7 @@ test('painted props keep their full detail when exported at 175 px per square', 
   await addSolidGrounds(page);
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass'; // plain ground: all the detail is the props'
+    app.doc.layers[0].ground.slots[0] = 'user:grass'; // plain ground: all the detail is the props'
     const kinds = ['tree', 'crate', 'chest', 'statue', 'barrel', 'well'];
     kinds.forEach((k, n) => app.doc.objects.push({
       id: 'p' + n, asset: 'starter:' + k, pos: k === 'tree' ? { x: 1, y: 1 } : { x: 1.5 + n, y: 0.5 }, rotation: 0, scale: 1, flipX: false, z: n,

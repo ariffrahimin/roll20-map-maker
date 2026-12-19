@@ -32,7 +32,7 @@ async function at(page: Page, gx: number, gy: number) {
 
 const groundHash = (page: Page) => page.evaluate(() => {
   let h = 0;
-  for (const arr of (window as any).__app.doc.ground.weights) for (let i = 0; i < arr.length; i++) h = (h * 31 + arr[i]) | 0;
+  for (const arr of (window as any).__app.doc.layers[0].ground.weights) for (let i = 0; i < arr.length; i++) h = (h * 31 + arr[i]) | 0;
   return h;
 });
 

@@ -27,7 +27,7 @@ async function setup(page: Page, gx = 10, gy = 10): Promise<void> {
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 20, height: 20 }));
-    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
     app.renderer.setGridVisible(false);
   });
   await lookAt(page, gx, gy);
@@ -59,13 +59,13 @@ async function paintGround(page: Page, texture: string, x0: number, y0: number, 
   await page.evaluate(async ([texture, x0, y0, x1, y1]) => {
     const app = (window as any).__app;
     const doc = app.doc;
-    doc.ground.slots[1] = texture;
+    doc.layers[0].ground.slots[1] = texture;
     const N = 16;
     const mw = doc.width * N;
     for (let my = (y0 as number) * N; my < (y1 as number) * N; my++) for (let mx = (x0 as number) * N; mx < (x1 as number) * N; mx++) {
       const i = (my * mw + mx) * 4;
-      doc.ground.weights[0][i] = 0;
-      doc.ground.weights[0][i + 1] = 255;
+      doc.layers[0].ground.weights[0][i] = 0;
+      doc.layers[0].ground.weights[0][i + 1] = 255;
     }
     app.refresh();
     app.markGroundDirty();

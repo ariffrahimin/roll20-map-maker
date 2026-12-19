@@ -11,8 +11,8 @@ async function setup(page: Page) {
   await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass';
-    app.doc.ground.slots[1] = 'user:water';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[1] = 'user:water';
     app.renderer.refresh();
   });
   await resetView(page);
@@ -27,11 +27,11 @@ async function paint(page: Page, x0: number, y0: number, x1: number, y1: number,
     for (let my = y0 * 16; my < (y1 + 1) * 16; my++) {
       for (let mx = x0 * 16; mx < (x1 + 1) * 16; mx++) {
         const i = (my * mw + mx) * 4;
-        for (let c = 0; c < 4; c++) doc.ground.weights[0][i + c] = doc.ground.weights[1][i + c] = 0;
+        for (let c = 0; c < 4; c++) doc.layers[0].ground.weights[0][i + c] = doc.layers[0].ground.weights[1][i + c] = 0;
         if (mix) {
-          doc.ground.weights[0][i] = 128;
-          doc.ground.weights[slot >> 2][i + (slot & 3)] += 127;
-        } else doc.ground.weights[slot >> 2][i + (slot & 3)] = 255;
+          doc.layers[0].ground.weights[0][i] = 128;
+          doc.layers[0].ground.weights[slot >> 2][i + (slot & 3)] += 127;
+        } else doc.layers[0].ground.weights[slot >> 2][i + (slot & 3)] = 255;
       }
     }
     app.renderer.markGroundDirty();
@@ -41,7 +41,7 @@ async function paint(page: Page, x0: number, y0: number, x1: number, y1: number,
 async function borders(page: Page, on: boolean) {
   await page.evaluate((on) => {
     const app = (window as any).__app;
-    app.doc.ground.borders = on;
+    app.doc.layers[0].ground.borders = on;
     app.renderer.refresh();
   }, on);
 }
@@ -158,8 +158,8 @@ async function setupSolid(page: Page) {
   await addSolidAsset(page, 'user:red', '#ff0000');
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:green';
-    app.doc.ground.slots[1] = 'user:red';
+    app.doc.layers[0].ground.slots[0] = 'user:green';
+    app.doc.layers[0].ground.slots[1] = 'user:red';
     app.renderer.refresh();
   });
   await resetView(page);

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { createMap } from '../../../src/model/mapDoc';
 import { fillSquares } from '../../../src/model/squares';
 import { updateSolidMap, wallEdges } from '../../../src/render/solidMap';
+import { baseGround } from '../../../src/model/layers';
 
 const at = (out: Uint8Array, w: number, x: number, y: number) => ({ r: out[(y * w + x) * 4], g: out[(y * w + x) * 4 + 1] });
 const bAt = (out: Uint8Array, w: number, x: number, y: number) => out[(y * w + x) * 4 + 2];
@@ -23,8 +24,8 @@ test('squares next to a higher solid texture are flagged; others are not', () =>
 test('mixed squares are neither solid nor flagged', () => {
   const d = createMap({ width: 4, height: 4 });
   fillSquares(d, [{ x: 2, y: 1 }], 1);
-  d.ground.weights[0][(1 * 16 * 64 + 1 * 16) * 4] = 100;      // blend one pixel of square (1,1)
-  d.ground.weights[0][(1 * 16 * 64 + 1 * 16) * 4 + 1] = 155;
+  baseGround(d).weights[0][(1 * 16 * 64 + 1 * 16) * 4] = 100;      // blend one pixel of square (1,1)
+  baseGround(d).weights[0][(1 * 16 * 64 + 1 * 16) * 4 + 1] = 155;
   const out = new Uint8Array(4 * 4 * 4);
   updateSolidMap(d, out, all(4, 4));
   expect(at(out, 4, 1, 1)).toEqual({ r: 0, g: 0 });

@@ -6,6 +6,7 @@ import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
 import type { MapPath, PlacedObject, ScatterArea } from '../../../src/model/types';
 import { ProjectFormatError, loadProject, saveProject } from '../../../src/project/projectFile';
+import { baseGround } from '../../../src/model/layers';
 
 const obj = (id: string, asset: string): PlacedObject => ({ id, asset, pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
 const ua = (hash: string) => ({
@@ -29,7 +30,7 @@ test('round-trips doc, weights and referenced user assets only', () => {
 
 test('user ground textures in slots are embedded', () => {
   const d = createMap({ width: 1, height: 1 });
-  d.ground.slots[3] = 'user:ccc';
+  baseGround(d).slots[3] = 'user:ccc';
   const out = loadProject(saveProject(d, new Map([['user:ccc', ua('ccc')]])));
   expect([...out.userAssets.keys()]).toEqual(['user:ccc']);
 });
@@ -61,7 +62,7 @@ test('rejects bytes that are not a zip', () => {
 test('rejects unknown version', () => {
   const files = unzipSync(saveProject(createMap({ width: 1, height: 1 }), new Map()));
   const map = JSON.parse(new TextDecoder().decode(files['map.json']));
-  map.version = 2;
+  map.version = 3;
   files['map.json'] = strToU8(JSON.stringify(map));
   expect(() => loadProject(zipSync(files))).toThrow(ProjectFormatError);
 });
@@ -85,23 +86,23 @@ const withMapJson = (zip: Uint8Array, edit: (map: any) => void) => {
 
 test('borders off survives save and load', () => {
   const d = createMap({ width: 2, height: 2 });
-  d.ground.borders = false;
-  expect(loadProject(saveProject(d, new Map())).doc.ground.borders).toBe(false);
+  baseGround(d).borders = false;
+  expect(baseGround(loadProject(saveProject(d, new Map())).doc).borders).toBe(false);
 });
 
 test('a map saved without borders opens with borders on', async () => {
   const { bordersOn } = await import('../../../src/model/mapDoc');
   const d = createMap({ width: 2, height: 2 });
-  d.ground.borders = false;
-  const out = loadProject(withMapJson(saveProject(d, new Map()), (m) => delete m.ground.borders)).doc;
+  baseGround(d).borders = false;
+  const out = loadProject(withMapJson(saveProject(d, new Map()), (m) => delete baseGround(m).borders)).doc;
   expect(bordersOn(out)).toBe(true);
 });
 
 test('a non-boolean borders value is ignored', async () => {
   const { bordersOn } = await import('../../../src/model/mapDoc');
-  const out = loadProject(withMapJson(saveProject(createMap({ width: 2, height: 2 }), new Map()), (m) => (m.ground.borders = 'no'))).doc;
+  const out = loadProject(withMapJson(saveProject(createMap({ width: 2, height: 2 }), new Map()), (m) => ((baseGround(m) as { borders?: unknown }).borders = 'no'))).doc;
   expect(bordersOn(out)).toBe(true);
-  expect('borders' in out.ground).toBe(false);
+  expect('borders' in baseGround(out)).toBe(false);
 });
 
 test('rooms survive save and load', () => {

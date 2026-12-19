@@ -30,13 +30,13 @@ test('painted weights show the slot texture', async ({ page }) => {
   await page.evaluate(() => {
     const app = (window as any).__app;
     const doc = app.doc;
-    doc.ground.slots[0] = 'user:grass';
-    doc.ground.slots[1] = 'user:water';
+    doc.layers[0].ground.slots[0] = 'user:grass';
+    doc.layers[0].ground.slots[1] = 'user:water';
     const mw = doc.width * 16;
     for (let my = 0; my < 4 * 16; my++) for (let mx = 0; mx < 4 * 16; mx++) {
       const i = (my * mw + mx) * 4;
-      doc.ground.weights[0][i] = 0;
-      doc.ground.weights[0][i + 1] = 255;
+      doc.layers[0].ground.weights[0][i] = 0;
+      doc.layers[0].ground.weights[0][i + 1] = 255;
     }
     app.renderer.refresh();
     app.renderer.markGroundDirty();

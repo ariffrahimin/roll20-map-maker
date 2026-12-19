@@ -16,8 +16,8 @@ test('drag-painting water turns the ground blue and undo reverts it', async ({ p
   await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass';
-    app.doc.ground.slots[1] = 'user:water';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[1] = 'user:water';
     app.renderer.refresh();
     app.setTool('brush');
     Object.assign(app.tools.brush, { mode: 'soft', slot: 1, radius: 1.5, strength: 1, hardness: 0.5 });
@@ -111,8 +111,8 @@ test('painting by squares through the panel gives hard edges on the grid', async
   await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass';
-    app.doc.ground.slots[1] = 'user:water';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[1] = 'user:water';
     app.renderer.refresh();
     app.tools.brush.slot = 1;
   });
@@ -166,7 +166,7 @@ test('the Borders checkbox switches texture borders and undo brings them back', 
   await expect(box).toBeChecked();
   await box.click();
   await expect(box).not.toBeChecked();
-  expect(await page.evaluate(() => (window as any).__app.doc.ground.borders)).toBe(false);
+  expect(await page.evaluate(() => (window as any).__app.doc.layers[0].ground.borders)).toBe(false);
   expect(await page.evaluate(() => (window as any).__app.history.dirty)).toBe(true);
   await page.evaluate(() => (window as any).__app.undo());
   await expect(box).toBeChecked();

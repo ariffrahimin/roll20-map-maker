@@ -58,7 +58,7 @@ test('walls and lights draw', async ({ page }) => {
   await addSolidGrounds(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:grass';
+    app.doc.layers[0].ground.slots[0] = 'user:grass';
     app.refresh();
   });
   await resetView(page);

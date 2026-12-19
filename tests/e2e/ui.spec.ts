@@ -5,8 +5,8 @@ import { actionsIdle, openApp, menuAction, openMapSwitcher } from './helpers';
 const docSignature = (page: import('@playwright/test').Page) => page.evaluate(() => {
   const d = (window as any).__app.doc;
   let h = 0;
-  for (const arr of d.ground.weights) for (let i = 0; i < arr.length; i++) h = (h * 31 + arr[i]) | 0;
-  return JSON.stringify({ ...d, ground: { slots: d.ground.slots, hash: h } });
+  for (const arr of d.layers[0].ground.weights) for (let i = 0; i < arr.length; i++) h = (h * 31 + arr[i]) | 0;
+  return JSON.stringify({ ...d, layers: d.layers.map(({ ground: _g, ...l }: any) => l), ground: { slots: d.layers[0].ground.slots, hash: h } });
 });
 
 test('New map dialog creates a map of the chosen size', async ({ page }) => {
@@ -37,9 +37,9 @@ test('Save then Open restores an identical map', async ({ page }, info) => {
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.doc.name = 'Round trip';
-    app.doc.ground.slots[1] = 'starter:water';
-    app.doc.ground.weights[0][0] = 0;
-    app.doc.ground.weights[0][1] = 255;
+    app.doc.layers[0].ground.slots[1] = 'starter:water';
+    app.doc.layers[0].ground.weights[0][0] = 0;
+    app.doc.layers[0].ground.weights[0][1] = 255;
     app.doc.objects.push({ id: 'o', asset: 'starter:crate', pos: { x: 2.5, y: 2.5 }, rotation: 30, scale: 1.2, flipX: true, z: 1 });
     app.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }], kinds: ['door'] });
     app.doc.lights.push({ id: 'l', pos: { x: 3, y: 3 }, radius: 5, color: '#ff8800', intensity: 0.7 });
@@ -87,7 +87,7 @@ test('choosing a ground texture puts it on the map and selects the brush', async
   await openApp(page);
   await page.click('[data-tab-button="ground"]');
   await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:sand"]');
-  const s = await page.evaluate(() => ({ slot: (window as any).__app.doc.ground.slots[1], tool: (window as any).__app.activeTool.id, brushSlot: (window as any).__app.tools.brush.slot }));
+  const s = await page.evaluate(() => ({ slot: (window as any).__app.doc.layers[0].ground.slots[1], tool: (window as any).__app.activeTool.id, brushSlot: (window as any).__app.tools.brush.slot }));
   expect(s).toEqual({ slot: 'starter:sand', tool: 'brush', brushSlot: 1 });
 });
 

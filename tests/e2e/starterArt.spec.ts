@@ -81,7 +81,7 @@ test('every starter texture and prop draws, none magenta', async ({ page }) => {
   for (const kind of TEXTURES) {
     await page.evaluate(async (id) => {
       const app = (window as any).__app;
-      app.doc.ground.slots[0] = id;
+      app.doc.layers[0].ground.slots[0] = id;
       app.refresh();
       await app.renderer.settled();
     }, `starter:${kind}`);
@@ -93,7 +93,7 @@ test('every starter texture and prop draws, none magenta', async ({ page }) => {
   // Each prop on grass, two squares apart; the prop must change its footprint.
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'starter:grass';
+    app.doc.layers[0].ground.slots[0] = 'starter:grass';
     app.refresh();
     await app.renderer.settled();
   });
@@ -173,7 +173,7 @@ test("zoomed-out hand-placed painted props don't sparkle", async ({ page }) => {
   await page.evaluate(async () => {
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 60, height: 60 }));
-    app.doc.ground.slots[0] = 'user:grass'; // plain ground: only the props can sparkle
+    app.doc.layers[0].ground.slots[0] = 'user:grass'; // plain ground: only the props can sparkle
     const kinds = ['tree', 'crate', 'barrel', 'rock', 'chest', 'statue'];
     let n = 0;
     for (let y = 1; y < 59; y += 2) for (let x = 1; x < 59; x += 2) {

@@ -36,8 +36,8 @@ async function setup(page: Page, w: number, h: number): Promise<void> {
   await addSolidGround(page, 'user:blue', `rgb(${GROUND.r},${GROUND.g},${GROUND.b})`);
   await page.evaluate((zoom) => {
     const app = (window as any).__app;
-    app.doc.ground.slots[0] = 'user:blue';
-    app.doc.ground.borders = false;
+    app.doc.layers[0].ground.slots[0] = 'user:blue';
+    app.doc.layers[0].ground.borders = false;
     app.renderer.viewport.zoom = zoom;
     app.renderer.viewport.offset = { x: 0, y: 0 };
     app.refresh();

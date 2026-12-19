@@ -8,9 +8,10 @@ import { icon } from './icons';
 import { chooseSlotFor, filterAssets } from './libraryFilter';
 import { showMenu } from './menu';
 import { thumbnailUrl } from './thumbnails';
+import { baseGround } from '../model/layers';
 
 function slotInUse(app: App, slot: number): boolean {
-  const w = app.doc.ground.weights[slot >> 2];
+  const w = baseGround(app.doc).weights[slot >> 2];
   const c = slot & 3;
   for (let i = c; i < w.length; i += 4) if (w[i] > 0) return true;
   return false;
@@ -55,7 +56,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   /** Puts `id` in `slot`, asking first when that slot is painted on the map. */
   const replaceSlot = async (slot: number, id: AssetId) => {
-    const cur = app.doc.ground.slots[slot];
+    const cur = baseGround(app.doc).slots[slot];
     if (cur && cur !== id && slotInUse(app, slot)) {
       const was = app.library.get(cur)?.name ?? 'This texture';
       const ok = await confirmDialog('Replace texture?', `${was} is painted on the map. Everywhere it is painted will change to the new texture.`, 'Replace');
@@ -72,10 +73,10 @@ export function buildLibraryPanel(app: App): HTMLElement {
       swapSlot = null;
       return void replaceSlot(slot, id);
     }
-    const choice = chooseSlotFor(app.doc.ground.slots, id);
+    const choice = chooseSlotFor(baseGround(app.doc).slots, id);
     if (!('full' in choice)) return void replaceSlot(choice.slot, id);
     const r = from.getBoundingClientRect();
-    showMenu({ x: r.left, y: r.bottom + 2 }, app.doc.ground.slots.map((cur, i) => ({
+    showMenu({ x: r.left, y: r.bottom + 2 }, baseGround(app.doc).slots.map((cur, i) => ({
       id: `replace-slot-${i}`, label: `Replace ${app.library.get(cur!)?.name ?? `texture ${i + 1}`}`, action: () => void replaceSlot(i, id),
     })));
   };
@@ -91,7 +92,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   const slotMenu = (i: number, at: { x: number; y: number }) => showMenu(at, [{ label: 'Swap texture…', action: () => { swapSlot = i; render(); } }]);
 
   function renderSlots(): void {
-    slotsRow.replaceChildren(...app.doc.ground.slots.flatMap((id, i) => {
+    slotsRow.replaceChildren(...baseGround(app.doc).slots.flatMap((id, i) => {
       if (!id) return [];
       const name = app.library.get(id)?.name ?? 'Missing texture';
       const more = h('button.slot-more', { type: 'button', dataset: { slotMenu: String(i) }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
@@ -122,7 +123,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     el.replaceChildren(h('div.tiles', {}, ...items.map((m) => {
       const active = tab === 'object'
         ? app.activeTool.id === 'select' && app.tools.select.placeAsset === m.id
-        : app.activeTool.id === 'brush' && app.doc.ground.slots[app.tools.brush.slot] === m.id;
+        : app.activeTool.id === 'brush' && baseGround(app.doc).slots[app.tools.brush.slot] === m.id;
       const b = h('button.asset-tile', { type: 'button', title: m.name, dataset: { asset: m.id } },
         h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span', {}, m.name));
       b.classList.toggle('active', active);
@@ -144,7 +145,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     onMapLabel.hidden = slotsRow.hidden = !textures;
     swapHint.hidden = swapSlot === null;
     if (swapSlot !== null) {
-      const name = app.library.get(app.doc.ground.slots[swapSlot]!)?.name ?? 'this texture';
+      const name = app.library.get(baseGround(app.doc).slots[swapSlot]!)?.name ?? 'this texture';
       swapHint.replaceChildren(h('span', {}, `Choose a texture to put in place of ${name}.`),
         h('button', { type: 'button', dataset: { action: 'cancel-swap' }, onclick: () => { swapSlot = null; render(); } }, 'Cancel'));
     }
