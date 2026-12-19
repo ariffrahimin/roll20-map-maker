@@ -1,6 +1,6 @@
 import type { AssetId } from '../model/types';
 import type { FolderRef, Platform } from '../platform/types';
-import { STARTER_PROPS, STARTER_PX_PER_SQUARE, STARTER_TEXTURES, starterSize } from './starterArt';
+import { STARTER_PROPS, STARTER_PX_PER_SQUARE, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterSize } from './starterArt';
 import type { AssetCategory, AssetMeta, StoredAsset } from './types';
 
 /** Images wider or taller than this can't be uploaded to the GPU reliably. */
@@ -60,6 +60,11 @@ export class AssetLibrary {
       const id = `starter:${kind}`;
       const size = starterSize(id, 0) ?? { width: 6 * STARTER_PX_PER_SQUARE, height: 6 * STARTER_PX_PER_SQUARE };
       this.metas.set(id, { id, name: titleCase(kind), category: 'ground', group: 'Starter', pxPerSquare: STARTER_PX_PER_SQUARE, ...size });
+    }
+    for (const kind of STARTER_ROOF_TEXTURES) {
+      const id = `starter:${kind}`;
+      const size = starterSize(id, 0) ?? { width: 3 * STARTER_PX_PER_SQUARE, height: 3 * STARTER_PX_PER_SQUARE };
+      this.metas.set(id, { id, name: titleCase(kind), category: 'roof', group: 'Starter', pxPerSquare: STARTER_PX_PER_SQUARE, ...size });
     }
     for (const [kind, p] of Object.entries(STARTER_PROPS)) {
       const id = `starter:${kind}`;

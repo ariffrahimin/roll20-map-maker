@@ -1,5 +1,8 @@
 import type { App } from '../app';
 import type { AssetCategory } from '../assets/types';
+
+/** The Library's tabs: roof images are never listed. */
+type Tab = Exclude<AssetCategory, 'roof'>;
 import { setGroundSlot } from '../model/commands';
 import { GROUND_SLOTS, type AssetId, type PaintLayer } from '../model/types';
 import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
@@ -37,13 +40,13 @@ const groupLabel = (g: string) => g || 'Imported';
  * "On this map" row) and arm the Paint tool. Search and source chips filter the tiles.
  */
 export function buildLibraryPanel(app: App): HTMLElement {
-  let tab: AssetCategory = 'object';
+  let tab: Tab = 'object';
   let query = '';
   let group: string | null = null;
   /** The on-map slot whose texture the next library click replaces, after "Swap texture…". */
   let swapSlot: number | null = null;
 
-  const tabButtons = (['object', 'ground'] as AssetCategory[]).map((c) => h('button.tab', {
+  const tabButtons = (['object', 'ground'] as Tab[]).map((c) => h('button.tab', {
     type: 'button', dataset: { tabButton: c }, onclick: () => {
       if (tab === c) return;
       tab = c;
@@ -58,7 +61,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   const onMapLabel = h('div.section-label', {}, 'On this map');
   const slotsRow = h('div.slots');
   const swapHint = h('div.swap-hint');
-  const lists: Record<AssetCategory, HTMLElement> = { ground: h('div.asset-list', { dataset: { tab: 'ground' } }), object: h('div.asset-list', { dataset: { tab: 'object' } }) };
+  const lists: Record<Tab, HTMLElement> = { ground: h('div.asset-list', { dataset: { tab: 'ground' } }), object: h('div.asset-list', { dataset: { tab: 'object' } }) };
   const noMatches = h('p.no-matches', {}, 'No matches');
   const footer = h('p.library-footer', { dataset: { layerStatus: '' } });
 

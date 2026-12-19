@@ -1,6 +1,7 @@
 import type { AssetId } from '../model/types';
 
-export type AssetCategory = 'ground' | 'object';
+/** `roof` images are drawn on roofs only and never listed in the Library. */
+export type AssetCategory = 'ground' | 'object' | 'roof';
 
 export interface AssetMeta {
   id: AssetId;

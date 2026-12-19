@@ -8,6 +8,7 @@ import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
 import { ObjectLayer } from './objectLayer';
 import { PathLayer, type PathView } from './pathLayer';
+import { RoofLayer } from './roofLayer';
 import { ScatterLayer } from './scatterLayer';
 import type { TextureCache } from './textures';
 import { WallLayer } from './wallLayer';
@@ -23,13 +24,15 @@ type View =
 /**
  * The map's layers, bottom to top, for the screen (`editor`) or an export. Paint layers draw their
  * ground (upper ones see-through where unpainted), object layers their paths, scatter areas and
- * objects in that order, then the walls and (on screen only) the lights where their layers sit.
+ * objects in that order, then the walls, (on screen only) the lights and the roofs where their layers sit.
  * Hidden layers are not drawn. Everything is in grid units.
  */
 export class LayerStack extends Container {
   /** The one wall and light drawing, moved into whichever holder the map's walls and lights layers have. */
   readonly walls: WallLayer;
   readonly lights = new LightLayer();
+  /** The one roof drawing, in the roofs layer's holder. */
+  readonly roofs: RoofLayer;
   private views = new Map<string, View>();
   private doc: MapDoc | null = null;
   private wallPreview: WallPreview = null;
@@ -39,6 +42,7 @@ export class LayerStack extends Container {
     super();
     this.lodBias = opts.lodBias ?? 0;
     this.walls = new WallLayer(textures, opts.onWallsLoaded);
+    this.roofs = new RoofLayer(textures);
   }
 
   /** Re-read the layers and everything on them; `preview` is an unfinished path or wall drawn as a real one. */
@@ -116,7 +120,7 @@ export class LayerStack extends Container {
   }
 
   async settled(): Promise<void> {
-    const waits: Promise<unknown>[] = [this.walls.settled()];
+    const waits: Promise<unknown>[] = [this.walls.settled(), this.roofs.settled()];
     for (const v of this.views.values()) {
       if (v.kind === 'paint' && v.ground) waits.push(v.ground.settled());
       if (v.kind === 'objects') waits.push(v.paths.settled(), v.scatter.settled(), v.objects.settled());
@@ -128,6 +132,7 @@ export class LayerStack extends Container {
     this.clearViews();
     this.walls.destroy();
     this.lights.destroy({ children: true });
+    this.roofs.destroy();
     super.destroy(options);
   }
 
@@ -150,6 +155,7 @@ export class LayerStack extends Container {
         holder.addChild(this.lights);
         return { kind: 'lights', holder };
       case 'roofs':
+        holder.addChild(this.roofs);
         return { kind: 'roofs', holder };
     }
   }
@@ -169,6 +175,9 @@ export class LayerStack extends Container {
     } else if (v.kind === 'lights' && this.opts.editor) {
       if (this.lights.parent !== v.holder) v.holder.addChild(this.lights);
       this.lights.sync(doc);
+    } else if (v.kind === 'roofs') {
+      if (this.roofs.parent !== v.holder) v.holder.addChild(this.roofs);
+      this.roofs.sync(doc);
     }
   }
 
@@ -194,6 +203,7 @@ export class LayerStack extends Container {
     // The shared wall and light drawings outlive their holder.
     v.holder.removeChild(this.walls);
     v.holder.removeChild(this.lights);
+    v.holder.removeChild(this.roofs);
     v.holder.destroy({ children: true });
   }
 

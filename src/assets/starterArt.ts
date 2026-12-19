@@ -12,6 +12,9 @@ export const STARTER_TEXTURES = [
   'grass', 'dirt', 'flagstone', 'cobblestone', 'wood-planks', 'sand', 'water', 'snow', 'cave-rock', 'mud',
 ] as const;
 
+/** Roof textures: drawn on roofs only, never offered as ground. Ids are `starter:roof-<material>`. */
+export const STARTER_ROOF_TEXTURES = ['roof-thatch', 'roof-slate', 'roof-wood', 'roof-flat'] as const;
+
 /** Starter props and their footprints, in squares. */
 export const STARTER_PROPS: Record<string, { w: number; h: number; label: string }> = {
   crate: { w: 1, h: 1, label: 'Crate' },
@@ -41,7 +44,7 @@ const sizes = new Map<string, { width: number; height: number }>(
 
 /** File names of each kind's versions, in order. */
 const versions = new Map<string, string[]>();
-for (const kind of [...STARTER_TEXTURES, ...Object.keys(STARTER_PROPS)]) {
+for (const kind of [...STARTER_TEXTURES, ...STARTER_ROOF_TEXTURES, ...Object.keys(STARTER_PROPS)]) {
   const has = (file: string) => `./starter/${file}` in urls;
   const files: string[] = [];
   if (has(`${kind}.webp`)) files.push(`${kind}.webp`);

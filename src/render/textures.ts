@@ -1,6 +1,6 @@
 import { BufferImageSource, ImageSource, Texture, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
-import { STARTER_PROPS, STARTER_TEXTURES, starterImageUrl } from '../assets/starterArt';
+import { STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterImageUrl } from '../assets/starterArt';
 import type { AssetId } from '../model/types';
 import { silhouette } from './propShadows';
 
@@ -101,7 +101,8 @@ export class TextureCache {
         const bmp = await createImageBitmap(await (await fetch(url)).blob());
         // Starter art is drawn far smaller than its 256 px per square when zoomed out: mipmaps keep ground
         // textures from shimmering and props from sparkling. Ground textures tile; props are clamped.
-        const ground = (STARTER_TEXTURES as readonly string[]).includes(id.slice('starter:'.length));
+        const kind = id.slice('starter:'.length);
+        const ground = (STARTER_TEXTURES as readonly string[]).includes(kind) || (STARTER_ROOF_TEXTURES as readonly string[]).includes(kind);
         const source = new ImageSource({
           resource: bmp, scaleMode: 'linear', autoGenerateMipmaps: true, mipmapFilter: 'linear',
           addressMode: ground ? 'repeat' : 'clamp-to-edge',
