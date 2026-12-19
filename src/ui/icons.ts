@@ -2,9 +2,10 @@
 export type IconName =
   | 'select' | 'paint' | 'walls' | 'rooms' | 'scatter' | 'paths' | 'lights' | 'grid'
   | 'undo' | 'redo' | 'export' | 'search' | 'chevron-down' | 'chevron-right' | 'plus' | 'more'
-  | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map' | 'objects';
+  | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map' | 'objects' | 'roofs';
 
 export const ICON_PATHS: Record<IconName, string> = {
+  roofs: 'M2 12L12 4l10 8M5 9.6V20h14V9.6M12 4v16',
   select: 'M4 3l15 7.5-6.5 1.8L10.5 19z',
   paint: 'M18.5 3.5a2.1 2.1 0 013 3L12 16l-3-3zM9 13c-2 0-3.5 1.5-3.5 3.5 0 1.2-.8 2.2-2 2.5 1 .7 2.4 1 3.5 1 2.5 0 4-1.6 4-4z',
   walls: 'M3 5h18v14H3zM3 9.7h18M3 14.3h18M9 5v4.7M15 5v4.7M6 9.7v4.6M12 9.7v4.6M18 9.7v4.6M9 14.3V19M15 14.3V19',

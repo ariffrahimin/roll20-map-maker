@@ -1,5 +1,5 @@
 import type { Command } from './history';
-import { canAddPaintLayer, itemLayer, layerById, layerIndex } from './layers';
+import { canAddPaintLayer, isFixedKind, itemLayer, layerById, layerIndex } from './layers';
 import type { Layer, MapDoc, MapPath, PlacedObject, ScatterArea } from './types';
 
 const need = (d: MapDoc, id: string): Layer => {
@@ -15,7 +15,7 @@ export function addLayer(layer: Layer, index: number): Command {
     do: (d) => {
       if (index < 1 || index > d.layers.length) throw new Error('A layer can only go above the base layer');
       if (layer.kind === 'paint' && !canAddPaintLayer(d)) throw new Error('A map can have at most 8 paint layers.');
-      if ((layer.kind === 'walls' || layer.kind === 'lights') && d.layers.some((l) => l.kind === layer.kind)) throw new Error(`A map has one ${layer.kind} layer`);
+      if (isFixedKind(layer.kind) && d.layers.some((l) => l.kind === layer.kind)) throw new Error(`A map has one ${layer.kind} layer`);
       if (layerById(d, layer.id)) throw new Error(`Layer ${layer.id} exists`);
       d.layers = [...d.layers.slice(0, index), layer, ...d.layers.slice(index)];
     },
@@ -39,7 +39,7 @@ function putBack<T>(list: T[], removed: Removed<T>): T[] {
   return out;
 }
 
-/** Deletes a paint or object layer with everything on it, as one step. The base, walls and lights layers can't be deleted. */
+/** Deletes a paint or object layer with everything on it, as one step. The base, walls, lights and roofs layers can't be deleted. */
 export function deleteLayer(id: string): Command {
   let saved: { index: number; layer: Layer; objects: Removed<PlacedObject>; areas: Removed<ScatterArea>; paths: Removed<MapPath>; had: { scatter: boolean; paths: boolean } } | null = null;
   return {
@@ -47,7 +47,7 @@ export function deleteLayer(id: string): Command {
     do: (d) => {
       const layer = need(d, id);
       const index = layerIndex(d, id);
-      if (index === 0 || layer.kind === 'walls' || layer.kind === 'lights') throw new Error(`The ${layer.name} layer can't be deleted`);
+      if (index === 0 || isFixedKind(layer.kind)) throw new Error(`The ${layer.name} layer can't be deleted`);
       // Work out what is on it before it goes: items without a layer belong to the bottom object layer.
       const o = take(d, d.objects, id), a = take(d, d.scatter, id), p = take(d, d.paths, id);
       saved = { index, layer, objects: o.removed, areas: a.removed, paths: p.removed, had: { scatter: 'scatter' in d, paths: 'paths' in d } };

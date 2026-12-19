@@ -1,4 +1,5 @@
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, type Layer, type LightsLayer, type MapDoc, type MapPath, type ObjectsLayer, type PaintLayer, type PlacedObject, type ScatterArea, type WallsLayer } from './types';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, type Layer, type LightsLayer, type MapDoc, type MapPath, type ObjectsLayer, type PaintLayer, type PlacedObject, type RoofsLayer, type ScatterArea, type WallsLayer } from './types';
+import { roofGroupById, roofGroups } from './roofs';
 
 /** The layers a new map starts with, and an update-1 map is converted to: today's draw order. */
 export function defaultLayers(ground: GroundState): Layer[] {
@@ -7,6 +8,7 @@ export function defaultLayers(ground: GroundState): Layer[] {
     { id: 'objects', kind: 'objects', name: 'Objects' },
     { id: 'lights', kind: 'lights', name: 'Lights' },
     { id: 'walls', kind: 'walls', name: 'Walls' },
+    { id: 'roofs', kind: 'roofs', name: 'Roofs' },
   ];
 }
 
@@ -35,6 +37,10 @@ export const paintLayers = (doc: Pick<MapDoc, 'layers'>): PaintLayer[] => doc.la
 export const objectLayers = (doc: Pick<MapDoc, 'layers'>): ObjectsLayer[] => doc.layers.filter((l): l is ObjectsLayer => l.kind === 'objects');
 export const wallsLayer = (doc: Pick<MapDoc, 'layers'>): WallsLayer => doc.layers.find((l): l is WallsLayer => l.kind === 'walls')!;
 export const lightsLayer = (doc: Pick<MapDoc, 'layers'>): LightsLayer => doc.layers.find((l): l is LightsLayer => l.kind === 'lights')!;
+export const roofsLayer = (doc: Pick<MapDoc, 'layers'>): RoofsLayer => doc.layers.find((l): l is RoofsLayer => l.kind === 'roofs')!;
+
+/** The layers every map has exactly one of, which can't be deleted. */
+export const isFixedKind = (kind: Layer['kind']): boolean => kind === 'walls' || kind === 'lights' || kind === 'roofs';
 
 /** True when the layer's contents can be selected and changed: it exists, and is neither hidden nor locked. */
 export const isOpen = (layer: Layer | undefined): boolean => !!layer && !layer.hidden && !layer.locked;
@@ -56,12 +62,13 @@ export function itemLayer(doc: Pick<MapDoc, 'layers'>, item: { layer?: string })
   return doc.layers.find((l): l is ObjectsLayer => l.kind === 'objects');
 }
 
-/** The layer that holds the object, scatter area, path, wall or light with this id. */
+/** The layer that holds the object, scatter area, path, wall, light or roof with this id. */
 export function layerOfItem(doc: MapDoc, id: string): Layer | undefined {
   const item = doc.objects.find((o) => o.id === id) ?? doc.scatter?.find((a) => a.id === id) ?? doc.paths?.find((p) => p.id === id);
   if (item) return itemLayer(doc, item);
   if (doc.walls.some((w) => w.id === id)) return wallsLayer(doc);
   if (doc.lights.some((l) => l.id === id)) return lightsLayer(doc);
+  if (roofGroupById(doc, id)) return roofsLayer(doc);
   return undefined;
 }
 
@@ -118,5 +125,7 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
     }
     case 'lights':
       return parts([[doc.lights.length, 'light']]);
+    case 'roofs':
+      return parts([[roofGroups(doc).length, 'roof']]);
   }
 }

@@ -35,7 +35,7 @@ async function dragOnto(page: Page, from: string, to: string): Promise<void> {
 test('lists the starting layers top first', async ({ page }) => {
   await openApp(page);
   await expect(panel(page).locator('h2')).toHaveText('Layers');
-  expect(await rowIds(page)).toEqual(['walls', 'lights', 'objects', 'base']);
+  expect(await rowIds(page)).toEqual(['roofs', 'walls', 'lights', 'objects', 'base']);
   await expect(row(page, 'walls').locator('.layer-name')).toHaveText('Walls');
   await expect(row(page, 'base').locator('.layer-name')).toHaveText('Base ground');
   await expect(row(page, 'objects').locator('.layer-summary')).toHaveText('Empty');
@@ -44,17 +44,26 @@ test('lists the starting layers top first', async ({ page }) => {
   await expect(row(page, 'objects')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('the Roofs row sits on top and has no Delete', async ({ page }) => {
+  await openApp(page);
+  expect(await rowIds(page)).toEqual(['roofs', 'walls', 'lights', 'objects', 'base']);
+  await expect(row(page, 'roofs').locator('.layer-name')).toHaveText('Roofs');
+  await expect(row(page, 'roofs').locator('.layer-summary')).toHaveText('Empty');
+  await row(page, 'roofs').locator('[data-action="layer-menu"]').click();
+  await expect(page.locator('div.menu [data-action="delete-layer"]')).toBeDisabled();
+});
+
 test('adds a paint layer above the selected one and selects it', async ({ page }) => {
   await openApp(page);
   await row(page, 'base').click();
   await addLayer(page, 'paint');
   const ids = await docLayers(page);
-  expect(ids).toHaveLength(5);
+  expect(ids).toHaveLength(6);
   const added = ids[1];
   await expect(row(page, added).locator('.layer-name')).toHaveText('Paint layer 2');
   await expect(row(page, added)).toHaveClass(/selected/);
   await page.evaluate(() => (window as any).__app.undo());
-  expect(await docLayers(page)).toEqual(['base', 'objects', 'lights', 'walls']);
+  expect(await docLayers(page)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
 });
 
 test('refuses a ninth paint layer', async ({ page }) => {
@@ -136,16 +145,16 @@ test('lock blocks painting with a notice', async ({ page }) => {
 test('Move up / Move down by menu and by dragging give the same order', async ({ page }) => {
   await openApp(page);
   await rowMenu(page, 'objects', 'move-layer-up');
-  expect(await docLayers(page)).toEqual(['base', 'lights', 'objects', 'walls']);
+  expect(await docLayers(page)).toEqual(['base', 'lights', 'objects', 'walls', 'roofs']);
   await rowMenu(page, 'objects', 'move-layer-down');
-  expect(await docLayers(page)).toEqual(['base', 'objects', 'lights', 'walls']);
+  expect(await docLayers(page)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
   await dragOnto(page, 'li.layer-row[data-layer="objects"]', 'li.layer-row[data-layer="lights"]');
-  expect(await docLayers(page)).toEqual(['base', 'lights', 'objects', 'walls']);
+  expect(await docLayers(page)).toEqual(['base', 'lights', 'objects', 'walls', 'roofs']);
   await dragOnto(page, 'li.layer-row[data-layer="objects"]', 'li.layer-row[data-layer="lights"]');
-  expect(await docLayers(page)).toEqual(['base', 'objects', 'lights', 'walls']);
+  expect(await docLayers(page)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
   // Dropping onto the base row is clamped: the base stays at the bottom.
   await dragOnto(page, 'li.layer-row[data-layer="walls"]', 'li.layer-row[data-layer="base"]');
-  expect(await docLayers(page)).toEqual(['base', 'walls', 'objects', 'lights']);
+  expect(await docLayers(page)).toEqual(['base', 'walls', 'objects', 'lights', 'roofs']);
 });
 
 test('deleting a layer with contents asks first; undo brings everything back', async ({ page }) => {

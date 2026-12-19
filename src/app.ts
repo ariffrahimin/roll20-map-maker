@@ -18,6 +18,7 @@ import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem } from './model/layers';
 import { pruneSelection } from './model/selection';
+import { roofGroupById } from './model/roofs';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
@@ -370,5 +371,5 @@ const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l
 
 function itemExists(doc: MapDoc, id: string): boolean {
   const lists: { id: string }[][] = [doc.objects, doc.scatter ?? [], doc.paths ?? [], doc.walls, doc.lights];
-  return lists.some((list) => list.some((item) => item.id === id));
+  return lists.some((list) => list.some((item) => item.id === id)) || roofGroupById(doc, id) !== null;
 }

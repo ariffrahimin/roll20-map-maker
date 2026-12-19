@@ -395,6 +395,19 @@ test('round-trips layers', () => {
   expect(out).toEqual(d);
 });
 
+test('a v2 map without a Roofs layer gets one on top', () => {
+  const d = createMap({ width: 3, height: 2 });
+  const zip = withMap(saveProject(d, new Map()), (m) => { m.layers = m.layers.filter((l: any) => l.kind !== 'roofs'); });
+  const out = loadProject(zip).doc;
+  expect(out.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
+  expect(out).toEqual(d);
+});
+
+test('two Roofs layers are damaged', () => {
+  const zip = withMap(saveProject(createMap({ width: 3, height: 2 }), new Map()), (m) => { m.layers.push({ id: 'roofs-2', kind: 'roofs', name: 'More roofs' }); });
+  expect(() => loadProject(zip)).toThrow('The layers in this file are damaged.');
+});
+
 test('an upper paint layer that was never used saves no weights', () => {
   const d = createMap({ width: 2, height: 2 });
   d.layers.splice(1, 0, { id: 'p2', kind: 'paint', name: 'Paint layer 2' });
@@ -409,8 +422,8 @@ test('converts a version-1 file', () => {
   expect(JSON.parse(strFromU8(files['map.json'])).version).toBe(1);
   const { doc } = loadProject(bytes);
   expect(doc.version).toBe(2);
-  expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls']);
-  expect(doc.layers.map((l) => l.name)).toEqual(['Base ground', 'Objects', 'Lights', 'Walls']);
+  expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
+  expect(doc.layers.map((l) => l.name)).toEqual(['Base ground', 'Objects', 'Lights', 'Walls', 'Roofs']);
   expect(Array.from(baseGround(doc).weights[0])).toEqual(Array.from(files['ground/weights-0.bin']));
   expect(Array.from(baseGround(doc).weights[1])).toEqual(Array.from(files['ground/weights-1.bin']));
   expect(doc.objects.length).toBeGreaterThan(0);
@@ -422,7 +435,7 @@ test('saving a converted map writes version 2', () => {
   const m = JSON.parse(strFromU8(unzipSync(saveProject(doc, new Map()))['map.json']));
   expect(m.version).toBe(2);
   expect(m.ground).toBeUndefined();
-  expect(m.layers).toHaveLength(4);
+  expect(m.layers).toHaveLength(5);
 });
 
 test('refuses a newer format', () => {
@@ -470,7 +483,7 @@ test('a file with items and no object layer gets an Objects layer above the top 
   d.objects.push(obj('o1', 'starter:crate'));
   const zip = withMap(saveProject(d, new Map()), (m) => (m.layers = m.layers.filter((l: any) => l.kind !== 'objects')));
   const out = loadProject(zip).doc;
-  expect(out.layers.map((l) => l.kind)).toEqual(['paint', 'paint', 'objects', 'lights', 'walls']);
+  expect(out.layers.map((l) => l.kind)).toEqual(['paint', 'paint', 'objects', 'lights', 'walls', 'roofs']);
   expect(out.layers[2].name).toBe('Objects');
   expect(itemLayer(out, out.objects[0])?.id).toBe(out.layers[2].id);
 });

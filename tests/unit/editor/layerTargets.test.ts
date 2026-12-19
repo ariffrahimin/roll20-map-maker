@@ -140,13 +140,13 @@ describe('tools and layers', () => {
     const t = new SelectTool(ctx);
     t.placeAsset = 'starter:crate';
     t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
-    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'floor', 'objects', 'lights', 'walls']);
+    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'floor', 'objects', 'lights', 'walls', 'roofs']);
     expect(doc.objects[0].layer).toBe('objects');
     ctx.history.undo();
     expect(doc.objects).toHaveLength(0);
     expect(doc.layers.map((l) => l.id)).toContain('objects');
     ctx.history.undo();
-    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'floor', 'lights', 'walls']);
+    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'floor', 'lights', 'walls', 'roofs']);
   });
 
   test('placing on a locked object layer does nothing and says so', async () => {

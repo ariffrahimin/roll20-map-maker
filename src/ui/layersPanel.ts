@@ -2,7 +2,7 @@ import type { App } from '../app';
 import { newId } from '../editor/tools/tool';
 import type { Command } from '../model/history';
 import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer, setLayerHidden, setLayerLocked } from '../model/layerCommands';
-import { canAddPaintLayer, cleanLayerName, isBase, layerById, layerContents, layerIndex, layerOfItem, layerSummary, newLayerName } from '../model/layers';
+import { canAddPaintLayer, cleanLayerName, isBase, isFixedKind, layerById, layerContents, layerIndex, layerOfItem, layerSummary, newLayerName } from '../model/layers';
 import { PATH_STYLE_LABELS } from '../model/pathStyles';
 import { PRESET_LABELS } from '../model/scatterPresets';
 import type { Layer } from '../model/types';
@@ -15,7 +15,7 @@ import { thumbnailUrl } from './thumbnails';
 export const MAX_PAINT_MESSAGE = 'A map can have at most 8 paint layers.';
 /** Rows an open object layer lists before "Show N more". */
 const FIRST_ITEMS = 5;
-const KIND_ICON: Record<Layer['kind'], IconName> = { paint: 'paint', objects: 'objects', walls: 'walls', lights: 'lights' };
+const KIND_ICON: Record<Layer['kind'], IconName> = { paint: 'paint', objects: 'objects', walls: 'walls', lights: 'lights', roofs: 'roofs' };
 
 /** What is being dragged in the list: a layer row, or things from an object layer's contents. */
 type Drag = { kind: 'layer'; id: string } | { kind: 'items'; ids: string[] };
@@ -80,7 +80,7 @@ export function buildLayersPanel(app: App): HTMLElement {
       { id: 'rename-layer', label: 'Rename', action: () => startRename(layer.id) },
       { id: 'move-layer-up', label: 'Move up', disabled: base || i >= doc.layers.length - 1, action: () => apply(moveLayer(layer.id, i + 1)) },
       { id: 'move-layer-down', label: 'Move down', disabled: base || i <= 1, action: () => apply(moveLayer(layer.id, i - 1)) },
-      { id: 'delete-layer', label: 'Delete', separatorBefore: true, disabled: base || layer.kind === 'walls' || layer.kind === 'lights', action: () => void remove(layer) },
+      { id: 'delete-layer', label: 'Delete', separatorBefore: true, disabled: base || isFixedKind(layer.kind), action: () => void remove(layer) },
     ];
     const r = anchor.getBoundingClientRect();
     showMenu({ x: r.left, y: r.bottom + 4 }, items, anchor);

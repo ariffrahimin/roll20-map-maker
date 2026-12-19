@@ -21,9 +21,20 @@ describe('layer commands', () => {
   it('addLayer puts the layer at the index and undo removes it', () => {
     const { doc, history } = setup();
     history.apply(addLayer({ id: 'p2', kind: 'paint', name: 'Paint layer 2' }, 1));
-    expect(ids(doc)).toEqual(['base', 'p2', 'objects', 'lights', 'walls']);
+    expect(ids(doc)).toEqual(['base', 'p2', 'objects', 'lights', 'walls', 'roofs']);
     history.undo();
-    expect(ids(doc)).toEqual(['base', 'objects', 'lights', 'walls']);
+    expect(ids(doc)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
+  });
+
+  it("the Roofs layer can't be deleted or doubled, but moves, hides and locks", () => {
+    const { doc, history } = setup();
+    expect(() => history.apply(deleteLayer('roofs'))).toThrow("The Roofs layer can't be deleted");
+    expect(() => history.apply(addLayer({ id: 'r2', kind: 'roofs', name: 'Roofs 2' }, 1))).toThrow('A map has one roofs layer');
+    history.apply(moveLayer('roofs', 1));
+    expect(ids(doc)).toEqual(['base', 'roofs', 'objects', 'lights', 'walls']);
+    history.apply(setLayerHidden('roofs', true));
+    history.apply(setLayerLocked('roofs', true));
+    expect(doc.layers[1]).toMatchObject({ hidden: true, locked: true });
   });
 
   it('addLayer refuses a ninth paint layer, a second walls layer and the bottom slot', () => {
@@ -44,7 +55,7 @@ describe('layer commands', () => {
     doc.paths = [path('p1', 'o2')];
     const before = JSON.stringify({ o: doc.objects, s: doc.scatter.map((a) => a.id), p: doc.paths, l: ids(doc) });
     history.apply(deleteLayer('o2'));
-    expect(ids(doc)).toEqual(['base', 'objects', 'lights', 'walls']);
+    expect(ids(doc)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
     expect(doc.objects.map((o) => o.id)).toEqual(['a', 'c']);
     expect(doc.scatter?.map((a) => a.id)).toEqual(['s2']);
     expect(doc.paths ?? []).toEqual([]);
@@ -87,12 +98,12 @@ describe('layer commands', () => {
   it('moveLayer never goes below the base and undo puts it back', () => {
     const { doc, history } = setup();
     history.apply(moveLayer('walls', 0));
-    expect(ids(doc)).toEqual(['base', 'walls', 'objects', 'lights']);
+    expect(ids(doc)).toEqual(['base', 'walls', 'objects', 'lights', 'roofs']);
     history.apply(moveLayer('objects', 99));
-    expect(ids(doc)).toEqual(['base', 'walls', 'lights', 'objects']);
+    expect(ids(doc)).toEqual(['base', 'walls', 'lights', 'roofs', 'objects']);
     history.undo();
     history.undo();
-    expect(ids(doc)).toEqual(['base', 'objects', 'lights', 'walls']);
+    expect(ids(doc)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
   });
 
   it('hide, show, lock and unlock are undo steps with their own labels', () => {

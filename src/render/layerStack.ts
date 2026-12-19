@@ -18,7 +18,7 @@ type WallPreview = { points: Vec2[]; kind: WallKind } | null;
 type View =
   | { kind: 'paint'; holder: Container; ground: GroundLayer | null }
   | { kind: 'objects'; holder: Container; paths: PathLayer; scatter: ScatterLayer; objects: ObjectLayer }
-  | { kind: 'walls' | 'lights'; holder: Container };
+  | { kind: 'walls' | 'lights' | 'roofs'; holder: Container };
 
 /**
  * The map's layers, bottom to top, for the screen (`editor`) or an export. Paint layers draw their
@@ -149,6 +149,8 @@ export class LayerStack extends Container {
       case 'lights':
         holder.addChild(this.lights);
         return { kind: 'lights', holder };
+      case 'roofs':
+        return { kind: 'roofs', holder };
     }
   }
 
@@ -164,7 +166,7 @@ export class LayerStack extends Container {
     } else if (v.kind === 'walls') {
       if (this.walls.parent !== v.holder) v.holder.addChild(this.walls);
       this.walls.draw(doc, this.wallPreview, { editor: this.opts.editor });
-    } else if (this.opts.editor) {
+    } else if (v.kind === 'lights' && this.opts.editor) {
       if (this.lights.parent !== v.holder) v.holder.addChild(this.lights);
       this.lights.sync(doc);
     }

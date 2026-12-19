@@ -82,7 +82,7 @@ export interface RoomState {
   roofs?: Uint8Array;
 }
 
-export type LayerKind = 'paint' | 'objects' | 'walls' | 'lights';
+export type LayerKind = 'paint' | 'objects' | 'walls' | 'lights' | 'roofs';
 
 export interface LayerBase {
   id: string;
@@ -104,7 +104,9 @@ export interface PaintLayer extends LayerBase {
 export interface ObjectsLayer extends LayerBase { kind: 'objects' }
 export interface WallsLayer extends LayerBase { kind: 'walls' }
 export interface LightsLayer extends LayerBase { kind: 'lights' }
-export type Layer = PaintLayer | ObjectsLayer | WallsLayer | LightsLayer;
+/** Roofs over rooms (their materials live in the rooms data). Exactly one; can't be deleted. */
+export interface RoofsLayer extends LayerBase { kind: 'roofs' }
+export type Layer = PaintLayer | ObjectsLayer | WallsLayer | LightsLayer | RoofsLayer;
 
 /** Paint layers a map may hold (a 100x100 map's paint layer is about 20 MB). */
 export const MAX_PAINT_LAYERS = 8;
@@ -115,7 +117,7 @@ export interface MapDoc {
   /** Squares. */
   width: number;
   height: number;
-  /** Bottom to top. layers[0] is the base paint layer; exactly one walls and one lights layer. */
+  /** Bottom to top. layers[0] is the base paint layer; exactly one walls, one lights and one roofs layer. */
   layers: Layer[];
   objects: PlacedObject[];
   walls: Wall[];

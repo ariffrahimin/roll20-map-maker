@@ -66,7 +66,7 @@ test('deleting the selected layer selects the one below', async ({ page }) => {
     app.undo();
     return { deleted, restored: app.doc.layers.map((l: any) => l.id), crate: app.doc.objects.length };
   });
-  expect(after).toEqual({ deleted: 'objects', restored: ['base', 'floor', 'objects', 'props', 'lights', 'walls'], crate: 1 });
+  expect(after).toEqual({ deleted: 'objects', restored: ['base', 'floor', 'objects', 'props', 'lights', 'walls', 'roofs'], crate: 1 });
 });
 
 test('tools never target a deleted layer', async ({ page }) => {

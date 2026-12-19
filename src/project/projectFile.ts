@@ -176,7 +176,7 @@ function readLayers(raw: unknown, ground: (meta: any, index: number) => GroundSt
   if (!Array.isArray(raw)) throw layersDamaged();
   for (const r of raw) {
     if (!r || typeof r !== 'object' || typeof r.id !== 'string' || typeof r.name !== 'string') throw layersDamaged();
-    if (!['paint', 'objects', 'walls', 'lights'].includes(r.kind)) throw layersDamaged();
+    if (!['paint', 'objects', 'walls', 'lights', 'roofs'].includes(r.kind)) throw layersDamaged();
   }
   checkLayers(raw);
   return raw.map((r: any, i): Layer => {
@@ -191,12 +191,12 @@ function readLayers(raw: unknown, ground: (meta: any, index: number) => GroundSt
   });
 }
 
-/** The rules every layer list keeps: a base paint layer with a ground, one walls and one lights layer, unique ids, at most 8 paint layers. */
+/** The rules every layer list keeps: a base paint layer with a ground, one walls and one lights layer, at most one roofs layer, unique ids, at most 8 paint layers. */
 function checkLayers(layers: { id: string; kind: Layer['kind']; ground?: unknown }[]): void {
   const count = (k: Layer['kind']) => layers.filter((l) => l.kind === k).length;
   const ok =
     layers.length > 0 && layers[0].kind === 'paint' && !!layers[0].ground &&
-    count('walls') === 1 && count('lights') === 1 && count('paint') <= MAX_PAINT_LAYERS &&
+    count('walls') === 1 && count('lights') === 1 && count('roofs') <= 1 && count('paint') <= MAX_PAINT_LAYERS &&
     new Set(layers.map((l) => l.id)).size === layers.length;
   if (!ok) throw layersDamaged();
 }
@@ -261,6 +261,12 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
     for (const p of raw.paths ?? []) if (p && typeof p === 'object') p.layer = 'objects';
   } else {
     doc.layers = readLayers(rawLayers, (meta, i) => readGround(meta, i === 0 ? 'ground/weights' : `ground/layer-${i}-weights`));
+    // Maps saved before roofs have no Roofs layer: it goes on top.
+    if (!doc.layers.some((l) => l.kind === 'roofs')) {
+      let id = 'roofs';
+      for (let n = 2; doc.layers.some((l) => l.id === id); n++) id = `roofs-${n}`;
+      doc.layers.push({ id, kind: 'roofs', name: 'Roofs' });
+    }
   }
 
   const rIds = files['rooms/ids.bin'], rH = files['rooms/h.bin'], rV = files['rooms/v.bin'];

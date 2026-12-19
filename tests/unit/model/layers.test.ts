@@ -1,16 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import { createMap } from '../../../src/model/mapDoc';
-import { baseGround, ensureGround, itemLayer, layerOfItem } from '../../../src/model/layers';
+import { baseGround, ensureGround, itemLayer, layerOfItem, layerSummary, roofsLayer } from '../../../src/model/layers';
+import { planRoomChange } from '../../../src/model/rooms';
+import { pruneSelection } from '../../../src/model/selection';
+import { rectSquares } from '../../../src/model/squares';
 import type { PaintLayer } from '../../../src/model/types';
 
 describe('layers model', () => {
-  it('createMap makes the four starting layers', () => {
+  it('createMap makes the five starting layers', () => {
     const doc = createMap({ width: 4, height: 3 });
     expect(doc.version).toBe(2);
-    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls']);
-    expect(doc.layers.map((l) => l.name)).toEqual(['Base ground', 'Objects', 'Lights', 'Walls']);
-    expect(doc.layers.map((l) => l.kind)).toEqual(['paint', 'objects', 'lights', 'walls']);
+    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
+    expect(doc.layers.map((l) => l.name)).toEqual(['Base ground', 'Objects', 'Lights', 'Walls', 'Roofs']);
+    expect(doc.layers.map((l) => l.kind)).toEqual(['paint', 'objects', 'lights', 'walls', 'roofs']);
     expect(baseGround(doc).slots[0]).toBe('starter:grass');
+  });
+
+  it('a new map has the Roofs layer on top', () => {
+    const doc = createMap({ width: 4, height: 3 });
+    expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
+    expect(doc.layers[4]).toEqual({ id: 'roofs', kind: 'roofs', name: 'Roofs' });
+    expect(roofsLayer(doc).id).toBe('roofs');
+  });
+
+  it('the roofs summary counts groups', () => {
+    const doc = createMap({ width: 10, height: 10 });
+    expect(layerSummary(doc, roofsLayer(doc))).toBe('Empty');
+    doc.rooms = planRoomChange(doc, rectSquares({ x: 0, y: 0 }, { x: 1, y: 1 }), 'add', 'thatch').next;
+    expect(layerSummary(doc, roofsLayer(doc))).toBe('1 roof');
+    doc.rooms = planRoomChange(doc, rectSquares({ x: 5, y: 5 }, { x: 6, y: 6 }), 'add', 'slate').next;
+    expect(layerSummary(doc, roofsLayer(doc))).toBe('2 roofs');
+    expect(layerOfItem(doc, 'roof:0')?.id).toBe('roofs');
+    expect(layerOfItem(doc, 'roof:1')).toBeUndefined();
+    roofsLayer(doc).hidden = true;
+    expect(layerSummary(doc, roofsLayer(doc))).toBe('Hidden · left out of export');
+  });
+
+  it('a roof stays selected only while the Roofs layer is open and the roof exists', () => {
+    const doc = createMap({ width: 10, height: 10 });
+    doc.rooms = planRoomChange(doc, rectSquares({ x: 0, y: 0 }, { x: 1, y: 1 }), 'add', 'thatch').next;
+    expect(pruneSelection(doc, ['roof:0', 'roof:5'])).toEqual(['roof:0']);
+    roofsLayer(doc).locked = true;
+    expect(pruneSelection(doc, ['roof:0'])).toEqual([]);
   });
 
   it('itemLayer falls back to the bottom object layer', () => {
