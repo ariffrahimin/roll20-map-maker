@@ -64,7 +64,7 @@ test('asset panel lists the starter ground textures and props', async ({ page })
   await page.click('[data-tab-button="ground"]');
   await expect(page.locator('[data-tab="ground"] .asset-tile')).toHaveCount(10);
   await page.click('[data-tab-button="object"]');
-  await expect(page.locator('[data-tab="object"] .asset-tile')).toHaveCount(15);
+  await expect(page.locator('[data-tab="object"] .asset-tile')).toHaveCount(24);
 });
 
 test('clicking a prop enters place mode and a canvas click places it', async ({ page }) => {
