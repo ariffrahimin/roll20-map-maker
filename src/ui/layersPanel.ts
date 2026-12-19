@@ -259,7 +259,11 @@ export function buildLayersPanel(app: App): HTMLElement {
     }
   }
 
-  app.on('layer', () => render());
+  app.on('layer', () => {
+    render();
+    // A newly selected layer may sit outside the panel's scrolled view.
+    list.querySelector('li.layer-row.selected')?.scrollIntoView?.({ block: 'nearest' });
+  });
   app.on('history', () => render());
   app.on('doc', () => {
     open.clear();

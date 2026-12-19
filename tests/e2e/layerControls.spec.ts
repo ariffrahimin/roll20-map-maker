@@ -134,3 +134,28 @@ test('a locked layer\'s notice appears in the status bar and goes away', async (
   await expect(notice).toHaveText('Base ground is locked');
   await expect(notice).toHaveText('', { timeout: 6000 });
 });
+
+test('the library footer stays in view, and the selected layer row scrolls into view', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await openApp(page);
+  await page.locator('aside.library [data-tab-button="ground"]').click();
+  await expect(footer(page)).toBeInViewport();
+  await page.locator('li.layer-row[data-layer="base"]').click();
+  for (let i = 0; i < 3; i++) {
+    await page.locator('section.layers-panel [data-action="add-layer"]').click();
+    await page.locator('div.menu [data-action="add-object-layer"]').click();
+  }
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    for (let i = 0; i < 6; i++) app.doc.objects.push({ id: 'c' + i, asset: 'starter:crate', pos: { x: 1.5 + i, y: 1.5 }, rotation: 0, scale: 1, flipX: false, z: i, layer: 'objects' });
+    app.refresh();
+    app.select(['c0']);
+    app.setTool('brush');
+  });
+  const panel = page.locator('section.layers-panel');
+  const row = page.locator('li.layer-row.selected');
+  await expect(row).toHaveAttribute('data-layer', 'base');
+  const p = (await panel.boundingBox())!, r = (await row.boundingBox())!;
+  expect(r.y).toBeGreaterThanOrEqual(p.y - 1);
+  expect(r.y + r.height).toBeLessThanOrEqual(p.y + p.height + 1);
+});

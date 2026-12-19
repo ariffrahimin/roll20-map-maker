@@ -93,6 +93,76 @@ test('painting on a 50x50 map stays responsive', async ({ page }) => {
   expect(r.median).toBeLessThan(BUDGET_MS);
 });
 
+/** Three paint layers above the base ("p0".."p2", p2 on top), each with two textures painted over half the map. */
+const FOUR_PAINT_LAYERS = `
+  const doc = app.doc, W = doc.width * 16, H = doc.height * 16, n = W * H * 4;
+  const pairs = [['starter:dirt', 'starter:sand'], ['starter:mud', 'starter:cobblestone'], ['starter:water', 'starter:snow']];
+  for (let k = 0; k < 3; k++) {
+    const weights = [new Uint8ClampedArray(n), new Uint8ClampedArray(n)];
+    const y0 = Math.floor((k * H) / 4), y1 = y0 + H / 2;
+    for (let my = y0; my < y1; my++) for (let mx = 0; mx < W; mx++) weights[0][(my * W + mx) * 4 + (mx < W / 2 ? 0 : 1)] = 255;
+    const slots = [pairs[k][0], pairs[k][1], null, null, null, null, null, null];
+    doc.layers.splice(1 + k, 0, { id: 'p' + k, kind: 'paint', name: 'Paint ' + k, ground: { slots, weights } });
+  }
+  app.refresh();
+  app.renderer.markGroundDirty();
+`;
+
+test('painting with 4 paint layers on a 50x50 map stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate((add) => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+    new Function('app', add)(app);
+  }, FOUR_PAINT_LAYERS);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const r = await measure(page, "app.selectLayer('p2'); app.setTool('brush'); app.tools.brush.mode = 'soft'; app.tools.brush.slot = 1; return [5, 5];", 200);
+  console.log(`brush 50x50, 4 paint layers: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(await page.evaluate(() => (window as any).__app.tools.brush.layerId)).toBe('p2');
+  expectMoveAdds(r);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
+test('4 paint layers add little to an idle frame', async ({ page }) => {
+  await openApp(page);
+  const idle = () => page.evaluate(async () => {
+    const app = (window as any).__app;
+    await app.renderer.settled();
+    const r20 = app.renderer as any;
+    const gl: WebGL2RenderingContext = r20.pixi.gl;
+    const px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    await frame();
+    r20.app.ticker.stop();
+    const t: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      r20.tick();
+      r20.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      t.push(performance.now() - t0);
+      await frame();
+    }
+    r20.app.ticker.start();
+    t.sort((a, b) => a - b);
+    return t[20];
+  });
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 50, height: 50 }));
+  });
+  const one = await idle();
+  await page.evaluate((add) => new Function('app', add)((window as any).__app), FOUR_PAINT_LAYERS);
+  const four = await idle();
+  console.log(`idle frame 50x50: 1 paint layer ${one.toFixed(1)} ms, 4 paint layers ${four.toFixed(1)} ms`);
+  // Each paint layer is a full-map pass: in software rendering even an empty one costs ~8 ms here, and a
+  // painted one about what the base layer does. So three more layers can't be nearly free; what is checked
+  // is that each costs well under a whole idle frame (sampling only the slots in use, nothing where it is
+  // unpainted). Sampling all 8 slots everywhere measured 4.3x here; this measures ~3x.
+  test.info().annotations.push({ type: 'idle frame', description: `1 paint layer ${one.toFixed(1)} ms, 4 paint layers ${four.toFixed(1)} ms` });
+  if (TIMING_CHECKED) expect(four, 'idle frame with 4 paint layers').toBeLessThan(one * 3.5);
+});
+
 test('painted textures in all 8 slots keep painting responsive', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {

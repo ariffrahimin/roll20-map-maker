@@ -52,6 +52,8 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       uBorders: { value: 1, type: 'f32' },
       uLodBias: { value: lodBias, type: 'f32' },
       uCoverage: { value: coverage ? 1 : 0, type: 'f32' },
+      uUseA: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uUseB: { value: new Float32Array(4), type: 'vec4<f32>' },
     });
     const solid = new Uint8Array(doc.width * doc.height * 4);
     const solidSource = new BufferImageSource({
@@ -83,7 +85,9 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       this.updateSolid({ x0: 0, y0: 0, x1: this.doc.width - 1, y1: this.doc.height - 1 });
     }
     const tiles = new Float32Array(GROUND_SLOTS).fill(2);
+    const use = new Float32Array(GROUND_SLOTS);
     this.ground.slots.forEach((id, i) => {
+      use[i] = id ? 1 : 0;
       const meta = id ? this.lib.get(id) : undefined;
       if (meta) tiles[i] = meta.width / meta.pxPerSquare;
       if (this.slotIds[i] === id) return;
@@ -104,6 +108,8 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
     });
     (this.uniforms.uniforms.uTileA as Float32Array).set(tiles.subarray(0, 4));
     (this.uniforms.uniforms.uTileB as Float32Array).set(tiles.subarray(4, 8));
+    (this.uniforms.uniforms.uUseA as Float32Array).set(use.subarray(0, 4));
+    (this.uniforms.uniforms.uUseB as Float32Array).set(use.subarray(4, 8));
     this.uniforms.uniforms.uBorders = bordersOn(this.doc) ? 1 : 0;
     this.uniforms.update();
   }

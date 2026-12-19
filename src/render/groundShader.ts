@@ -42,6 +42,8 @@ uniform sampler2D uTex4; uniform sampler2D uTex5; uniform sampler2D uTex6; unifo
 uniform vec2 uMapSize;   // squares
 uniform vec4 uTileA;     // squares per texture tile, slots 0-3
 uniform vec4 uTileB;     // slots 4-7
+uniform vec4 uUseA;      // 1 = the slot holds a texture, slots 0-3; an empty slot reads as white (the blank texture) without a sample
+uniform vec4 uUseB;      // slots 4-7
 uniform float uBorders;  // 1 = draw borders
 uniform float uLodBias;  // added to every mip level: 0 on screen, negative for export (see GroundLayer)
 uniform float uCoverage; // 1 = an upper paint layer: alpha is the summed weight; 0 = the base layer, always opaque
@@ -105,22 +107,29 @@ void main() {
   // Starter textures are mipmapped. Each slot's mip level comes from the derivatives taken here, before
   // any branch, so it is well defined wherever the samples are used (see mipLevel).
   vec2 dx = dFdx(sq), dy = dFdy(sq);
+  float aa = max(fwidth(sq.x), fwidth(sq.y));
+  float total = dot(a, vec4(1.0)) + dot(b, vec4(1.0));
+  // Nothing painted here on an upper layer: fully see-through, and no texture needs sampling.
+  if (uCoverage > 0.5 && total <= 0.0) {
+    finalColor = vec4(0.0);
+    return;
+  }
+  // Only slots holding a texture are sampled: in software rendering each sample costs a full-map pass.
   vec3 col[8];
-  col[0] = textureLod(uTex0, sq / uTileA.x, mipLevel(uTex0, dx / uTileA.x, dy / uTileA.x)).rgb;
-  col[1] = textureLod(uTex1, sq / uTileA.y, mipLevel(uTex1, dx / uTileA.y, dy / uTileA.y)).rgb;
-  col[2] = textureLod(uTex2, sq / uTileA.z, mipLevel(uTex2, dx / uTileA.z, dy / uTileA.z)).rgb;
-  col[3] = textureLod(uTex3, sq / uTileA.w, mipLevel(uTex3, dx / uTileA.w, dy / uTileA.w)).rgb;
-  col[4] = textureLod(uTex4, sq / uTileB.x, mipLevel(uTex4, dx / uTileB.x, dy / uTileB.x)).rgb;
-  col[5] = textureLod(uTex5, sq / uTileB.y, mipLevel(uTex5, dx / uTileB.y, dy / uTileB.y)).rgb;
-  col[6] = textureLod(uTex6, sq / uTileB.z, mipLevel(uTex6, dx / uTileB.z, dy / uTileB.z)).rgb;
-  col[7] = textureLod(uTex7, sq / uTileB.w, mipLevel(uTex7, dx / uTileB.w, dy / uTileB.w)).rgb;
+  for (int i = 0; i < 8; i++) col[i] = vec3(1.0);
+  if (uUseA.x > 0.5) col[0] = textureLod(uTex0, sq / uTileA.x, mipLevel(uTex0, dx / uTileA.x, dy / uTileA.x)).rgb;
+  if (uUseA.y > 0.5) col[1] = textureLod(uTex1, sq / uTileA.y, mipLevel(uTex1, dx / uTileA.y, dy / uTileA.y)).rgb;
+  if (uUseA.z > 0.5) col[2] = textureLod(uTex2, sq / uTileA.z, mipLevel(uTex2, dx / uTileA.z, dy / uTileA.z)).rgb;
+  if (uUseA.w > 0.5) col[3] = textureLod(uTex3, sq / uTileA.w, mipLevel(uTex3, dx / uTileA.w, dy / uTileA.w)).rgb;
+  if (uUseB.x > 0.5) col[4] = textureLod(uTex4, sq / uTileB.x, mipLevel(uTex4, dx / uTileB.x, dy / uTileB.x)).rgb;
+  if (uUseB.y > 0.5) col[5] = textureLod(uTex5, sq / uTileB.y, mipLevel(uTex5, dx / uTileB.y, dy / uTileB.y)).rgb;
+  if (uUseB.z > 0.5) col[6] = textureLod(uTex6, sq / uTileB.z, mipLevel(uTex6, dx / uTileB.z, dy / uTileB.z)).rgb;
+  if (uUseB.w > 0.5) col[7] = textureLod(uTex7, sq / uTileB.w, mipLevel(uTex7, dx / uTileB.w, dy / uTileB.w)).rgb;
   vec3 c = col[0] * a.r + col[1] * a.g + col[2] * a.b + col[3] * a.a
          + col[4] * b.r + col[5] * b.g + col[6] * b.b + col[7] * b.a;
-  float total = dot(a, vec4(1.0)) + dot(b, vec4(1.0));
   vec3 color = c / max(total, 0.0001);
   // Upper paint layers are see-through where their weights sum to less than full (premultiplied alpha).
   float cov = uCoverage > 0.5 ? clamp(total, 0.0, 1.0) : 1.0;
-  float aa = max(fwidth(sq.x), fwidth(sq.y));
   finalColor = vec4(color * cov, cov);
   if (uBorders < 0.5) return;
 
