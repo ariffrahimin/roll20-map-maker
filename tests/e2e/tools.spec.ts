@@ -135,7 +135,8 @@ test('painting by squares through the panel gives hard edges on the grid', async
   expect(await page.evaluate(() => (window as any).__app.tools.brush.mode)).toBe('soft');
 });
 
-test('the rectangle being dragged is clearly visible over the ground', async ({ page }) => {
+for (const scheme of ['light', 'dark'] as const) test(`the rectangle being dragged is clearly visible over the ground (${scheme} theme)`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: scheme });
   await openApp(page);
   await resetView(page);
   await page.evaluate(() => {
@@ -149,11 +150,13 @@ test('the rectangle being dragged is clearly visible over the ground', async ({ 
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 5 });
   const during = await pixelAtGrid(page, 5.5, 4.5);
-  expect(during.b - before.b).toBeGreaterThan(25);   // the box is tinted, not just a thin line on the grid
+  // The box is tinted in the theme's accent, not just a thin line on the grid.
+  const change = Math.hypot(during.r - before.r, during.g - before.g, during.b - before.b);
+  expect(change).toBeGreaterThan(30);
   await page.keyboard.press('Escape');
   await page.mouse.up();
   const after = await pixelAtGrid(page, 5.5, 4.5);
-  expect(Math.abs(after.b - before.b)).toBeLessThan(6);
+  expect(Math.hypot(after.r - before.r, after.g - before.g, after.b - before.b)).toBeLessThan(6);
 });
 
 test('the Borders checkbox switches texture borders and undo brings them back', async ({ page }) => {

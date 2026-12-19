@@ -41,6 +41,10 @@ export class MapRenderer {
   private selectedIds: string[] = [];
   private preview: { points: Vec2[]; kind: WallKind } | null = null;
   private doc!: MapDoc;
+  /** The theme's accent: selection outlines, handles and previews. */
+  private accent = 0x9c2e1b; // replaced by the theme (setThemeColors) before anything is drawn
+  private previewRectShape: { x: number; y: number; w: number; h: number } | null = null;
+  private previewCircleShape: { x: number; y: number; r: number } | null = null;
 
   private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
     this.textures = new TextureCache(lib);
@@ -63,6 +67,16 @@ export class MapRenderer {
     const r = new MapRenderer(app, doc, lib);
     r.viewport.fit(doc, app.screen.width, app.screen.height);
     return r;
+  }
+
+  /** Colours that follow the window's theme: the accent for selections and previews, and the backdrop around the map. */
+  setThemeColors(c: { accent: number; backdrop: number }): void {
+    this.accent = c.accent;
+    this.app.renderer.background.color = c.backdrop;
+    this.drawSelection();
+    this.drawHandles();
+    this.setPreviewRect(this.previewRectShape);
+    this.setPreviewCircle(this.previewCircleShape);
   }
 
   /** The GPU renderer, for offscreen export rendering. */
@@ -142,20 +156,22 @@ export class MapRenderer {
     if (!this.handlePoints) return;
     // 6 screen px in radius: a white disc with a 2 px blue ring at its edge.
     const px = 1 / this.handlesZoom;
-    for (const p of this.handlePoints) this.handles.circle(p.x, p.y, 5 * px).fill(0xffffff).stroke({ width: 2 * px, color: 0x4da3ff });
+    for (const p of this.handlePoints) this.handles.circle(p.x, p.y, 5 * px).fill(0xffffff).stroke({ width: 2 * px, color: this.accent });
   }
 
   /** Show the outline of a rectangle being painted (grid squares), or null to clear it. */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
     this.previewRect.clear();
+    this.previewRectShape = r;
     // Tinted fill plus a solid edge, drawn above the grid so it shows on any texture.
-    if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: 0x4da3ff, alpha: 0.25 }).stroke({ width: 0.08, color: 0x4da3ff, alignment: 1 });
+    if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.4 }).stroke({ width: 0.08, color: this.accent, alignment: 1 });
   }
 
   /** Show the brush circle (grid squares), or null to clear it. */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
     this.previewCircle.clear();
-    if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: 1, color: 0x4da3ff, pixelLine: true });
+    this.previewCircleShape = c;
+    if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: 1, color: this.accent, pixelLine: true });
   }
 
   setLightsVisible(v: boolean): void {
@@ -171,7 +187,7 @@ export class MapRenderer {
         const line = smoothPath(path.points);
         line.forEach((p, i) => (i ? this.selection.lineTo(p.x, p.y) : this.selection.moveTo(p.x, p.y)));
         // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.
-        this.selection.stroke({ width: 2 / this.selectionZoom, color: 0x4da3ff, cap: 'round', join: 'round' });
+        this.selection.stroke({ width: 2 / this.selectionZoom, color: this.accent, cap: 'round', join: 'round' });
         continue;
       }
       const area = this.doc.scatter?.find((x) => x.id === id);
@@ -179,7 +195,7 @@ export class MapRenderer {
         const runs = outlineRuns(this.doc, area);
         for (let i = 0; i < runs.length; i += 4) this.selection.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
         // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.
-        if (runs.length) this.selection.stroke({ width: 2 / this.selectionZoom, color: 0x4da3ff, cap: 'square' });
+        if (runs.length) this.selection.stroke({ width: 2 / this.selectionZoom, color: this.accent, cap: 'square' });
         continue;
       }
       const o = this.doc.objects.find((x) => x.id === id);
@@ -189,13 +205,13 @@ export class MapRenderer {
         const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => ({
           x: o.pos.x + x * cos - y * sin, y: o.pos.y + x * sin + y * cos,
         }));
-        this.selection.poly(pts.flatMap((p) => [p.x, p.y])).stroke({ width: 2, color: 0x4da3ff, pixelLine: true });
+        this.selection.poly(pts.flatMap((p) => [p.x, p.y])).stroke({ width: 2, color: this.accent, pixelLine: true });
         continue;
       }
       const l = this.doc.lights.find((x) => x.id === id);
-      if (l) this.selection.circle(l.pos.x, l.pos.y, 0.3).stroke({ width: 2, color: 0x4da3ff, pixelLine: true });
+      if (l) this.selection.circle(l.pos.x, l.pos.y, 0.3).stroke({ width: 2, color: this.accent, pixelLine: true });
       const w = this.doc.walls.find((x) => x.id === id);
-      if (w) this.selection.poly(w.points.flatMap((p) => [p.x, p.y]), false).stroke({ width: 0.2, color: 0x4da3ff, alpha: 0.6 });
+      if (w) this.selection.poly(w.points.flatMap((p) => [p.x, p.y]), false).stroke({ width: 0.2, color: this.accent, alpha: 0.6 });
     }
   }
 

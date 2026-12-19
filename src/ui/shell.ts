@@ -23,6 +23,12 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   root.append(stage);
   const app = await App.create(stage, platform);
   app.theme = theme;
+  const mapColours = () => {
+    const t = THEMES[theme.mode()];
+    app.renderer.setThemeColors({ accent: parseInt(t.accent.slice(1), 16), backdrop: parseInt(t.backdrop.slice(1), 16) });
+  };
+  mapColours();
+  theme.onChange(mapColours);
 
   let start: ReturnType<typeof buildStartScreen> | null = null;
   const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide() });

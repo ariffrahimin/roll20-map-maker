@@ -60,7 +60,9 @@ test('a selected area is outlined', async ({ page }) => {
   await pushForest(page, 'a1', 2, 2, 8, 8);
   await page.evaluate(() => (window as any).__app.select(['a1']));
   const c = await pixelAtGrid(page, 4.5, 2.0);
-  expect(c.b > c.r + 40, JSON.stringify(c)).toBe(true);
+  // The outline is the light theme's accent, #9c2e1b.
+  const off = Math.max(Math.abs(c.r - 0x9c), Math.abs(c.g - 0x2e), Math.abs(c.b - 0x1b));
+  expect(off <= 60, JSON.stringify(c)).toBe(true);
 });
 
 async function at(page: Page, gx: number, gy: number) {

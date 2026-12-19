@@ -277,7 +277,9 @@ test('a selected path is outlined', async ({ page }) => {
   const before = await pixelAtGrid(page, 7.3, 10);
   await page.evaluate(() => (window as any).__app.select(['road']));
   const c = await pixelAtGrid(page, 7.3, 10);
-  expect(c.b > c.r + 40, `${show(c)} (was ${show(before)})`).toBe(true);
+  // The outline is the light theme's accent, #9c2e1b.
+  const off = Math.max(Math.abs(c.r - 0x9c), Math.abs(c.g - 0x2e), Math.abs(c.b - 0x1b));
+  expect(off <= 60, `${show(c)} (was ${show(before)})`).toBe(true);
 });
 
 test('redrawing around an edited path gives exactly the full redraw', async ({ page }) => {
