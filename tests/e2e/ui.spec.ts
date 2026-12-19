@@ -83,13 +83,12 @@ test('clicking a prop enters place mode and a canvas click places it', async ({ 
   expect(objs[0].asset).toBe('starter:barrel');
 });
 
-test('assigning a ground texture to a slot selects the brush', async ({ page }) => {
+test('choosing a ground texture puts it on the map and selects the brush', async ({ page }) => {
   await openApp(page);
   await page.click('[data-tab-button="ground"]');
-  await page.click('[data-slot="2"]');
   await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:sand"]');
-  const s = await page.evaluate(() => ({ slot: (window as any).__app.doc.ground.slots[2], tool: (window as any).__app.activeTool.id, brushSlot: (window as any).__app.tools.brush.slot }));
-  expect(s).toEqual({ slot: 'starter:sand', tool: 'brush', brushSlot: 2 });
+  const s = await page.evaluate(() => ({ slot: (window as any).__app.doc.ground.slots[1], tool: (window as any).__app.activeTool.id, brushSlot: (window as any).__app.tools.brush.slot }));
+  expect(s).toEqual({ slot: 'starter:sand', tool: 'brush', brushSlot: 1 });
 });
 
 test('toolbar shows the active tool and the window title marks unsaved changes', async ({ page }) => {
@@ -103,11 +102,11 @@ test('toolbar shows the active tool and the window title marks unsaved changes',
   await expect(page).toHaveTitle(/•$/);
 });
 
-test('ground slots are only shown on the Ground tab', async ({ page }) => {
+test('the textures on the map are only shown on the Textures tab', async ({ page }) => {
   await openApp(page);
   await page.click('[data-tab-button="ground"]');
   await expect(page.locator('.slots')).toBeVisible();
   await page.click('[data-tab-button="object"]');
   await expect(page.locator('.slots')).toBeHidden();
-  await expect(page.locator('.slots-label')).toBeHidden();
+  await expect(page.locator('aside.library .section-label', { hasText: 'On this map' })).toBeHidden();
 });

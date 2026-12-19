@@ -46,7 +46,6 @@ test('New map adds a map and switches to it; clicking the first map switches bac
 
   // Paint a stripe of flagstone on the first map.
   await page.click('[data-tab-button="ground"]');
-  await page.click('[data-slot="1"]');
   await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:flagstone"]');
   const a = await at(page, 4, 4), b = await at(page, 10, 4);
   await page.mouse.move(a.x, a.y);
@@ -94,7 +93,6 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
   // Painting the copy leaves the original's ground as it was.
   const tavernGround = await groundHash(page);
   await page.click('[data-tab-button="ground"]');
-  await page.click('[data-slot="1"]');
   await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:flagstone"]');
   const a = await at(page, 4, 4), b = await at(page, 10, 4);
   await page.mouse.move(a.x, a.y);

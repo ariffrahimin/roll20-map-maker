@@ -3,10 +3,10 @@ import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
-import { buildAssetPanel } from './assetPanel';
 import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
+import { buildLibraryPanel } from './libraryPanel';
 import { buildMapSwitcher } from './mapSwitcher';
 import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
@@ -55,7 +55,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
 
   root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(actions, platform.isMac)));
   root.insertBefore(buildToolRail(app), stage);
-  root.insertBefore(buildAssetPanel(app), stage);
+  root.insertBefore(buildLibraryPanel(app), stage);
   // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
   let openMapName = '';
   root.append(buildPropertiesPanel(app, (redraw) => actions.onSessionChange(() => {

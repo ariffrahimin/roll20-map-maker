@@ -35,11 +35,9 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
 
   // Paint two textures
   await page.click('[data-tab-button="ground"]');
-  await page.click('[data-slot="1"]');
   await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:flagstone"]');
   await drag(page, [4, 4], [10, 4]);
   await drag(page, [4, 6], [10, 6]);
-  await page.click('[data-slot="2"]');
   await page.click('[data-tab="ground"] .asset-tile[data-asset="starter:dirt"]');
   await drag(page, [1, 10], [15, 10]);
 
