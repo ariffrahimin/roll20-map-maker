@@ -87,3 +87,16 @@ test('small window keeps export visible', async ({ page }) => {
   const box = await page.locator('[data-action="export-button"]').boundingBox();
   expect(box!.x + box!.width).toBeLessThanOrEqual(1024);
 });
+
+for (const scheme of ['light', 'dark'] as const) test(`small window keeps the zoom buttons inside the status bar (${scheme} theme)`, async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await page.emulateMedia({ colorScheme: scheme });
+  await openApp(page);
+  await page.evaluate(() => document.fonts.ready);
+  const bar = (await page.locator('footer.status-bar').boundingBox())!;
+  for (const a of ['zoom-out', 'zoom-in']) {
+    const b = (await page.locator(`[data-action="${a}"]`).boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(bar.x);
+    expect(b.x + b.width).toBeLessThanOrEqual(bar.x + bar.width);
+  }
+});

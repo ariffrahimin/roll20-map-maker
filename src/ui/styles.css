@@ -45,6 +45,8 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
 
 .status-bar { grid-area: status; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 12px; color: var(--muted);
   background: var(--bar); border-top: 1px solid var(--line); min-width: 0; white-space: nowrap; overflow: hidden; }
+.status-bar .status-size, .status-bar .status-dot, .status-bar .icon-button, .status-bar .zoom-value { flex: none; }
+.status-bar .status-ppg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .status-bar .zoom-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text); }
 .status-bar .minus { display: block; width: 16px; line-height: 16px; text-align: center; font-size: 16px; }
 

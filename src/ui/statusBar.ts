@@ -14,6 +14,7 @@ export function buildStatusBar(app: App): HTMLElement {
     const d = app.doc;
     size.textContent = `${d.width} × ${d.height} squares`;
     ppg.textContent = `Exports at ${Math.min(DEFAULT_PPG, largestAllowedPpg(d) ?? DEFAULT_PPG)} px a square`;
+    ppg.title = ppg.textContent;
     zoom.textContent = `${Math.round(app.renderer.viewport.zoom * 100)}%`;
   };
   app.on('doc', sync);
