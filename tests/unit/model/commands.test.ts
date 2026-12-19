@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import {
+  paintCoverage,
   setWallLook,
   replaceWall,
   addArea, deleteArea, paintArea, updateArea,
@@ -291,4 +292,32 @@ test('setWallLook restyles walls in one step and undo removes fields that were a
   expect('style' in doc.walls[0]).toBe(false);
   h.apply(setWallLook(['c'], { thickness: 'thick' }));
   expect(doc.walls[2]).toEqual({ ...before[2], thickness: 'thick' });
+});
+
+describe('paintCoverage (upper paint layers)', () => {
+  const zeros = () => new Array(8).fill(0);
+  it('paints onto an empty pixel', () => {
+    const out = paintCoverage(zeros(), 2, 0.5);
+    expect(Math.abs(out[2] - 127.5)).toBeLessThanOrEqual(0.5);
+    expect(out.filter((_, i) => i !== 2).every((v) => v === 0)).toBe(true);
+  });
+  it('erase lowers coverage', () => {
+    const px = zeros();
+    px[2] = 255;
+    const out = paintCoverage(px, 'erase', 0.5);
+    expect(Math.abs(out[2] - 127.5)).toBeLessThanOrEqual(0.5);
+    expect(out.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(255);
+  });
+  it('never pushes the sum past 255', () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let n = 0; n < 200; n++) {
+      const px = zeros();
+      let left = 255;
+      for (let i = 0; i < 8; i++) { const v = Math.floor(rnd() * (left + 1) * 0.5); px[i] = v; left -= v; }
+      const out = paintCoverage(px, rnd() < 0.2 ? 'erase' : Math.floor(rnd() * 8), rnd());
+      expect(out.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(255);
+      expect(out.every((v) => v >= 0 && Number.isInteger(v))).toBe(true);
+    }
+  });
 });

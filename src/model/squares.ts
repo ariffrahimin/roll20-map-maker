@@ -38,7 +38,7 @@ export function lineSquares(a: Square, b: Square): Square[] {
   }
 }
 
-/** The ground slot with the most weight in a square (ties: the lowest slot). */
+/** The ground slot with the most weight in a square (ties: the lowest slot); -1 for an empty square of an upper paint layer. */
 export function dominantSlot(doc: MapDoc, s: Square, ground: GroundState = baseGround(doc)): number {
   const { w: mw } = maskSize(doc);
   const totals = new Array<number>(GROUND_SLOTS).fill(0);
@@ -52,6 +52,8 @@ export function dominantSlot(doc: MapDoc, s: Square, ground: GroundState = baseG
       }
     }
   }
+  // An upper paint layer's square that is less than half covered counts as empty.
+  if (ground !== baseGround(doc) && totals.reduce((a, b) => a + b, 0) < 128 * MASK_PX_PER_SQUARE * MASK_PX_PER_SQUARE) return -1;
   let best = 0;
   for (let k = 1; k < GROUND_SLOTS; k++) if (totals[k] > totals[best]) best = k;
   return best;
@@ -60,10 +62,10 @@ export function dominantSlot(doc: MapDoc, s: Square, ground: GroundState = baseG
 /** Squares connected to `start` (up, down, left, right) that have the same texture. */
 export function floodSquares(doc: MapDoc, start: Square, ground: GroundState = baseGround(doc)): Square[] {
   if (!inMap(doc, start)) return [];
-  const slots = new Int8Array(doc.width * doc.height).fill(-1);
+  const slots = new Int8Array(doc.width * doc.height).fill(-2);
   const slotOf = (s: Square) => {
     const i = s.y * doc.width + s.x;
-    if (slots[i] < 0) slots[i] = dominantSlot(doc, s, ground);
+    if (slots[i] === -2) slots[i] = dominantSlot(doc, s, ground);
     return slots[i];
   };
   const target = slotOf(start);
@@ -99,6 +101,23 @@ export function fillSquares(doc: MapDoc, squares: Square[], slot: number, ground
           w1[i + c] = c + 4 === slot ? 255 : 0;
         }
       }
+    }
+  }
+  if (x0 === Infinity) return null;
+  return { mx: x0 * MASK_PX_PER_SQUARE, my: y0 * MASK_PX_PER_SQUARE, w: (x1 - x0 + 1) * MASK_PX_PER_SQUARE, h: (y1 - y0 + 1) * MASK_PX_PER_SQUARE };
+}
+
+/** Clears every weight in the in-map squares (upper paint layers: see-through). Returns the mask area written, or null. */
+export function eraseSquares(doc: MapDoc, squares: Square[], ground: GroundState): GroundRect | null {
+  const { w: mw } = maskSize(doc);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of squares) {
+    if (!inMap(doc, s)) continue;
+    x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y); x1 = Math.max(x1, s.x); y1 = Math.max(y1, s.y);
+    for (let my = s.y * MASK_PX_PER_SQUARE; my < (s.y + 1) * MASK_PX_PER_SQUARE; my++) {
+      const i = (my * mw + s.x * MASK_PX_PER_SQUARE) * 4;
+      ground.weights[0].fill(0, i, i + MASK_PX_PER_SQUARE * 4);
+      ground.weights[1].fill(0, i, i + MASK_PX_PER_SQUARE * 4);
     }
   }
   if (x0 === Infinity) return null;

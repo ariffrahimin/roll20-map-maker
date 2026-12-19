@@ -1,9 +1,9 @@
-import { paintGround, paintWeights } from '../../model/commands';
+import { paintCoverage, paintGround, paintWeights } from '../../model/commands';
 import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
-import { blockSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type Vec2 } from '../../model/types';
+import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
 import type { Tool, ToolContext, ToolPointer } from './tool';
-import { baseGround } from '../../model/layers';
+import { baseLayer, ensureGround, layerById } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
 export type SquareShape = 'pencil' | 'rect' | 'fill';
@@ -22,8 +22,12 @@ export class BrushTool implements Tool {
   radius = 1.5;
   strength = 0.5;
   hardness = 0.3;
+  /** The paint layer strokes go on; null means the base layer. */
+  layerId: string | null = null;
+  /** Lower coverage instead of painting. Upper paint layers only: ignored on the base layer. */
+  erase = false;
 
-  private stroke: { before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2 } | null = null;
+  private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2 } | null = null;
   /** Start square of a rectangle being dragged. */
   private rectStart: Square | null = null;
   /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on. */
@@ -33,8 +37,12 @@ export class BrushTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
-    const w = baseGround(this.ctx.doc).weights;
-    this.stroke = { before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };
+    const doc = this.ctx.doc;
+    const found = this.layerId === null ? baseLayer(doc) : layerById(doc, this.layerId);
+    const layer = found?.kind === 'paint' ? found : baseLayer(doc);
+    const ground = ensureGround(doc, layer);
+    const w = ground.weights;
+    this.stroke = { layer, ground, base: layer === baseLayer(doc), before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };
     if (this.mode === 'soft') {
       this.dab(e.grid);
       return;
@@ -48,7 +56,7 @@ export class BrushTool implements Tool {
       this.rectStart = sq;
       this.showRect(sq);
     } else {
-      this.paintSquares(floodSquares(this.ctx.doc, sq));
+      this.paintSquares(floodSquares(this.ctx.doc, sq, this.stroke.ground));
       this.commitPending();
     }
   }
@@ -104,10 +112,10 @@ export class BrushTool implements Tool {
     this.stroke = null;
     if (!s || !s.bounds) return false;
     const doc = this.ctx.doc;
-    const before = readGroundRect(doc, s.bounds, { ...baseGround(doc), weights: s.before });
-    const after = readGroundRect(doc, s.bounds);
+    const before = readGroundRect(doc, s.bounds, { ...s.ground, weights: s.before });
+    const after = readGroundRect(doc, s.bounds, s.ground);
     if (sameBytes(before[0], after[0]) && sameBytes(before[1], after[1])) return false;
-    this.ctx.history.apply(paintGround(s.bounds, before, after));
+    this.ctx.history.apply(paintGround(s.bounds, before, after, s.layer.id));
     return false;
   }
 
@@ -123,10 +131,11 @@ export class BrushTool implements Tool {
   }
 
   private paintSquares(squares: Square[]): void {
-    const r = fillSquares(this.ctx.doc, squares, this.slot);
+    const s = this.stroke!;
+    const r = this.erase && !s.base ? eraseSquares(this.ctx.doc, squares, s.ground) : fillSquares(this.ctx.doc, squares, this.slot, s.ground);
     if (!r) return;
     this.growBounds(r);
-    this.ctx.markGroundDirty(r);
+    this.ctx.markGroundDirty(r, s.layer.id);
   }
 
   /** Shows the rectangle from the start square to `end`, clipped to the map. */
@@ -161,7 +170,9 @@ export class BrushTool implements Tool {
     const y0 = Math.max(0, Math.floor((p.y - r) * MASK_PX_PER_SQUARE));
     const y1 = Math.min(mh - 1, Math.ceil((p.y + r) * MASK_PX_PER_SQUARE));
     if (x0 > x1 || y0 > y1) return;
-    const [w0, w1] = baseGround(doc).weights;
+    const s = this.stroke!;
+    const [w0, w1] = s.ground.weights;
+    const target = this.erase ? 'erase' : this.slot;
     const px = new Array<number>(GROUND_SLOTS);
     for (let my = y0; my <= y1; my++) {
       for (let mx = x0; mx <= x1; mx++) {
@@ -179,7 +190,7 @@ export class BrushTool implements Tool {
           px[c] = w0[i + c];
           px[c + 4] = w1[i + c];
         }
-        const out = paintWeights(px, this.slot, amount);
+        const out = s.base ? paintWeights(px, this.slot, amount) : paintCoverage(px, target, amount);
         for (let c = 0; c < 4; c++) {
           w0[i + c] = out[c];
           w1[i + c] = out[c + 4];
@@ -188,7 +199,7 @@ export class BrushTool implements Tool {
     }
     const area = { mx: x0, my: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
     this.growBounds(area);
-    this.ctx.markGroundDirty(area);
+    this.ctx.markGroundDirty(area, s.layer.id);
   }
 }
 

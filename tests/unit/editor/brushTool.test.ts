@@ -3,6 +3,7 @@ import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
+import type { GroundState, PaintLayer } from '../../../src/model/types';
 
 const snapshot = (d: ReturnType<typeof createMap>) => [Array.from(baseGround(d).weights[0]), Array.from(baseGround(d).weights[1])];
 
@@ -197,4 +198,72 @@ test('the Shift-click line starts from the last square actually painted, not a c
   t.onPointerDown(ptr(4.5, 1.5, { shift: true })); t.onPointerUp(ptr(4.5, 1.5, { shift: true }));
   for (const x of [1, 2, 3, 4]) expect(getWeight(ctx.doc, 1, x * 16 + 8, 24)).toBe(255);
   expect(getWeight(ctx.doc, 1, 8, 24)).toBe(0);
+});
+
+// --- Upper paint layers ---
+
+async function upperLayer() {
+  const ctx = await fakeCtx();
+  const layer: PaintLayer = { id: 'p2', kind: 'paint', name: 'Paint layer 2' };
+  ctx.doc.layers.splice(1, 0, layer);
+  const t = new BrushTool(ctx);
+  t.layerId = 'p2';
+  return { ctx, layer, t };
+}
+const total = (g: GroundState, mx: number, my: number, mw: number) => {
+  const i = (my * mw + mx) * 4;
+  let s = 0;
+  for (let c = 0; c < 4; c++) s += g.weights[0][i + c] + g.weights[1][i + c];
+  return s;
+};
+
+test('a stroke on an upper layer creates its ground and is one undo step', async () => {
+  const { ctx, layer, t } = await upperLayer();
+  const base = snapshot(ctx.doc);
+  t.mode = 'soft';
+  t.slot = 0; t.radius = 1; t.strength = 1; t.hardness = 1;
+  t.onPointerDown(ptr(5, 5));
+  t.onPointerMove(ptr(6, 5));
+  t.onPointerUp(ptr(6, 5));
+  expect(layer.ground).toBeDefined();
+  expect(getWeight(ctx.doc, 0, 80, 80, layer.ground)).toBe(255);
+  expect(total(layer.ground!, 0, 0, 160)).toBe(0); // unpainted: see-through
+  expect(snapshot(ctx.doc)).toEqual(base); // the base layer is untouched
+  expect(ctx.history.canUndo()).toBe(true);
+  ctx.history.undo();
+  expect(layer.ground!.weights[0].every((v) => v === 0)).toBe(true);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('squares erase clears coverage', async () => {
+  const { ctx, layer, t } = await upperLayer();
+  t.mode = 'squares'; t.shape = 'pencil'; t.slot = 3;
+  t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
+  expect(getWeight(ctx.doc, 3, 40, 40, layer.ground)).toBe(255);
+  t.erase = true;
+  t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
+  expect(total(layer.ground!, 40, 40, 160)).toBe(0);
+  ctx.history.undo();
+  expect(getWeight(ctx.doc, 3, 40, 40, layer.ground)).toBe(255);
+});
+
+test('soft erase lowers coverage', async () => {
+  const { ctx, layer, t } = await upperLayer();
+  t.mode = 'squares'; t.slot = 1;
+  t.onPointerDown(ptr(5.5, 5.5)); t.onPointerUp(ptr(5.5, 5.5));
+  t.mode = 'soft'; t.erase = true; t.radius = 0.4; t.strength = 0.5; t.hardness = 1;
+  t.onPointerDown(ptr(5.5, 5.5)); t.onPointerUp(ptr(5.5, 5.5));
+  const left = total(layer.ground!, 88, 88, 160);
+  expect(left).toBeGreaterThan(100);
+  expect(left).toBeLessThan(160);
+  expect(getWeight(ctx.doc, 1, 81, 81, layer.ground)).toBe(255); // outside the dab
+});
+
+test('erase is ignored on the base layer', async () => {
+  const ctx = await fakeCtx();
+  const t = new BrushTool(ctx);
+  t.erase = true;
+  t.mode = 'squares'; t.slot = 2;
+  t.onPointerDown(ptr(1.5, 1.5)); t.onPointerUp(ptr(1.5, 1.5));
+  expect(getWeight(ctx.doc, 2, 24, 24)).toBe(255);
 });

@@ -9,7 +9,8 @@ export interface ToolContext {
   readonly doc: MapDoc;
   readonly history: History;
   readonly lib: AssetLibrary;
-  markGroundDirty(rect?: GroundRect): void;
+  /** A paint layer's weights changed (`layerId` missing: every paint layer). */
+  markGroundDirty(rect?: GroundRect, layerId?: string): void;
   refresh(): void;
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void;
   /** Outline of a rectangle being dragged, in grid squares (or null to clear it). */

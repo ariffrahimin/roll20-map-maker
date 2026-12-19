@@ -2,7 +2,7 @@ import type { Command } from './history';
 import { baseGround, baseLayer, ensureGround, layerById } from './layers';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { writeCells, type CellRect } from './scatterMask';
-import { GROUND_SLOTS, type AssetId, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
+import { type AssetId, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -25,7 +25,7 @@ export function paintWeights(px: number[], slot: number, amount: number): number
   const diff = 255 - total;
   if (diff !== 0) {
     let target = -1;
-    for (let i = 0; i < GROUND_SLOTS; i++) if (i !== slot && out[i] > 0 && (target < 0 || out[i] > out[target])) target = i;
+    for (let i = 0; i < out.length; i++) if (i !== slot && out[i] > 0 && (target < 0 || out[i] > out[target])) target = i;
     if (target < 0) target = slot;
     out[target] += diff;
   }
@@ -40,6 +40,16 @@ function paintLayerOf(d: MapDoc, layerId?: string): PaintLayer {
 }
 
 /** One stroke's weights before and after, on a paint layer (the base layer when `layerId` is missing). */
+/**
+ * Paints one mask pixel of an upper paint layer, whose weights sum to its coverage (0..255): the part
+ * left over (255 - sum) is a ninth, "empty" weight, and `paintWeights` moves toward `slot`, or toward
+ * empty for 'erase'. The sum never passes 255.
+ */
+export function paintCoverage(px: number[], slot: number | 'erase', amount: number): number[] {
+  const empty = 255 - px.reduce((a, b) => a + b, 0);
+  return paintWeights([...px, empty], slot === 'erase' ? px.length : slot, amount).slice(0, px.length);
+}
+
 export function paintGround(rect: GroundRect, before: GroundPatch, after: GroundPatch, layerId?: string): Command {
   return {
     label: 'Paint ground',
