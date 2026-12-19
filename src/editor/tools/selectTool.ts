@@ -1,4 +1,4 @@
-import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, updateObject } from '../../model/commands';
+import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, setRoofMaterial, updateObject } from '../../model/commands';
 import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
@@ -6,7 +6,8 @@ import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
-import { isOpen, itemLayer, layerIndex, openInOrder, wallsLayer } from '../../model/layers';
+import { isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
+import { roofAt } from '../../model/roofs';
 import { pruneSelection } from '../../model/selection';
 import { lookOf, wallWidth } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -136,8 +137,14 @@ export class SelectTool implements Tool {
       this.ctx.refresh();
       return;
     }
-    const hit = hitObject(this.ctx, e.grid);
     const cur = this.ctx.selected();
+    // Roofs cover everything under them, so they are hit first. Roofs never move.
+    const roof = isOpen(roofsLayer(this.ctx.doc)) ? roofAt(this.ctx.doc, e.grid) : null;
+    if (roof) {
+      this.ctx.select(e.shift ? toggle(cur, roof.id) : [roof.id]);
+      return;
+    }
+    const hit = hitObject(this.ctx, e.grid);
     if (hit) {
       this.grab(e.shift ? toggle(cur, hit.id) : cur.includes(hit.id) ? cur : [hit.id], e);
       return;
@@ -368,6 +375,9 @@ export class SelectTool implements Tool {
         for (const l of this.ctx.doc.lights) if (ids.includes(l.id)) cmds.push(deleteLight(l.id));
         for (const a of this.ctx.doc.scatter ?? []) if (ids.includes(a.id)) cmds.push(deleteArea(a.id));
         for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) cmds.push(deletePath(p.id));
+        const roofs = setRoofMaterial(this.ctx.doc, ids.filter((id) => id.startsWith('roof:')), null);
+        // First: it records the walls as they are, so it must run before any wall is deleted.
+        if (roofs) cmds.unshift(roofs);
         if (!cmds.length) return false;
         this.ctx.history.apply(batch('Delete', cmds));
         this.ctx.select([]);

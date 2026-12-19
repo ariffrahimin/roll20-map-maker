@@ -5,6 +5,7 @@ import { placeOpening } from '../../../src/model/commands';
 import type { MapDoc, Wall } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
+import { roofGroups } from '../../../src/model/roofs';
 
 const snapshot = (d: MapDoc) => ({
   w: [Array.from(baseGround(d).weights[0]), Array.from(baseGround(d).weights[1])],
@@ -274,4 +275,51 @@ test('room walls take the tool look and keep their own when the room grows', asy
   expect(looks((w) => w.points.every((p) => p.x === 6))).toEqual(['masonry/thick']);
   // The top edge runs on across both looks: two walls, one per look.
   expect(looks((w) => w.points.every((p) => p.y === 2)).sort()).toEqual(['masonry/thick', 'wood/thin']);
+});
+
+const roofsOf = (d: MapDoc) => d.layers.find((l) => l.kind === 'roofs')!;
+
+test('a roofed box records its roof', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  t.roof = 'thatch';
+  drag(t, [2.5, 2.5], [4.5, 3.5]);
+  expect(roofGroups(ctx.doc)).toEqual([{ id: 'roof:22', material: 'thatch', squares: [22, 23, 24, 32, 33, 34] }]);
+  ctx.history.undo();
+  expect(roofGroups(ctx.doc)).toEqual([]);
+});
+
+test('a None box over a roof clears it', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  t.roof = 'thatch';
+  drag(t, [2.5, 2.5], [4.5, 3.5]);
+  t.roof = null;
+  drag(t, [2.5, 2.5], [3.5, 3.5]);
+  expect(roofGroups(ctx.doc)).toEqual([{ id: 'roof:24', material: 'thatch', squares: [24, 34] }]);
+});
+
+test('a locked Roofs layer refuses a change that alters roofs', async () => {
+  const ctx = await fakeCtx();
+  roofsOf(ctx.doc).locked = true;
+  const t = new RoomTool(ctx);
+  t.roof = 'slate';
+  drag(t, [2.5, 2.5], [4.5, 3.5]);
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(roofGroups(ctx.doc)).toEqual([]);
+  expect(ctx.calls.notices).toContain('Roofs is locked');
+  // A room without a roof is still made.
+  t.roof = null;
+  drag(t, [2.5, 2.5], [4.5, 3.5]);
+  expect(roomWalls(ctx.doc)).toHaveLength(4);
+});
+
+test('a hidden Roofs layer still records the roof', async () => {
+  const ctx = await fakeCtx();
+  roofsOf(ctx.doc).hidden = true;
+  const t = new RoomTool(ctx);
+  t.roof = 'wood';
+  drag(t, [2.5, 2.5], [4.5, 3.5]);
+  expect(roofGroups(ctx.doc)).toHaveLength(1);
+  expect(ctx.calls.notices).toContain('Roofs is hidden');
 });

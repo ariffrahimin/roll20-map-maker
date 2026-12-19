@@ -34,6 +34,34 @@ async function room(page: Page, x0: number, y0: number, x1: number, y1: number, 
   await page.evaluate(() => (window as any).__app.renderer.settled());
 }
 
+async function at(page: Page, gx: number, gy: number) {
+  return page.evaluate(([x, y]) => {
+    const app = (window as any).__app;
+    const s = app.renderer.viewport.gridToScreen({ x, y });
+    const r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [gx, gy]);
+}
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  const a = await at(page, ...from), b = await at(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+}
+async function click(page: Page, gx: number, gy: number, shift = false) {
+  const p = await at(page, gx, gy);
+  if (shift) await page.keyboard.down('Shift');
+  await page.mouse.click(p.x, p.y);
+  if (shift) await page.keyboard.up('Shift');
+}
+type Group = { id: string; material: string; squares: number[] };
+const groups = (page: Page): Promise<Group[]> => page.evaluate(() => {
+  const app = (window as any).__app;
+  return (window as any).__roofs.roofGroups(app.doc);
+});
+const roomCount = (page: Page) => page.evaluate(() => Array.from((window as any).__app.doc.rooms?.ids ?? []).filter((v) => v !== 0).length);
+
 async function hideRoofs(page: Page): Promise<void> {
   await page.evaluate(() => {
     const app = (window as any).__app;
@@ -87,4 +115,69 @@ test('roofs reshape when the rooms change', async ({ page }) => {
   await page.evaluate(() => (window as any).__app.undo());
   await page.evaluate(() => (window as any).__app.renderer.settled());
   expect(near(await pixelAtGrid(page, 7.5, 3.5), GRASS)).toBe(true);
+});
+
+test('choosing Thatch in the Rooms panel roofs the next room', async ({ page }) => {
+  await grassMap(page);
+  await page.click('[data-tool="room"]');
+  await page.selectOption('select[data-room-roof]', 'thatch');
+  expect(await page.locator('select[data-room-roof] option').allTextContents()).toEqual(['None', 'Thatch', 'Slate', 'Wood shingles', 'Flat stone']);
+  await drag(page, [2.5, 2.5], [5.5, 4.5]);
+  expect(await groups(page)).toEqual([{ id: 'roof:26', material: 'thatch', squares: [26, 27, 28, 29, 38, 39, 40, 41, 50, 51, 52, 53] }]);
+});
+
+test('clicking a roof selects it and the panel changes its material', async ({ page }) => {
+  await grassMap(page);
+  await room(page, 2, 2, 5, 4, 'thatch');
+  await page.click('[data-tool="select"]');
+  await click(page, 3.5, 3.5);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(['roof:26']);
+  await expect(page.locator('aside.panel.properties h2', { hasText: 'Roof' })).toBeVisible();
+  await page.selectOption('select[data-roof-material]', 'slate');
+  expect((await groups(page)).map((g) => g.material)).toEqual(['slate']);
+  // The roof stays selected, and one undo puts the thatch back.
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(['roof:26']);
+  await page.evaluate(() => (window as any).__app.undo());
+  expect((await groups(page)).map((g) => g.material)).toEqual(['thatch']);
+});
+
+test('Delete removes a selected roof but keeps the rooms', async ({ page }) => {
+  await grassMap(page);
+  await room(page, 2, 2, 5, 4, 'wood');
+  await room(page, 7, 2, 9, 4, 'slate');
+  await page.click('[data-tool="select"]');
+  await click(page, 3.5, 3.5);
+  await click(page, 8.5, 3.5, true);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(['roof:26', 'roof:31']);
+  await page.keyboard.press('Delete');
+  expect(await groups(page)).toEqual([]);
+  expect(await roomCount(page)).toBe(21);
+  await page.evaluate(() => (window as any).__app.undo());
+  expect((await groups(page)).map((g) => g.material)).toEqual(['wood', 'slate']);
+});
+
+test('roofs follow undo and redo', async ({ page }) => {
+  await grassMap(page);
+  await page.click('[data-tool="room"]');
+  await page.selectOption('select[data-room-roof]', 'thatch');
+  await drag(page, [2.5, 2.5], [5.5, 4.5]);
+  const a = await groups(page);
+  await page.keyboard.down('Alt');
+  await drag(page, [5.5, 4.5], [5.5, 4.5]);
+  await page.keyboard.up('Alt');
+  const b = await groups(page);
+  expect(b[0].squares).not.toContain(53);
+  await page.click('[data-tool="select"]');
+  await click(page, 3.5, 3.5);
+  await page.selectOption('select[data-roof-material]', 'slate');
+  const c = await groups(page);
+  expect(c.map((g) => g.material)).toEqual(['slate']);
+  const undo = () => page.evaluate(() => (window as any).__app.undo());
+  const redo = () => page.evaluate(() => (window as any).__app.redo());
+  await undo(); expect(await groups(page)).toEqual(b);
+  await undo(); expect(await groups(page)).toEqual(a);
+  await undo(); expect(await groups(page)).toEqual([]);
+  await redo(); expect(await groups(page)).toEqual(a);
+  await redo(); expect(await groups(page)).toEqual(b);
+  await redo(); expect(await groups(page)).toEqual(c);
 });

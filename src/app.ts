@@ -18,7 +18,7 @@ import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem } from './model/layers';
 import { pruneSelection } from './model/selection';
-import { roofGroupById } from './model/roofs';
+import { roofGroupById, roofGroups } from './model/roofs';
 import { planRoomChange } from './model/rooms';
 import { setRooms } from './model/commands';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from './model/types';
@@ -79,7 +79,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings });
     }
     app.ready = true;
     return app;

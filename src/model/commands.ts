@@ -326,11 +326,11 @@ export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {
   return c;
 }
 
-/** Gives a whole roof another material, or removes it (the rooms stay): one step, or null when there is no such roof. */
-export function setRoofMaterial(doc: MapDoc, groupId: string, material: RoofMaterial | null): Command | null {
-  const group = roofGroupById(doc, groupId);
-  if (!group || !doc.rooms) return null;
-  const c = setRooms(withRoofs(doc.rooms, group.squares, roofCode(material)), doc.walls);
+/** Gives whole roofs another material, or removes them (the rooms stay): one step, or null when there is no such roof. */
+export function setRoofMaterial(doc: MapDoc, groupIds: string | string[], material: RoofMaterial | null): Command | null {
+  const groups = (Array.isArray(groupIds) ? groupIds : [groupIds]).map((id) => roofGroupById(doc, id)).filter((g) => g !== null);
+  if (!groups.length || !doc.rooms) return null;
+  const c = setRooms(withRoofs(doc.rooms, groups.flatMap((g) => g.squares), roofCode(material)), doc.walls);
   c.label = material ? 'Change roof' : 'Remove roof';
   return c;
 }

@@ -8,7 +8,8 @@ import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square 
 import type { Command } from '../../model/history';
 import { MASK_PX_PER_SQUARE, type AssetId, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
-import { baseGround, ensureGround } from '../../model/layers';
+import { baseGround, ensureGround, roofsLayer } from '../../model/layers';
+import type { RoofMaterial } from '../../model/roofs';
 
 /** The ground slot to paint a room floor with: one already holding `asset`, else the first empty one, else null. */
 export function floorSlotFor(doc: MapDoc, asset: AssetId, ground: GroundState = baseGround(doc)): { slot: number; assign: boolean } | null {
@@ -31,6 +32,8 @@ export class RoomTool implements Tool {
   floor: AssetId | null = 'starter:flagstone';
   /** Style and thickness of the walls rooms are made with. */
   look: WallLook = { ...DEFAULT_WALL_LOOK };
+  /** The roof new rooms get; null for none (which also clears roofs a room is drawn over). */
+  roof: RoofMaterial | null = null;
 
   private box: { start: Square; erase: boolean } | null = null;
   private points: Vec2[] = [];
@@ -144,9 +147,16 @@ export class RoomTool implements Tool {
     const layers = this.layers();
     if (!layers) return;
     const { paint } = layers;
-    const { next, added, removed } = planRoomChange(doc, squares, mode);
+    const { next, added, removed } = planRoomChange(doc, squares, mode, this.roof);
     const old = roomsOf(doc);
-    const roomsChanged = !same(next.ids, old.ids) || !same(next.h, old.h) || !same(next.v, old.v);
+    const roofsChanged = !same(next.roofs ?? new Uint8Array(next.ids.length), old.roofs ?? new Uint8Array(old.ids.length));
+    const roomsChanged = roofsChanged || !same(next.ids, old.ids) || !same(next.h, old.h) || !same(next.v, old.v);
+    // Roofs are drawn on the Roofs layer: a locked one refuses the change, a hidden one takes it out of sight.
+    const roofs = roofsChanged ? roofsLayer(doc) : null;
+    if (roofs?.locked) {
+      this.ctx.notify(`${roofs.name} is locked`);
+      return;
+    }
     const cmds: Command[] = [];
     let rect: GroundRect | null = null;
     if (mode === 'add') {
@@ -175,6 +185,7 @@ export class RoomTool implements Tool {
     this.ctx.history.apply(batch(mode === 'add' ? 'Make room' : 'Erase rooms', cmds));
     if (rect) this.ctx.markGroundDirty(rect, paint.id);
     this.ctx.refresh();
+    if (roofs?.hidden) this.ctx.notify(`${roofs.name} is hidden`);
   }
 
   /** Mask area covering the in-map squares, or null if none. */

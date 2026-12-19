@@ -1,7 +1,8 @@
 import { starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../model/roofs';
 import { bordersOn } from '../model/mapDoc';
 import { floorSlotFor } from '../editor/tools/roomTool';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
@@ -379,12 +380,18 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         ...floors.map((m) => h('option', { value: m.id }, m.name)));
       floor.value = r.floor ?? '';
       floor.addEventListener('change', () => { r.floor = floor.value || null; render(); });
+      const roof = h('select', { dataset: { roomRoof: '' } },
+        h('option', { value: '' }, 'None'),
+        ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
+      roof.value = r.roof ?? '';
+      roof.addEventListener('change', () => { r.roof = (roof.value || null) as RoofMaterial | null; });
       const hint = r.shape === 'box'
         ? 'Drag a box to make a room. Alt-drag to erase room area.'
         : 'Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish. Esc cancels.';
       return h('section', {}, h('h2', {}, 'Rooms'),
         segmented<'box' | 'shape'>('roomShape', [['box', 'Box'], ['shape', 'Shape']], r.shape, (v) => (r.shape = v)),
         h('label.field', {}, h('span', {}, 'Floor'), floor),
+        h('label.field', {}, h('span', {}, 'Roof'), roof),
         ...wallLookRows(r.look, (patch) => (r.look = { ...r.look, ...patch })),
         h('p.hint', {}, hint),
         r.floor && floorGround(app) && !floorSlotFor(app.doc, r.floor, floorGround(app)) ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
@@ -438,7 +445,32 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         ...wallLookRows(lookOf(walls[0]), (patch) => apply(setWallLook(ids, patch))),
         h('button.danger', { type: 'button', onclick: () => { apply(batch('Delete', walls.map((w) => deleteWall(w.id)))); app.select([]); } }, 'Delete'));
     }
+    const roofs = ids.map((id) => roofGroupById(app.doc, id)).filter((g) => g !== null);
+    if (roofs.length) return roofSection(roofs.map((g) => g.id));
     return null;
+  }
+
+  function roofSection(roofIds: string[]): HTMLElement {
+    const groups = roofIds.map((id) => roofGroupById(app.doc, id)!);
+    const material = h('select', { dataset: { roofMaterial: '' } }, ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
+    material.value = groups[0].material;
+    material.addEventListener('change', () => {
+      const c = setRoofMaterial(app.doc, roofIds, material.value as RoofMaterial);
+      if (!c) return;
+      app.history.apply(c);
+      // A roof that now matches its neighbour joins it, and the joined roof may go by another id: keep it selected.
+      const firsts = groups.map((g) => g.squares[0]);
+      app.select(roofGroups(app.doc).filter((g) => firsts.some((i) => g.squares.includes(i))).map((g) => g.id));
+      app.refresh();
+      render();
+    });
+    return h('section', {}, h('h2', {}, roofIds.length > 1 ? `${roofIds.length} roofs` : 'Roof'),
+      h('label.field', {}, h('span', {}, 'Material'), material),
+      h('button.danger', { type: 'button', dataset: { action: 'remove-roof' }, onclick: () => {
+        const c = setRoofMaterial(app.doc, roofIds, null);
+        if (c) apply(c);
+        app.select([]);
+      } }, roofIds.length > 1 ? 'Remove roofs' : 'Remove roof'));
   }
 
   function mapSection(): HTMLElement {
