@@ -1,11 +1,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import type { AssetMeta, StoredAsset } from '../assets/types';
-import { defaultLayers } from '../model/layers';
+import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, SIZE_RANGE } from '../model/scatterPresets';
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
+import { MAX_PAINT_LAYERS } from '../model/types';
 import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
 
 export class ProjectFormatError extends Error {
@@ -172,9 +173,12 @@ const layersDamaged = () => new ProjectFormatError('The layers in this file are 
 /** A version-2 layer list, with each paint layer's ground read by `ground` (index in the list). */
 function readLayers(raw: unknown, ground: (meta: any, index: number) => GroundState | null): Layer[] {
   if (!Array.isArray(raw)) throw layersDamaged();
-  return raw.map((r: any, i): Layer => {
+  for (const r of raw) {
     if (!r || typeof r !== 'object' || typeof r.id !== 'string' || typeof r.name !== 'string') throw layersDamaged();
     if (!['paint', 'objects', 'walls', 'lights'].includes(r.kind)) throw layersDamaged();
+  }
+  checkLayers(raw);
+  return raw.map((r: any, i): Layer => {
     // Keys in the order createMap uses, so a reopened map reads the same.
     const layer = { id: r.id, kind: r.kind, name: r.name, ...(r.hidden === true ? { hidden: true } : {}), ...(r.locked === true ? { locked: true } : {}) } as Layer;
     if (r.kind === 'paint' && r.ground) {
@@ -184,6 +188,35 @@ function readLayers(raw: unknown, ground: (meta: any, index: number) => GroundSt
     }
     return layer;
   });
+}
+
+/** The rules every layer list keeps: a base paint layer with a ground, one walls and one lights layer, unique ids, at most 8 paint layers. */
+function checkLayers(layers: { id: string; kind: Layer['kind']; ground?: unknown }[]): void {
+  const count = (k: Layer['kind']) => layers.filter((l) => l.kind === k).length;
+  const ok =
+    layers.length > 0 && layers[0].kind === 'paint' && !!layers[0].ground &&
+    count('walls') === 1 && count('lights') === 1 && count('paint') <= MAX_PAINT_LAYERS &&
+    new Set(layers.map((l) => l.id)).size === layers.length;
+  if (!ok) throw layersDamaged();
+}
+
+/**
+ * Items whose layer names something other than an object layer move to the bottom object layer (items
+ * without one already count as there). If items exist and no object layer does, an "Objects" layer is
+ * added directly above the top paint layer.
+ */
+function placeStrayItems(doc: MapDoc): void {
+  const items = [...doc.objects, ...(doc.scatter ?? []), ...(doc.paths ?? [])];
+  if (!items.length) return;
+  if (!doc.layers.some((l) => l.kind === 'objects')) {
+    const top = doc.layers.reduce((at, l, i) => (l.kind === 'paint' ? i : at), 0);
+    const ids = new Set(doc.layers.map((l) => l.id));
+    let id = 'objects';
+    for (let n = 2; ids.has(id); n++) id = `objects-${n}`;
+    doc.layers.splice(top + 1, 0, { id, kind: 'objects', name: 'Objects' });
+  }
+  const bottom = doc.layers.find((l) => l.kind === 'objects')!.id;
+  for (const item of items) if (item.layer !== undefined && layerById(doc, item.layer)?.kind !== 'objects') item.layer = bottom;
 }
 
 /** Reads a map from its entries (paths as in a .battlemap). Throws ProjectFormatError. */
@@ -255,6 +288,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
     delete doc.paths;
   }
 
+  placeStrayItems(doc);
   return doc;
 }
 

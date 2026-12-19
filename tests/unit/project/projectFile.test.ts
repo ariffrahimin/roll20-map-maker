@@ -4,9 +4,11 @@ import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
 import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
-import type { MapPath, PlacedObject, ScatterArea } from '../../../src/model/types';
-import { ProjectFormatError, loadProject, saveProject } from '../../../src/project/projectFile';
-import { baseGround } from '../../../src/model/layers';
+import type { MapPath, PaintLayer, PlacedObject, ScatterArea } from '../../../src/model/types';
+import { ProjectFormatError, loadProject, referencedUserAssets, saveProject } from '../../../src/project/projectFile';
+import { baseGround, ensureGround, itemLayer } from '../../../src/model/layers';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const obj = (id: string, asset: string): PlacedObject => ({ id, asset, pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
 const ua = (hash: string) => ({
@@ -334,4 +336,120 @@ test('an invalid variant is dropped on load', () => {
     const out = loadProject(saveProject(d, new Map())).doc.objects[0];
     expect('variant' in out, String(bad)).toBe(false);
   }
+});
+
+// --- Layers (version 2) ---
+
+const withMap = (zip: Uint8Array, edit: (m: any, files: Record<string, Uint8Array>) => void): Uint8Array => {
+  const files = unzipSync(zip);
+  const m = JSON.parse(strFromU8(files['map.json']));
+  edit(m, files);
+  files['map.json'] = strToU8(JSON.stringify(m));
+  return zipSync(files);
+};
+
+test('round-trips layers', () => {
+  const d = createMap({ width: 3, height: 2 });
+  const paint: PaintLayer = { id: 'p2', kind: 'paint', name: 'House floor' };
+  const g = ensureGround(d, paint);
+  g.slots[2] = 'starter:wood-planks';
+  setWeights(d, 2, 3, [0, 0, 200, 0, 0, 0, 0, 0], g);
+  d.layers.splice(1, 0, paint);
+  d.layers.splice(3, 0, { id: 'secret', kind: 'objects', name: 'Secret loot', hidden: true, locked: true });
+  d.objects.push({ ...obj('o1', 'starter:crate'), layer: 'secret' });
+  const out = loadProject(saveProject(d, new Map())).doc;
+  expect(out.layers.map((l) => [l.id, l.kind, l.name, !!l.hidden, !!l.locked])).toEqual(d.layers.map((l) => [l.id, l.kind, l.name, !!l.hidden, !!l.locked]));
+  const og = (out.layers[1] as PaintLayer).ground!;
+  expect(og.slots).toEqual(g.slots);
+  expect(Array.from(og.weights[0])).toEqual(Array.from(g.weights[0]));
+  expect(out.objects[0].layer).toBe('secret');
+  expect(out).toEqual(d);
+});
+
+test('an upper paint layer that was never used saves no weights', () => {
+  const d = createMap({ width: 2, height: 2 });
+  d.layers.splice(1, 0, { id: 'p2', kind: 'paint', name: 'Paint layer 2' });
+  const files = unzipSync(saveProject(d, new Map()));
+  expect(Object.keys(files).filter((f) => f.startsWith('ground/layer-'))).toEqual([]);
+  expect((loadProject(saveProject(d, new Map())).doc.layers[1] as PaintLayer).ground).toBeUndefined();
+});
+
+test('converts a version-1 file', () => {
+  const bytes = new Uint8Array(readFileSync(join(__dirname, '../../fixtures/v1-map.battlemap')));
+  const files = unzipSync(bytes);
+  expect(JSON.parse(strFromU8(files['map.json'])).version).toBe(1);
+  const { doc } = loadProject(bytes);
+  expect(doc.version).toBe(2);
+  expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls']);
+  expect(doc.layers.map((l) => l.name)).toEqual(['Base ground', 'Objects', 'Lights', 'Walls']);
+  expect(Array.from(baseGround(doc).weights[0])).toEqual(Array.from(files['ground/weights-0.bin']));
+  expect(Array.from(baseGround(doc).weights[1])).toEqual(Array.from(files['ground/weights-1.bin']));
+  expect(doc.objects.length).toBeGreaterThan(0);
+  expect([...doc.objects, ...(doc.scatter ?? []), ...(doc.paths ?? [])].every((i) => i.layer === 'objects')).toBe(true);
+});
+
+test('saving a converted map writes version 2', () => {
+  const { doc } = loadProject(new Uint8Array(readFileSync(join(__dirname, '../../fixtures/v1-map.battlemap'))));
+  const m = JSON.parse(strFromU8(unzipSync(saveProject(doc, new Map()))['map.json']));
+  expect(m.version).toBe(2);
+  expect(m.ground).toBeUndefined();
+  expect(m.layers).toHaveLength(4);
+});
+
+test('refuses a newer format', () => {
+  const zip = withMap(saveProject(createMap({ width: 1, height: 1 }), new Map()), (m) => (m.version = 3));
+  expect(() => loadProject(zip)).toThrow(/made by a newer version/);
+});
+
+test('rejects damaged layer lists', () => {
+  const good = () => saveProject(createMap({ width: 2, height: 2 }), new Map());
+  const cases: [string, (m: any, files: Record<string, Uint8Array>) => void][] = [
+    ['bottom layer not paint', (m) => m.layers.reverse()],
+    ['base without ground', (m) => delete m.layers[0].ground],
+    ['two walls layers', (m) => m.layers.push({ id: 'w2', kind: 'walls', name: 'More walls' })],
+    ['no lights layer', (m) => (m.layers = m.layers.filter((l: any) => l.kind !== 'lights'))],
+    ['nine paint layers', (m) => m.layers.splice(1, 0, ...Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, kind: 'paint', name: `P${i}` })))],
+    ['duplicate ids', (m) => (m.layers[1].id = 'base')],
+    ['unknown kind', (m) => (m.layers[1].kind = 'tokens')],
+    ['not a list', (m) => (m.layers = {})],
+    ['blank name', (m) => (m.layers[1].name = 42)],
+  ];
+  for (const [what, edit] of cases) {
+    expect(() => loadProject(withMap(good(), edit)), what).toThrow('The layers in this file are damaged.');
+  }
+  const d = createMap({ width: 2, height: 2 });
+  const p: PaintLayer = { id: 'p2', kind: 'paint', name: 'P' };
+  ensureGround(d, p);
+  d.layers.splice(1, 0, p);
+  const short = withMap(saveProject(d, new Map()), (_m, files) => (files['ground/layer-1-weights-0.bin'] = new Uint8Array(3)));
+  expect(() => loadProject(short)).toThrow('The ground painting in this file is damaged.');
+});
+
+test('puts items with an unknown layer on the bottom object layer', () => {
+  const d = createMap({ width: 2, height: 2 });
+  d.layers.splice(2, 0, { id: 'upper', kind: 'objects', name: 'Upper' });
+  d.objects.push({ ...obj('o1', 'starter:crate'), layer: 'nope' }, { ...obj('o2', 'starter:crate'), layer: 'upper' });
+  d.paths = [{ id: 'p', layer: 'walls', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], style: 'trail', texture: 'starter:dirt', width: 1, edges: 0.5, bank: false }];
+  const out = loadProject(saveProject(d, new Map())).doc;
+  expect(out.objects.map((o) => o.layer)).toEqual(['objects', 'upper']);
+  expect(out.paths![0].layer).toBe('objects');
+});
+
+test('a file with items and no object layer gets an Objects layer above the top paint layer', () => {
+  const d = createMap({ width: 2, height: 2 });
+  d.layers.splice(1, 0, { id: 'p2', kind: 'paint', name: 'P' });
+  d.objects.push(obj('o1', 'starter:crate'));
+  const zip = withMap(saveProject(d, new Map()), (m) => (m.layers = m.layers.filter((l: any) => l.kind !== 'objects')));
+  const out = loadProject(zip).doc;
+  expect(out.layers.map((l) => l.kind)).toEqual(['paint', 'paint', 'objects', 'lights', 'walls']);
+  expect(out.layers[2].name).toBe('Objects');
+  expect(itemLayer(out, out.objects[0])?.id).toBe(out.layers[2].id);
+});
+
+test('collects user assets from every paint layer', () => {
+  const d = createMap({ width: 1, height: 1 });
+  const p: PaintLayer = { id: 'p2', kind: 'paint', name: 'P' };
+  ensureGround(d, p).slots[0] = 'user:ddd';
+  d.layers.splice(1, 0, p);
+  expect(referencedUserAssets(d)).toEqual(['user:ddd']);
 });
