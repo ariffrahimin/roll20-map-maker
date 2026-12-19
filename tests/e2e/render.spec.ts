@@ -12,6 +12,18 @@ test('fresh app shows a grass map', async ({ page }) => {
   expect(p.g).toBeGreaterThan(p.b);
 });
 
+test('grass shows even when its texture arrives late', async ({ page }) => {
+  await page.route(/grass/, async (route) => {
+    await new Promise((r) => setTimeout(r, 2000));
+    await route.continue();
+  });
+  await openApp(page);
+  const c = await page.evaluate(() => ({ w: (window as any).__app.doc.width, h: (window as any).__app.doc.height }));
+  const p = await pixelAtGrid(page, c.w / 2 + 0.3, c.h / 2 + 0.3);
+  expect(p.g).toBeGreaterThan(p.r);
+  expect(p.g).toBeGreaterThan(p.b);
+});
+
 test('painted weights show the slot texture', async ({ page }) => {
   await openApp(page);
   await addSolidGrounds(page);

@@ -9,6 +9,9 @@ export async function openApp(page: Page): Promise<void> {
   await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell, null, { timeout: 30_000 });
   await page.evaluate(() => (window as any).__shell.actions.startBlank());
   await page.locator('section.start-screen').waitFor({ state: 'hidden' });
+  // Textures load in the background and draw white until they arrive; on a slow machine a test
+  // could otherwise read the screen before the grass shows.
+  await page.evaluate(() => (window as any).__app.renderer.settled());
 }
 
 /** Wait until the running file action (save, open…) has finished. */
