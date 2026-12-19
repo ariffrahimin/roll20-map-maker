@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { unzipSync, strFromU8 } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
-import { actionsIdle, addSolidAsset, openApp, menuAction } from './helpers';
+import { actionsIdle, addSolidAsset, openApp, menuAction, openMapSwitcher } from './helpers';
 
 const UNSAVED = 'This project has changes that are not saved. Continue and lose them?';
 
 const mapNames = (page: Page) => page.evaluate(() => (window as any).__shell.actions.session.maps.map((m: any) => m.name) as string[]);
 const isDirty = (page: Page) => page.evaluate(() => (window as any).__shell.actions.session.dirty as boolean);
-const row = (page: Page, name: string) => page.locator('section.maps-panel li.map').filter({ has: page.locator('.map-name', { hasText: new RegExp(`^${name}`) }) });
+const row = (page: Page, name: string) => page.locator('section.map-switcher li.map').filter({ has: page.locator('.map-name', { hasText: new RegExp(`^${name}`) }) });
 const menuItem = (page: Page, label: string) => page.locator(`div.menu button[data-item="${label}"]`);
 
 async function choose(page: Page, name: string, item: string, how: 'button' | 'right-click' = 'button') {
+  await openMapSwitcher(page);
   if (how === 'button') await row(page, name).locator('button.map-menu').click();
   else await row(page, name).click({ button: 'right' });
   await menuItem(page, item).click();
@@ -37,8 +38,10 @@ const groundHash = (page: Page) => page.evaluate(() => {
 
 test('New map adds a map and switches to it; clicking the first map switches back with its painting intact', async ({ page }) => {
   await openApp(page);
-  const panel = page.locator('section.maps-panel');
+  const panel = page.locator('section.map-switcher');
+  await openMapSwitcher(page);
   await expect(panel.locator('[data-action="rename-project"]')).toHaveText('Untitled project');
+  await openMapSwitcher(page);
   await expect(page.locator('[data-action="new"]')).toHaveCount(1);
 
   // Paint a stripe of flagstone on the first map.
@@ -52,17 +55,21 @@ test('New map adds a map and switches to it; clicking the first map switches bac
   await page.mouse.up();
   const painted = await groundHash(page);
 
+  await openMapSwitcher(page);
   await panel.locator('[data-action="new"]').click();
   await page.fill('dialog input[name="name"]', 'Second');
   await page.fill('dialog input[name="width"]', '8');
   await page.fill('dialog input[name="height"]', '6');
   await page.click('dialog button[data-value="ok"]');
   expect(await mapNames(page)).toEqual(['Untitled map', 'Second']);
+  await openMapSwitcher(page);
   await expect(panel.locator('li.map.active')).toContainText('Second');
   await expect(page).toHaveTitle('Map Maker — Untitled project — Second •');
   expect(await page.evaluate(() => (window as any).__app.doc.width)).toBe(8);
 
+  await openMapSwitcher(page);
   await row(page, 'Untitled map').click();
+  await openMapSwitcher(page);
   await expect(panel.locator('li.map.active')).toContainText('Untitled map');
   await expect(page).toHaveTitle('Map Maker — Untitled project — Untitled map •');
   expect(await page.evaluate(() => (window as any).__app.doc.width)).toBe(30);
@@ -81,6 +88,7 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
 
   await choose(page, 'Tavern', 'Duplicate', 'right-click');
   expect(await mapNames(page)).toEqual(['Tavern', 'Copy of Tavern']);
+  await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).toContainText('Copy of Tavern');
 
   // Painting the copy leaves the original's ground as it was.
@@ -95,28 +103,37 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
   await page.mouse.up();
   const copyGround = await groundHash(page);
   expect(copyGround).not.toBe(tavernGround);
+  await openMapSwitcher(page);
   await row(page, 'Tavern').click();
+  await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).toContainText('Tavern');
+  await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).not.toContainText('Copy of');
   expect(await groundHash(page)).toBe(tavernGround);
+  await openMapSwitcher(page);
   await row(page, 'Copy of Tavern').click();
+  await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).toContainText('Copy of Tavern');
   expect(await groundHash(page)).toBe(copyGround);
 
   await addMap(page, 'Cellar');
+  await openMapSwitcher(page);
   await expect(page.locator('li.map')).toHaveCount(3);
   await choose(page, 'Cellar', 'Move up', 'right-click');
   expect(await mapNames(page)).toEqual(['Tavern', 'Cellar', 'Copy of Tavern']);
 
   // The first map can't move up; Esc closes the menu.
+  await openMapSwitcher(page);
   await row(page, 'Tavern').locator('button.map-menu').click();
   await expect(menuItem(page, 'Move up')).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('div.menu')).toHaveCount(0);
   // A click outside closes it too.
+  await openMapSwitcher(page);
   await row(page, 'Tavern').click({ button: 'right' });
   await expect(page.locator('div.menu')).toHaveCount(1);
-  await page.locator('section.maps-panel [data-action="rename-project"]').hover();
+  await openMapSwitcher(page);
+  await page.locator('section.map-switcher [data-action="rename-project"]').hover();
   await page.mouse.click(700, 450);
   await expect(page.locator('div.menu')).toHaveCount(0);
 
@@ -131,24 +148,29 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
   await choose(page, 'Copy of Tavern', 'Delete', 'right-click');
   await page.click('dialog button[data-value="ok"]');
   expect(await mapNames(page)).toEqual(['Cellar', 'Tavern']);
+  await openMapSwitcher(page);
   await expect(page.locator('li.map')).toHaveCount(2);
 
   // Rename project from its name above the list.
-  await page.click('section.maps-panel [data-action="rename-project"]');
+  await openMapSwitcher(page);
+  await page.click('section.map-switcher [data-action="rename-project"]');
   await expect(page.locator('dialog h2')).toHaveText('Rename project');
   await page.fill('dialog input[name="name"]', 'Crossing');
   await page.click('dialog button[data-value="ok"]');
-  await expect(page.locator('section.maps-panel [data-action="rename-project"]')).toHaveText('Crossing');
+  await openMapSwitcher(page);
+  await expect(page.locator('section.map-switcher [data-action="rename-project"]')).toHaveText('Crossing');
   await expect(page).toHaveTitle(/^Map Maker — Crossing — /);
 });
 
 test('the last map can\'t be deleted', async ({ page }) => {
   await openApp(page);
+  await openMapSwitcher(page);
   await row(page, 'Untitled map').locator('button.map-menu').click();
   await expect(menuItem(page, 'Delete')).toBeDisabled();
   await expect(menuItem(page, 'Delete')).toHaveAttribute('title', 'A project needs at least one map');
   await page.keyboard.press('Escape');
   await addMap(page, 'Second');
+  await openMapSwitcher(page);
   await row(page, 'Untitled map').locator('button.map-menu').click();
   await expect(menuItem(page, 'Delete')).toBeEnabled();
 });
@@ -167,6 +189,7 @@ test('Import map… adds a .battlemap as a new map and an image both maps use is
   });
 
   // A file that isn't a map changes nothing.
+  await openMapSwitcher(page);
   let [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="import-map"]')]);
   await chooser.setFiles({ name: 'junk.battlemap', mimeType: 'application/zip', buffer: Buffer.from('not a zip') });
   await expect(page.locator('dialog')).toContainText('This file is not a map project.');
@@ -174,10 +197,13 @@ test('Import map… adds a .battlemap as a new map and an image both maps use is
   expect(await mapNames(page)).toEqual(['Untitled map']);
   expect(await isDirty(page)).toBe(false);
 
+  await openMapSwitcher(page);
   [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="import-map"]')]);
   await chooser.setFiles({ name: 'crypt.battlemap', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+  await openMapSwitcher(page);
   await expect(page.locator('li.map')).toHaveCount(2);
   expect(await mapNames(page)).toEqual(['Untitled map', 'Crypt']);
+  await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).toContainText('Crypt');
   await expect(page).toHaveTitle('Map Maker — Untitled project — Crypt •');
 
@@ -241,9 +267,11 @@ test('undo after switching back undoes that map\'s own last step', async ({ page
   await page.mouse.click(p.x, p.y);
   expect(await lights()).toBe(2);
 
+  await openMapSwitcher(page);
   await row(page, 'Untitled map').click();
   await menuAction(page, 'undo');
   expect(await lights()).toBe(0);
+  await openMapSwitcher(page);
   await row(page, 'Second').click();
   expect(await lights()).toBe(2);
   await menuAction(page, 'undo');
@@ -266,8 +294,10 @@ test('an unreadable map shows (can\'t be opened), can\'t be opened and only offe
   await page.click('dialog button[data-value="ok"]');
 
   const broken = page.locator('li.map.broken');
+  await openMapSwitcher(page);
   await expect(broken).toHaveText(/Broken \(can't be opened\)/);
   await broken.locator('.map-name').click();
+  await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).toContainText('Good');
   await broken.locator('button.map-menu').click();
   await expect(page.locator('div.menu button')).toHaveText(['Delete']);

@@ -158,3 +158,11 @@ export async function menuAction(page: Page, action: string): Promise<void> {
   await page.locator(`header.top-bar [data-menu="${menu}"]`).click();
   await page.locator(`div.menu [data-action="${action}"]`).click();
 }
+
+/** Open the map switcher in the top bar (if it isn't already) and wait for its panel. */
+export async function openMapSwitcher(page: Page): Promise<void> {
+  const panel = page.locator('section.map-switcher');
+  if (await panel.isVisible()) return;
+  await page.locator('[data-action="maps"]').click();
+  await panel.waitFor({ state: 'visible' });
+}

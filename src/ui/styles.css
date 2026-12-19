@@ -8,8 +8,8 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
   text-transform: var(--head-case); letter-spacing: var(--head-track); }
 
 #app { position: fixed; inset: 0; display: grid;
-  grid-template-columns: 68px 272px minmax(0, 1fr) 304px; grid-template-rows: 52px auto minmax(0, 1fr) 34px;
-  grid-template-areas: "top top top top" "rail maps stage props" "rail assets stage props" "rail assets status props"; }
+  grid-template-columns: 68px 272px minmax(0, 1fr) 304px; grid-template-rows: 52px minmax(0, 1fr) 34px;
+  grid-template-areas: "top top top top" "rail assets stage props" "rail assets status props"; }
 
 .spacer { flex: 1; min-width: 8px; }
 .icon { flex: none; display: block; }
@@ -24,7 +24,13 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
 .top-bar .menus { display: flex; gap: 2px; flex: none; }
 .menu-button { background: none; border-color: transparent; padding: 5px 9px; }
 .menu-button:hover, .menu-button[aria-expanded="true"] { background: var(--raised); border-color: var(--line); }
-.top-bar .map-names { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); padding: 0 8px; }
+.map-switcher-wrap { position: relative; min-width: 0; flex: 0 1 auto; margin-left: 8px; }
+.map-switcher-button { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; background: var(--field); }
+.map-switcher-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-switcher-button .switcher-project { color: var(--muted); flex: 0 1 auto; }
+.map-switcher-button .switcher-slash { color: var(--faint); flex: none; }
+.map-switcher-button .switcher-map { font-weight: 600; flex: 0 2 auto; }
+.map-switcher-button .icon { color: var(--muted); }
 .save-status { color: var(--faint); font-size: 12px; white-space: nowrap; flex: none; }
 .save-status.dirty { color: var(--muted); }
 .export-button { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; margin-left: 6px; }
@@ -57,11 +63,13 @@ button.danger { color: var(--danger); }
 .panel.assets { grid-area: assets; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .panel.properties { grid-area: props; border-left: 1px solid var(--line); }
 
-.maps-panel { grid-area: maps; max-height: 40vh; display: flex; flex-direction: column; gap: 4px; padding: 8px;
-  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.maps-panel .project-name { background: none; border-color: transparent; text-align: left; font-weight: 600; font-size: 14px;
+.map-switcher { position: absolute; z-index: 15; top: calc(100% + 6px); left: 0; width: 320px; max-height: min(70vh, 560px);
+  display: flex; flex-direction: column; gap: 4px; padding: 10px; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0,0,0,.25); }
+.map-switcher .switcher-heading { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; padding: 4px 6px 0; }
+.map-switcher .project-name { background: none; border-color: transparent; text-align: left; font-weight: 600;
   padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.maps-panel .project-name:hover { border-color: var(--line); }
+.map-switcher .project-name:hover { border-color: var(--line); }
 .map-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .map-list .map { display: flex; align-items: center; border: 1px solid transparent; border-radius: 6px; }
 .map-list .map:hover { background: var(--raised); }
@@ -73,7 +81,7 @@ button.danger { color: var(--danger); }
 .map-list .map.broken .map-name { color: var(--muted); cursor: default; }
 .map-list .map.broken .problem { font-style: italic; }
 .maps-buttons { display: flex; gap: 4px; padding-top: 4px; }
-.maps-buttons button { flex: 1; }
+.maps-buttons button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 
 .menu { position: fixed; z-index: 20; min-width: 180px; display: flex; flex-direction: column; padding: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }

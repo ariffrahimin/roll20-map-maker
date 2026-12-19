@@ -7,7 +7,7 @@ import { buildAssetPanel } from './assetPanel';
 import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
-import { buildMapsPanel } from './mapsPanel';
+import { buildMapSwitcher } from './mapSwitcher';
 import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildStartScreen } from './startScreen';
@@ -53,18 +53,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     export: toolbarActions.exportMap,
   };
 
-  // Until the map switcher arrives, the top bar just names the open project and map.
-  const names = h('span.map-names');
-  const syncNames = () => {
-    names.textContent = actions.session ? `${actions.session.name} / ${app.doc.name}` : '';
-    names.title = names.textContent;
-  };
-  actions.onSessionChange(syncNames);
-  app.on('doc', syncNames);
-  app.on('history', syncNames);
-  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, names));
+  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(actions, platform.isMac)));
   root.insertBefore(buildToolRail(app), stage);
-  root.insertBefore(buildMapsPanel(actions, platform.isMac), stage);
   root.insertBefore(buildAssetPanel(app), stage);
   // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
   let openMapName = '';

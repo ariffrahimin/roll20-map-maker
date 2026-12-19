@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { actionsIdle, openApp, menuAction } from './helpers';
+import { actionsIdle, openApp, menuAction, openMapSwitcher } from './helpers';
 
 const docSignature = (page: import('@playwright/test').Page) => page.evaluate(() => {
   const d = (window as any).__app.doc;
@@ -11,6 +11,7 @@ const docSignature = (page: import('@playwright/test').Page) => page.evaluate(()
 
 test('New map dialog creates a map of the chosen size', async ({ page }) => {
   await openApp(page);
+  await openMapSwitcher(page);
   await page.click('[data-action="new"]');
   await page.fill('dialog input[name="name"]', 'Goblin Cave');
   await page.fill('dialog input[name="width"]', '12');
@@ -23,6 +24,7 @@ test('New map dialog creates a map of the chosen size', async ({ page }) => {
 
 test('New map dialog rejects sizes over 100', async ({ page }) => {
   await openApp(page);
+  await openMapSwitcher(page);
   await page.click('[data-action="new"]');
   await page.fill('dialog input[name="width"]', '250');
   await page.click('dialog button[data-value="ok"]');

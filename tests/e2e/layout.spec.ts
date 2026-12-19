@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { actionsIdle, menuAction, openApp } from './helpers';
+import { actionsIdle, menuAction, openApp, openMapSwitcher } from './helpers';
 
 test('menus hold the file actions with their shortcuts', async ({ page }) => {
   await openApp(page);
@@ -80,7 +80,8 @@ test('undo and redo work from the top bar and the Edit menu', async ({ page }) =
 test('small window keeps export visible', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   await openApp(page);
-  await page.locator('section.maps-panel [data-action="rename-project"]').click();
+  await openMapSwitcher(page);
+  await page.locator('section.map-switcher [data-action="rename-project"]').click();
   await page.locator('dialog input[name="name"]').fill('A'.repeat(80));
   await page.locator('dialog button[data-value="ok"]').click();
   const box = await page.locator('[data-action="export-button"]').boundingBox();

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { actionsIdle, openApp, menuAction } from './helpers';
+import { actionsIdle, openApp, menuAction, openMapSwitcher } from './helpers';
 
 async function at(page: Page, gx: number, gy: number) {
   return page.evaluate(([x, y]) => {
@@ -26,6 +26,7 @@ test('make a map end to end: paint, place, walls, light, save, reopen, export', 
   await openApp(page);
 
   // New 16x12 map
+  await openMapSwitcher(page);
   await page.click('[data-action="new"]');
   await page.fill('dialog input[name="name"]', 'Smoke Test');
   await page.fill('dialog input[name="width"]', '16');
