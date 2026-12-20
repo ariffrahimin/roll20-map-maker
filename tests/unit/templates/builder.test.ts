@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { MapBuilder } from '../../../src/templates/builder';
+import { roofGroups } from '../../../src/model/roofs';
+import { baseGround } from '../../../src/model/layers';
+import { getWeight } from '../../../src/model/mapDoc';
+import { segmentsOf } from '../../../src/model/geometry';
+import { MASK_PX_PER_SQUARE } from '../../../src/model/types';
+
+const centre = (s: number) => s * MASK_PX_PER_SQUARE + MASK_PX_PER_SQUARE / 2;
+const roomed = () => new MapBuilder('T', 12, 10, 'grass').room(2, 2, 5, 4, { floor: 'flagstone', style: 'masonry', roof: 'slate' });
+
+describe('MapBuilder', () => {
+  it('room makes floors, walls and a roof like the Rooms tool', () => {
+    const { doc } = roomed();
+    expect(doc.rooms).toBeDefined();
+    const groups = roofGroups(doc);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].material).toBe('slate');
+    expect(groups[0].squares).toHaveLength(12);
+    expect(doc.walls.length).toBeGreaterThan(0);
+    for (const w of doc.walls) {
+      expect(w.room).toBe(true);
+      expect(w.style).toBe('masonry');
+    }
+    const g = baseGround(doc);
+    const slot = g.slots.indexOf('starter:flagstone');
+    expect(slot).toBeGreaterThanOrEqual(0);
+    expect(getWeight(doc, slot, centre(3), centre(3))).toBe(255);
+    expect(getWeight(doc, slot, centre(0), centre(0))).toBe(0);
+  });
+
+  it('opening turns the wall under the point into a door', () => {
+    const b = roomed().opening('door', 3.5, 5);
+    const doors = b.doc.walls.flatMap(segmentsOf).filter((s) => s.kind === 'door');
+    expect(doors).toHaveLength(1);
+    const [d] = doors;
+    expect(d.a.y).toBe(5);
+    expect(d.b.y).toBe(5);
+    for (const x of [d.a.x, d.b.x]) {
+      expect(x).toBeGreaterThanOrEqual(3);
+      expect(x).toBeLessThanOrEqual(4);
+    }
+    expect(() => b.opening('door', 9, 9)).toThrow();
+  });
+
+  it('two builds are identical', () => {
+    const build = () =>
+      roomed()
+        .opening('window', 3.5, 2)
+        .obj('crate', 8, 8, 15, 1, 1)
+        .light(4, 4, 5)
+        .scatter([['tree', true], ['bush', false]], (x, y) => x > 9 && y > 6)
+        .path('dirt-road', [[0, 7], [12, 7.5]]).doc;
+    expect(build()).toEqual(build());
+  });
+
+  it('scatter marks the mask where inside holds', () => {
+    const { doc } = new MapBuilder('T', 12, 10, 'grass').scatter([['rock', true]], (x) => x < 1);
+    const area = doc.scatter![0];
+    const cols = 12 * 8;
+    expect(area.mask.length).toBe(cols * 10 * 8);
+    expect(area.mask[0]).toBe(1);
+    expect(area.mask[5 * 8]).toBe(0);
+    expect(area.picks).toEqual([{ asset: 'starter:rock', more: true }]);
+  });
+});

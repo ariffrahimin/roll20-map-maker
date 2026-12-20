@@ -1,0 +1,141 @@
+import { placeOpening, setGroundSlot, setRooms, setSegmentKind } from '../model/commands';
+import { distToSegment, openingSpan, segmentsOf } from '../model/geometry';
+import { ensureGround } from '../model/layers';
+import { createMap } from '../model/mapDoc';
+import { PATH_STYLES } from '../model/pathStyles';
+import type { RoofMaterial } from '../model/roofs';
+import { planRoomChange } from '../model/rooms';
+import { applyEdgeChanges } from '../model/roomWalls';
+import { CELLS_PER_SQUARE } from '../model/scatterMask';
+import { fillSquares, rectSquares, type Square } from '../model/squares';
+import type { MapDoc, PaintLayer, PathStyle, ScatterPreset, WallStyle, WallThickness } from '../model/types';
+import { floorSlotFor } from '../editor/tools/roomTool';
+import { SEGMENT_HIT } from '../editor/tools/wallTool';
+
+export type Pt = [number, number];
+
+const starter = (name: string) => `starter:${name}`;
+const vec = (pts: Pt[]) => pts.map(([x, y]) => ({ x, y }));
+
+/**
+ * Builds a map in code with the same model operations the Rooms, Walls, Paths and Scatter tools use.
+ * Asset and texture names are bare starter names ('tavern', 'grass'). Ids come from a counter, so the
+ * same calls always give the same map.
+ */
+export class MapBuilder {
+  readonly doc: MapDoc;
+  private n = 0;
+
+  constructor(name: string, width: number, height: number, base: string) {
+    this.doc = createMap({ name, width, height, baseTexture: starter(base) });
+  }
+
+  private id(prefix: string): string {
+    return `${prefix}${this.n++}`;
+  }
+
+  private get base(): PaintLayer {
+    return this.doc.layers[0] as PaintLayer;
+  }
+
+  /** The base layer's slot holding the texture, assigning an empty one if needed. */
+  private slotFor(texture: string): number {
+    const asset = starter(texture);
+    const ground = ensureGround(this.doc, this.base);
+    const f = floorSlotFor(this.doc, asset, ground);
+    if (!f) throw new Error(`No free ground slot for ${asset}`);
+    if (f.assign) setGroundSlot(f.slot, asset, this.base.id).do(this.doc);
+    return f.slot;
+  }
+
+  private fill(squares: Square[], texture: string): void {
+    fillSquares(this.doc, squares, this.slotFor(texture), ensureGround(this.doc, this.base));
+  }
+
+  /** Paints squares x0..x1-1, y0..y1-1 of the base layer solid with a starter texture. */
+  paint(x0: number, y0: number, x1: number, y1: number, texture: string): this {
+    if (x1 > x0 && y1 > y0) this.fill(rectSquares({ x: x0, y: y0 }, { x: x1 - 1, y: y1 - 1 }), texture);
+    return this;
+  }
+
+  /** Paints every square whose centre satisfies inside(cx, cy). */
+  paintWhere(texture: string, inside: (x: number, y: number) => boolean): this {
+    const squares: Square[] = [];
+    for (let y = 0; y < this.doc.height; y++) for (let x = 0; x < this.doc.width; x++) if (inside(x + 0.5, y + 0.5)) squares.push({ x, y });
+    if (squares.length) this.fill(squares, texture);
+    return this;
+  }
+
+  /** A room over squares x0..x1, y0..y1 inclusive, exactly as the Rooms tool makes it. */
+  room(
+    x0: number, y0: number, x1: number, y1: number,
+    opts: { floor?: string | null; style?: WallStyle; thickness?: WallThickness; roof?: RoofMaterial | null } = {},
+  ): this {
+    const { floor = 'flagstone', style = 'masonry', thickness = 'standard', roof = null } = opts;
+    const squares = rectSquares({ x: x0, y: y0 }, { x: x1, y: y1 });
+    const { next, added, removed } = planRoomChange(this.doc, squares, 'add', roof);
+    if (floor) this.fill(squares, floor);
+    setRooms(next, applyEdgeChanges(this.doc.walls, added, removed, () => this.id('w'), { style, thickness })).do(this.doc);
+    return this;
+  }
+
+  /** Turns the wall segment within SEGMENT_HIT of (x, y) into a door or window, as the Walls tool does; throws if no wall is there. */
+  opening(kind: 'door' | 'window', x: number, y: number): this {
+    const p = { x, y };
+    for (const w of this.doc.walls) {
+      const segs = segmentsOf(w);
+      for (let i = 0; i < segs.length; i++) {
+        if (distToSegment(p, segs[i].a, segs[i].b) > SEGMENT_HIT) continue;
+        if (segs[i].kind !== kind) {
+          const span = openingSpan(segs[i].a, segs[i].b, p);
+          (span ? placeOpening(w.id, i, span.start, span.end, kind) : setSegmentKind(w.id, i, kind)).do(this.doc);
+        }
+        return this;
+      }
+    }
+    throw new Error(`No wall at (${x}, ${y}) for a ${kind}`);
+  }
+
+  wall(points: Pt[], style: WallStyle = 'masonry', thickness: WallThickness = 'standard'): this {
+    this.doc.walls.push({ id: this.id('w'), points: vec(points), kinds: new Array(points.length - 1).fill('wall'), style, thickness });
+    return this;
+  }
+
+  obj(asset: string, x: number, y: number, rotation = 0, scale = 1, variant?: number): this {
+    this.doc.objects.push({
+      id: this.id('o'), asset: starter(asset), pos: { x, y }, rotation, scale, flipX: false, z: this.doc.objects.length,
+      ...(variant === undefined ? {} : { variant }),
+    });
+    return this;
+  }
+
+  light(x: number, y: number, radius: number, color = '#ffd9a0'): this {
+    this.doc.lights.push({ id: this.id('l'), pos: { x, y }, radius, color, intensity: 1 });
+    return this;
+  }
+
+  /** A scatter area over the cells whose centre satisfies inside(x, y) (x, y in squares). */
+  scatter(
+    picks: [asset: string, more: boolean][], inside: (x: number, y: number) => boolean,
+    opts: { preset?: ScatterPreset; density?: number; sizeMin?: number; sizeMax?: number; seed?: number } = {},
+  ): this {
+    const { preset = 'custom', density = 1, sizeMin = 0.8, sizeMax = 1.25, seed = 7 } = opts;
+    const N = CELLS_PER_SQUARE, cols = this.doc.width * N, rows = this.doc.height * N;
+    const mask = new Uint8Array(cols * rows);
+    for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) if (inside((cx + 0.5) / N, (cy + 0.5) / N)) mask[cy * cols + cx] = 1;
+    (this.doc.scatter ??= []).push({
+      id: this.id('s'), preset, picks: picks.map(([a, more]) => ({ asset: starter(a), more })), density, sizeMin, sizeMax, seed, mask,
+    });
+    return this;
+  }
+
+  path(style: Exclude<PathStyle, 'custom'>, points: Pt[], opts: { width?: number; edges?: number; texture?: string; bank?: boolean } = {}): this {
+    const d = PATH_STYLES[style];
+    (this.doc.paths ??= []).push({
+      id: this.id('p'), points: vec(points), style,
+      texture: opts.texture ? starter(opts.texture) : d.texture,
+      width: opts.width ?? d.width, edges: opts.edges ?? d.edges, bank: opts.bank ?? d.bank,
+    });
+    return this;
+  }
+}
