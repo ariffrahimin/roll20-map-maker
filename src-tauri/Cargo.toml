@@ -1,6 +1,6 @@
 [package]
 name = "map-maker"
-version = "0.2.1"
+version = "0.2.2"
 description = "Battle map painter with Roll20 export"
 authors = []
 license = ""
