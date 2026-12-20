@@ -1,0 +1,52 @@
+# Updates
+
+From version 0.2.2, Map Maker updates itself on Windows and Mac. Nobody has to download or reinstall
+anything after the first install.
+
+## What the GM sees
+
+- When the app starts it asks GitHub, quietly, whether a newer version is out. If there is one, a small
+  notice at the bottom says **Map Maker X.Y.Z is ready.** with **What's new**, **Later** and
+  **Update and restart**. If the check fails (no internet), nothing is shown.
+- **File → Check for updates…** asks on demand and says either that an update is ready, that this is
+  the latest version, or that it couldn't check.
+- **Update and restart** with unsaved changes asks first: **Save and update**, **Update without
+  saving** or **Cancel**. Cancelling (or cancelling the save) leaves everything as it was.
+- On Windows the installer runs with a small progress window and no questions, then the app reopens.
+  On a Mac the app is replaced and reopens.
+- If the download or install fails, the app says why, keeps the map open as it was, and the notice
+  stays so the GM can try again later.
+
+## How a release feeds it
+
+1. Bump the version (`package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`) and merge to `main`.
+2. Publish a GitHub release with a new tag (`vX.Y.Z`). Its description is what **What's new** shows,
+   so write it for GMs. It must be a normal release: drafts and pre-releases are not offered.
+3. The **Build installers** workflow builds the installers, signs the update bundles with the
+   updater key, and attaches them to the release together with `latest.json`.
+4. Running apps read
+   `https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json`.
+   They offer the update only if that version is newer than their own and the bundle's signature
+   matches the public key built into the app (`plugins.updater.pubkey` in `tauri.conf.json`).
+
+The Windows build is the NSIS setup `.exe` only; the `.msi` was dropped so there is one installer to update.
+
+## The two secrets
+
+The workflow signs the update bundles with a private key kept only as repository secrets
+(Settings → Secrets and variables → Actions):
+
+- `TAURI_SIGNING_PRIVATE_KEY`: the private key.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password.
+
+They are not in this repository. Keep a copy of both somewhere safe, such as a password manager.
+Without them the build fails, because `createUpdaterArtifacts` needs a key to sign with.
+
+## If the key is lost
+
+Apps already installed only trust the old public key, so they can't update to a build signed with a
+new one. Make a new pair (`npx tauri signer generate`), put the new public key in `tauri.conf.json`,
+save the new secrets, and release. Every tester then has to download and install that version once
+by hand; from then on updates work again.
+
+This is not code signing: Windows SmartScreen and macOS Gatekeeper still warn on the first install.

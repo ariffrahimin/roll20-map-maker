@@ -32,9 +32,9 @@
     "targets": [
       "dmg",
       "app",
-      "msi",
       "nsis"
     ],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -50,5 +50,16 @@
     },
     "shortDescription": "Battle map painter with Roll20 export",
     "category": "Game"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA3MUM5MzU1QjZCQTlBRDcKUldUWG1ycTJWWk1jQjV4cHR4Q2g2YWRPS3I5VkxYeTlRdllmRnBQTFZuL0I2alF0aXhBSmZtZ0sK",
+      "endpoints": [
+        "https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

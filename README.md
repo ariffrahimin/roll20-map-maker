@@ -21,7 +21,7 @@ you the first time you open the app.
    It takes about 15–25 minutes.
 3. Open the finished run. Under **Artifacts** at the bottom, download:
    - **map-maker-mac**: a `.dmg` that works on both Apple silicon and Intel Macs.
-   - **map-maker-windows**: a `.msi` installer and a setup `.exe`. Either one works.
+   - **map-maker-windows**: a setup `.exe`.
 4. Unzip the download and install.
 
 **First launch on a Mac:** double-clicking shows "can't be opened because Apple cannot check it".
@@ -36,6 +36,7 @@ To publish a version: first bump the version in `tauri.conf.json` and `package.j
 `main`. Then on GitHub go to Releases, then Draft a new release, create a new tag
 such as `vX.Y.Z`, and click Publish. The Mac and Windows installers are attached to the
 release about 20 minutes later; the tester site serves them once both are there.
+Apps from 0.2.2 on find the new version by themselves and offer to update: see [docs/updates.md](docs/updates.md).
 
 ## Making a map
 

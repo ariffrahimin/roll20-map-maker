@@ -85,10 +85,32 @@ export class TauriPlatform implements Platform {
     });
   }
 
-  /** Filled in with Tauri's updater (desktop wiring task); until then, never an update. */
+  /** Asks GitHub's latest release for a newer signed build (see docs/updates.md). Throws when offline. */
   async checkForUpdate(): Promise<AvailableUpdate | null> {
-    return null;
+    const { check } = await import('@tauri-apps/plugin-updater');
+    const u = await check();
+    if (!u) return null;
+    return {
+      version: u.version,
+      notes: u.body ?? '',
+      install: async (progress) => {
+        let total: number | null = null;
+        let done = 0;
+        await u.downloadAndInstall((e) => {
+          if (e.event === 'Started') {
+            total = e.data.contentLength ?? null;
+            progress(total ? 0 : null);
+          } else if (e.event === 'Progress') {
+            done += e.data.chunkLength;
+            progress(total ? Math.min(1, done / total) : null);
+          }
+        });
+      },
+    };
   }
 
-  async relaunch(): Promise<void> {}
+  async relaunch(): Promise<void> {
+    const { relaunch } = await import('@tauri-apps/plugin-process');
+    await relaunch();
+  }
 }
