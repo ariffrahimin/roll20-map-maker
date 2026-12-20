@@ -484,3 +484,25 @@ test('an image this machine cannot read, used by a map that cannot be read, is s
   expect(await t.actions.autosaver.tick()).toBe(true);
   expect(unzipSync(t.store.get(AUTOSAVE_KEY)!)['assets/bbb.png']).toEqual(unzipSync(original)['assets/bbb.png']);
 });
+
+test('New map with a template makes that map, with the chosen name and nothing to undo', async () => {
+  const t = setup();
+  t.actions.startBlank();
+  vi.mocked(dialogs.showNewMapDialog).mockResolvedValueOnce({ name: 'Ambush', width: 30, height: 20, template: 'forest-crossroads' });
+  await t.actions.newMap();
+  expect(t.host.doc.name).toBe('Ambush');
+  expect(t.host.doc.width).toBe(28);
+  expect(t.host.doc.height).toBe(20);
+  expect(t.host.doc.objects.length).toBeGreaterThan(0);
+  expect(t.host.history.canUndo()).toBe(false);
+  expect(t.actions.session!.maps).toHaveLength(2);
+});
+
+test('New project with a template starts the project on that map', async () => {
+  const t = setup();
+  vi.mocked(dialogs.showNewMapDialog).mockResolvedValueOnce({ name: 'Greywatch Keep', width: 0, height: 0, template: 'greywatch-keep' });
+  await t.actions.newProject();
+  expect(t.host.doc.name).toBe('Greywatch Keep');
+  expect(t.host.doc.walls.length).toBeGreaterThan(0);
+  expect(t.host.history.canUndo()).toBe(false);
+});

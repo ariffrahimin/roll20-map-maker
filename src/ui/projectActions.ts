@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate';
 import type { App } from '../app';
 import { createMap } from '../model/mapDoc';
+import { mapFromChoice } from '../templates/templates';
 import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
@@ -183,13 +184,13 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
       if (name === null) return;
       const r = await showNewMapDialog();
       if (!r) return;
-      setSession(ProjectSession.blank(app, name, createMap(r)));
+      setSession(ProjectSession.blank(app, name, mapFromChoice(r)));
       ui.hideStart();
       await best(() => autosaver.clear());
     }),
     newMap: withSession('Could not add a map', async (s) => {
       const r = await showNewMapDialog();
-      if (r) s.addMap(createMap(r));
+      if (r) s.addMap(mapFromChoice(r));
     }),
     importMap: withSession('Could not import the map', async (s) => {
       const f = await platform.openFile(MAP_FILTER);

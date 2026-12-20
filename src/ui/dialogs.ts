@@ -1,5 +1,7 @@
 import { MAX_MAP_SIDE, MIN_MAP_SIDE } from '../model/types';
 import { h } from './dom';
+import { TEMPLATES, templateById, type MapTemplate, type NewMapChoice } from '../templates/templates';
+import { templateThumb } from '../templates/thumbs';
 
 export interface DialogButton<T> {
   label: string;
@@ -13,10 +15,12 @@ export function showDialog<T extends string>(opts: {
   body: Node | string;
   buttons: DialogButton<T>[];
   validate?: (value: T) => string | null;
+  /** A wider window, for a grid of choices. */
+  wide?: boolean;
 }): Promise<T | null> {
   return new Promise((resolve) => {
     const error = h('div.error');
-    const dlg = h('dialog.modal', {},
+    const dlg = h(opts.wide ? 'dialog.modal.wide' : 'dialog.modal', {},
       h('h2', {}, opts.title),
       typeof opts.body === 'string' ? h('p', {}, opts.body) : opts.body,
       error,
@@ -67,26 +71,65 @@ function numberField(label: string, name: string, value: number, min: number, ma
   return h('label.field', {}, h('span', {}, label), h('input', { type: 'number', name, value: String(value), min, max, step }));
 }
 
-export async function showNewMapDialog(): Promise<{ name: string; width: number; height: number } | null> {
-  const body = h('div.form', {},
-    h('label.field', {}, h('span', {}, 'Name'), h('input', { type: 'text', name: 'name', value: 'Untitled map' })),
-    numberField('Width (squares)', 'width', 30, MIN_MAP_SIDE, MAX_MAP_SIDE),
-    numberField('Height (squares)', 'height', 20, MIN_MAP_SIDE, MAX_MAP_SIDE),
+export type { NewMapChoice } from '../templates/templates';
+
+/** The New map window: a name, and Blank (with a size) or one of the templates, shown as cards. */
+export async function showNewMapDialog(): Promise<NewMapChoice | null> {
+  const BLANK_NAME = 'Untitled map';
+  const name = h('input', { type: 'text', name: 'name', value: BLANK_NAME });
+  const width = numberField('Width (squares)', 'width', 30, MIN_MAP_SIDE, MAX_MAP_SIDE);
+  const height = numberField('Height (squares)', 'height', 20, MIN_MAP_SIDE, MAX_MAP_SIDE);
+  const sizeInputs = [width, height].map((f) => f.querySelector('input') as HTMLInputElement);
+  /** Until the GM types a name, the Name field follows the card they pick. */
+  let typed = false;
+  name.addEventListener('input', () => (typed = true));
+
+  const card = (id: string, title: string, detail: string, blurb: string, picture: HTMLElement) =>
+    h('label.template-card', { dataset: { template: id } },
+      h('input', { type: 'radio', name: 'template', value: id, checked: id === 'blank' }),
+      picture,
+      h('span.template-name', {}, title),
+      h('span.template-size', {}, detail),
+      h('span.template-blurb', {}, blurb));
+  const cards = h('div.template-cards', { role: 'radiogroup', 'aria-label': 'Start from' },
+    card('blank', 'Blank', 'Any size', 'An empty map of grass, the size you choose.', h('span.template-picture.blank')),
+    ...TEMPLATES.map((t) => card(t.id, t.name, `${t.width} × ${t.height} squares`, t.blurb,
+      h('img.template-picture', { src: templateThumb(t.id) ?? '', alt: '', loading: 'lazy' }))),
   );
-  const read = () => ({
-    name: (body.querySelector('[name=name]') as HTMLInputElement).value.trim() || 'Untitled map',
-    width: Number((body.querySelector('[name=width]') as HTMLInputElement).value),
-    height: Number((body.querySelector('[name=height]') as HTMLInputElement).value),
+  const chosen = (): MapTemplate | undefined =>
+    templateById((cards.querySelector('input:checked') as HTMLInputElement | null)?.value ?? 'blank');
+  cards.addEventListener('change', () => {
+    const t = chosen();
+    for (const i of sizeInputs) i.disabled = !!t;
+    if (!typed) name.value = t?.name ?? BLANK_NAME;
   });
+
+  const body = h('div.form.new-map', {},
+    h('label.field', {}, h('span', {}, 'Name'), name),
+    cards,
+    h('div.size-fields', {}, width, height),
+  );
+  const read = (): NewMapChoice => {
+    const t = chosen();
+    const r: NewMapChoice = {
+      name: name.value.trim() || (t?.name ?? BLANK_NAME),
+      width: Number(sizeInputs[0].value),
+      height: Number(sizeInputs[1].value),
+    };
+    if (t) r.template = t.id;
+    return r;
+  };
   const res = await showDialog({
     title: 'New map',
     body,
+    wide: true,
     buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Create', value: 'ok', primary: true }],
     validate: (v) => {
       if (v !== 'ok') return null;
-      const { width, height } = read();
+      const r = read();
+      if (r.template) return null;
       const ok = (n: number) => Number.isInteger(n) && n >= MIN_MAP_SIDE && n <= MAX_MAP_SIDE;
-      return ok(width) && ok(height) ? null : `Width and height must be whole numbers from ${MIN_MAP_SIDE} to ${MAX_MAP_SIDE}.`;
+      return ok(r.width) && ok(r.height) ? null : `Width and height must be whole numbers from ${MIN_MAP_SIDE} to ${MAX_MAP_SIDE}.`;
     },
   });
   return res === 'ok' ? read() : null;
