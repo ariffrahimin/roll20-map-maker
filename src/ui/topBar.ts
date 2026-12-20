@@ -12,6 +12,8 @@ export interface TopBarActions {
   save(): void;
   saveAs(): void;
   exportMap(): void;
+  /** File > Check for updates…: says whether a newer version is out. */
+  checkUpdates(): void;
   /** Whether the open project has unsaved changes; false when none is open. */
   dirty(): boolean;
   /** Calls back whenever the project, its maps or its saved state change. */
@@ -33,6 +35,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'save-as', label: 'Save as…', hint: key('s', true), action: actions.saveAs },
       { id: 'export', label: 'Export for Roll20…', hint: key('e'), action: actions.exportMap, separatorBefore: true },
       { id: 'projects', label: 'Close project', action: actions.projects, separatorBefore: true },
+      { id: 'check-updates', label: 'Check for updates…', action: actions.checkUpdates, separatorBefore: true },
     ] },
     edit: { label: 'Edit', items: () => [
       { id: 'undo', label: 'Undo', hint: key('z'), action: () => app.undo() },

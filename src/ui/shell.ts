@@ -16,6 +16,8 @@ import { buildStatusBar } from './statusBar';
 import { buildToolRail } from './toolRail';
 import { buildTopBar } from './topBar';
 import { THEMES, createThemeController, cssVariables, type ThemeMode } from './theme';
+import { checkForUpdatesNow, makeUpdateRunner, showUpdateNotice, startUpdateCheck } from './updateNotice';
+import type { AvailableUpdate } from '../platform/types';
 
 /** Builds the window layout around the canvas, the start screen over it, and wires file actions. */
 export async function startShell(root: HTMLElement, platform: Platform): Promise<App> {
@@ -34,8 +36,27 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   let start: ReturnType<typeof buildStartScreen> | null = null;
   const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide() });
   start = buildStartScreen(app, actions);
+  let relaunches = 0;
+  const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-    Object.assign(window, { __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme });
+    let installs = 0;
+    const offer = (o: { version: string; notes: string; fail?: string }) => {
+      const update: AvailableUpdate = {
+        version: o.version,
+        notes: o.notes,
+        install: async (progress) => {
+          installs++;
+          progress(0.5);
+          if (o.fail) throw new Error(o.fail);
+          progress(1);
+        },
+      };
+      showUpdateNotice(update, runUpdate);
+    };
+    Object.assign(window, {
+      __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme,
+      __updates: { offer, installs: () => installs, relaunches: () => relaunches },
+    });
   }
 
   const exportMap = actions.guard('Export failed', async () => {
@@ -50,6 +71,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     save: () => void actions.save(),
     saveAs: () => void actions.saveAs(),
     exportMap: () => void exportMap(),
+    checkUpdates: () => void checkForUpdatesNow(platform, runUpdate),
   };
   app.actions = {
     new: () => void actions.newMap(),
@@ -84,6 +106,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   platform.guardClose(() => actions.session?.dirty ?? false, () => confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Close without saving'));
   actions.autosaver.start();
   void reloadArtFolders(app);
+  void startUpdateCheck(platform, runUpdate);
   return app;
 }
 
