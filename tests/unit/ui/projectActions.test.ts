@@ -85,6 +85,8 @@ function desktop() {
     appDataWrite: async (k, d) => void store.set(k, d),
     appDataRead: async (k) => store.get(k) ?? null,
     guardClose: () => {},
+    checkForUpdate: async () => null,
+    relaunch: async () => {},
   };
   return { p, disk, store, writes, asked, answers, pick: (path: string | null) => (picked = path) };
 }

@@ -19,6 +19,8 @@ const platform: Platform = {
   appDataWrite: async () => {},
   appDataRead: async () => null,
   guardClose: () => {},
+  checkForUpdate: async () => null,
+  relaunch: async () => {},
 };
 
 test('an area gains props when an asset it picked is added to the library afterwards', async () => {

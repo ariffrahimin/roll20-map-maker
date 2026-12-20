@@ -14,6 +14,15 @@ export interface ImageEntry {
 }
 
 /** Everything the app needs from the operating system. Only src/platform may touch Tauri or browser file APIs. */
+/** A newer version of the app, ready to download and install. */
+export interface AvailableUpdate {
+  version: string;
+  /** The release's notes; may be empty. */
+  notes: string;
+  /** Downloads and installs; `progress` gets 0..1 (or null while the size is unknown). Rejects on failure. */
+  install(progress: (fraction: number | null) => void): Promise<void>;
+}
+
 export interface Platform {
   readonly isMac: boolean;
   /** True on desktop, where files have paths that can be remembered and reopened. */
@@ -37,4 +46,8 @@ export interface Platform {
    * `isDirty()` is true, ask with `confirmClose()` (desktop) or the browser's own prompt (web).
    */
   guardClose(isDirty: () => boolean, confirmClose: () => Promise<boolean>): void;
+  /** A newer version, null if none, or throws if the check failed (offline, server error). Web: always null. */
+  checkForUpdate(): Promise<AvailableUpdate | null>;
+  /** Restarts the app after an install (desktop); never called on web. */
+  relaunch(): Promise<void>;
 }

@@ -1,4 +1,4 @@
-import type { FileFilter, FolderRef, ImageEntry, Platform } from './types';
+import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, Platform } from './types';
 
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
@@ -126,4 +126,11 @@ export class WebPlatform implements Platform {
       if (isDirty()) e.preventDefault();
     });
   }
+
+  /** The browser build never updates itself. */
+  async checkForUpdate(): Promise<AvailableUpdate | null> {
+    return null;
+  }
+
+  async relaunch(): Promise<void> {}
 }

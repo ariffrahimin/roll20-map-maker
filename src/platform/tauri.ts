@@ -1,7 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { BaseDirectory, exists, mkdir, readDir, readFile, writeFile } from '@tauri-apps/plugin-fs';
-import type { FileFilter, FolderRef, ImageEntry, Platform } from './types';
+import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, Platform } from './types';
 
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
@@ -84,4 +84,11 @@ export class TauriPlatform implements Platform {
       if (isDirty() && !(await confirmClose())) e.preventDefault();
     });
   }
+
+  /** Filled in with Tauri's updater (desktop wiring task); until then, never an update. */
+  async checkForUpdate(): Promise<AvailableUpdate | null> {
+    return null;
+  }
+
+  async relaunch(): Promise<void> {}
 }
