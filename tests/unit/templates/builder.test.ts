@@ -63,4 +63,25 @@ describe('MapBuilder', () => {
     expect(area.mask[5 * 8]).toBe(0);
     expect(area.picks).toEqual([{ asset: 'starter:rock', more: true }]);
   });
+
+  it('path takes a style\'s defaults, or a custom texture and width', () => {
+    const { doc } = new MapBuilder('T', 12, 10, 'sand')
+      .path('river', [[0, 2], [12, 2]])
+      .path('custom', [[3, 6], [8, 6]], { texture: 'grass', width: 6, edges: 1 });
+    expect(doc.paths![0]).toMatchObject({ style: 'river', texture: 'starter:water', width: 3, bank: true });
+    expect(doc.paths![1]).toMatchObject({ style: 'custom', texture: 'starter:grass', width: 6, edges: 1, bank: false });
+  });
+
+  it('paintSoft blends a texture in by the amount at each mask pixel', () => {
+    const { doc } = new MapBuilder('T', 4, 4, 'sand').paintSoft('water', (x) => (x < 1 ? 1 : x < 2 ? 0.5 : 0));
+    const g = baseGround(doc);
+    const water = g.slots.indexOf('starter:water'), sand = g.slots.indexOf('starter:sand');
+    const px = (sq: number) => sq * MASK_PX_PER_SQUARE + 3;
+    expect(getWeight(doc, water, px(0), px(2))).toBe(255);
+    expect(getWeight(doc, sand, px(0), px(2))).toBe(0);
+    expect(Math.abs(getWeight(doc, water, px(1), px(2)) - 128)).toBeLessThanOrEqual(1);
+    expect(getWeight(doc, water, px(1), px(2)) + getWeight(doc, sand, px(1), px(2))).toBe(255);
+    expect(getWeight(doc, water, px(3), px(2))).toBe(0);
+    expect(getWeight(doc, sand, px(3), px(2))).toBe(255);
+  });
 });

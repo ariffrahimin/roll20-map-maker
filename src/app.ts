@@ -1,4 +1,5 @@
 import { decodeImageSize } from './assets/decode';
+import { TEMPLATES } from './templates/templates';
 import { AssetLibrary } from './assets/library';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { matchShortcut, type ShortcutAction } from './editor/shortcuts';
@@ -79,7 +80,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES } });
     }
     app.ready = true;
     return app;

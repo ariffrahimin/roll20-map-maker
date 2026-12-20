@@ -1,14 +1,14 @@
 import { placeOpening, setGroundSlot, setRooms, setSegmentKind } from '../model/commands';
 import { distToSegment, openingSpan, segmentsOf } from '../model/geometry';
 import { ensureGround } from '../model/layers';
-import { createMap } from '../model/mapDoc';
+import { createMap, getWeight, maskSize, setWeights } from '../model/mapDoc';
 import { PATH_STYLES } from '../model/pathStyles';
 import type { RoofMaterial } from '../model/roofs';
 import { planRoomChange } from '../model/rooms';
 import { applyEdgeChanges } from '../model/roomWalls';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { fillSquares, rectSquares, type Square } from '../model/squares';
-import type { MapDoc, PaintLayer, PathStyle, ScatterPreset, WallStyle, WallThickness } from '../model/types';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type PaintLayer, type PathStyle, type ScatterPreset, type WallStyle, type WallThickness } from '../model/types';
 import { floorSlotFor } from '../editor/tools/roomTool';
 import { SEGMENT_HIT } from '../editor/tools/wallTool';
 
@@ -63,6 +63,31 @@ export class MapBuilder {
     const squares: Square[] = [];
     for (let y = 0; y < this.doc.height; y++) for (let x = 0; x < this.doc.width; x++) if (inside(x + 0.5, y + 0.5)) squares.push({ x, y });
     if (squares.length) this.fill(squares, texture);
+    return this;
+  }
+
+  /**
+   * Blends a texture into the base layer by amount(x, y) (0 to 1, x and y in squares) at each mask pixel's centre,
+   * for shapes with soft, round edges such as a pool or a rise of ground.
+   */
+  paintSoft(texture: string, amount: (x: number, y: number) => number): this {
+    const slot = this.slotFor(texture);
+    const ground = ensureGround(this.doc, this.base);
+    const { w: mw, h: mh } = maskSize(this.doc);
+    const weights = new Array<number>(GROUND_SLOTS);
+    for (let my = 0; my < mh; my++) {
+      for (let mx = 0; mx < mw; mx++) {
+        const a = Math.min(1, amount((mx + 0.5) / MASK_PX_PER_SQUARE, (my + 0.5) / MASK_PX_PER_SQUARE));
+        if (!(a > 0)) continue;
+        let rest = 0;
+        for (let s = 0; s < GROUND_SLOTS; s++) {
+          weights[s] = s === slot ? 0 : Math.round(getWeight(this.doc, s, mx, my, ground) * (1 - a));
+          rest += weights[s];
+        }
+        weights[slot] = 255 - rest;
+        setWeights(this.doc, mx, my, weights, ground);
+      }
+    }
     return this;
   }
 
@@ -129,8 +154,9 @@ export class MapBuilder {
     return this;
   }
 
-  path(style: Exclude<PathStyle, 'custom'>, points: Pt[], opts: { width?: number; edges?: number; texture?: string; bank?: boolean } = {}): this {
-    const d = PATH_STYLES[style];
+  /** A path with its style's settings, overridden by `opts`; 'custom' starts from the Dirt road's. */
+  path(style: PathStyle, points: Pt[], opts: { width?: number; edges?: number; texture?: string; bank?: boolean } = {}): this {
+    const d = PATH_STYLES[style === 'custom' ? 'dirt-road' : style];
     (this.doc.paths ??= []).push({
       id: this.id('p'), points: vec(points), style,
       texture: opts.texture ? starter(opts.texture) : d.texture,
