@@ -151,3 +151,16 @@ test('a battlement wall draws merlons', async ({ page }) => {
   for (const c of merlons) expect(near(c, MERLON, 8), JSON.stringify(c)).toBe(true);
   expect(between.filter((c) => !near(c, MERLON, 8)).length).toBeGreaterThan(4);
 });
+
+test('corners where walls meet are filled: separate walls (as rooms store them) and a closed loop', async ({ page }) => {
+  const m = { style: 'masonry', thickness: 'thick' };
+  await mapWith(page, [
+    { id: 'top', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }], kinds: ['wall'], room: true, ...m },
+    { id: 'left', points: [{ x: 1, y: 1 }, { x: 1, y: 4 }], kinds: ['wall'], room: true, ...m },
+    { id: 'loop', points: [{ x: 6, y: 1 }, { x: 8, y: 1 }, { x: 8, y: 3 }, { x: 6, y: 3 }, { x: 6, y: 1 }], kinds: ['wall', 'wall', 'wall', 'wall'], ...m },
+  ]);
+  // Just outside each corner point, up and to the left: inside a thick wall's width, away from its shadow.
+  const [room, loop] = await pixelsAtGrid(page, [[0.85, 0.85], [5.85, 0.85]]);
+  expect(near(room, GRASS, 20), `room corner ${JSON.stringify(room)}`).toBe(false);
+  expect(near(loop, GRASS, 20), `loop corner ${JSON.stringify(loop)}`).toBe(false);
+});

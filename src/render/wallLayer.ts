@@ -3,6 +3,7 @@ import { segmentsOf, type WallSegment } from '../model/geometry';
 import type { AssetId, MapDoc, Vec2, Wall, WallKind, WallStyle } from '../model/types';
 import { lookOf, wallWidth } from '../model/wallLook';
 import type { TextureCache } from './textures';
+import { joinRuns, type Chain } from './wallChains';
 
 /** Standard plain wall thickness in squares (walls made before wall styles). */
 export const WALL_WIDTH = 0.24;
@@ -73,9 +74,12 @@ export class WallLayer extends Graphics {
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) - 0.04, STONE, 1, 'round');
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind !== 'wall') this.opening(s, wallWidth(lookOf(w)), 1);
     // Textured walls: every shadow, then every outline, then bodies, so walls that meet join cleanly.
+    // Walls of one look whose ends meet are stroked as one line, so their corners are mitred, not notched.
+    const chains = this.chains(textured);
     for (const w of textured) this.shadow(w);
-    for (const w of textured) this.outline(w);
-    for (const w of textured) this.body(w);
+    for (const c of chains) this.outline(c);
+    for (const c of chains) if (c.style !== 'wood') this.body(c);
+    for (const w of textured) if (w.style === 'wood') this.planks(w);
     // Posts go under doors and windows, which then run between them.
     for (const w of textured) if (w.style === 'wood') this.posts(w);
     for (const w of textured) if (w.style === 'battlement') this.merlons(w);
@@ -153,34 +157,51 @@ export class WallLayer extends Graphics {
     this.fill({ color: MERLON }).stroke({ width: Math.max(0.015, W * 0.06), color: STYLE.battlement.outline });
   }
 
-  private outline(w: Wall): void {
-    const W = wallWidth(lookOf(w));
-    const s = STYLE[w.style as Textured];
-    for (const r of runs(w, (k) => k === 'wall')) {
-      this.polyline(r).stroke({ width: W + Math.max(0.04, W * 0.16), color: s.outline, cap: 'butt', join: 'miter' });
+  /** The wall runs of textured walls, joined where ends of walls of the same look meet. */
+  private chains(walls: Wall[]): (Chain & { style: Textured; width: number })[] {
+    const groups = new Map<string, { style: Textured; width: number; runs: Vec2[][] }>();
+    for (const w of walls) {
+      const look = lookOf(w);
+      const k = `${look.style}:${look.thickness}`;
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = { style: look.style as Textured, width: wallWidth(look), runs: [] }));
+      g.runs.push(...runs(w, (kind) => kind === 'wall'));
     }
+    return [...groups.values()].flatMap((g) => joinRuns(g.runs).map((c) => ({ ...c, style: g.style, width: g.width })));
   }
 
-  private body(w: Wall): void {
-    const W = wallWidth(lookOf(w));
-    const s = STYLE[w.style as Textured];
+  /** Strokes the chain's line, shifted by `d`, closing it if it is a loop. */
+  private chainPath(c: Chain, d?: Vec2): this {
+    this.polyline(c.points, d);
+    return c.closed ? this.closePath() : this;
+  }
+
+  private outline(c: Chain & { style: Textured; width: number }): void {
+    const W = c.width;
+    this.chainPath(c).stroke({ width: W + Math.max(0.04, W * 0.16), color: STYLE[c.style].outline, cap: 'butt', join: 'miter' });
+  }
+
+  private body(c: Chain & { style: Textured; width: number }): void {
+    const W = c.width;
+    const s = STYLE[c.style];
     const t = this.tex.get(s.texture);
-    if (w.style === 'wood') {
-      // Planks run along each segment.
-      for (const seg of segmentsOf(w)) {
-        if (seg.kind !== 'wall') continue;
-        if (t) this.alongSegment(seg, W, t, s.tile, s.tint);
-        else this.line(seg.a, seg.b, W, s.fallback, 1, 'butt');
-        this.seams(seg, W, false);
-      }
-      return;
-    }
-    for (const r of runs(w, (k) => k === 'wall')) {
-      if (!t) { this.polyline(r).stroke({ width: W, color: s.fallback, cap: 'butt', join: 'miter' }); continue; }
-      const matrix = new Matrix().scale(s.tile / t.source.width, s.tile / t.source.height);
-      this.polyline(r).stroke({ width: W, texture: t, color: s.tint, matrix, textureSpace: 'global', cap: 'butt', join: 'miter' });
-      // A little light on the upper-left edge.
-      this.polyline(r, { x: -W * 0.12, y: -W * 0.12 }).stroke({ width: W * 0.35, color: 0xffffff, alpha: 0.08, cap: 'butt', join: 'miter' });
+    if (!t) { this.chainPath(c).stroke({ width: W, color: s.fallback, cap: 'butt', join: 'miter' }); return; }
+    const matrix = new Matrix().scale(s.tile / t.source.width, s.tile / t.source.height);
+    this.chainPath(c).stroke({ width: W, texture: t, color: s.tint, matrix, textureSpace: 'global', cap: 'butt', join: 'miter' });
+    // A little light on the upper-left edge.
+    this.chainPath(c, { x: -W * 0.12, y: -W * 0.12 }).stroke({ width: W * 0.35, color: 0xffffff, alpha: 0.08, cap: 'butt', join: 'miter' });
+  }
+
+  /** Wood walls: planks run along each segment. */
+  private planks(w: Wall): void {
+    const W = wallWidth(lookOf(w));
+    const s = STYLE.wood;
+    const t = this.tex.get(s.texture);
+    for (const seg of segmentsOf(w)) {
+      if (seg.kind !== 'wall') continue;
+      if (t) this.alongSegment(seg, W, t, s.tile, s.tint);
+      else this.line(seg.a, seg.b, W, s.fallback, 1, 'butt');
+      this.seams(seg, W, false);
     }
   }
 
