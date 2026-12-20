@@ -6,7 +6,10 @@ import { segmentsOf } from '../../../src/model/geometry';
 import { STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
 import type { PaintLayer } from '../../../src/model/types';
 
-const IDS = ['millbrook', 'greywatch-keep', 'crossing-inn', 'under-hollow'];
+const IDS = [
+  'millbrook', 'greywatch-keep', 'crossing-inn', 'under-hollow',
+  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut',
+];
 
 describe('template list', () => {
   it('ids and names', () => {
@@ -15,8 +18,12 @@ describe('template list', () => {
     expect(templateById('nope')).toBeUndefined();
   });
 
-  it('sizes are 24 to 32 squares a side', () => {
-    for (const t of TEMPLATES) for (const s of [t.width, t.height]) expect(s >= 16 && s <= 32).toBe(true);
+  it('sizes: the long side 24 to 32 squares, the short side at least 16', () => {
+    for (const t of TEMPLATES) {
+      expect(Math.max(t.width, t.height), t.id).toBeGreaterThanOrEqual(24);
+      expect(Math.max(t.width, t.height), t.id).toBeLessThanOrEqual(32);
+      expect(Math.min(t.width, t.height), t.id).toBeGreaterThanOrEqual(16);
+    }
   });
 });
 
@@ -53,7 +60,8 @@ describe.each(TEMPLATES)('$id', (t) => {
     const openings = doc.walls.flatMap(segmentsOf).filter((s) => s.kind === 'door' || s.kind === 'window');
     expect(u.portals.length).toBe(openings.length);
     expect(u.lights.length).toBe(doc.lights.length);
-    expect(u.line_of_sight.length).toBeGreaterThan(0);
+    // Walls become sight lines; only the open woods of Forest Crossroads has none.
+    expect(u.line_of_sight.length > 0).toBe(t.id !== 'forest-crossroads');
   });
 
   it('is the same map every time', () => {
@@ -71,5 +79,22 @@ describe('template contents', () => {
   it('Greywatch Keep has flat and wood roofs and battlements', () => {
     expect(materials('greywatch-keep')).toEqual(expect.arrayContaining(['flat', 'wood']));
     expect(templateById('greywatch-keep')!.build().walls.some((w) => w.style === 'battlement')).toBe(true);
+  });
+
+  const kinds = (id: string) => templateById(id)!.build().walls.flatMap(segmentsOf).map((s) => s.kind);
+
+  it('Snowbound Watchtower and Bog Hut each have one roofed hut with a door', () => {
+    for (const id of ['snowbound-watchtower', 'bog-hut']) {
+      expect(roofGroups(templateById(id)!.build()), id).toHaveLength(1);
+      expect(kinds(id), id).toContain('door');
+    }
+    expect(kinds('bog-hut')).toContain('window');
+  });
+
+  it('Oasis Ruins has broken masonry walls and no rooms', () => {
+    const doc = templateById('oasis-ruins')!.build();
+    expect(doc.walls.length).toBeGreaterThan(1);
+    expect(doc.walls.every((w) => w.style === 'masonry')).toBe(true);
+    expect(doc.rooms).toBeUndefined();
   });
 });
