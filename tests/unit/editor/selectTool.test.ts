@@ -401,3 +401,78 @@ test('a click anywhere on a thick wall selects it', async () => {
   t.onPointerDown(ptr(3.5, 3.26)); t.onPointerUp(ptr(3.5, 3.26));
   expect(ctx.calls.selected).toEqual(['w']);
 });
+
+const drag = (t: SelectTool, from: [number, number], to: [number, number], mods = {}) => {
+  t.onPointerDown(ptr(...from, mods)); t.onPointerMove(ptr(...to, mods)); t.onPointerUp(ptr(...to, mods));
+};
+const lamp = (id: string, x: number, y: number) => ({ id, pos: { x, y }, radius: 4, color: '#ffffff', intensity: 1 });
+
+test('a dragged group keeps its arrangement and brings its lights', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 2.5, 2.5), crate('b', 3.1, 3.45));
+  ctx.doc.lights.push(lamp('l', 2.2, 2.9), lamp('other', 8, 8));
+  const t = new SelectTool(ctx);
+  ctx.select(['a', 'b', 'l']);
+  drag(t, [2.5, 2.5], [4.6, 3.4]);
+  expect(ctx.doc.objects.map((o) => o.pos)).toEqual([{ x: 4.5, y: 3.5 }, { x: 5.1, y: 4.45 }]);
+  expect(ctx.doc.lights[0].pos.x).toBeCloseTo(4.2);
+  expect(ctx.doc.lights[0].pos.y).toBeCloseTo(3.9);
+  expect(ctx.doc.lights[1].pos).toEqual({ x: 8, y: 8 });
+  ctx.history.undo();
+  expect(ctx.doc.objects[1].pos).toEqual({ x: 3.1, y: 3.45 });
+  expect(ctx.doc.lights[0].pos).toEqual({ x: 2.2, y: 2.9 });
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('a group with a wall moves by whole squares and stops where the wall does', async () => {
+  const ctx = await fakeCtx(); // 10 x 10
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 6, y: 1 }, { x: 8, y: 1 }], kinds: ['wall'] });
+  ctx.doc.objects.push(crate('a', 6.5, 2.5));
+  ctx.doc.lights.push(lamp('l', 7, 3));
+  ctx.doc.paths = [road('p', [{ x: 1, y: 6 }, { x: 5, y: 6 }])];
+  const t = new SelectTool(ctx);
+  ctx.select(['w', 'a', 'l', 'p']);
+  drag(t, [6.5, 2.5], [12, 2.8]);
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 8, y: 1 }, { x: 10, y: 1 }]);
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 8.5, y: 2.5 });
+  expect(ctx.doc.lights[0].pos).toEqual({ x: 9, y: 3 });
+  expect(ctx.doc.paths[0].points[0]).toEqual({ x: 3, y: 6 });
+});
+
+test('Alt moves a group freely, and an object alone still lands on the grid', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 2.7, 2.6), crate('b', 6, 6));
+  const t = new SelectTool(ctx);
+  drag(t, [2.7, 2.6], [4.7, 2.6]);
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 4.5, y: 2.5 });
+  ctx.select(['a', 'b']);
+  drag(t, [6, 6], [6.3, 6.2], { alt: true });
+  expect(ctx.doc.objects[0].pos.x).toBeCloseTo(4.8);
+  expect(ctx.doc.objects[1].pos.y).toBeCloseTo(6.2);
+});
+
+test('cancelling a drag puts objects and lights back', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 2.5, 2.5));
+  ctx.doc.lights.push(lamp('l', 3, 3));
+  const t = new SelectTool(ctx);
+  ctx.select(['a', 'l']);
+  t.onPointerDown(ptr(2.5, 2.5)); t.onPointerMove(ptr(5, 5));
+  expect(ctx.doc.lights[0].pos).toEqual({ x: 5.5, y: 5.5 });
+  t.cancel();
+  expect(ctx.doc.lights[0].pos).toEqual({ x: 3, y: 3 });
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 2.5, y: 2.5 });
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('an off-grid object lands exactly on the grid wherever it starts', async () => {
+  const ctx = await fakeCtx();
+  const t = new SelectTool(ctx);
+  for (let i = 1; i < 60; i++) {
+    ctx.doc.objects = [crate('a', 1 + i * 0.037, 2 + i * 0.041)];
+    const { x, y } = ctx.doc.objects[0].pos;
+    drag(t, [x, y], [x + 3.3, y + 2.2]);
+    const p = ctx.doc.objects[0].pos;
+    expect([(p.x * 2) % 1, (p.y * 2) % 1]).toEqual([0, 0]);
+  }
+});

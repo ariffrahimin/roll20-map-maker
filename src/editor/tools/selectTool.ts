@@ -1,5 +1,5 @@
 import { STARTER_COMPANIONS } from '../../assets/starterArt';
-import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, setRoofMaterial, updateObject } from '../../model/commands';
+import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, setRoofMaterial, updateLight, updateObject } from '../../model/commands';
 import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
@@ -15,6 +15,8 @@ import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
+/** `v + d` without the last-digit noise that would leave a snapped position just off the grid. */
+const moved = (v: number, d: number) => (d === 0 ? v : Math.round((v + d) * 1e9) / 1e9);
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
 
 /** Size in squares of an object, from its asset metadata (1 square if unknown). */
@@ -101,14 +103,14 @@ export class SelectTool implements Tool {
   onPlacingChange: () => void = () => {};
   private drag: {
     start: Vec2;
+    /** Where the selected objects and lights were when the drag began. */
     origin: Map<string, Vec2>;
-    /** Selected paths as stored when the drag began. */
+    lights: Map<string, Vec2>;
+    /** Selected paths and walls as stored when the drag began. */
     paths: Map<string, MapPath>;
-    /** The delta the paths were last moved by. */
-    pathDelta: Vec2;
-    /** Selected walls as stored when the drag began, and the delta they were last moved by. */
     walls: Map<string, Wall>;
-    wallDelta: Vec2;
+    /** The step the paths and walls were last moved by. */
+    delta: Vec2;
     free: boolean;
     moved: boolean;
   } | null = null;
@@ -187,16 +189,18 @@ export class SelectTool implements Tool {
     if (!e.shift) this.ctx.select([]);
   }
 
-  /** Selects `ids` and starts dragging the objects, paths and walls among them. */
+  /** Selects `ids` and starts dragging the objects, lights, paths and walls among them. */
   private grab(ids: string[], e: ToolPointer): void {
     this.ctx.select(ids);
     const origin = new Map<string, Vec2>();
     for (const o of this.ctx.doc.objects) if (ids.includes(o.id)) origin.set(o.id, { ...o.pos });
+    const lights = new Map<string, Vec2>();
+    for (const l of this.ctx.doc.lights) if (ids.includes(l.id)) lights.set(l.id, { ...l.pos });
     const paths = new Map<string, MapPath>();
     for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) paths.set(p.id, p);
     const walls = new Map<string, Wall>();
     for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) walls.set(w.id, w);
-    this.drag = { start: e.grid, origin, paths, pathDelta: { x: 0, y: 0 }, walls, wallDelta: { x: 0, y: 0 }, free: e.alt, moved: false };
+    this.drag = { start: e.grid, origin, lights, paths, walls, delta: { x: 0, y: 0 }, free: e.alt, moved: false };
   }
 
   onPointerMove(e: ToolPointer): void {
@@ -205,28 +209,43 @@ export class SelectTool implements Tool {
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
     if (!this.drag.moved && Math.hypot(dx, dy) < 0.05) return;
     this.drag.moved = true;
+    const d = this.dragStep({ x: dx, y: dy }, this.drag.free || e.alt);
+    const by = (p: Vec2): Vec2 => ({ x: moved(p.x, d.x), y: moved(p.y, d.y) });
     for (const o of this.ctx.doc.objects) {
       const from = this.drag.origin.get(o.id);
-      if (!from) continue;
-      o.pos = this.drag.free || e.alt ? { x: from.x + dx, y: from.y + dy } : { x: snapHalf(from.x + dx), y: snapHalf(from.y + dy) };
+      if (from) o.pos = by(from);
     }
-    // Paths move by the (snapped) delta, as new objects: layers and the path index see the change by reference.
-    const free = this.drag.free || e.alt;
-    const d = { x: free ? dx : snapHalf(dx), y: free ? dy : snapHalf(dy) };
-    if (this.drag.paths.size && (d.x !== this.drag.pathDelta.x || d.y !== this.drag.pathDelta.y)) {
-      this.drag.pathDelta = d;
-      this.putPaths((orig) => (d.x === 0 && d.y === 0 ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint({ x: q.x + d.x, y: q.y + d.y }, this.ctx.doc.width, this.ctx.doc.height)) }));
+    for (const l of this.ctx.doc.lights) {
+      const from = this.drag.lights.get(l.id);
+      if (from) l.pos = by(from);
     }
-    // Walls move by whole squares (free with Alt), all by the same delta, and stay on the map.
-    if (this.drag.walls.size) {
-      const raw = free ? { x: dx, y: dy } : { x: Math.round(dx), y: Math.round(dy) };
-      const wd = clampDelta([...this.drag.walls.values()].flatMap((w) => w.points), raw, this.ctx.doc.width, this.ctx.doc.height);
-      if (wd.x !== this.drag.wallDelta.x || wd.y !== this.drag.wallDelta.y) {
-        this.drag.wallDelta = wd;
-        this.putWalls(this.drag.walls, (orig) => (wd.x === 0 && wd.y === 0 ? orig : movedWall(orig, wd)));
-      }
+    // Paths and walls change as new objects: layers and the path index see the change by reference.
+    if (d.x !== this.drag.delta.x || d.y !== this.drag.delta.y) {
+      this.drag.delta = d;
+      const still = d.x === 0 && d.y === 0;
+      this.putPaths((orig) => (still ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint(by(q), this.ctx.doc.width, this.ctx.doc.height)) }));
+      this.putWalls(this.drag.walls, (orig) => (still ? orig : movedWall(orig, d)));
     }
     this.ctx.refresh();
+  }
+
+  /**
+   * The step everything dragged moves by for the pointer movement `d`: one step for all, so a group
+   * keeps its arrangement. Walls go by whole squares and stay on the map; anything else by half
+   * squares, except that one object alone lands on the half-square grid. `free` (Alt) doesn't snap.
+   */
+  private dragStep(d: Vec2, free: boolean): Vec2 {
+    const { origin, lights, paths, walls } = this.drag!;
+    if (walls.size) {
+      const raw = free ? d : { x: Math.round(d.x), y: Math.round(d.y) };
+      return clampDelta([...walls.values()].flatMap((w) => w.points), raw, this.ctx.doc.width, this.ctx.doc.height);
+    }
+    if (free) return d;
+    if (origin.size === 1 && !lights.size && !paths.size) {
+      const [from] = origin.values();
+      return { x: snapHalf(from.x + d.x) - from.x, y: snapHalf(from.y + d.y) - from.y };
+    }
+    return { x: snapHalf(d.x), y: snapHalf(d.y) };
   }
 
   /** Live reshape or slide: the map holds the edited walls until release. */
@@ -310,6 +329,13 @@ export class SelectTool implements Tool {
       o.pos = from;
       if (to.x !== from.x || to.y !== from.y) cmds.push(updateObject(o.id, { pos: to }));
     }
+    for (const l of this.ctx.doc.lights) {
+      const from = d.lights.get(l.id);
+      if (!from) continue;
+      const to = l.pos;
+      l.pos = from;
+      if (to.x !== from.x || to.y !== from.y) cmds.push(updateLight(l.id, { pos: to }));
+    }
     const paths = this.ctx.doc.paths ?? [];
     for (let i = 0; i < paths.length; i++) {
       const orig = d.paths.get(paths[i].id);
@@ -320,7 +346,7 @@ export class SelectTool implements Tool {
     }
     cmds.push(...this.restoreWalls(d.walls, 'Move wall'));
     // A drag that ends where it began (after snapping) records nothing.
-    if (cmds.length) this.ctx.history.apply(batch(d.paths.size || d.walls.size ? 'Move' : 'Move objects', cmds));
+    if (cmds.length) this.ctx.history.apply(batch(d.paths.size || d.walls.size || d.lights.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
     return false;
   }
@@ -330,6 +356,10 @@ export class SelectTool implements Tool {
       for (const o of this.ctx.doc.objects) {
         const from = this.drag.origin.get(o.id);
         if (from) o.pos = from;
+      }
+      for (const l of this.ctx.doc.lights) {
+        const from = this.drag.lights.get(l.id);
+        if (from) l.pos = from;
       }
       this.putPaths((orig) => orig);
       this.putWalls(this.drag.walls, (orig) => orig);
