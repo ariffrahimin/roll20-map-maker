@@ -1,6 +1,6 @@
 # Settings and shortcuts (0.6.0): design
 
-Date: 2026-12-23. Status: direction approved by the owner 2026-12-23; this document waits for approval.
+Date: 2026-12-23. Status: approved by the owner 2026-12-23.
 
 ## Intent
 
@@ -101,7 +101,7 @@ click elsewhere leaves it as it was.
 - **If another action has them**, the row says so: "B is Paint. Swap them?" with **Swap** and **Cancel**. Swap gives
   Paint this row's old key, so nothing loses its key by accident.
 - **If they can't be used**, the row says why and waits for another press. That covers the fixed keys; keys the
-  computer needs itself (Cmd+Q, Cmd+W, Cmd+H, Cmd+M, Cmd+A, Ctrl+A, the Windows key); and anything with Alt, which
+  computer needs itself (Cmd+Q, Cmd+W, Cmd+H, Cmd+M, Cmd+A, Ctrl+A, Tab, the Windows key); and anything with Alt, which
   types special characters on many keyboards.
 - Move the map is held down, so it takes a single key without Ctrl, Cmd or Shift. A swap that would break this is
   refused, with the reason.
@@ -118,7 +118,11 @@ press after a change already works, without a restart.
   tab all read it, so a shortcut can't exist without being listed.
 - A key belongs to one action. The same action may do the matching thing in several tools, like Bigger and Smaller.
 - Keys go by what is printed on them, as today, not by their place on the keyboard. Caps Lock makes no difference.
-  For symbols, such as `?`, the Shift needed to type them doesn't count.
+  For symbols, such as `?` or `[`, the Shift, AltGr or Option needed to type them doesn't count.
+- As today, a press with an extra Shift still works when no other action has that key: Shift+P picks Paths.
+  Delete and Space also work with Ctrl or Cmd held (settled while planning).
+- In the installed app, Ctrl+R and F5 never reload the window, which would close the open project (settled while
+  planning: today Ctrl+R rotates when something is selected, and does whatever the window likes otherwise).
 - Shortcuts never fire while typing in a field, or while a window or the start screen is open, except for the start
   screen's own four: New project, Open, Settings and Keyboard shortcuts.
 - Only changes are saved, so a later version can improve a first key for everyone who left it alone. If a later
