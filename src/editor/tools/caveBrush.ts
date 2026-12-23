@@ -72,9 +72,10 @@ export class CaveBrush {
 
   onKey(k: KeyboardEvent): boolean {
     if (k.key === 'Escape') return this.drop();
-    if (k.key !== '[' && k.key !== ']') return false;
+    const action = this.ctx.keyAction(k);
+    if (action !== 'smaller' && action !== 'bigger') return false;
     const { min, max, step } = CAVE_WIDTH;
-    this.settings.caveWidth = Math.min(max, Math.max(min, this.settings.caveWidth + (k.key === ']' ? step : -step)));
+    this.settings.caveWidth = Math.min(max, Math.max(min, this.settings.caveWidth + (action === 'bigger' ? step : -step)));
     if (this.pointer) this.hover(this.pointer);
     this.ctx.settingsChanged();
     return true;

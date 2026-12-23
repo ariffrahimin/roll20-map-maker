@@ -1,4 +1,4 @@
-import { shortcutLabel } from '../editor/shortcuts';
+import type { App } from '../app';
 import type { SessionMap } from '../project/session';
 import { h } from './dom';
 import { icon } from './icons';
@@ -9,7 +9,7 @@ import type { ProjectActions } from './projectActions';
  * The "<project> / <map>" button in the top bar. It opens a panel with the project's name and its
  * maps: click a map to open it; ⋯ or right-click for more; New map and Import map… at the bottom.
  */
-export function buildMapSwitcher(actions: ProjectActions, isMac = false): HTMLElement {
+export function buildMapSwitcher(app: App, actions: ProjectActions): HTMLElement {
   const projectLabel = h('span.switcher-project');
   const mapLabel = h('span.switcher-map');
   const button = h('button.map-switcher-button', { type: 'button', dataset: { action: 'maps' }, 'aria-haspopup': 'true', 'aria-expanded': 'false' },
@@ -66,7 +66,7 @@ export function buildMapSwitcher(actions: ProjectActions, isMac = false): HTMLEl
     h('div.switcher-heading', {}, 'Maps'),
     list,
     h('div.maps-buttons', {},
-      h('button', { type: 'button', dataset: { action: 'new' }, title: `New map (${shortcutLabel('n', true, isMac)})`, onclick: () => { close(); void actions.newMap(); } }, icon('plus', 16), 'New map'),
+      h('button', { type: 'button', dataset: { action: 'new' }, title: app.keys.title('New map', 'new'), onclick: () => { close(); void actions.newMap(); } }, icon('plus', 16), 'New map'),
       h('button', { type: 'button', dataset: { action: 'import-map' }, title: 'Add a .battlemap file to this project as a new map', onclick: () => { close(); void actions.importMap(); } }, 'Import map…'),
     ),
   );

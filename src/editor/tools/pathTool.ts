@@ -142,19 +142,13 @@ export class PathTool implements Tool {
 
   onKey(k: KeyboardEvent): boolean {
     if (this.draft.length) {
-      switch (k.key) {
-        case 'Enter':
-          this.finish();
-          return true;
-        case 'Escape':
-          this.dropDraft();
-          return true;
-        case 'Backspace':
-          this.draft.pop();
-          this.showDraft();
-          return true;
-      }
-      return false;
+      if (k.key === 'Enter') this.finish();
+      else if (k.key === 'Escape') this.dropDraft();
+      else if (this.ctx.keyAction(k) === 'delete') {
+        this.draft.pop();
+        this.showDraft();
+      } else return false;
+      return true;
     }
     if (this.drag) {
       if (k.key !== 'Escape') return false;
@@ -171,7 +165,7 @@ export class PathTool implements Tool {
     }
     const live = pruneSelection(this.ctx.doc, this.ctx.selected());
     const doomed = (this.ctx.doc.paths ?? []).filter((p) => live.includes(p.id));
-    if (doomed.length && (k.key === 'Delete' || k.key === 'Backspace')) {
+    if (doomed.length && this.ctx.keyAction(k) === 'delete') {
       this.ctx.history.apply(doomed.length === 1 ? deletePath(doomed[0].id) : batch('Delete', doomed.map((p) => deletePath(p.id))));
       this.ctx.select(this.ctx.selected().filter((id) => !doomed.some((p) => p.id === id)));
       this.ctx.refresh();

@@ -447,25 +447,28 @@ export class SelectTool implements Tool {
     const ids = pruneSelection(this.ctx.doc, this.ctx.selected());
     if (ids.length === 0) return false;
     const objs = this.ctx.doc.objects.filter((o) => ids.includes(o.id));
-    const mod = k.ctrlKey || k.metaKey;
     const each = (label: string, patch: (o: PlacedObject) => Partial<PlacedObject>) => {
       if (objs.length === 0) return false;
       this.ctx.history.apply(batch(label, objs.map((o) => updateObject(o.id, patch(o)))));
       this.ctx.refresh();
       return true;
     };
-    switch (k.key) {
-      case 'r': case 'R':
-        return each('Rotate', (o) => ({ rotation: norm360(o.rotation + (k.shiftKey ? -15 : 15)) }));
-      case ']':
-        if (mod) return this.reorder(objs, 'up');
+    switch (this.ctx.keyAction(k)) {
+      case 'rotate':
+        return each('Rotate', (o) => ({ rotation: norm360(o.rotation + 15) }));
+      case 'rotate-back':
+        return each('Rotate', (o) => ({ rotation: norm360(o.rotation - 15) }));
+      case 'forward':
+        return this.reorder(objs, 'up');
+      case 'backward':
+        return this.reorder(objs, 'down');
+      case 'bigger':
         return each('Scale', (o) => ({ scale: Math.min(20, o.scale * 1.1) }));
-      case '[':
-        if (mod) return this.reorder(objs, 'down');
+      case 'smaller':
         return each('Scale', (o) => ({ scale: Math.max(0.1, o.scale * 0.9) }));
-      case 'f': case 'F':
+      case 'flip':
         return each('Flip', (o) => ({ flipX: !o.flipX }));
-      case 'Delete': case 'Backspace': {
+      case 'delete': {
         const del = deleteItems(this.ctx.doc, ids, newId);
         if (!del) return false;
         if ('notice' in del) {

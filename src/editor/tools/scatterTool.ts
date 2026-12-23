@@ -117,7 +117,7 @@ export class ScatterTool implements Tool {
       this.press = null;
       return true;
     }
-    if (k.key === 'Delete' || k.key === 'Backspace') {
+    if (this.ctx.keyAction(k) === 'delete') {
       this.commitPending();
       // Every selected area goes, as one step; anything else selected (from Select) stays selected.
       const ids = new Set((this.ctx.doc.scatter ?? []).map((a) => a.id));

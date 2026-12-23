@@ -3,6 +3,7 @@ import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
+import { isReload } from '../editor/keymap';
 import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
@@ -82,7 +83,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     export: toolbarActions.exportMap,
   };
 
-  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(actions, platform.isMac)));
+  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));
   root.insertBefore(buildToolRail(app), stage);
   root.insertBefore(buildLibraryPanel(app), stage);
   // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
@@ -103,6 +104,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   actions.onSessionChange(syncTitle);
   syncTitle();
   app.on('history', () => actions.session?.enforceUndoBudget());
+  // On the desktop a reload would close the open project without asking.
+  if (platform.remembersPaths) window.addEventListener('keydown', (e) => { if (isReload(e, platform.isMac)) e.preventDefault(); }, true);
   platform.guardClose(() => actions.session?.dirty ?? false, () => confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Close without saving'));
   actions.autosaver.start();
   void reloadArtFolders(app);

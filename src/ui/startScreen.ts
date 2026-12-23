@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { START_SCREEN_SHORTCUTS, matchShortcut } from '../editor/shortcuts';
+import { START_SCREEN_ACTIONS } from '../editor/keymap';
 import { Autosaver } from '../project/autosave';
 import { forgetRecent, listRecent, type RecentEntry } from '../project/recent';
 import { h } from './dom';
@@ -95,8 +95,8 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
     if (!visible) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('dialog') || (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
-    const action = matchShortcut(e, platform.isMac);
-    if (action && START_SCREEN_SHORTCUTS.includes(action)) return;
+    const action = app.keys.actionFor(e);
+    if (action && START_SCREEN_ACTIONS.includes(action)) return;
     if (action) e.preventDefault();
     e.stopImmediatePropagation();
   }, { capture: true });

@@ -65,7 +65,7 @@ export class LightTool implements Tool {
   }
 
   onKey(k: KeyboardEvent): boolean {
-    if (k.key !== 'Delete' && k.key !== 'Backspace') return false;
+    if (this.ctx.keyAction(k) !== 'delete') return false;
     const ids = pruneSelection(this.ctx.doc, this.ctx.selected()).filter((id) => this.ctx.doc.lights.some((l) => l.id === id));
     if (!ids.length) return false;
     for (const id of ids) this.ctx.history.apply(deleteLight(id));

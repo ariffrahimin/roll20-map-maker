@@ -1,5 +1,6 @@
 import { AssetLibrary } from '../../../src/assets/library';
 import { afterLayersChanged, claimLayer, initialMemory, remember } from '../../../src/editor/layerTargets';
+import { FIRST_KEYS, Keymap } from '../../../src/editor/keymap';
 import type { ToolContext } from '../../../src/editor/tools/tool';
 import { layerById } from '../../../src/model/layers';
 import { History } from '../../../src/model/history';
@@ -9,6 +10,7 @@ import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../..
 import type { Platform } from '../../../src/platform/types';
 
 const noPlatform = {} as Platform;
+const keys = new Keymap(FIRST_KEYS, false);
 
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
@@ -47,6 +49,7 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
       if (r.notice) calls.notices.push(r.notice);
       return r.layer;
     },
+    keyAction: (e) => keys.actionFor(e),
     notify: (text: string) => void calls.notices.push(text),
     layerId: () => mem.selected,
     selectLayer: (id: string) => {
@@ -64,4 +67,4 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
 export const ptr = (x: number, y: number, mods: Partial<{ shift: boolean; alt: boolean; mod: boolean; button: number }> = {}) => ({
   grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0, shift: false, alt: false, mod: false, ...mods,
 });
-export const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods }) as KeyboardEvent;
+export const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, getModifierState: () => false, ...mods }) as unknown as KeyboardEvent;

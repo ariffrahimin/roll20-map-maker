@@ -1,4 +1,5 @@
 import type { AssetLibrary } from '../../assets/library';
+import type { ActionId } from '../keymap';
 import type { History } from '../../model/history';
 import type { GroundRect } from '../../model/mapDoc';
 import type { RoomOutline } from '../../model/roomClip';
@@ -42,6 +43,8 @@ export interface ToolContext {
    * added (its own undo step) when there is none. Null, after a notice, when it is hidden or locked.
    */
   useLayer(kind: LayerKind, opts?: { select?: boolean }): Layer | null;
+  /** What a key press means now (see `src/editor/keymap.ts`). */
+  keyAction(e: KeyboardEvent): ActionId | null;
   /** A short notice in the status bar. */
   notify(text: string): void;
   /** The props an area shows now (empty for an unknown area). */

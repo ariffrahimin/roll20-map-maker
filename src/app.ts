@@ -3,7 +3,7 @@ import { TEMPLATES } from './templates/templates';
 import { AssetLibrary } from './assets/library';
 import { OnePress, bindClipboardEvents, isField, isForPage } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
-import { matchShortcut, type ShortcutAction } from './editor/shortcuts';
+import { FIRST_KEYS, Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
@@ -45,7 +45,9 @@ export class App implements ToolContext {
   readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool; path: PathTool };
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
-  actions: Partial<Record<ShortcutAction, () => void>> = {};
+  actions: Partial<Record<ActionId, () => void>> = {};
+  /** What each key does now. */
+  keys: Keymap;
   /** The light or dark look, set by the shell before the window is built. */
   theme!: ThemeController;
 
@@ -62,7 +64,8 @@ export class App implements ToolContext {
   private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
-  private spaceDown = false;
+  /** The key (`KeyboardEvent.code`) held down to move the map. */
+  private panKey: string | null = null;
   /** What Copy or Cut last took. It outlives map switches, not the project. */
   private clip: Clip | null = null;
   /** The pointer over the canvas, in canvas pixels; null when it is elsewhere. */
@@ -75,6 +78,7 @@ export class App implements ToolContext {
     public doc: MapDoc,
     readonly renderer: MapRenderer,
   ) {
+    this.keys = new Keymap(FIRST_KEYS, platform.isMac);
     this.history = new History(doc);
     this.mem = initialMemory(doc);
     this.layersBefore = doc.layers;
@@ -163,6 +167,9 @@ export class App implements ToolContext {
     this.setMemory(r.mem);
     if (r.notice) this.notify(r.notice);
     return r.layer;
+  }
+  keyAction(e: KeyboardEvent): ActionId | null {
+    return this.keys.actionFor(e);
   }
   notify(text: string): void {
     this.notice = text;
@@ -428,7 +435,7 @@ export class App implements ToolContext {
     };
   }
 
-  private runAction(a: ShortcutAction): void {
+  private runAction(a: ActionId): void {
     switch (a) {
       case 'tool:brush': return this.setTool('brush');
       case 'tool:select': return this.setTool('select');
@@ -453,7 +460,7 @@ export class App implements ToolContext {
     canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
-      if (e.button === 1 || this.spaceDown) {
+      if (e.button === 1 || this.panKey !== null) {
         e.preventDefault();
         this.panning = { last: { x: e.clientX, y: e.clientY } };
         canvas.style.cursor = 'grabbing';
@@ -475,7 +482,7 @@ export class App implements ToolContext {
     const up = (e: PointerEvent) => {
       if (this.panning) {
         this.panning = null;
-        canvas.style.cursor = this.spaceDown ? 'grab' : '';
+        canvas.style.cursor = this.panKey !== null ? 'grab' : '';
         return;
       }
       this.activeTool.onPointerUp(this.pointer(e));
@@ -493,13 +500,13 @@ export class App implements ToolContext {
 
     window.addEventListener('keydown', (e) => {
       if (isField(e.target)) return;
-      if (e.key === ' ') {
-        this.spaceDown = true;
+      const action = this.keys.actionFor(e);
+      if (action === 'pan') {
+        this.panKey ??= e.code;
         canvas.style.cursor = 'grab';
         e.preventDefault();
         return;
       }
-      const action = matchShortcut(e, this.platform.isMac);
       if (action === 'copy' || action === 'cut' || action === 'paste' || action === 'duplicate') {
         if (isForPage(action, e.target)) return;
         e.preventDefault();
@@ -507,7 +514,7 @@ export class App implements ToolContext {
         if (!e.repeat && (action === 'duplicate' || this.onePress.takes(action, 'key', performance.now()))) this.runAction(action);
         return;
       }
-      if (action) {
+      if (action && !TOOL_ACTIONS.has(action)) {
         e.preventDefault();
         this.runAction(action);
         return;
@@ -518,10 +525,9 @@ export class App implements ToolContext {
       if (this.onePress.takes(a, 'event', performance.now())) this.runAction(a);
     });
     window.addEventListener('keyup', (e) => {
-      if (e.key === ' ') {
-        this.spaceDown = false;
-        if (!this.panning) canvas.style.cursor = '';
-      }
+      if (e.code !== this.panKey) return;
+      this.panKey = null;
+      if (!this.panning) canvas.style.cursor = '';
     });
   }
 }
