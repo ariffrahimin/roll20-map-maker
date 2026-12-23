@@ -8,6 +8,7 @@ import { EnvHttpProxyAgent, fetch } from 'undici';
 import {
   KEY_RGB,
   borderColour,
+  brightenKey,
   countKeyPixels,
   evenOut,
   fitToFootprint,
@@ -160,11 +161,14 @@ async function cleanTexture(raw: string): Promise<Buffer> {
 
 async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
   const key = piece.key ?? 'magenta';
-  const decoded = await decode(raw);
-  const bg = borderColour(decoded);
+  let decoded = await decode(raw);
+  let bg = borderColour(decoded);
   const [kr, kg, kb] = KEY_RGB[key];
   if (Math.hypot(bg[0] - kr, bg[1] - kg, bg[2] - kb) > KEY_SHADE_MAX) {
-    throw new Error(`the background (${bg.join(', ')}) is not the ${key} key colour`);
+    const lifted = brightenKey(decoded, key, bg);
+    if (!lifted) throw new Error(`the background (${bg.join(', ')}) is not the ${key} key colour`);
+    decoded = lifted;
+    bg = borderColour(lifted);
   }
   const keyed = keyOut(decoded, key, bg);
   const { width, height, data } = keyed;

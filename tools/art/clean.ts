@@ -247,6 +247,30 @@ export function borderColour(img: Img): [number, number, number] {
   return chans.map((v) => v.sort((a, b) => a - b)[v.length >> 1]) as [number, number, number];
 }
 
+/** How strongly a colour leans to the key: green above red and blue, or red and blue above green. */
+const keyCast = (key: Key, r: number, g: number, b: number): number => (key === 'green' ? g - Math.max(r, b) : Math.min(r, b) - g);
+
+/** A background with less cast than this is not a shade of the key at all. */
+const MIN_CAST = 80;
+
+/**
+ * Lifts a background painted in a dark shade of the key to the key colour itself, so that dark
+ * colours in the piece are far from it and stay solid. Each pixel moves by its share of the
+ * background's cast: edge pixels in part, colours without that cast not at all. Null when the
+ * background isn't a shade of the key.
+ */
+export function brightenKey(img: Img, key: Key, bg: [number, number, number]): Img | null {
+  const cast = keyCast(key, ...bg);
+  if (cast < MIN_CAST) return null;
+  const move = KEY_RGB[key].map((v, c) => v - bg[c]);
+  const data = new Uint8Array(img.data);
+  for (let i = 0; i < data.length; i += 4) {
+    const share = Math.min(1, Math.max(0, keyCast(key, data[i], data[i + 1], data[i + 2]) / cast));
+    for (let c = 0; c < 3; c++) data[i + c] = clamp8(data[i + c] + share * move[c]);
+  }
+  return { width: img.width, height: img.height, data };
+}
+
 /**
  * Turns a flat key-colour background into transparency. Alpha ramps with the distance to the
  * background colour, which is the key colour unless the shade Gemini painted is passed as `bg`

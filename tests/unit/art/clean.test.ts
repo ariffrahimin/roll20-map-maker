@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   borderColour,
+  brightenKey,
   evenOut,
   fitToFootprint,
   keyOut,
@@ -177,6 +178,26 @@ describe('keyOut', () => {
       expect(Math.hypot(r - bg[0], g - bg[1], b - bg[2])).toBeGreaterThan(60);
       expect(Math.hypot(r, g - 255, b)).toBeGreaterThan(60);
     }
+  });
+
+  test('a dark green background is lifted to the key, and dark colours on it stay solid', () => {
+    const bg: [number, number, number] = [21, 126, 29];
+    for (const colour of [[20, 40, 75], [90, 30, 50], [40, 30, 25]] as [number, number, number][]) {
+      const src = disc(bg, colour);
+      const lifted = brightenKey(src, 'green', bg)!;
+      expect(borderColour(lifted)).toEqual([0, 255, 0]);
+      const out = keyOut(lifted, 'green', borderColour(lifted));
+      const mid = ((out.height >> 1) * out.width + (out.width >> 1)) * 4;
+      expect([...out.data.slice(mid, mid + 4)]).toEqual([...colour, 255]);
+      expect(out.data[3]).toBe(0);
+    }
+  });
+
+  test('a background that is not a shade of the key is not lifted', () => {
+    for (const bg of [[255, 255, 255], [90, 110, 90], [20, 20, 20], [200, 30, 200]] as [number, number, number][]) {
+      expect(brightenKey(disc(bg, [20, 40, 75]), 'green', bg)).toBe(null);
+    }
+    expect(brightenKey(disc([140, 10, 140], [20, 40, 75]), 'magenta', [140, 10, 140])).not.toBe(null);
   });
 
   test('keyOut with green spares purple', () => {
