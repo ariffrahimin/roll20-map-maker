@@ -1,4 +1,5 @@
 import { objectOutlines } from '../model/buildingOutlines';
+import { caveSightLines } from './caveSight';
 import { segmentsOf } from '../model/geometry';
 import type { MapDoc, Vec2 } from '../model/types';
 
@@ -67,8 +68,8 @@ export function buildUvtt(doc: MapDoc, imageBase64: string, ppg: number): UvttFi
   return {
     format: 0.3,
     resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: doc.width, y: doc.height }, pixels_per_grid: ppg },
-    // Placed buildings block sight like walls.
-    line_of_sight: [...lineOfSight, ...objectOutlines(doc)],
+    // Placed buildings and cave edges block sight like walls.
+    line_of_sight: [...lineOfSight, ...objectOutlines(doc), ...caveSightLines(doc)],
     objects_line_of_sight: [],
     portals,
     environment: { baked_lighting: false, ambient_light: 'ffffffff' },

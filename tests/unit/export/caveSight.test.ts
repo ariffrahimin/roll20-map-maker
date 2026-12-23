@@ -1,0 +1,164 @@
+import { expect, test } from 'vitest';
+import { buildUvtt } from '../../../src/export/uvtt';
+import { caveShape, distanceAt } from '../../../src/model/caveShape';
+import { stampCave } from '../../../src/model/caves';
+import { distToSegment, segmentsOf } from '../../../src/model/geometry';
+import { wallsLayer } from '../../../src/model/layers';
+import { emptyMask } from '../../../src/model/scatterMask';
+import type { MapDoc, Vec2 } from '../../../src/model/types';
+import { MapBuilder, type Pt } from '../../../src/templates/builder';
+
+/** Digs along each line of points into the builder's map. */
+function dig(b: MapBuilder, strokes: { pts: Pt[]; width: number; rock?: boolean }[], fill = false): MapDoc {
+  const doc = b.doc, mask = emptyMask(doc);
+  for (const s of strokes) s.pts.forEach(([x, y], i) => {
+    const [px, py] = s.pts[Math.max(0, i - 1)];
+    stampCave(doc, mask, { x: px, y: py }, { x, y }, s.width, s.rock ? 0 : 1);
+  });
+  doc.cave = { mask, ...(fill ? { fill: true as const } : {}) };
+  return doc;
+}
+const lines = (doc: MapDoc) => buildUvtt(doc, '', 70).line_of_sight;
+const inRoom = (doc: MapDoc, p: Vec2) => !!doc.rooms?.ids[Math.floor(p.y) * doc.width + Math.floor(p.x)];
+const onMap = (doc: MapDoc, p: Vec2) => p.x > 0 && p.y > 0 && p.x < doc.width && p.y < doc.height;
+
+const cross = (o: Vec2, a: Vec2, b: Vec2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+/** Does the straight line a→b cross none of the lines? */
+function sees(ls: Vec2[][], a: Vec2, b: Vec2): boolean {
+  for (const l of ls) for (let i = 1; i < l.length; i++) {
+    const p = l[i - 1], q = l[i];
+    if (cross(a, b, p) * cross(a, b, q) <= 0 && cross(p, q, a) * cross(p, q, b) <= 0) return false;
+  }
+  return true;
+}
+/**
+ * Looks from many points (in the cave, and in rooms) in 72 directions, with every door open. Returns the places
+ * where someone sees more than 0.6 squares into rock.
+ */
+function leaks(doc: MapDoc): string[] {
+  const s = caveShape(doc)!, ls = lines(doc), out: string[] = [];
+  const from: Vec2[] = [];
+  for (let y = 0.31; y < doc.height; y += 0.83) for (let x = 0.37; x < doc.width; x += 0.83) {
+    const p = { x, y };
+    if (inRoom(doc, p) || distanceAt(s, p) > 0.15) from.push(p);
+  }
+  for (const a of from) for (let k = 0; k < 72; k++) {
+    const dir = { x: Math.cos((k * 5.003 * Math.PI) / 180), y: Math.sin((k * 5.003 * Math.PI) / 180) };
+    for (let t = 0.1; t < 40; t += 0.1) {
+      const b = { x: a.x + dir.x * t, y: a.y + dir.y * t };
+      if (!onMap(doc, b)) break;
+      if (inRoom(doc, b) || distanceAt(s, b) > -0.6) continue;
+      if (sees(ls, a, b)) out.push(`${a.x.toFixed(2)},${a.y.toFixed(2)} sees ${b.x.toFixed(2)},${b.y.toFixed(2)}`);
+      break;
+    }
+  }
+  return out;
+}
+
+const winding = () => dig(new MapBuilder('Cave', 28, 20, 'grass'), [
+  { pts: [[0, 16], [5, 15], [8, 10], [6, 5], [14, 4], [21, 8], [20, 15]], width: 3 },
+  { pts: [[20, 12]], width: 9 }, { pts: [[20, 12]], width: 2, rock: true }, { pts: [[8, 10], [13, 12]], width: 1 },
+]);
+
+test('the lines stay within 0.08 of the edge, with at most 2 pieces per square of it', () => {
+  const doc = winding(), s = caveShape(doc)!, ls = lines(doc);
+  let worst = 0, length = 0;
+  for (const loop of s.edges) loop.forEach((p, i) => {
+    const q = loop[(i + 1) % loop.length];
+    if (!onMap(doc, p) || !onMap(doc, q)) return;
+    length += Math.hypot(q.x - p.x, q.y - p.y);
+    worst = Math.max(worst, Math.min(...ls.flatMap((l) => l.slice(1).map((b, j) => distToSegment(p, l[j], b)))));
+  });
+  // Both ways: no line strays from the edge either.
+  for (const l of ls) for (let i = 1; i < l.length; i++) for (let t = 0; t <= 1; t += 0.1) {
+    const p = { x: l[i - 1].x + (l[i].x - l[i - 1].x) * t, y: l[i - 1].y + (l[i].y - l[i - 1].y) * t };
+    worst = Math.max(worst, Math.abs(distanceAt(s, p)));
+  }
+  expect(worst).toBeLessThan(0.08);
+  expect(length).toBeGreaterThan(60);
+  expect(ls.reduce((n, l) => n + l.length - 1, 0) / length).toBeLessThan(2);
+});
+
+test('a rock island is a closed line; a cave mouth at the map edge leaves no line across it', () => {
+  const doc = winding(), ls = lines(doc);
+  const closed = ls.filter((l) => l[0].x === l[l.length - 1].x && l[0].y === l[l.length - 1].y);
+  expect(closed).toHaveLength(1);
+  expect(ls).toHaveLength(2);
+  expect(sees(ls, { x: 1, y: 15.8 }, { x: 0.01, y: 15.9 })).toBe(true);
+  for (const p of ls.flat()) expect(p.x >= 0 && p.y >= 0 && p.x <= 28 && p.y <= 20, `${p.x},${p.y}`).toBe(true);
+});
+
+test('nobody in the cave sees into the rock', () => {
+  expect(leaks(winding())).toEqual([]);
+});
+
+/** A 6x5 room on the right, and a passage 2 squares wide reaching its left wall at y 7 to 9. */
+const roomAndPassage = (fill = false, ...ys: number[]) => {
+  const b = new MapBuilder('Room', 22, 16, 'grass').room(12, 5, 17, 10);
+  for (const y of ys) b.opening('opening', 12, y);
+  return dig(b, [{ pts: [[3, 8], [12, 8]], width: 2 }, { pts: [[3, 8]], width: 4 }], fill);
+};
+
+test('lines end at the room wall, never inside the room', () => {
+  const doc = roomAndPassage(), ls = lines(doc);
+  for (const p of ls.flat()) expect(p.x > 12.06 && p.x < 17.94 && p.y > 5.06 && p.y < 10.94, `${p.x},${p.y}`).toBe(false);
+  expect(leaks(doc)).toEqual([]);
+});
+
+test.each([false, true])('an opening in the middle of the passage joins cave and room without a leak (rock fill: %s)', (fill) => {
+  const doc = roomAndPassage(fill, 7.5);
+  expect(leaks(doc)).toEqual([]);
+  expect(sees(lines(doc), { x: 14, y: 7.6 }, { x: 8, y: 7.8 })).toBe(true);
+});
+
+test.each([[[6.5]], [[9.5]], [[6.5, 7.5]], [[8.5, 9.5]], [[6.5, 7.5, 8.5, 9.5]]])('openings at y %j, partly in front of rock, let nobody see into it', (ys) => {
+  const doc = roomAndPassage(false, ...ys);
+  expect(leaks(doc)).toEqual([]);
+  // The part in front of the passage is still open.
+  const y = Math.min(8.6, Math.max(7.4, ys[0]));
+  if (ys.length > 1) expect(sees(lines(doc), { x: 13, y }, { x: 10, y: 8 })).toBe(true);
+});
+
+test('doors and windows are closed off in front of rock too', () => {
+  const b = new MapBuilder('Room', 22, 16, 'grass').room(12, 5, 17, 10).opening('door', 12, 6.5).opening('window', 12, 5.5);
+  const doc = dig(b, [{ pts: [[3, 8], [12, 8]], width: 2 }]);
+  expect(leaks(doc)).toEqual([]);
+  expect(buildUvtt(doc, '', 70).portals).toHaveLength(2);
+});
+
+test('two passages meeting one wide opening: the rock between them is closed, both stay open', () => {
+  const b = new MapBuilder('Room', 24, 18, 'grass').room(12, 5, 17, 12);
+  for (const y of [6.5, 7.5, 8.5, 9.5, 10.5]) b.opening('opening', 12, y);
+  const doc = dig(b, [{ pts: [[2, 7], [12, 7]], width: 2 }, { pts: [[2, 10.5], [12, 10.5]], width: 2 }]);
+  expect(leaks(doc)).toEqual([]);
+  expect(sees(lines(doc), { x: 13, y: 7 }, { x: 10, y: 7 })).toBe(true);
+  expect(sees(lines(doc), { x: 13, y: 10.5 }, { x: 10, y: 10.5 })).toBe(true);
+  expect(sees(lines(doc), { x: 12.5, y: 8.75 }, { x: 11.5, y: 8.75 })).toBe(false);
+});
+
+test('with rock filling the map, a door onto bare rock is closed off, and one onto open ground is not', () => {
+  const b = () => new MapBuilder('Room', 22, 16, 'grass').room(12, 5, 17, 10).opening('door', 18, 7.5).opening('opening', 14.5, 11);
+  const filled = dig(b(), [{ pts: [[3, 8], [12, 8]], width: 2 }], true);
+  expect(leaks(filled)).toEqual([]);
+  const open = dig(b(), [{ pts: [[3, 8], [12, 8]], width: 2 }]);
+  expect(sees(lines(open), { x: 17, y: 7.5 }, { x: 20, y: 7.5 })).toBe(true);
+  expect(sees(lines(open), { x: 14.5, y: 10 }, { x: 14.5, y: 13 })).toBe(true);
+  // Rock with no cave at all.
+  const bare = b().doc;
+  bare.cave = { mask: emptyMask(bare), fill: true };
+  expect(sees(lines(bare), { x: 17, y: 7.5 }, { x: 20, y: 7.5 })).toBe(false);
+});
+
+test('a door between two rooms is never closed off', () => {
+  const b = new MapBuilder('Rooms', 22, 16, 'grass').room(4, 5, 8, 10).room(9, 5, 14, 10).opening('door', 9, 7.5);
+  const doc = dig(b, [{ pts: [[1, 13], [20, 13]], width: 2 }], true);
+  expect(sees(lines(doc), { x: 8, y: 7.5 }, { x: 10, y: 7.5 })).toBe(true);
+});
+
+test('without a cave the lines are what they were, and hiding the walls keeps the cave\'s lines', () => {
+  const b = new MapBuilder('Room', 22, 16, 'grass').room(12, 5, 17, 10);
+  expect(lines(b.doc)).toHaveLength(b.doc.walls.flatMap(segmentsOf).length);
+  const doc = winding(), shown = lines(doc);
+  wallsLayer(doc).hidden = true;
+  expect(lines(doc)).toEqual(shown);
+});
