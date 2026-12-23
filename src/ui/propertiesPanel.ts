@@ -1,4 +1,4 @@
-import { starterVersions } from '../assets/starterArt';
+import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
@@ -421,6 +421,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
           h('button', { type: 'button', dataset: { objectVersion: 'prev' }, 'aria-label': 'Previous version', onclick: () => step(-1) }, '‹'),
           h('span', { dataset: { objectVersionLabel: '' } }, `Version ${versionOf(o.asset, o.id, o.variant) + 1} of ${count}`),
           h('button', { type: 'button', dataset: { objectVersion: 'next' }, 'aria-label': 'Next version', onclick: () => step(1) }, '›')) : null,
+        objs.some((x) => STARTER_TRAPS.has(x.asset))
+          ? h('p.hint', { dataset: { trapNote: '' } }, 'Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.') : null,
         numberInput('Rotation (°)', o.rotation, -360, 360, 15, (v) => apply(batch('Rotate', objs.map((x) => updateObject(x.id, { rotation: ((v % 360) + 360) % 360 }))))),
         numberInput('Scale', o.scale, 0.1, 20, 0.1, (v) => apply(batch('Scale', objs.map((x) => updateObject(x.id, { scale: v }))))),
         h('div.row', {},

@@ -153,7 +153,7 @@ export interface ScatterPick {
   more: boolean;
 }
 
-export type ScatterPreset = 'forest' | 'rocky' | 'scrub' | 'custom';
+export type ScatterPreset = 'forest' | 'rocky' | 'scrub' | 'rubble' | 'cave' | 'custom';
 
 export interface ScatterArea {
   id: string;

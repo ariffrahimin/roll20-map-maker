@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { PRESET_LABELS } from '../../../src/model/scatterPresets';
 import { expect, test } from 'vitest';
 import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
@@ -185,6 +186,14 @@ test('scatter areas survive save and load', () => {
   const out = loadProject(saveProject(d, new Map()));
   expect(out.doc.scatter).toEqual(d.scatter);
   expect(out.doc).toEqual(d);
+});
+
+test('every Scatter preset is kept by save and load', () => {
+  const presets = Object.keys(PRESET_LABELS) as ScatterArea['preset'][];
+  expect(presets).toEqual(expect.arrayContaining(['rubble', 'cave']));
+  const d = createMap({ width: 4, height: 4 });
+  d.scatter = presets.map((preset) => area(d, preset, { x: 0, y: 0, w: 8, h: 8 }, { preset }));
+  expect(loadProject(saveProject(d, new Map())).doc.scatter!.map((a) => a.preset)).toEqual(presets);
 });
 
 test('a map without areas loads with none', () => {

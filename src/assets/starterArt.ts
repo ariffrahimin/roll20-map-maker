@@ -66,6 +66,9 @@ export const STARTER_PROPS: Record<string, { w: number; h: number; label: string
 /** Placing the first piece also places the second on top of it, as one step. */
 export const STARTER_COMPANIONS: Record<AssetId, AssetId> = { 'starter:windmill': 'starter:windmill-sails' };
 
+/** Props a GM usually wants kept from the players: selecting one says that it shows on the exported map. */
+export const STARTER_TRAPS: ReadonlySet<AssetId> = new Set(['starter:spiked-pit', 'starter:pressure-plate', 'starter:trapdoor']);
+
 /** Nominal size of the starter art: textures and props alike are painted at 256 px per square. */
 export const STARTER_PX_PER_SQUARE = 256;
 

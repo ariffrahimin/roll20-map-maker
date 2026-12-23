@@ -4,6 +4,7 @@ import { distToSegment } from '../../../src/model/geometry';
 import { createMap } from '../../../src/model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, stamp } from '../../../src/model/scatterMask';
 import { hash01, placeArea, type ScatterInstance } from '../../../src/model/scatterPlace';
+import { starterVersions } from '../../../src/assets/starterArt';
 import { DEFAULT_SETTINGS, PRESETS } from '../../../src/model/scatterPresets';
 import { defaultPathSettings } from '../../../src/model/pathStyles';
 import type { MapDoc, MapPath, ScatterArea, Vec2 } from '../../../src/model/types';
@@ -92,6 +93,12 @@ test('density scales the number of props', () => {
 test('the default prop list is a copy of the forest preset', () => {
   expect(DEFAULT_SETTINGS.picks).not.toBe(PRESETS.forest);
   expect(DEFAULT_SETTINGS.picks).toEqual(PRESETS.forest);
+});
+
+test('the dungeon presets, and every preset uses art that exists', () => {
+  expect(PRESETS.rubble).toEqual([{ asset: 'starter:rubble', more: true }, { asset: 'starter:bones', more: false }, { asset: 'starter:rock', more: false }]);
+  expect(PRESETS.cave).toEqual([{ asset: 'starter:mushrooms', more: true }, { asset: 'starter:stalagmites', more: false }, { asset: 'starter:crystals', more: false }]);
+  for (const picks of Object.values(PRESETS)) for (const p of picks) expect(starterVersions(p.asset), p.asset).toBeGreaterThan(0);
 });
 
 test('cutting only removes props', () => {

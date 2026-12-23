@@ -3,7 +3,7 @@ import type { AssetMeta, StoredAsset } from '../assets/types';
 import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
-import { DEFAULT_SETTINGS, DENSITY_RANGE, SIZE_RANGE } from '../model/scatterPresets';
+import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
 import { MAX_PAINT_LAYERS } from '../model/types';
@@ -104,7 +104,7 @@ export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>):
   return zipEntries({ ...mapEntries(doc), ...assetEntries(referencedUserAssets(doc), userAssets) });
 }
 
-const PRESETS_KNOWN: ScatterPreset[] = ['forest', 'rocky', 'scrub', 'custom'];
+const PRESETS_KNOWN = Object.keys(PRESET_LABELS) as ScatterPreset[];
 const clampTo = (v: unknown, [lo, hi]: [number, number], fallback: number) =>
   Math.min(hi, Math.max(lo, typeof v === 'number' && Number.isFinite(v) ? v : fallback));
 

@@ -164,6 +164,9 @@ test('preset, prop ticks, "more" and delete each record one undo step', async ({
   const area = () => page.evaluate(() => { const a = (window as any).__app.doc.scatter?.[0]; return a && { preset: a.preset, picks: a.picks.map((p: any) => `${p.asset}${p.more ? '+' : ''}`) }; });
   await page.locator('select[data-scatter-preset]').selectOption('rocky');
   expect(await area()).toEqual({ preset: 'rocky', picks: ['starter:rock+', 'starter:bush'] });
+  await page.locator('select[data-scatter-preset]').selectOption({ label: 'Cave growth' });
+  expect(await area()).toEqual({ preset: 'cave', picks: ['starter:mushrooms+', 'starter:stalagmites', 'starter:crystals'] });
+  await page.evaluate(() => (window as any).__app.undo());
   await page.locator('[data-scatter-pick="starter:bush"]').uncheck();
   expect(await area()).toEqual({ preset: 'custom', picks: ['starter:rock+'] });
   await page.locator('[data-scatter-more="starter:rock"]').click();

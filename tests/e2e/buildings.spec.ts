@@ -43,3 +43,19 @@ test('placing a windmill places its sails on top, both selected', async ({ page 
   await page.evaluate(() => (window as any).__app.undo());
   expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(0);
 });
+
+test('a selected trap says that players will see it', async ({ page }) => {
+  await openApp(page);
+  const note = page.locator('aside.properties [data-trap-note]');
+  await page.locator('aside.library [data-asset="starter:spiked-pit"]').click();
+  await clickMap(page, 6, 6);
+  await expect(note).toHaveText('Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.');
+  await page.locator('aside.library [data-asset="starter:crate"]').click();
+  await clickMap(page, 10, 6);
+  await expect(page.locator('aside.properties h2', { hasText: 'Crate' })).toBeVisible();
+  await expect(note).toHaveCount(0);
+  // Among several objects, one trap is enough.
+  await page.evaluate(() => { const app = (window as any).__app; app.select(app.doc.objects.map((o: any) => o.id).reverse()); });
+  await expect(page.locator('aside.properties h2', { hasText: '2 objects' })).toBeVisible();
+  await expect(note).toHaveCount(1);
+});
