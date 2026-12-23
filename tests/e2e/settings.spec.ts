@@ -291,3 +291,30 @@ test('Space let go inside the window does not leave the map moving', async ({ pa
   await page.keyboard.press('Enter');
   expect(await walls(page)).toHaveLength(1);
 });
+
+test('opening the window in the middle of a drag does not leave the crate, or the map, stuck to the mouse', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.objects.push({ id: 'c', asset: 'starter:crate', pos: { x: 5.5, y: 5.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.refresh();
+  });
+  const state = () => page.evaluate(() => {
+    const app = (window as any).__app;
+    return JSON.stringify([app.doc.objects[0].pos, app.renderer.viewport.offset]);
+  });
+  for (const button of ['left', 'middle'] as const) {
+    const from = await screen(page, 5.5, 5.5);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down({ button });
+    await page.mouse.move(from.x + 60, from.y + 40, { steps: 3 });
+    await page.keyboard.press('Control+,');
+    await expect(win(page)).toHaveCount(1);
+    await page.mouse.up({ button });
+    await page.keyboard.press('Escape');
+    await expect(win(page)).toHaveCount(0);
+    const after = await state();
+    await page.mouse.move(from.x + 200, from.y + 150, { steps: 3 });
+    expect(await state(), button).toBe(after);
+  }
+});
