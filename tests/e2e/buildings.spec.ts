@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { DUNGEON } from '../unit/art/dungeonSet';
 import { openApp } from './helpers';
 
 async function clickMap(page: Page, gx: number, gy: number) {
@@ -19,6 +20,13 @@ test("the Library's Buildings chip lists the nine pieces", async ({ page }) => {
     'starter:barn', 'starter:cottage', 'starter:gatehouse', 'starter:house', 'starter:round-tower',
     'starter:square-tower', 'starter:tavern', 'starter:windmill', 'starter:windmill-sails',
   ]);
+});
+
+test("the Library's Dungeon chip lists the nineteen props", async ({ page }) => {
+  await openApp(page);
+  await page.locator('[data-group-chip="Dungeon"]').click();
+  const ids = await page.locator('aside.library .asset-tile').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.asset));
+  expect(ids.sort()).toEqual(Object.keys(DUNGEON).map((k) => `starter:${k}`).sort());
 });
 
 test('placing a windmill places its sails on top, both selected', async ({ page }) => {

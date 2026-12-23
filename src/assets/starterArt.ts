@@ -10,6 +10,7 @@ import manifest from './starter/manifest.json';
 
 export const STARTER_TEXTURES = [
   'grass', 'dirt', 'flagstone', 'cobblestone', 'wood-planks', 'sand', 'water', 'snow', 'cave-rock', 'mud',
+  'crypt-floor', 'solid-rock',
 ] as const;
 
 /** Roof textures: drawn on roofs only, never offered as ground. Ids are `starter:roof-<material>`. */
@@ -41,6 +42,25 @@ export const STARTER_PROPS: Record<string, { w: number; h: number; label: string
   'round-tower': { w: 6, h: 6, label: 'Round tower', group: 'Buildings' },
   'square-tower': { w: 6, h: 6, label: 'Square tower', group: 'Buildings' },
   gatehouse: { w: 8, h: 6, label: 'Gatehouse', group: 'Buildings' },
+  'stairs-down': { w: 2, h: 2, label: 'Stairs down', group: 'Dungeon' },
+  'stairs-up': { w: 2, h: 2, label: 'Stairs up', group: 'Dungeon' },
+  'spiral-stairs': { w: 2, h: 2, label: 'Spiral stairs', group: 'Dungeon' },
+  pillar: { w: 1, h: 1, label: 'Pillar', group: 'Dungeon' },
+  'broken-pillar': { w: 1, h: 2, label: 'Broken pillar', group: 'Dungeon' },
+  sarcophagus: { w: 1, h: 2, label: 'Sarcophagus', group: 'Dungeon' },
+  altar: { w: 2, h: 1, label: 'Altar', group: 'Dungeon' },
+  brazier: { w: 1, h: 1, label: 'Brazier', group: 'Dungeon' },
+  rubble: { w: 1, h: 1, label: 'Rubble', group: 'Dungeon' },
+  bones: { w: 1, h: 1, label: 'Bones', group: 'Dungeon' },
+  'spiked-pit': { w: 2, h: 2, label: 'Spiked pit', group: 'Dungeon' },
+  'pressure-plate': { w: 1, h: 1, label: 'Pressure plate', group: 'Dungeon' },
+  trapdoor: { w: 1, h: 1, label: 'Trapdoor', group: 'Dungeon' },
+  'floor-grate': { w: 1, h: 1, label: 'Floor grate', group: 'Dungeon' },
+  cobweb: { w: 1, h: 1, label: 'Cobweb', group: 'Dungeon' },
+  stalagmites: { w: 1, h: 1, label: 'Stalagmites', group: 'Dungeon' },
+  'rock-column': { w: 2, h: 2, label: 'Rock column', group: 'Dungeon' },
+  crystals: { w: 1, h: 1, label: 'Crystals', group: 'Dungeon' },
+  mushrooms: { w: 1, h: 1, label: 'Mushrooms', group: 'Dungeon' },
 };
 
 /** Placing the first piece also places the second on top of it, as one step. */

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterImageUrl, starterSize, starterVersions } from '../../../src/assets/starterArt';
+import { DUNGEON } from '../art/dungeonSet';
 
 const manifest = JSON.parse(readFileSync(new URL('../../../src/assets/starter/manifest.json', import.meta.url), 'utf8')) as {
   entries: { file: string; id: string; version: number; width: number; height: number }[];
@@ -30,7 +31,7 @@ test('sizes come from the manifest and version counts from the files', () => {
 });
 
 test('every starter id has a url for each version', () => {
-  expect(ids).toHaveLength(38);
+  expect(ids).toHaveLength(59);
   const urls = new Set<string>();
   let images = 0;
   for (const id of ids) {
@@ -46,5 +47,12 @@ test('every starter id has a url for each version', () => {
     expect(starterImageUrl(id, n)).toBeUndefined();
   }
   expect(urls.size).toBe(images);
-  expect(images).toBe(10 + 4 + 23 + 9);
+  expect(images).toBe(12 + 4 + 23 + 9 + 30);
+});
+
+test('the dungeon props are in their own group, at the sizes they were painted for', () => {
+  for (const [kind, [w, h, versions]] of Object.entries(DUNGEON)) {
+    expect(STARTER_PROPS[kind], kind).toMatchObject({ w, h, group: 'Dungeon' });
+    expect(starterVersions(`starter:${kind}`), kind).toBe(versions);
+  }
 });

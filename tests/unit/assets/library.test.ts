@@ -58,14 +58,16 @@ test('importFolder records pxPerSquare and remembers the folder', async () => {
   expect(await lib.rememberedFolders()).toEqual([{ folder, category: 'ground', pxPerSquare: 128 }]);
 });
 
-test('loadStarter registers 10 ground textures and 24 props', async () => {
+test('loadStarter registers 12 ground textures and 43 props', async () => {
   const lib = new AssetLibrary(fakePlatform({}), decode);
   await lib.loadStarter();
-  expect(lib.list('ground')).toHaveLength(10);
-  expect(lib.list('object')).toHaveLength(24);
+  expect(lib.list('ground')).toHaveLength(12);
+  expect(lib.list('object')).toHaveLength(43);
   expect(lib.list('roof')).toHaveLength(4);
   expect(lib.get('starter:cottage')).toMatchObject({ category: 'object', group: 'Buildings' });
+  expect(lib.get('starter:pillar')).toMatchObject({ category: 'object', group: 'Dungeon', name: 'Pillar' });
   expect(lib.get('starter:grass')).toMatchObject({ category: 'ground', group: 'Starter' });
+  expect(lib.get('starter:crypt-floor')).toMatchObject({ category: 'ground', group: 'Starter' });
   expect(lib.get('starter:table')).toMatchObject({ width: 512, height: 256, pxPerSquare: 256 });
   expect(lib.get('starter:tree')).toMatchObject({ width: 512, height: 512 });
 });
