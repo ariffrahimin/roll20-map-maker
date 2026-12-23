@@ -68,11 +68,14 @@ export const START_SCREEN_ACTIONS: readonly ActionId[] = ['new-project', 'open']
 
 const NOT_KEYS = new Set(['shift', 'control', 'alt', 'altgraph', 'meta', 'capslock', 'numlock', 'scrolllock', 'fn', 'fnlock', 'os', 'hyper', 'super', 'dead', 'process', 'unidentified', 'compose']);
 
+/** Digits, punctuation and the like: keys that have no capital form. */
+export const isSymbol = (k: string): boolean => k.length === 1 && k === k.toUpperCase();
+
 /** The keys of a press, or null when they can't be a shortcut. */
 export function comboOf(e: KeyboardEvent, isMac: boolean): Combo | null {
   const k = e.key === ' ' ? 'space' : e.key.toLowerCase();
   if (!k || NOT_KEYS.has(k)) return null;
-  const symbol = k.length === 1 && k === k.toUpperCase();
+  const symbol = isSymbol(k);
   const altGr = symbol && e.getModifierState('AltGraph');
   if (isMac ? e.ctrlKey : e.metaKey) return null;
   // Many keyboards need Alt (Option, AltGr) to type a symbol such as "[". With any other key it isn't ours,
