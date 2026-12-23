@@ -9,12 +9,11 @@ import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square 
 import type { Command } from '../../model/history';
 import { MASK_PX_PER_SQUARE, type AssetId, type PaintLayer, type Vec2 } from '../../model/types';
 import { CaveBrush, type CaveSettings } from './caveBrush';
-import { floorSlotFor } from './floorSlot';
+import { floorSlotFor } from '../../model/floorSlot';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { ensureGround, roofsLayer } from '../../model/layers';
 import type { RoofMaterial } from '../../model/roofs';
 
-export { floorSlotFor };
 
 const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
   if (a.length !== b.length) return false;

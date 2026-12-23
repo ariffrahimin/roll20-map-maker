@@ -12,7 +12,7 @@ import { applyEdgeChanges } from '../model/roomWalls';
 import { CELLS_PER_SQUARE, emptyMask } from '../model/scatterMask';
 import { fillSquares, rectSquares, type Square } from '../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type PaintLayer, type PathStyle, type ScatterPreset, type WallKind, type WallStyle, type WallThickness } from '../model/types';
-import { floorSlotFor } from '../editor/tools/roomTool';
+import { floorSlotFor } from '../model/floorSlot';
 import { SEGMENT_HIT } from '../editor/tools/wallTool';
 
 export type Pt = [number, number];

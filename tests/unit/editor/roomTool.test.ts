@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { RoomTool, floorSlotFor } from '../../../src/editor/tools/roomTool';
+import { RoomTool } from '../../../src/editor/tools/roomTool';
+import { floorSlotFor } from '../../../src/model/floorSlot';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
 import { placeOpening } from '../../../src/model/commands';
 import type { MapDoc, Wall } from '../../../src/model/types';

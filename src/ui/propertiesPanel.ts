@@ -7,7 +7,8 @@ import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMateri
 import { bordersOn } from '../model/mapDoc';
 import { CAVE_WIDTH } from '../editor/tools/caveBrush';
 import { newId } from '../editor/tools/tool';
-import { floorSlotFor, type RoomShape } from '../editor/tools/roomTool';
+import type { RoomShape } from '../editor/tools/roomTool';
+import { floorSlotFor } from '../model/floorSlot';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';

@@ -8,7 +8,7 @@ import type { GroundRect } from '../../model/mapDoc';
 import { emptyMask, isEmpty, maskBounds } from '../../model/scatterMask';
 import { inMap, squareAt } from '../../model/squares';
 import type { AssetId, PaintLayer, Vec2 } from '../../model/types';
-import { floorSlotFor } from './floorSlot';
+import { floorSlotFor } from '../../model/floorSlot';
 import type { ToolContext, ToolPointer } from './tool';
 
 /** What the Rooms tool's panel sets for caves. */
