@@ -607,3 +607,60 @@ test('selecting, pasting and dragging 500 objects on a 100x100 map stays respons
   }
   expectMoveAdds(move);
 });
+
+test('copying and setting down a 40x40 house on a 100x100 map feels immediate', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    const e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    const t = app.tools.room, floors = ['wood-planks', 'flagstone', 'stone-tiles', 'dirt'];
+    // 16 rooms of 10x10 under one roof.
+    for (let r = 0; r < 16; r++) {
+      const x = 2 + (r % 4) * 10, y = 2 + Math.floor(r / 4) * 10;
+      Object.assign(t, { floor: `starter:${floors[r % 4]}`, roof: 'slate' });
+      t.onPointerDown(e(x + 0.5, y + 0.5)); t.onPointerMove(e(x + 9.5, y + 9.5)); t.onPointerUp(e(x + 9.5, y + 9.5));
+    }
+    app.setTool('select');
+  });
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const r = await page.evaluate(async () => {
+    const app = (window as any).__app, canvas: HTMLCanvasElement = app.renderer.canvas, gl = app.renderer.pixi.gl, px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    const ev = (type: string, x: number, y: number) => {
+      const s = app.renderer.viewport.gridToScreen({ x, y }), b = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: b.left + s.x, clientY: b.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+    };
+    const draw = () => { app.renderer.tick(); app.renderer.app.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    const copy: number[] = [], show: number[] = [], land: number[] = [], moves: number[] = [], idle: number[] = [];
+    const time = (into: number[], f: () => void) => { const t = performance.now(); f(); into.push(performance.now() - t); };
+    app.select(app.doc.walls.map((w: { id: string }) => w.id));
+    const walls = app.selected();
+    for (let i = 0; i < 5; i++) {
+      app.select(walls);
+      time(copy, () => app.copySelection());
+      ev('pointermove', 70, 70);
+      time(show, () => { app.pasteCopy(); });
+      if (!app.tools.select.setDown) throw new Error('no outline');
+      await frame();
+      app.renderer.app.ticker.stop();
+      for (let k = 0; k < 12; k++) { time(moves, () => { ev('pointermove', 60 + k * 1.5, 60 + k); draw(); }); await frame(); }
+      for (let k = 0; k < 12; k++) { time(idle, draw); await frame(); }
+      app.renderer.app.ticker.start();
+      time(land, () => { ev('pointerdown', 72, 72); ev('pointerup', 72, 72); app.renderer.tick(); });
+      if ([...app.doc.rooms.ids].filter((n: number) => n).length !== 3200) throw new Error('the house did not land');
+      app.undo();
+      await frame();
+    }
+    return { copy: median(copy), show: median(show), land: median(land), median: median(moves), idle: median(idle) };
+  });
+  console.log(`40x40 house on 100x100: copy ${r.copy.toFixed(1)} ms, outline ${r.show.toFixed(1)} ms, landing ${r.land.toFixed(1)} ms; move ${r.median.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  test.info().annotations.push({ type: '40x40 house', description: `copy ${r.copy.toFixed(1)} ms, outline ${r.show.toFixed(1)} ms, landing ${r.land.toFixed(1)} ms` });
+  if (TIMING_CHECKED) {
+    expect(r.copy, 'copying the house').toBeLessThan(250);
+    expect(r.show, 'showing its outline').toBeLessThan(250);
+    expect(r.land, 'setting it down').toBeLessThan(250);
+  }
+  expectMoveAdds(r);
+});

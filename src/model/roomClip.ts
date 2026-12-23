@@ -120,8 +120,11 @@ function settle(doc: MapDoc, cleared: RoomState, clip: RoomClip, at: Square, squ
   return { ids, h: hs, v: vs, ...(roofs.some((c) => c) && { roofs }) };
 }
 
-/** The rooms' squares as boxes, one for each run in a row, and their walls as lines; openings leave a gap. */
-export function roomOutline(clip: RoomClip): { boxes: Box[]; lines: [number, number, number, number][] } {
+/** Where rooms would go: their squares as boxes, their walls as lines (x0, y0, x1, y1). */
+export type RoomOutline = { boxes: Box[]; lines: [number, number, number, number][] };
+
+/** One box for each run of squares in a row; openings leave a gap in the lines. */
+export function roomOutline(clip: RoomClip): RoomOutline {
   const boxes: Box[] = [];
   for (let y = 0; y < clip.h; y++) {
     for (let x = 0; x < clip.w; x++) {

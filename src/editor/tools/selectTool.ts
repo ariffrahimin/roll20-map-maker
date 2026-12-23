@@ -1,6 +1,7 @@
 import { STARTER_COMPANIONS, STARTER_RUGS } from '../../assets/starterArt';
 import { boxBetween, itemsInBox } from '../../model/boxSelect';
 import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
+import { landing, outlineOf, type Clip } from '../../model/clipboard';
 import { deleteItems } from '../../model/deleteItems';
 import { clampToMap, movedBy, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
@@ -14,6 +15,7 @@ import { roofAt } from '../../model/roofs';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
 import { lookOf, wallWidth } from '../../model/wallLook';
+import { wholeRooms } from '../../model/wholeRooms';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
@@ -102,7 +104,11 @@ export class SelectTool implements Tool {
   readonly id = 'select';
   /** When set, a click places this asset; Shift+click keeps placing it. */
   placeAsset: AssetId | null = null;
-  /** Called when place mode ends on its own (after placing, or Escape). */
+  /** Copied rooms waiting for a click that says where they go. `land` puts them there, or returns false. */
+  setDown: { clip: Clip; land: (at: Vec2) => boolean } | null = null;
+  /** Dragging whole rooms has been explained in this session. */
+  private toldFloorStays = false;
+  /** Called when place mode ends on its own (after placing, or Escape), and when setting rooms down starts or ends. */
   onPlacingChange: () => void = () => {};
   private drag: {
     start: Vec2;
@@ -143,6 +149,11 @@ export class SelectTool implements Tool {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
     if (this.drag || this.edit || this.box) this.commitPending();
     if (e.button !== 0) return;
+    if (this.setDown) {
+      this.moveSetDown(e.grid);
+      if (this.setDown.land(e.grid)) this.stopSetDown();
+      return;
+    }
     if (this.placeAsset) {
       const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
       const layer = this.ctx.useLayer('objects');
@@ -234,6 +245,7 @@ export class SelectTool implements Tool {
   }
 
   onPointerMove(e: ToolPointer): void {
+    if (this.setDown) return this.moveSetDown(e.grid);
     if (this.edit) return this.moveEdit(e);
     if (this.box) return this.moveBox(e);
     if (!this.drag) return;
@@ -383,6 +395,10 @@ export class SelectTool implements Tool {
       if (to !== orig.points) cmds.push(setPathPoints(orig.id, orig.points, to));
     }
     cmds.push(...this.restoreWalls(d.walls, 'Move wall'));
+    if (cmds.length && !this.toldFloorStays && wholeRooms(this.ctx.doc, [...d.walls.keys()])) {
+      this.toldFloorStays = true;
+      this.ctx.notify('The floor stays behind. To move a whole room, cut and paste it.');
+    }
     // A drag that ends where it began (after snapping) records nothing.
     if (cmds.length) this.ctx.history.apply(batch(d.paths.size || d.walls.size || d.lights.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
@@ -411,10 +427,12 @@ export class SelectTool implements Tool {
       this.ctx.refresh();
     }
     this.placeAsset = null;
+    this.stopSetDown();
   }
 
   onKey(k: KeyboardEvent): boolean {
     if (k.key === 'Escape') {
+      if (this.stopSetDown()) return true;
       if (this.placeAsset) this.stopPlacing();
       else if (this.box) {
         const { before } = this.box;
@@ -423,6 +441,8 @@ export class SelectTool implements Tool {
       } else this.ctx.select([]);
       return true;
     }
+    // The panel is about the rooms being set down, not about what is still selected.
+    if (this.setDown) return false;
     // Items on hidden or locked layers are never changed, even if still selected.
     const ids = pruneSelection(this.ctx.doc, this.ctx.selected());
     if (ids.length === 0) return false;
@@ -466,6 +486,29 @@ export class SelectTool implements Tool {
     if (!this.placeAsset) return;
     this.placeAsset = null;
     this.onPlacingChange();
+  }
+
+  /** Shows the outline of copied rooms under the pointer, first at `at`, until a click says where they go. */
+  startSetDown(clip: Clip, at: Vec2, land: (at: Vec2) => boolean): void {
+    this.stopPlacing();
+    this.setDown = { clip, land };
+    this.ctx.setPreviewCopy(outlineOf(clip));
+    this.moveSetDown(at);
+    this.onPlacingChange();
+  }
+
+  private moveSetDown(at: Vec2): void {
+    const d = landing(this.ctx.doc, this.setDown!.clip, at);
+    if (!('notice' in d)) this.ctx.movePreviewCopy(d);
+  }
+
+  /** Drops the outline without pasting anything; false when there was none. */
+  stopSetDown(): boolean {
+    if (!this.setDown) return false;
+    this.setDown = null;
+    this.ctx.setPreviewCopy(null);
+    this.onPlacingChange();
+    return true;
   }
 
   private reorder(objs: PlacedObject[], dir: 'up' | 'down'): boolean {

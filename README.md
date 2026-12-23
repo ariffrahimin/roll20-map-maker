@@ -54,7 +54,9 @@ Apps from 0.2.2 on find the new version by themselves and offer to update: see [
 
 Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
 Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths and lights, also from one
-map of a project to another; Cmd+D duplicates them. They are in the **Edit** menu too. Export is Cmd+E. Scroll to zoom, and middle-drag or Space-drag to pan.
+map of a project to another; Cmd+D duplicates them. They are in the **Edit** menu too.
+Drag a box around a whole room or house and the copy brings its floor and roof as well: an outline shows where it
+will go, a click sets it down, and Esc cancels. Export is Cmd+E. Scroll to zoom, and middle-drag or Space-drag to pan.
 
 ## Projects and maps
 

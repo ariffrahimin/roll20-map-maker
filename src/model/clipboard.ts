@@ -4,9 +4,8 @@ import { movedBy } from './geometry';
 import type { Command } from './history';
 import { blockedReason, itemLayer, layerById, lightsLayer, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
-import type { Box } from './boxSelect';
 import type { GroundRect } from './mapDoc';
-import { copyRooms, landRooms, roomOutline, type RoomClip } from './roomClip';
+import { copyRooms, landRooms, roomOutline, type RoomClip, type RoomOutline } from './roomClip';
 import { roofGroupById } from './roofs';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
@@ -69,7 +68,7 @@ export function clipIds(clip: Clip): string[] {
 }
 
 /** The outline of the clip's rooms, in squares on the map they were copied from; null when it has none. */
-export function outlineOf(clip: Clip): { boxes: Box[]; lines: [number, number, number, number][] } | null {
+export function outlineOf(clip: Clip): RoomOutline | null {
   return clip.rooms ? roomOutline(clip.rooms) : null;
 }
 

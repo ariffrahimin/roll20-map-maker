@@ -1,6 +1,7 @@
 import type { AssetLibrary } from '../../assets/library';
 import type { History } from '../../model/history';
 import type { GroundRect } from '../../model/mapDoc';
+import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
 
@@ -22,6 +23,10 @@ export interface ToolContext {
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
   /** Outline of the cells brushed so far, 8 per square (or null to clear it). */
   setPreviewCells(mask: Uint8Array | null): void;
+  /** Outline of rooms about to be set down, where they were copied from (or null to clear it). */
+  setPreviewCopy(o: RoomOutline | null): void;
+  /** Shows that outline moved by `d` squares. */
+  movePreviewCopy(d: Vec2): void;
   /** A tool's setting changed from the keyboard: the panel shows it. */
   settingsChanged(): void;
   /** An unfinished path, drawn as a real one on top of the others (or null to clear it). */

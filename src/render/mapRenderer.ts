@@ -2,6 +2,7 @@ import { Application, Container, Graphics, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
+import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
@@ -27,6 +28,10 @@ export class MapRenderer {
   private previewRect = new Graphics();
   private previewCircle = new Graphics();
   private previewCells = new Graphics();
+  private previewCopy = new Graphics();
+  private copyOutline: RoomOutline | null = null;
+  /** Zoom the copy's outline was last drawn at; its lines are sized in screen pixels. */
+  private copyZoom = 0;
   private handles = new Graphics();
   private handlePoints: Vec2[] | null = null;
   /** Zoom the handles were last drawn at; they are sized in screen pixels. */
@@ -49,7 +54,7 @@ export class MapRenderer {
     this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => this.stack.drawWalls(this.doc, this.preview) });
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     app.stage.addChild(this.world);
-    this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCircle, this.handles);
+    this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -71,6 +76,7 @@ export class MapRenderer {
     this.drawHandles();
     this.setPreviewRect(this.previewRectShape, this.previewRectLook);
     this.setPreviewCircle(this.previewCircleShape);
+    this.drawCopy();
   }
 
   /** The GPU renderer, for offscreen export rendering. */
@@ -185,6 +191,34 @@ export class MapRenderer {
     if (runs.length) this.previewCells.stroke({ width: 2 / this.viewport.pxPerSquare, color: this.accent, cap: 'square' });
   }
 
+  /** Show where copied rooms would go, at the place they were copied from, or null to clear it. */
+  setPreviewCopy(o: RoomOutline | null): void {
+    this.copyOutline = o;
+    this.previewCopy.position.set(0, 0);
+    this.drawCopy();
+  }
+
+  /** Move that outline by `d` squares. It isn't drawn again, so it keeps up with the pointer. */
+  movePreviewCopy(d: Vec2): void {
+    this.previewCopy.position.set(d.x, d.y);
+  }
+
+  private drawCopy(): void {
+    const g = this.previewCopy, o = this.copyOutline;
+    g.clear();
+    this.copyZoom = this.viewport.pxPerSquare;
+    if (!o) return;
+    const px = 1 / this.copyZoom;
+    for (const b of o.boxes) g.rect(b.x, b.y, b.w, b.h);
+    g.fill({ color: this.accent, alpha: 0.25 });
+    if (!o.lines.length) return;
+    // A white line around the coloured one shows the walls on dark ground as well as light.
+    for (const [width, color] of [[6, 0xffffff], [3, this.accent]]) {
+      for (const [x0, y0, x1, y1] of o.lines) g.moveTo(x0, y0).lineTo(x1, y1);
+      g.stroke({ width: width * px, color, cap: 'square' });
+    }
+  }
+
   setLightsVisible(v: boolean): void {
     this.stack.lights.visible = v;
   }
@@ -252,6 +286,7 @@ export class MapRenderer {
       this.drawSelection();
     }
     if (this.handlePoints && this.handlesZoom !== this.viewport.pxPerSquare) this.drawHandles();
+    if (this.copyOutline && this.copyZoom !== this.viewport.pxPerSquare) this.drawCopy();
     this.stack.flush();
     this.stack.prepare(this.app.renderer, {
       scale: this.viewport.pxPerSquare, x: this.viewport.offset.x, y: this.viewport.offset.y,

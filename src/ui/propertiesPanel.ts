@@ -419,13 +419,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         noSlot);
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
+    if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set the room down. Esc cancels.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
       app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move; drag a wall corner to reshape, or a door or window to slide it. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
   }
 
   function selectionSection(): HTMLElement | null {
     const ids = app.selected();
-    if (!ids.length) return null;
+    if (!ids.length || app.tools.select.setDown) return null;
     const mixed = mixedSection(ids);
     if (mixed) return mixed;
     const area = selectedArea();

@@ -15,14 +15,15 @@ import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
-import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste } from './model/clipboard';
+import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste, type Targets } from './model/clipboard';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
 import { History } from './model/history';
 import { createMap, type GroundRect } from './model/mapDoc';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
-import { layerById, layerOfItem } from './model/layers';
+import { layerById, layerOfItem, roofsLayer } from './model/layers';
+import type { RoomOutline } from './model/roomClip';
 import { pruneSelection } from './model/selection';
 import { roofGroupById, roofGroups } from './model/roofs';
 import { planRoomChange } from './model/rooms';
@@ -120,6 +121,12 @@ export class App implements ToolContext {
   setPreviewCells(mask: Uint8Array | null): void {
     this.renderer.setPreviewCells(mask);
   }
+  setPreviewCopy(o: RoomOutline | null): void {
+    this.renderer.setPreviewCopy(o);
+  }
+  movePreviewCopy(d: Vec2): void {
+    this.renderer.movePreviewCopy(d);
+  }
   settingsChanged(): void {
     this.emit('tool');
   }
@@ -190,8 +197,13 @@ export class App implements ToolContext {
   }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
-    // Picking Select again while placing an object stops placing.
-    if (this.activeTool.id === id) return void (id === 'select' && this.tools.select.stopPlacing());
+    // Picking Select again while placing an object, or setting a copied room down, stops that.
+    if (this.activeTool.id === id) {
+      if (id !== 'select') return;
+      this.tools.select.stopPlacing();
+      this.tools.select.stopSetDown();
+      return;
+    }
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
     // The Paint tool selects the paint layer used last; Walls and Lights select their layers.
@@ -246,7 +258,8 @@ export class App implements ToolContext {
 
   undo(): void {
     // Undo while drawing a wall drops that wall only; it doesn't also undo the step before it.
-    if (this.activeTool.commitPending()) return;
+    // With a copied room still to be set down, it drops that.
+    if (this.tools.select.stopSetDown() || this.activeTool.commitPending()) return;
     if (this.history.undo()) this.afterHistory();
   }
 
@@ -291,39 +304,58 @@ export class App implements ToolContext {
     this.tools.select.commitPending();
     const { clip, leftOut } = copyItems(this.doc, this.selection);
     if (clip) this.clip = clip;
-    if (leftOut) this.notify(!clip ? "Scatter areas and roofs can't be copied" : `${done}. Scatter areas and roofs can't be copied${done === 'Cut' ? ', so they stay' : ''}.`);
+    if (leftOut) this.notify(!clip ? cantCopy(clip) : `${done}. ${cantCopy(clip)}${done === 'Cut' ? ', so they stay' : ''}.`);
     return clip;
   }
 
-  /** Adds what was copied, under the pointer or in the middle of the view. */
+  /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */
   pasteCopy(): void {
-    const clip = this.clip;
-    if (!clip) return;
+    if (!this.clip) return;
     this.commitPending();
-    const at = this.pastePoint();
-    const target = this.layerTarget('objects'), paint = this.layerTarget('paint')!.id;
-    let p = pasteAt(this.doc, clip, at, { objects: target?.id ?? '', paint }, newId);
-    if (!('notice' in p) && !target && needsObjectLayer(this.doc, clip)) {
-      // The map has no object layer: one is added, as when placing an object.
-      const added = this.useLayer('objects');
-      if (!added) return;
-      p = pasteAt(this.doc, clip, at, { objects: added.id, paint }, newId);
-    }
-    this.finishPaste(p);
+    if (this.clip.rooms) this.setRoomsDown(this.clip);
+    else this.paste(this.clip, this.pastePoint());
   }
 
-  /** Adds a copy of the selection beside it; what Paste adds stays as it was. */
+  /** Lets the pointer choose where the clip's rooms go: they replace the floor there. False, after a notice, when they can't be pasted. */
+  private setRoomsDown(clip: Clip): boolean {
+    const at = this.pastePoint();
+    const trial = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
+    if ('notice' in trial) {
+      this.notify(trial.notice);
+      return false;
+    }
+    this.setTool('select');
+    this.tools.select.startSetDown(clip, at, (to) => this.paste(clip, to));
+    return true;
+  }
+
+  private pasteTargets(): Targets {
+    return { objects: this.layerTarget('objects')?.id ?? '', paint: this.layerTarget('paint')!.id };
+  }
+
+  private paste(clip: Clip, at: Vec2): boolean {
+    let p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
+    if (!('notice' in p) && !this.layerTarget('objects') && needsObjectLayer(this.doc, clip)) {
+      // The map has no object layer: one is added, as when placing an object.
+      if (!this.useLayer('objects')) return false;
+      p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
+    }
+    return this.finishPaste(p);
+  }
+
+  /** Adds a copy of the selection beside it, or lets the pointer choose the place when it holds rooms; what Paste adds stays as it was. */
   duplicateSelection(): void {
     if (!this.selection.length) return;
     this.tools.select.commitPending();
     const { clip, leftOut } = copyItems(this.doc, this.selection);
     if (!clip) {
-      if (leftOut) this.notify("Scatter areas and roofs can't be copied");
+      if (leftOut) this.notify(cantCopy(clip));
       return;
     }
     this.commitPending();
-    const p = clip.rooms ? pasteAt(this.doc, clip, this.pastePoint(), { objects: '', paint: this.layerTarget('paint')!.id }, newId) : duplicateItems(this.doc, clip, newId);
-    if (this.finishPaste(p) && leftOut) this.notify("Duplicated. Scatter areas and roofs can't be copied.");
+    if (clip.rooms) {
+      if (this.setRoomsDown(clip) && leftOut) this.notify(cantCopy(clip));
+    } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantCopy(clip)}.`);
   }
 
   private finishPaste(p: Paste): boolean {
@@ -336,6 +368,7 @@ export class App implements ToolContext {
     this.setTool('select');
     this.select(p.ids);
     this.refresh();
+    if (p.roofsHidden) this.notify(`${roofsLayer(this.doc).name} is hidden`);
     return true;
   }
 
@@ -492,6 +525,9 @@ export class App implements ToolContext {
     });
   }
 }
+
+/** What Copy leaves behind: only the roofs of rooms that were copied whole come along. */
+const cantCopy = (clip: Clip | null): string => `Scatter areas and ${clip?.rooms ? 'other ' : ''}roofs can't be copied`;
 
 const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|');
 
