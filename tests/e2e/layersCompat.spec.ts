@@ -7,6 +7,7 @@ import { addSolidAsset, decodePng, openApp, pushForest, pushPath } from './helpe
 /**
  * Maps made before layers must look exactly as they did. With UPDATE_GOLDEN=1 this records a map and
  * its export as update 1 drew them; normally it opens that map and checks the export still matches.
+ * Seven pixels of that export were corrected by hand in 0.5.0: specks of ground in the road (see OVERLAP in pathRibbon.ts).
  */
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const MAP_FILE = join(FIXTURES, 'v1-map.battlemap');
