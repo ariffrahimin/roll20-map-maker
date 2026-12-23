@@ -21,7 +21,9 @@ anything after the first install.
 
 1. Bump the version (`package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`) and merge to `main`.
 2. Publish a GitHub release with a new tag (`vX.Y.Z`). Its description is what **What's new** shows,
-   so write it for GMs. It must be a normal release: drafts and pre-releases are not offered.
+   so write it for GMs, in plain sentences: the app shows the text as typed, without formatting.
+   Write it before publishing, because the build copies it then and later edits don't reach the app.
+   It must be a normal release: drafts and pre-releases are not offered.
 3. The **Build installers** workflow builds the installers, signs the update bundles with the
    updater key, and attaches them to the release together with `latest.json`.
 4. Running apps read

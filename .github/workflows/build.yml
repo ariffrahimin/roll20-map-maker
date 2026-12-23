@@ -46,6 +46,8 @@ jobs:
         with:
           args: ${{ matrix.args }}
           releaseId: ${{ github.event_name == 'release' && github.event.release.id || '' }}
+          # Goes into latest.json as the notes the app shows under What's new; the release itself keeps its text.
+          releaseBody: ${{ github.event_name == 'release' && github.event.release.body || '' }}
       - uses: actions/upload-artifact@v7
         with:
           name: map-maker-${{ matrix.name }}
