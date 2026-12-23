@@ -26,7 +26,7 @@ A piece whose cleaned image fails its checks is not written (and any older clean
 
 ## Pieces painted in OpenArt
 
-The furniture (`service: 'openart'` in `pieces.ts`) is painted with the same model through OpenArt, so this script never generates it. Get the prompt with `--prompts`, paint it with Nano Banana Pro at 1K and the printed aspect ratio, prompt enhancement off, and save the picture as `out/raw/<name>.png` (or `.jpg`, `.webp`). Then run `--clean-only --only <name>`.
+The furniture and the outdoor pieces (`service: 'openart'` in `pieces.ts`) are painted with the same model through OpenArt, so this script never generates them. Get the prompt with `--prompts`, paint it with Nano Banana Pro at the printed resolution and aspect ratio, prompt enhancement off, and save the picture as `out/raw/<name>.png` (or `.jpg`, `.webp`). Then run `--clean-only --only <name>`.
 
 ## Network and key
 

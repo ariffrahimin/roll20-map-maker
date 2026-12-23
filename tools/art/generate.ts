@@ -18,7 +18,7 @@ import {
   seamScore,
   type Img,
 } from './clean';
-import { MODEL, aspectFor, buildPrompt, stemFor, type Piece } from './pieces';
+import { MODEL, aspectFor, buildPrompt, resolutionFor, stemFor, type Piece } from './pieces';
 import { allJobs, planRun, selectJobs, type Job } from './plan';
 import { buildSheet, type SheetItem } from './sheet';
 
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.check) return checkConnectivity();
   if (args.prompts) {
-    console.log(JSON.stringify(selectJobs(args.prompts).map((j) => ({ stem: stem(j), aspect: aspectFor(j.piece), prompt: buildPrompt(j.piece, j.version) })), null, 2));
+    console.log(JSON.stringify(selectJobs(args.prompts).map((j) => ({ stem: stem(j), aspect: aspectFor(j.piece), resolution: resolutionFor(j.piece), prompt: buildPrompt(j.piece, j.version) })), null, 2));
     return;
   }
   mkdirSync(RAW, { recursive: true });

@@ -1,4 +1,4 @@
-// The starter set: 12 ground textures, 4 roof textures, 15 props, 9 building pieces, 19 dungeon props and 25 pieces of furniture, with the prompt for each.
+// The starter set: 12 ground textures, 4 roof textures, 15 props, 9 building pieces, 19 dungeon props, 25 pieces of furniture and 21 outdoor pieces, with the prompt for each.
 // Ids, footprints and version counts are fixed by the app; see the plan's Global Constraints.
 
 export type Piece = {
@@ -49,6 +49,10 @@ const prop = (
 /** A piece of furniture: one version, painted in OpenArt. Those that stand against a wall have their back along the top edge. */
 const furniture = (name: string, w: number, h: number, what: string, key: 'magenta' | 'green' = 'magenta'): Piece =>
   prop(name, { w, h }, 1, `${what}, no sides visible`, { key, service: 'openart' });
+
+/** An outdoor piece, painted in OpenArt like the furniture. */
+const outdoor = (name: string, w: number, h: number, what: string, extra: Partial<Piece> = {}): Piece =>
+  prop(name, { w, h }, 1, what, { service: 'openart', ...extra });
 
 const OVERHEAD = 'seen from directly overhead like a floor plan:';
 
@@ -156,15 +160,47 @@ export const PIECES: Piece[] = [
   furniture('workbench', 2, 1, `a craftsman's wooden workbench, ${OVERHEAD} a wide rectangle of thick pale golden beech planks, well lit and evenly coloured, with a small wooden vice at the left end, and spread out over its whole length a hand saw, a hammer, two chisels, a wooden plane and a few curled wood shavings`),
   furniture('weapon-rack', 2, 1, `a wooden weapon rack, ${OVERHEAD} a flat shallow tray, a perfect wide rectangle with parallel sides and square corners, a low honey brown wooden rim and dark red cloth inside, with weapons lying flat in it side by side with their points towards the top edge: two swords, an axe, a mace and two short spears, bright steel blades and brown grips`),
   furniture('market-stall', 3, 2, `a market stall, ${OVERHEAD} a wide rectangular cloth awning with straight broad stripes in cream and faded blue running from the top edge to the bottom edge, a scalloped edge along the bottom, with a narrow wooden counter below it showing baskets of apples, bread and green cabbages`),
+  outdoor('wooden-bridge', 5, 2, `a sturdy wooden footbridge running from left to right, ${OVERHEAD} a long straight deck of worn warm brown planks laid side by side across it, every plank running from the top edge to the bottom edge, with a simple low handrail of brown beams and square posts along the whole top edge and another along the whole bottom edge, both ends cut off straight, a perfect long rectangle, no water, no river, no banks, no ground, no sides visible`),
+  outdoor('stone-bridge', 5, 3, `an old stone road bridge running from left to right, ${OVERHEAD} a broad straight roadway of worn pale grey cobbles, with a low parapet wall of large grey stone blocks along the whole top edge and another along the whole bottom edge, a little moss in the joints, a small square stone pier at each of the four corners, both ends open and cut off straight, a perfect wide rectangle, no arch visible, no water, no river, no banks, no ground, no sides visible`),
+  outdoor('jetty', 3, 1, `a small wooden fishing jetty running from left to right, ${OVERHEAD} a long narrow deck of weathered warm brown planks, every plank running from the top edge to the bottom edge, with the round tops of thick wooden posts standing along both long edges and a coil of rope at the right end, no water, no shore, no sides visible`),
+  outdoor('rowboat', 1, 3, `an empty wooden rowing boat pointing to the top of the picture, ${OVERHEAD} a long slim hull with a pointed bow at the top and a flat stern at the bottom, its warm brown planked inside in full view, two bench boards across it and two oars lying lengthways inside, no water`),
+  outdoor('fence', 2, 1, `a straight piece of rustic wooden farm fence running from left to right, ${OVERHEAD} a thin horizontal line of two long warm brown rails lying close together, running unbroken from the left edge to the right edge of the picture and cut off flat at both ends, with the round tops of two thick wooden posts standing on the line, one a quarter of the way from the left and one a quarter of the way from the right, very thin and wide, no front view, no grass`, { edgeToEdge: true }),
+  outdoor('gate', 2, 1, `a closed wooden farm gate in a rustic fence running from left to right, ${OVERHEAD} a thin horizontal line, in the middle two gate leaves of warm brown boards seen from above on their narrow top edge meeting at an iron latch, hung with iron hinges between two thick square posts, and beyond each post a short piece of fence rail reaching the left and right edges of the picture and cut off flat, very thin and wide, no front view, no grass`, { edgeToEdge: true }),
+  outdoor('signpost', 1, 1, `a wooden crossroads signpost, ${OVERHEAD} the round top of a thick wooden post in the middle, and three plain blank pointed arrow boards of warm brown wood fixed to it, reaching out to the left, to the right and to the lower right, each seen from above lying almost flat, blank boards without any writing, no front view`),
+  outdoor('tent', 2, 2, `a small adventurer's ridge tent, closed, ${OVERHEAD} undyed cream canvas pitched over one straight wooden ridge pole that runs from the top edge to the bottom edge through the middle, both ends of the pole poking out a little, two steep roof slopes of cloth falling to the left and to the right, each sewn from three broad strips with visible seams and a few patches, taut folds fanning out from the ridge down to the pegs, a muted wine red trim along the hem, the hem curving inwards between the pegs, eight short guy ropes tied to wooden pegs all round, no open front, no entrance, no inside visible, no front view`, { key: 'green' }),
+  outdoor('large-tent', 4, 3, `a large rectangular command pavilion tent, closed, ${OVERHEAD} a wide rectangle of undyed cream canvas with one long straight ridge running from left to right in the middle, the cloth falling in even broad panels to the top edge and to the bottom edge and hipped at both ends, a scalloped muted wine red trim along all four outer edges, short guy ropes with wooden pegs all round, no open front, no entrance, no inside visible, no front view`, { key: 'green' }),
+  outdoor('bedroll', 1, 2, `a traveller's bedroll unrolled on the ground, ${OVERHEAD} a tall narrow rectangle of brown leather with a sheepskin lining, a small cream pillow at the top end and a dark blue woollen blanket folded back a little below it, leather straps at the bottom end, no person`),
+  outdoor('cart', 2, 3, `an empty two-wheeled wooden farm cart, ${OVERHEAD} a rectangular cart bed of warm brown planks with low side boards, one wooden wheel on the left side and one on the right side seen from above as narrow bars, and two long straight pulling shafts reaching to the top of the picture, no animal, no load, no side view`),
+  outdoor('covered-wagon', 2, 4, `a covered travelling wagon, ${OVERHEAD} a tall narrow rectangle: a long arched cover of undyed cream canvas stretched over hoops that show as soft cross ribs, filling most of the length, a small wooden driver's bench and a drawbar at the top end, a strip of brown wooden wagon side and two iron-rimmed wheels seen from above as narrow bars along the left and along the right, no animals, no front view, no side view`),
+  outdoor('hay-bale', 1, 1, `one round bale of golden hay standing on its flat end, ${OVERHEAD} a circle of tightly wound pale golden straw in a spiral with a few loose stalks at the rim`),
+  outdoor('woodpile', 2, 1, `a neat stack of split firewood, ${OVERHEAD} a wide rectangle of short warm brown logs lying side by side in two rows, their pale split faces and rough bark in view, a few loose pieces on top, no axe, no front view`),
+  outdoor('pine', 2, 2, '', {
+    versions: 2,
+    versionPrompts: [
+      `a tall pine tree, ${OVERHEAD} a round star of many layered branches reaching out evenly from the tip in the middle, deep forest green needles, the plain natural green of a real pine wood, a little lighter towards the middle and dark green in between, no blue and no teal, a full and nearly round outline with short pointed branch ends all the way round, no trunk visible, no side view`,
+      `an old spruce tree, ${OVERHEAD} a round, slightly ragged star of thick layered branches reaching out from the tip in the middle, deep moss green and dark forest green needles, no blue and no teal, with a few brown twigs and cones showing through, a full and nearly round outline with uneven pointed branch ends, no trunk visible, no side view`,
+    ],
+  }),
+  outdoor('dead-tree', 2, 2, `a bare dead tree without any leaves, ${OVERHEAD} crooked grey-brown branches spreading out in all directions from the broken top of the trunk in the middle, forking into thin twigs, a wide and nearly round outline, no side view`),
+  outdoor('fallen-log', 3, 1, `a fallen tree trunk lying on its side from left to right, ${OVERHEAD} one long thick straight log with rough brown bark, patches of green moss, a few short broken branch stubs and a jagged broken end on the left, no ground, no front view`),
+  outdoor('stump', 1, 1, `the stump of a felled tree, ${OVERHEAD} a round pale brown cut face with growth rings and a crack, a rim of dark rough bark and short roots spreading out all round`),
+  outdoor('reeds', 1, 1, `a clump of marsh reeds, ${OVERHEAD} many long narrow green and yellow-green blades spreading out in all directions from the middle, with a few brown cattail heads among them, an airy round shape, no water, no side view`),
+  outdoor('standing-stone', 1, 1, `a tall ancient standing stone, ${OVERHEAD} the rough flat top of a thick grey stone slab with weathered edges, patches of moss and lichen, and a faint carved spiral on it, a rounded rectangle, no front view`),
+  outdoor('gravestone', 1, 1, `an old gravestone, ${OVERHEAD} the thick rounded top edge of a grey stone slab standing in the upper part, leaning back a little so that a short strip of its worn blank face shows, on a low rectangular stone base with a little moss, no writing, no grave, no ground, no front view`),
 ];
 
-/** Gemini aspect ratio for a piece: square, 16:9 for wide footprints, 9:16 for tall ones. */
+/** Gemini aspect ratio for a piece: square, 21:9 for long footprints, 16:9 for wide ones, 9:16 for tall ones. */
 export function aspectFor(p: Piece): '1:1' | '21:9' | '16:9' | '9:16' {
   if (p.kind === 'texture') return '1:1';
-  if (p.footprint.w >= 4 * p.footprint.h) return '21:9';
+  if (p.footprint.w >= 2.5 * p.footprint.h) return '21:9';
   if (p.footprint.w > p.footprint.h) return '16:9';
   if (p.footprint.h > p.footprint.w) return '9:16';
   return '1:1';
+}
+
+/** The size to paint a piece at: 1K is too small for one that is four squares or more long. */
+export function resolutionFor(p: Piece): '1K' | '2K' {
+  return Math.max(p.footprint.w, p.footprint.h) >= 4 ? '2K' : '1K';
 }
 
 const KEY_WORDS = { magenta: 'magenta (#FF00FF)', green: 'pure green (#00FF00)' } as const;

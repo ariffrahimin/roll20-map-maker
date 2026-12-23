@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { planRun, type Job } from '../../../tools/art/plan';
-import { PIECES, aspectFor, buildPrompt, stemFor } from '../../../tools/art/pieces';
+import { PIECES, aspectFor, buildPrompt, resolutionFor, stemFor } from '../../../tools/art/pieces';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
 import { FURNITURE } from './furnitureSet';
+import { OUTDOORS } from './outdoorSet';
 
 const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
 const stem = (j: Job): string => stemFor(j.piece, j.version);
@@ -105,7 +106,19 @@ test('red and purple pieces are painted on green', () => {
   }
 });
 
-test('a very long piece is painted in the widest picture', () => {
-  const aspect = (name: string) => aspectFor(PIECES.find((p) => p.name === name)!);
-  expect(['long-table', 'bar-counter', 'bed', 'stool'].map(aspect)).toEqual(['21:9', '16:9', '9:16', '1:1']);
+test('the outdoor pieces are in the set at their footprints', () => {
+  expect(Object.keys(OUTDOORS)).toHaveLength(21);
+  for (const [n, [w, h]] of Object.entries(OUTDOORS)) {
+    expect(PIECES.find((p) => p.name === n), n).toMatchObject({ kind: 'prop', footprint: { w, h }, versions: n === 'pine' ? 2 : 1, service: 'openart' });
+  }
+  // Fences join up, so their rails run to the picture's edges.
+  expect(PIECES.filter((p) => p.name in OUTDOORS && p.edgeToEdge).map((p) => p.name)).toEqual(['fence', 'gate']);
+});
+
+test('a long piece is painted in the widest picture, a large one at twice the size', () => {
+  const by = (name: string) => PIECES.find((p) => p.name === name)!;
+  expect(['long-table', 'bar-counter', 'wooden-bridge', 'stone-bridge', 'bed', 'stool'].map((n) => aspectFor(by(n))))
+    .toEqual(['21:9', '21:9', '21:9', '16:9', '9:16', '1:1']);
+  expect(['wooden-bridge', 'stone-bridge', 'large-tent', 'covered-wagon', 'cart', 'jetty', 'tent'].map((n) => resolutionFor(by(n))))
+    .toEqual(['2K', '2K', '2K', '2K', '1K', '1K', '1K']);
 });
