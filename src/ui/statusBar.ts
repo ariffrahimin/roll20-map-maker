@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { DEFAULT_PPG, largestAllowedPpg } from '../export/sizing';
+import { largestAllowedPpg } from '../export/sizing';
 import { h } from './dom';
 import { icon } from './icons';
 
@@ -17,15 +17,16 @@ export function buildStatusBar(app: App): HTMLElement {
     notice.title = notice.textContent;
   });
   const sync = () => {
-    const d = app.doc;
+    const d = app.doc, want = app.settings.get().exportPpg;
     size.textContent = `${d.width} × ${d.height} squares`;
-    ppg.textContent = `Exports at ${Math.min(DEFAULT_PPG, largestAllowedPpg(d) ?? DEFAULT_PPG)} px a square`;
+    ppg.textContent = `Exports at ${Math.min(want, largestAllowedPpg(d) ?? want)} px a square`;
     ppg.title = ppg.textContent;
     zoom.textContent = `${Math.round(app.renderer.viewport.zoom * 100)}%`;
   };
   app.on('doc', sync);
   app.on('history', sync);
   app.on('view', sync);
+  app.settings.onChange(sync);
   sync();
   const zoomButton = (action: string, label: string, factor: number, glyph: string) =>
     h('button.icon-button', { type: 'button', dataset: { action }, title: label, 'aria-label': label, onclick: () => app.zoomBy(factor) }, glyph === '+' ? icon('plus', 16) : h('span.minus', { 'aria-hidden': 'true' }, '−'));

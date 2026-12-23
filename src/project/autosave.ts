@@ -27,6 +27,12 @@ export class Autosaver {
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
   }
 
+  /** Another time between copies, counted from now; it doesn't start the timer. */
+  setInterval(ms: number): void {
+    this.intervalMs = ms;
+    if (this.timer) this.start();
+  }
+
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;

@@ -183,3 +183,16 @@ test('a door turns into an opening, and with Wall chosen a click in the opening 
   expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'opening', 'wall']);
   expect(ctx.calls.preview).toHaveLength(1);
 });
+
+test('with snapping off a wall point lands where it was clicked, inside the map, and Alt snaps it', async () => {
+  const ctx = await fakeCtx();
+  ctx.calls.snap = false;
+  const t = new WallTool(ctx);
+  t.onPointerDown(ptr(1.05, 1.1));
+  t.onPointerMove(ptr(2.33, 1.47));
+  expect(ctx.calls.preview).toEqual([{ x: 1.05, y: 1.1 }, { x: 2.33, y: 1.47 }]);
+  t.onPointerDown(ptr(4.4, 1.02, { alt: true }));
+  t.onPointerDown(ptr(12, 1.5));
+  t.onKey(key('Enter'));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1.05, y: 1.1 }, { x: 4.4, y: 1 }, { x: 10, y: 1.5 }]);
+});

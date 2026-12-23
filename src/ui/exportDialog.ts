@@ -74,11 +74,18 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
   });
 }
 
-let lastOptions: ExportOptions = { kind: 'uvtt', ppg: DEFAULT_PPG, format: 'png' };
+/** What was chosen in this window last, until the app closes or an export setting changes. */
+let lastOptions: ExportOptions | null = null;
+
+/** The next export starts from the settings again. */
+export function forgetExportChoice(): void {
+  lastOptions = null;
+}
 
 /** The whole export flow: options → render → size warnings → save → instructions. */
 export async function exportWithDialog(app: App): Promise<void> {
-  let opts = await askOptions(app, lastOptions);
+  const s = app.settings.get();
+  let opts = await askOptions(app, lastOptions ?? { kind: s.exportKind, ppg: s.exportPpg, format: s.exportFormat });
   while (opts) {
     lastOptions = opts;
     const p = await prepareExport(app, opts);

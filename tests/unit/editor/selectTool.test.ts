@@ -669,3 +669,45 @@ test('dragging a whole room says once that its floor stays behind', async () => 
   drag(t, [2, 3.5], [5, 5.5]);
   expect(ctx.calls.notices).toEqual([says]);
 });
+
+test('with snapping off a placed object lands where it was clicked, and Alt snaps it', async () => {
+  const ctx = await fakeCtx();
+  ctx.calls.snap = false;
+  const t = new SelectTool(ctx);
+  for (const alt of [false, true]) {
+    t.placeAsset = 'starter:crate';
+    t.onPointerDown(ptr(3.6, 4.2, { alt })); t.onPointerUp(ptr(3.6, 4.2, { alt }));
+  }
+  expect(ctx.doc.objects.map((o) => o.pos)).toEqual([{ x: 3.6, y: 4.2 }, { x: 3.5, y: 4 }]);
+});
+
+test('with snapping off a drag is free, and Alt snaps it, also when only held at the start', async () => {
+  const ctx = await fakeCtx();
+  ctx.calls.snap = false;
+  ctx.doc.objects.push(crate('a', 2.5, 2.5));
+  const t = new SelectTool(ctx);
+  drag(t, [2.5, 2.5], [3.8, 2.7]);
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 3.8, y: 2.7 });
+  drag(t, [3.8, 2.7], [5.7, 2.7], { alt: true });
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 5.5, y: 2.5 });
+  t.onPointerDown(ptr(5.5, 2.5, { alt: true }));
+  t.onPointerMove(ptr(7.7, 2.6));
+  t.onPointerUp(ptr(7.7, 2.6));
+  expect(ctx.doc.objects[0].pos).toEqual({ x: 7.5, y: 2.5 });
+});
+
+test('with snapping off a wall corner and a door move freely, and Alt snaps them', async () => {
+  const ctx = await fakeCtx();
+  ctx.calls.snap = false;
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 4, y: 2 }, { x: 9, y: 2 }], kinds: ['wall', 'door', 'wall'], style: 'plain', thickness: 'standard' } as never);
+  const t = new SelectTool(ctx);
+  const at = (i: number) => ctx.doc.walls[0].points[i];
+  drag(t, [9, 2], [8.3, 4.4]);
+  expect(at(3)).toEqual({ x: 8.3, y: 4.4 });
+  drag(t, [8.3, 4.4], [9.04, 2.05], { alt: true });
+  expect(at(3)).toEqual({ x: 9, y: 2 });
+  drag(t, [3.5, 2], [4.8, 2]);
+  expect(at(1).x).toBeCloseTo(4.3, 9);
+  drag(t, [4.8, 2], [6.7, 2], { alt: true });
+  expect(at(1).x).toBeCloseTo(6.3, 9);
+});

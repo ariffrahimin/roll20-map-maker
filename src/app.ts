@@ -21,6 +21,7 @@ import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
 import { History } from './model/history';
+import { wheelFactor } from './editor/wheel';
 import { createMap, type GroundRect } from './model/mapDoc';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
@@ -177,6 +178,9 @@ export class App implements ToolContext {
     this.setMemory(r.mem);
     if (r.notice) this.notify(r.notice);
     return r.layer;
+  }
+  free(alt: boolean): boolean {
+    return alt === this.settings.get().snap;
   }
   keyAction(e: KeyboardEvent): ActionId | null {
     return this.keys.actionFor(e);
@@ -503,8 +507,8 @@ export class App implements ToolContext {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const r = canvas.getBoundingClientRect();
-      this.renderer.viewport.zoomAt({ x: e.clientX - r.left, y: e.clientY - r.top }, Math.exp(-e.deltaY * 0.0015));
+      const r = canvas.getBoundingClientRect(), s = this.settings.get();
+      this.renderer.viewport.zoomAt({ x: e.clientX - r.left, y: e.clientY - r.top }, wheelFactor(e.deltaY, s.wheelSpeed, s.wheelReversed));
       this.emit('view');
     }, { passive: false });
 

@@ -76,8 +76,9 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
   return remove;
 }
 
-/** At start: checks once and shows the notice if there is an update; shows nothing on failure or none. */
-export async function startUpdateCheck(platform: Pick<Platform, 'checkForUpdate'>, run: Run): Promise<void> {
+/** At start, if the setting is on: checks once and shows the notice if there is an update; shows nothing on failure or none. */
+export async function startUpdateCheck(platform: Pick<Platform, 'checkForUpdate'>, run: Run, on: boolean): Promise<void> {
+  if (!on) return;
   const r = await checkNow(() => platform.checkForUpdate());
   if (r.kind === 'update') showUpdateNotice(r.update, run);
 }

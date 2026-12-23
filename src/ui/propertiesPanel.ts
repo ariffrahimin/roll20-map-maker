@@ -374,7 +374,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
           onclick: () => { w.kind = k; render(); },
         }, label))),
         ...wallLookRows(w.look, (patch) => (w.look = { ...w.look, ...patch })),
-        h('p.hint', {}, 'Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to place freely. With Door, Window or Opening chosen, click an existing wall to put one there. With Wall chosen, click an opening to close it.'));
+        h('p.hint', {}, `Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to ${app.settings.get().snap ? 'place freely' : 'snap to the grid'}. With Door, Window or Opening chosen, click an existing wall to put one there. With Wall chosen, click an opening to close it.`));
     }
     if (t === 'room') {
       const r = app.tools.room;
@@ -567,6 +567,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.on('doc', render);
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
+  app.settings.onChange((_s, changed) => { if (changed.has('snap')) render(); });
   app.on('layer', render);     // the Paint section's Erase and slot follow the target layer
   watchMap?.(render);
   return h('aside.panel.properties', {}, top, body);

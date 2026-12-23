@@ -36,7 +36,7 @@ export class WallTool implements Tool {
       this.ctx.notify('Click a wall to make an opening');
       return;
     }
-    const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
+    const p = clampToMap(snapPoint(e.grid, { free: this.ctx.free(e.alt) }), this.ctx.doc);
     const last = this.points[this.points.length - 1];
     if (last && Math.abs(last.x - p.x) < 1e-9 && Math.abs(last.y - p.y) < 1e-9) return;
     this.points.push(p);
@@ -45,7 +45,7 @@ export class WallTool implements Tool {
 
   onPointerMove(e: ToolPointer): void {
     if (this.points.length === 0) return;
-    const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
+    const p = clampToMap(snapPoint(e.grid, { free: this.ctx.free(e.alt) }), this.ctx.doc);
     this.ctx.setPreviewWall([...this.points, p], this.drawKind);
   }
 

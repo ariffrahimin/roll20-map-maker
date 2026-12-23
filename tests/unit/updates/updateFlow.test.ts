@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_VERSION, checkNow, createUpdater, type UpdateChoice, type UpdateDeps } from '../../../src/updates/updateFlow';
+import { startUpdateCheck } from '../../../src/ui/updateNotice';
 import type { AvailableUpdate } from '../../../src/platform/types';
 
 function fakeUpdate(fail?: string) {
@@ -113,4 +114,15 @@ describe('checkNow', () => {
 
 it('APP_VERSION matches package.json', () => {
   expect(APP_VERSION).toBe(JSON.parse(readFileSync('package.json', 'utf8')).version);
+});
+
+describe('the check at start', () => {
+  it('asks once when it is on, and never when it is off', async () => {
+    const checkForUpdate = vi.fn(async () => null);
+    const run = vi.fn();
+    await startUpdateCheck({ checkForUpdate }, run, false);
+    expect(checkForUpdate).not.toHaveBeenCalled();
+    await startUpdateCheck({ checkForUpdate }, run, true);
+    expect(checkForUpdate).toHaveBeenCalledTimes(1);
+  });
 });

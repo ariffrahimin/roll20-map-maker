@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { AUTOSAVE_KEY, AUTOSAVE_META_KEY, Autosaver, LEGACY_AUTOSAVE_KEY } from '../../../src/project/autosave';
 import type { Platform } from '../../../src/platform/types';
 
@@ -77,4 +77,25 @@ test('clear removes the project, its path and the legacy autosave', async () => 
   expect(await Autosaver.restore(p)).toBe(null);
   expect(text(store.get(AUTOSAVE_META_KEY))).toBe('');
   expect(await a.tick()).toBe(true);
+});
+
+test('a new interval counts from now, and starts nothing by itself', async () => {
+  vi.useFakeTimers();
+  try {
+    const { p, store } = memPlatform();
+    const a = new Autosaver(p, () => new Uint8Array([1]), () => true, () => null, () => 1);
+    a.setInterval(5 * 60_000);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(store.size).toBe(0);
+    a.start();
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    a.setInterval(10 * 60_000);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(store.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.has(AUTOSAVE_KEY)).toBe(true);
+    a.stop();
+  } finally {
+    vi.useRealTimers();
+  }
 });

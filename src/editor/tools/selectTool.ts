@@ -120,7 +120,7 @@ export class SelectTool implements Tool {
     walls: Map<string, Wall>;
     /** The step the paths and walls were last moved by. */
     delta: Vec2;
-    free: boolean;
+    alt: boolean;
     moved: boolean;
   } | null = null;
   /** Reshaping walls at a corner, or sliding a door or window. Walls as stored when it began. */
@@ -155,7 +155,7 @@ export class SelectTool implements Tool {
       return;
     }
     if (this.placeAsset) {
-      const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
+      const pos = this.ctx.free(e.alt) ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
       const layer = this.ctx.useLayer('objects');
       if (!layer) return;
       const z = STARTER_UNDER.has(this.placeAsset) ? rugZ(this.ctx.doc, layer.id) : topZ(this.ctx.doc);
@@ -241,7 +241,7 @@ export class SelectTool implements Tool {
     for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) paths.set(p.id, p);
     const walls = new Map<string, Wall>();
     for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) walls.set(w.id, w);
-    this.drag = { start: e.grid, origin, lights, paths, walls, delta: { x: 0, y: 0 }, free: e.alt, moved: false };
+    this.drag = { start: e.grid, origin, lights, paths, walls, delta: { x: 0, y: 0 }, alt: e.alt, moved: false };
   }
 
   onPointerMove(e: ToolPointer): void {
@@ -252,7 +252,7 @@ export class SelectTool implements Tool {
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
     if (!this.drag.moved && Math.hypot(dx, dy) < 0.05) return;
     this.drag.moved = true;
-    const d = this.dragStep({ x: dx, y: dy }, this.drag.free || e.alt);
+    const d = this.dragStep({ x: dx, y: dy }, this.ctx.free(this.drag.alt || e.alt));
     const by = (p: Vec2): Vec2 => movedBy(p, d);
     for (const o of this.ctx.doc.objects) {
       const from = this.drag.origin.get(o.id);
@@ -275,7 +275,7 @@ export class SelectTool implements Tool {
   /**
    * The step everything dragged moves by for the pointer movement `d`: one step for all, so a group
    * keeps its arrangement. Walls go by whole squares and stay on the map; anything else by half
-   * squares, except that one object alone lands on the half-square grid. `free` (Alt) doesn't snap.
+   * squares, except that one object alone lands on the half-square grid. `free` doesn't snap.
    */
   private dragStep(d: Vec2, free: boolean): Vec2 {
     const { origin, lights, paths, walls } = this.drag!;
@@ -299,7 +299,7 @@ export class SelectTool implements Tool {
     ed.moved = true;
     const what = ed.what;
     if (what.kind === 'corner') {
-      const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
+      const p = clampToMap(snapPoint(e.grid, { free: this.ctx.free(e.alt) }), this.ctx.doc);
       this.putWalls(ed.orig, (orig) => {
         const idx = what.refs.filter((r) => r.wallId === orig.id).map((r) => r.index);
         if (idx.every((i) => orig.points[i].x === p.x && orig.points[i].y === p.y)) return orig;
@@ -308,7 +308,7 @@ export class SelectTool implements Tool {
       });
     } else {
       this.putWalls(ed.orig, (orig) => {
-        const next = slideOpening(orig, what.seg, { x: dx, y: dy }, e.alt);
+        const next = slideOpening(orig, what.seg, { x: dx, y: dy }, this.ctx.free(e.alt));
         return samePoints(next.points, orig.points) ? orig : { ...orig, ...next };
       });
     }

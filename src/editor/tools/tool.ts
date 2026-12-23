@@ -43,6 +43,8 @@ export interface ToolContext {
    * added (its own undo step) when there is none. Null, after a notice, when it is hidden or locked.
    */
   useLayer(kind: LayerKind, opts?: { select?: boolean }): Layer | null;
+  /** Whether placing and moving ignore the grid now, with or without Alt held: Alt does the opposite of the Snap setting. */
+  free(alt: boolean): boolean;
   /** What a key press means now (see `src/editor/keymap.ts`). */
   keyAction(e: KeyboardEvent): ActionId | null;
   /** A short notice in the status bar. */

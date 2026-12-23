@@ -4,8 +4,8 @@ import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
 import { isReload } from '../editor/keymap';
-import { openSettings } from '../settings/settings';
-import { exportWithDialog } from './exportDialog';
+import { openSettings, type Settings } from '../settings/settings';
+import { exportWithDialog, forgetExportChoice } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
@@ -25,6 +25,7 @@ import type { AvailableUpdate } from '../platform/types';
 export async function startShell(root: HTMLElement, platform: Platform): Promise<App> {
   const settings = await openSettings(platform);
   const theme = createThemeController(settings, window.matchMedia('(prefers-color-scheme: dark)'), applyTheme);
+  applyTextSize(settings.get().textSize);
   const stage = h('main.stage');
   root.append(stage);
   const app = await App.create(stage, platform, settings);
@@ -33,6 +34,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     const t = THEMES[theme.mode()];
     app.renderer.setThemeColors({ accent: parseInt(t.accent.slice(1), 16), backdrop: parseInt(t.backdrop.slice(1), 16) });
   };
+  app.setGridVisible(settings.get().gridAtStart);
   mapColours();
   theme.onChange(mapColours);
 
@@ -109,9 +111,15 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   // On the desktop a reload would close the open project without asking.
   if (platform.remembersPaths) window.addEventListener('keydown', (e) => { if (isReload(e, platform.isMac)) e.preventDefault(); }, true);
   platform.guardClose(() => actions.session?.dirty ?? false, () => confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Close without saving'));
+  actions.autosaver.setInterval(settings.get().recoveryMinutes * 60_000);
   actions.autosaver.start();
+  settings.onChange((s, changed) => {
+    if (changed.has('recoveryMinutes')) actions.autosaver.setInterval(s.recoveryMinutes * 60_000);
+    if (changed.has('textSize')) applyTextSize(s.textSize);
+    if (changed.has('exportKind') || changed.has('exportPpg') || changed.has('exportFormat')) forgetExportChoice();
+  });
   void reloadArtFolders(app);
-  void startUpdateCheck(platform, runUpdate);
+  void startUpdateCheck(platform, runUpdate, settings.get().checkUpdates);
   return app;
 }
 
@@ -122,6 +130,11 @@ async function reloadArtFolders(app: App): Promise<void> {
     await messageDialog('Some art folders could not be loaded', `These art folders could not be read: ${failed.join(', ')}. They may have been moved or renamed. Add them again with "Add art folder…".`);
   }
   app.refresh();
+}
+
+/** Makes the words and buttons around the map bigger or smaller; styles.css multiplies every text size by this. */
+function applyTextSize(size: Settings['textSize']): void {
+  document.documentElement.style.setProperty('--text-scale', size === 'large' ? '1.15' : '1');
 }
 
 /** Puts one look's colours and type onto the page. */
