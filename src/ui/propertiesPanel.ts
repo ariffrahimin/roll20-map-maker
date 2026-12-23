@@ -1,3 +1,4 @@
+import { deleteItems } from '../model/deleteItems';
 import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
@@ -10,7 +11,7 @@ import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { versionOf } from '../model/variants';
-import type { GroundState, Light, MapPath, PathSettings, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
+import type { GroundState, Light, MapPath, PathSettings, PathStyle, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import { h } from './dom';
 import { thumbnailUrl } from './thumbnails';
@@ -417,12 +418,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it. Drag to move; drag a wall corner to reshape, or a door or window to slide it. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move; drag a wall corner to reshape, or a door or window to slide it. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
   }
 
   function selectionSection(): HTMLElement | null {
     const ids = app.selected();
     if (!ids.length) return null;
+    const mixed = mixedSection(ids);
+    if (mixed) return mixed;
     const area = selectedArea();
     if (area) return scatterAreaSection(area);
     const path = selectedPath();
@@ -440,8 +443,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
           h('button', { type: 'button', dataset: { objectVersion: 'prev' }, 'aria-label': 'Previous version', onclick: () => step(-1) }, '‹'),
           h('span', { dataset: { objectVersionLabel: '' } }, `Version ${versionOf(o.asset, o.id, o.variant) + 1} of ${count}`),
           h('button', { type: 'button', dataset: { objectVersion: 'next' }, 'aria-label': 'Next version', onclick: () => step(1) }, '›')) : null,
-        objs.some((x) => STARTER_TRAPS.has(x.asset))
-          ? h('p.hint', { dataset: { trapNote: '' } }, 'Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.') : null,
+        trapNote(objs),
         numberInput('Rotation (°)', o.rotation, -360, 360, 15, (v) => apply(batch('Rotate', objs.map((x) => updateObject(x.id, { rotation: ((v % 360) + 360) % 360 }))))),
         numberInput('Scale', o.scale, 0.1, 20, 0.1, (v) => apply(batch('Scale', objs.map((x) => updateObject(x.id, { scale: v }))))),
         h('div.row', {},
@@ -469,6 +471,31 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     const roofs = ids.map((id) => roofGroupById(app.doc, id)).filter((g) => g !== null);
     if (roofs.length) return roofSection(roofs.map((g) => g.id));
     return null;
+  }
+
+  function trapNote(objs: PlacedObject[]): HTMLElement | null {
+    return objs.some((x) => STARTER_TRAPS.has(x.asset))
+      ? h('p.hint', { dataset: { trapNote: '' } }, 'Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.') : null;
+  }
+
+  /** A selection of two or more kinds of thing: how many of each, and one Delete for all of it. */
+  function mixedSection(ids: string[]): HTMLElement | null {
+    const doc = app.doc, among = (list: { id: string }[]) => list.filter((x) => ids.includes(x.id)).length;
+    const counts: [number, string][] = [
+      [among(doc.objects), 'object'], [among(doc.walls), 'wall'], [among(doc.paths ?? []), 'path'], [among(doc.lights), 'light'],
+      [among(doc.scatter ?? []), 'scatter area'], [ids.filter((id) => roofGroupById(doc, id)).length, 'roof'],
+    ];
+    const kinds = counts.filter(([n]) => n);
+    if (kinds.length < 2) return null;
+    const total = kinds.reduce((sum, [n]) => sum + n, 0);
+    return h('section', {}, h('h2', {}, `${total} things selected`),
+      h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', ')),
+      trapNote(doc.objects.filter((o) => ids.includes(o.id))),
+      h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => {
+        const c = deleteItems(app.doc, ids);
+        if (c) apply(c);
+        app.select([]);
+      } }, 'Delete'));
   }
 
   function roofSection(roofIds: string[]): HTMLElement {

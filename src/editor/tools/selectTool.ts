@@ -1,5 +1,7 @@
 import { STARTER_COMPANIONS } from '../../assets/starterArt';
-import { addObject, batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, replaceWall, setPathPoints, setRoofMaterial, updateLight, updateObject } from '../../model/commands';
+import { boxBetween, itemsInBox } from '../../model/boxSelect';
+import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
+import { deleteItems } from '../../model/deleteItems';
 import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
@@ -17,6 +19,8 @@ import { SEGMENT_HIT, distToSegment } from './wallTool';
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
 /** `v + d` without the last-digit noise that would leave a snapped position just off the grid. */
 const moved = (v: number, d: number) => (d === 0 ? v : Math.round((v + d) * 1e9) / 1e9);
+/** Pointer travel, in screen pixels, below which a press on empty ground is a click and not a box. */
+const BOX_MIN = 4;
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
 
 /** Size in squares of an object, from its asset metadata (1 square if unknown). */
@@ -122,11 +126,23 @@ export class SelectTool implements Tool {
     what: { kind: 'corner'; refs: { wallId: string; index: number }[] } | { kind: 'slide'; wallId: string; seg: number };
   } | null = null;
 
+  /** A press on empty ground, which becomes a selection box once it moves. */
+  private box: {
+    start: Vec2;
+    /** Where the pointer last was; a cancelled press reports no usable place of its own. */
+    to: Vec2;
+    screen: Vec2;
+    /** The selection before the press, and what the box adds to (nothing without Shift). */
+    before: string[];
+    base: string[];
+    moved: boolean;
+  } | null = null;
+
   constructor(private ctx: ToolContext) {}
 
   onPointerDown(e: ToolPointer): void {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
-    if (this.drag || this.edit) this.commitPending();
+    if (this.drag || this.edit || this.box) this.commitPending();
     if (e.button !== 0) return;
     if (this.placeAsset) {
       const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
@@ -186,7 +202,22 @@ export class SelectTool implements Tool {
       this.grab(e.shift ? toggle(cur, path.id) : cur.includes(path.id) ? cur : [path.id], e);
       return;
     }
+    this.box = { start: e.grid, to: e.grid, screen: e.screen, before: cur, base: e.shift ? cur : [], moved: false };
     if (!e.shift) this.ctx.select([]);
+  }
+
+  private moveBox(e: ToolPointer): void {
+    const b = this.box!;
+    if (!b.moved && Math.hypot(e.screen.x - b.screen.x, e.screen.y - b.screen.y) < BOX_MIN) return;
+    b.moved = true;
+    b.to = e.grid;
+    this.ctx.setPreviewRect(boxBetween(b.start, b.to), 'select');
+  }
+
+  /** Forgets the box without selecting anything. */
+  private dropBox(): void {
+    if (this.box?.moved) this.ctx.setPreviewRect(null);
+    this.box = null;
   }
 
   /** Selects `ids` and starts dragging the objects, lights, paths and walls among them. */
@@ -205,6 +236,7 @@ export class SelectTool implements Tool {
 
   onPointerMove(e: ToolPointer): void {
     if (this.edit) return this.moveEdit(e);
+    if (this.box) return this.moveBox(e);
     if (!this.drag) return;
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
     if (!this.drag.moved && Math.hypot(dx, dy) < 0.05) return;
@@ -304,10 +336,17 @@ export class SelectTool implements Tool {
   }
 
   onPointerUp(_e: ToolPointer): void {
+    const b = this.box;
+    if (b) {
+      this.dropBox();
+      if (b.moved) this.ctx.select([...new Set([...b.base, ...itemsInBox(this.ctx.doc, boxBetween(b.start, b.to))])]);
+      return;
+    }
     this.commitPending();
   }
 
   commitPending(): boolean {
+    this.dropBox();
     const ed = this.edit;
     this.edit = null;
     if (ed) {
@@ -352,6 +391,7 @@ export class SelectTool implements Tool {
   }
 
   cancel(): void {
+    this.dropBox();
     if (this.drag) {
       for (const o of this.ctx.doc.objects) {
         const from = this.drag.origin.get(o.id);
@@ -377,7 +417,11 @@ export class SelectTool implements Tool {
   onKey(k: KeyboardEvent): boolean {
     if (k.key === 'Escape') {
       if (this.placeAsset) this.stopPlacing();
-      else this.ctx.select([]);
+      else if (this.box) {
+        const { before } = this.box;
+        this.dropBox();
+        this.ctx.select(before);
+      } else this.ctx.select([]);
       return true;
     }
     // Items on hidden or locked layers are never changed, even if still selected.
@@ -403,17 +447,9 @@ export class SelectTool implements Tool {
       case 'f': case 'F':
         return each('Flip', (o) => ({ flipX: !o.flipX }));
       case 'Delete': case 'Backspace': {
-        const cmds = [];
-        if (objs.length) cmds.push(deleteObjects(objs.map((o) => o.id)));
-        for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) cmds.push(deleteWall(w.id));
-        for (const l of this.ctx.doc.lights) if (ids.includes(l.id)) cmds.push(deleteLight(l.id));
-        for (const a of this.ctx.doc.scatter ?? []) if (ids.includes(a.id)) cmds.push(deleteArea(a.id));
-        for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) cmds.push(deletePath(p.id));
-        const roofs = setRoofMaterial(this.ctx.doc, ids.filter((id) => id.startsWith('roof:')), null);
-        // First: it records the walls as they are, so it must run before any wall is deleted.
-        if (roofs) cmds.unshift(roofs);
-        if (!cmds.length) return false;
-        this.ctx.history.apply(batch('Delete', cmds));
+        const del = deleteItems(this.ctx.doc, ids);
+        if (!del) return false;
+        this.ctx.history.apply(del);
         this.ctx.select([]);
         this.ctx.refresh();
         return true;

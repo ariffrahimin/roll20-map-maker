@@ -5,6 +5,7 @@ import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { smoothPath } from '../model/pathGeometry';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
+import type { PreviewLook } from '../editor/tools/tool';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
 import { objectFootprint } from './objectLayer';
@@ -39,6 +40,7 @@ export class MapRenderer {
   /** The theme's accent: selection outlines, handles and previews. */
   private accent = 0x9c2e1b; // replaced by the theme (setThemeColors) before anything is drawn
   private previewRectShape: { x: number; y: number; w: number; h: number } | null = null;
+  private previewRectLook: PreviewLook = 'paint';
   private previewCircleShape: { x: number; y: number; r: number } | null = null;
 
   private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
@@ -67,7 +69,7 @@ export class MapRenderer {
     this.app.renderer.background.color = c.backdrop;
     this.drawSelection();
     this.drawHandles();
-    this.setPreviewRect(this.previewRectShape);
+    this.setPreviewRect(this.previewRectShape, this.previewRectLook);
     this.setPreviewCircle(this.previewCircleShape);
   }
 
@@ -148,12 +150,23 @@ export class MapRenderer {
     for (const p of this.handlePoints) this.handles.circle(p.x, p.y, 5 * px).fill(0xffffff).stroke({ width: 2 * px, color: this.accent });
   }
 
-  /** Show the outline of a rectangle being painted (grid squares), or null to clear it. */
-  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
+  /** Show the outline of a rectangle being painted or selecting (grid squares), or null to clear it. */
+  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look: PreviewLook = 'paint'): void {
     this.previewRect.clear();
     this.previewRectShape = r;
+    this.previewRectLook = look;
+    if (!r) return;
+    if (look === 'select') {
+      // Lighter than painting: what is being picked must stay readable underneath.
+      // A white line around the coloured one shows it on dark ground as well as light. In screen pixels.
+      const px = 1 / this.viewport.pxPerSquare;
+      this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.12 })
+        .stroke({ width: 4 * px, color: 0xffffff, alpha: 0.7 })
+        .rect(r.x, r.y, r.w, r.h).stroke({ width: 2 * px, color: this.accent });
+      return;
+    }
     // Tinted fill plus a solid edge, drawn above the grid so it shows on any texture.
-    if (r) this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.4 }).stroke({ width: 0.08, color: this.accent, alignment: 1 });
+    this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.4 }).stroke({ width: 0.08, color: this.accent, alignment: 1 });
   }
 
   /** Show the brush circle (grid squares), or null to clear it. */

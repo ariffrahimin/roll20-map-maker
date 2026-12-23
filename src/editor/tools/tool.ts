@@ -4,6 +4,9 @@ import type { GroundRect } from '../../model/mapDoc';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
 
+/** How a dragged rectangle looks: about to be painted or built, or picking what is inside. */
+export type PreviewLook = 'paint' | 'select';
+
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {
   readonly doc: MapDoc;
@@ -13,8 +16,8 @@ export interface ToolContext {
   markGroundDirty(rect?: GroundRect, layerId?: string): void;
   refresh(): void;
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void;
-  /** Outline of a rectangle being dragged, in grid squares (or null to clear it). */
-  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void;
+  /** Outline of a rectangle being dragged, in grid squares (or null to clear it). The look is 'paint' unless given. */
+  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look?: PreviewLook): void;
   /** Outline of the brush, centre and radius in grid squares (or null to clear it). */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
   /** Outline of the cells brushed so far, 8 per square (or null to clear it). */

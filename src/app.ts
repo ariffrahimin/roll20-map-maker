@@ -7,7 +7,7 @@ import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
-import type { Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
+import type { PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
@@ -101,8 +101,8 @@ export class App implements ToolContext {
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.renderer.setPreviewWall(points, kind);
   }
-  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void {
-    this.renderer.setPreviewRect(r);
+  setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look?: PreviewLook): void {
+    this.renderer.setPreviewRect(r, look);
   }
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
     this.renderer.setPreviewCircle(c);

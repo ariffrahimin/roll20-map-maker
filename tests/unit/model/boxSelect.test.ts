@@ -1,0 +1,45 @@
+import { expect, test } from 'vitest';
+import { itemsInBox } from '../../../src/model/boxSelect';
+import { roofGroups } from '../../../src/model/roofs';
+import { createMap } from '../../../src/model/mapDoc';
+import type { Layer } from '../../../src/model/types';
+import { MapBuilder } from '../../../src/templates/builder';
+import { crate, light, path, wall } from './items';
+
+const BOX = { x: 1, y: 1, w: 5, h: 5 };
+
+test('a box takes objects and lights by their centre, walls and paths only whole', () => {
+  const doc = createMap({ width: 20, height: 20 });
+  doc.objects.push(crate('in', 3, 3), crate('edge', 5.9, 3), crate('out', 6.1, 3));
+  doc.lights.push(light('l-in', 4, 4), light('l-out', 9, 9));
+  doc.walls.push(wall('w-in', [2, 2], [5, 2]), wall('w-half', [2, 2], [9, 2]));
+  doc.paths = [path('p-in', [2, 5], [5, 5]), path('p-half', [2, 5], [9, 5])];
+  expect(itemsInBox(doc, BOX)).toEqual(['in', 'edge', 'p-in', 'w-in', 'l-in']);
+});
+
+test('a box inside a room takes the furniture and not the walls', () => {
+  const doc = new MapBuilder('R', 20, 16, 'grass').room(4, 4, 11, 9).obj('table', 7, 7).light(8, 8, 4).doc;
+  expect(itemsInBox(doc, { x: 4.2, y: 4.2, w: 7.6, h: 5.6 })).toEqual([doc.objects[0].id, doc.lights[0].id]);
+});
+
+test('a path that curves out of the box is not all of it', () => {
+  const doc = createMap({ width: 20, height: 20 });
+  // The curve through these points bulges above y = 1, though the points stay inside.
+  doc.paths = [path('p', [1.5, 5], [2, 1.05], [5, 1.05], [5.5, 5])];
+  expect(itemsInBox(doc, BOX)).toEqual([]);
+});
+
+test('roofs and hidden or locked layers are never picked', () => {
+  const doc = new MapBuilder('R', 20, 16, 'grass').room(2, 2, 4, 4, { roof: 'slate' }).obj('table', 3, 3).light(3, 3, 4).doc;
+  const all = { x: 0, y: 0, w: 20, h: 16 };
+  const roof = roofGroups(doc)[0].id;
+  expect(itemsInBox(doc, all)).not.toContain(roof);
+  expect(itemsInBox(doc, all).length).toBe(2 + doc.walls.length);
+  const set = (kind: Layer['kind'], patch: Partial<Layer>) => { for (const l of doc.layers) if (l.kind === kind) Object.assign(l, patch); };
+  set('walls', { hidden: true });
+  expect(itemsInBox(doc, all)).toEqual([doc.objects[0].id, doc.lights[0].id]);
+  set('objects', { locked: true });
+  expect(itemsInBox(doc, all)).toEqual([doc.lights[0].id]);
+  set('lights', { locked: true });
+  expect(itemsInBox(doc, all)).toEqual([]);
+});

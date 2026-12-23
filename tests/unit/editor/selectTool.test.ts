@@ -476,3 +476,68 @@ test('an off-grid object lands exactly on the grid wherever it starts', async ()
     expect([(p.x * 2) % 1, (p.y * 2) % 1]).toEqual([0, 0]);
   }
 });
+
+test.each([
+  ['down right', [1, 1], [5, 5]], ['up left', [5, 5], [1, 1]], ['down left', [5, 1], [1, 5]], ['up right', [1, 5], [5, 1]],
+] as [string, [number, number], [number, number]][])('a drag on empty ground selects what is inside (%s)', async (_n, from, to) => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3), crate('b', 8, 8));
+  const t = new SelectTool(ctx);
+  t.onPointerDown(ptr(...from)); t.onPointerMove(ptr(3, 3)); t.onPointerMove(ptr(...to));
+  expect(ctx.calls.previewRect).toEqual({ x: 1, y: 1, w: 4, h: 4 });
+  expect(ctx.calls.previewLook).toBe('select');
+  t.onPointerUp(ptr(...to));
+  expect(ctx.calls.selected).toEqual(['a']);
+  expect(ctx.calls.previewRect).toBe(null);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('Shift adds a box to the selection', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3), crate('b', 8, 8), crate('c', 3, 4));
+  const t = new SelectTool(ctx);
+  ctx.select(['b', 'a']);
+  drag(t, [1, 1], [5, 5], { shift: true });
+  expect(ctx.calls.selected).toEqual(['b', 'a', 'c']);
+});
+
+test('Escape drops the box and keeps the selection from before it', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3), crate('b', 8, 8));
+  const t = new SelectTool(ctx);
+  ctx.select(['b']);
+  t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(5, 5));
+  expect(t.onKey(key('Escape'))).toBe(true);
+  expect(ctx.calls.previewRect).toBe(null);
+  expect(ctx.calls.selected).toEqual(['b']);
+  t.onPointerMove(ptr(6, 6)); t.onPointerUp(ptr(6, 6));
+  expect(ctx.calls.previewRect).toBe(null);
+  expect(ctx.calls.selected).toEqual(['b']);
+});
+
+test('a press that barely moves is a click, and leaving the tool drops the box', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3));
+  const t = new SelectTool(ctx);
+  ctx.select(['a']);
+  drag(t, [1, 1], [1.03, 1.03]); // about 3 screen pixels
+  expect(ctx.calls.selected).toEqual([]);
+  t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(5, 5));
+  t.cancel();
+  expect(ctx.calls.previewRect).toBe(null);
+  t.onPointerUp(ptr(5, 5));
+  expect(ctx.calls.selected).toEqual([]);
+});
+
+test('a press on an object, or while placing, never starts a box', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3), crate('b', 5, 5));
+  const t = new SelectTool(ctx);
+  drag(t, [3, 3], [4, 4]);
+  expect(ctx.calls.selected).toEqual(['a']);
+  expect(ctx.calls.previewRect).toBe(null);
+  t.placeAsset = 'starter:crate';
+  drag(t, [8, 1], [2, 8]);
+  expect(ctx.calls.selected).toHaveLength(1);
+  expect(ctx.doc.objects).toHaveLength(3);
+});
