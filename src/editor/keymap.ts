@@ -8,7 +8,7 @@ export type ActionId =
   | 'tool:select' | 'tool:brush' | 'tool:wall' | 'tool:room' | 'tool:scatter' | 'tool:path' | 'tool:light'
   | 'rotate' | 'rotate-back' | 'bigger' | 'smaller' | 'flip' | 'forward' | 'backward' | 'duplicate' | 'delete'
   | 'undo' | 'redo' | 'grid' | 'pan'
-  | 'new-project' | 'new' | 'open' | 'save' | 'save-as' | 'export'
+  | 'new-project' | 'new' | 'open' | 'save' | 'save-as' | 'export' | 'settings' | 'shortcuts'
   | 'copy' | 'cut' | 'paste';
 
 export type ActionGroup = 'Tools' | 'Objects' | 'Map' | 'Project' | 'Fixed';
@@ -51,6 +51,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   act('Project', 'save', 'Save', 'mod+s'),
   act('Project', 'save-as', 'Save as', 'mod+shift+s'),
   act('Project', 'export', 'Export for Roll20', 'mod+e'),
+  act('Project', 'settings', 'Settings', 'mod+,'),
+  act('Project', 'shortcuts', 'Keyboard shortcuts', '?'),
   act('Fixed', 'copy', 'Copy', 'mod+c'),
   act('Fixed', 'cut', 'Cut', 'mod+x'),
   act('Fixed', 'paste', 'Paste', 'mod+v'),
@@ -64,7 +66,7 @@ export const FIRST_KEYS: KeyTable = Object.fromEntries(ACTIONS.map((a) => [a.id,
 export const TOOL_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(['rotate', 'rotate-back', 'bigger', 'smaller', 'flip', 'forward', 'backward', 'delete']);
 
 /** The only actions that work while the start screen shows. */
-export const START_SCREEN_ACTIONS: readonly ActionId[] = ['new-project', 'open'];
+export const START_SCREEN_ACTIONS: readonly ActionId[] = ['new-project', 'open', 'settings', 'shortcuts'];
 
 const NOT_KEYS = new Set(['shift', 'control', 'alt', 'altgraph', 'meta', 'capslock', 'numlock', 'scrolllock', 'fn', 'fnlock', 'os', 'hyper', 'super', 'dead', 'process', 'unidentified', 'compose']);
 

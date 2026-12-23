@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { ACTIONS, FIRST_KEYS, Keymap, comboLabel, comboOf, isReload } from '../../../src/editor/keymap';
+import { ACTIONS, FIRST_KEYS, Keymap, START_SCREEN_ACTIONS, comboLabel, comboOf, isReload } from '../../../src/editor/keymap';
 import { key } from './fakeCtx';
 
 const win = new Keymap(FIRST_KEYS, false), mac = new Keymap(FIRST_KEYS, true);
@@ -60,6 +60,15 @@ test('object keys', () => {
   expect([at('Delete'), at('Backspace'), at('Backspace', { ctrlKey: true }), at('Delete', { shiftKey: true })]).toEqual(Array(4).fill('delete'));
   expect([at(' '), at(' ', { ctrlKey: true })]).toEqual(['pan', 'pan']);
   expect(at('b', { altKey: true })).toBe(null);
+});
+
+test('Settings and the list of shortcuts, on any keyboard and on the start screen', () => {
+  expect(actionFor(key(',', { ctrlKey: true }), false)).toBe('settings');
+  expect(actionFor(key(',', { metaKey: true }), true)).toBe('settings');
+  // ? is Shift+/ on some keyboards, Shift+ß on others, and AltGr on a few.
+  expect(actionFor(key('?', { shiftKey: true }), false)).toBe('shortcuts');
+  expect(actionFor(key('?', { ctrlKey: true, altKey: true, getModifierState: (m: string) => m === 'AltGraph' }), false)).toBe('shortcuts');
+  expect(START_SCREEN_ACTIONS).toEqual(expect.arrayContaining(['settings', 'shortcuts']));
 });
 
 test('an extra Shift still works when nothing else has that key', () => {

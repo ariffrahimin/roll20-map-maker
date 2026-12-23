@@ -68,4 +68,4 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
 export const ptr = (x: number, y: number, mods: Partial<{ shift: boolean; alt: boolean; mod: boolean; button: number }> = {}) => ({
   grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0, shift: false, alt: false, mod: false, ...mods,
 });
-export const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, getModifierState: () => false, ...mods }) as unknown as KeyboardEvent;
+export const key = (k: string, mods: Partial<KeyboardEventInit & Pick<KeyboardEvent, 'getModifierState'>> = {}) => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, getModifierState: () => false, ...mods }) as unknown as KeyboardEvent;

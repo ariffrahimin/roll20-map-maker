@@ -14,6 +14,9 @@ export interface TopBarActions {
   exportMap(): void;
   /** File > Check for updates…: says whether a newer version is out. */
   checkUpdates(): void;
+  /** File > Settings… and Keyboard shortcuts…: the Settings window, on that tab. */
+  settings(): void;
+  shortcuts(): void;
   /** Whether the open project has unsaved changes; false when none is open. */
   dirty(): boolean;
   /** Calls back whenever the project, its maps or its saved state change. */
@@ -34,6 +37,8 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'save-as', label: 'Save as…', hint: key('save-as'), action: actions.saveAs },
       { id: 'export', label: 'Export for Roll20…', hint: key('export'), action: actions.exportMap, separatorBefore: true },
       { id: 'projects', label: 'Close project', action: actions.projects, separatorBefore: true },
+      { id: 'settings', label: 'Settings…', hint: key('settings'), action: actions.settings, separatorBefore: true },
+      { id: 'shortcuts', label: 'Keyboard shortcuts…', hint: key('shortcuts'), action: actions.shortcuts },
       { id: 'check-updates', label: 'Check for updates…', action: actions.checkUpdates, separatorBefore: true },
     ] },
     edit: { label: 'Edit', items: () => [

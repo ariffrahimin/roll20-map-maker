@@ -5,6 +5,7 @@ import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
 import { isReload } from '../editor/keymap';
 import { openSettings, type Settings } from '../settings/settings';
+import { openSettingsWindow } from './settingsWindow';
 import { exportWithDialog, forgetExportChoice } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
@@ -77,6 +78,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     saveAs: () => void actions.saveAs(),
     exportMap: () => void exportMap(),
     checkUpdates: () => void checkForUpdatesNow(platform, runUpdate),
+    settings: () => openSettingsWindow(app),
+    shortcuts: () => openSettingsWindow(app, 'shortcuts'),
   };
   app.actions = {
     new: () => void actions.newMap(),
@@ -85,6 +88,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     save: toolbarActions.save,
     'save-as': toolbarActions.saveAs,
     export: toolbarActions.exportMap,
+    settings: toolbarActions.settings,
+    shortcuts: toolbarActions.shortcuts,
   };
 
   root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));

@@ -4,6 +4,7 @@ import { Autosaver } from '../project/autosave';
 import { forgetRecent, listRecent, type RecentEntry } from '../project/recent';
 import { h } from './dom';
 import { icon } from './icons';
+import { openSettingsWindow } from './settingsWindow';
 import { restorableName, type ProjectActions } from './projectActions';
 
 function edited(iso: string): string {
@@ -27,6 +28,7 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
         h('button', { type: 'button', dataset: { action: 'open-project' }, onclick: () => void actions.open() }, 'Open project…'),
       ),
       platform.remembersPaths && recent,
+      h('button.start-settings', { type: 'button', dataset: { action: 'settings' }, onclick: () => openSettingsWindow(app) }, 'Settings'),
     ),
   );
   let visible = false;
@@ -90,7 +92,7 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
     void renderRecent(gen);
   };
 
-  // Only New project and Open work from the keyboard here; the editor behind ignores the rest.
+  // Only New project, Open and Settings work from the keyboard here; the editor behind ignores the rest.
   window.addEventListener('keydown', (e) => {
     if (!visible) return;
     const target = e.target as HTMLElement | null;

@@ -513,7 +513,8 @@ export class App implements ToolContext {
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
-      if (isField(e.target)) return;
+      // A window over the map has the keyboard, also after a click on its plain background.
+      if (isField(e.target) || document.querySelector('dialog[open]')) return;
       const action = this.keys.actionFor(e);
       if (action === 'pan') {
         this.panKey ??= e.code;
