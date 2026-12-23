@@ -1,4 +1,4 @@
-// The starter set: 10 ground textures, 4 roof textures, 15 props and 9 building pieces, with the prompt for each.
+// The starter set: 12 ground textures, 4 roof textures, 15 props, 9 building pieces and 19 dungeon props, with the prompt for each.
 // Ids, footprints and version counts are fixed by the app; see the plan's Global Constraints.
 
 export type Piece = {
@@ -8,6 +8,8 @@ export type Piece = {
   versions: number;
   key?: 'magenta' | 'green';
   prompt: string;
+  /** One prompt per version, instead of `prompt`, for versions that show different things (a closed and an open tomb). */
+  versionPrompts?: string[];
   edgeToEdge?: boolean;
   /** Pixels per square of the cleaned image (default 256); building pieces are 128. */
   pxPerSquare?: number;
@@ -53,6 +55,8 @@ export const PIECES: Piece[] = [
   tex('snow', 'fresh white snow with soft blue shadows, wind drifts, a few ice glints and tiny scattered twigs'),
   tex('cave-rock', 'rough dark grey cave floor of broken rock with cracks, small stones and damp patches, an even floor with no walls or boulders'),
   tex('mud', 'smooth, glossy wet dark brown mud with a few shallow puddles catching the light, soft churned ruts and a few pebbles, no plants'),
+  tex('crypt-floor', 'the floor of an ancient crypt: old worn flat stone slabs of mixed sizes laid tightly, in cold dark grey, cracked and chipped, with pale grey dust and black grime in the thin joints, cool and colourless with no brown, no moss and no plants'),
+  tex('solid-rock', 'solid uncut bedrock deep underground: very dark, almost black grey rock with faint cracks and barely visible facets, low contrast, the same everywhere, no loose stones and no floor'),
 
   roof('roof-thatch', 'thick golden straw thatch, the bundles combed smooth'),
   roof('roof-slate', 'grey slate tiles, overlapping, with slight variations of blue and green grey'),
@@ -88,6 +92,36 @@ export const PIECES: Piece[] = [
   building('gatehouse', { w: 8, h: 6 }, 'the flat rooftop of a castle gatehouse drawn flat like a floor plan with no perspective and no walls visible, filling a 4:3 rectangle: at the left and right two tall rectangular crenellated stone tower tops, each as tall as the whole gatehouse and three eighths of its width, joined across the middle by a narrow crenellated stone walkway; above and below the walkway the gap between the towers is empty background'),
 
   prop('statue', { w: 1, h: 1 }, 1, 'a weathered grey marble statue of a robed figure on a square plinth, seen straight down from overhead: the square plinth with the hooded head, shoulders and robe of the figure seen from above, no front view'),
+
+  prop('stairs-down', { w: 2, h: 2 }, 1, 'a flight of grey stone stairs going down into the dark, seen from directly overhead like a floor plan: a flat shape with four equal sides and a thin worn stone border, inside it eight straight horizontal steps drawn as parallel bands from the bottom edge to the top edge, light grey at the bottom and each band darker than the one below until the top one is almost black, no perspective, no walls and no sides visible'),
+  prop('stairs-up', { w: 2, h: 2 }, 1, 'a flight of grey stone stairs going up, seen from directly overhead like a floor plan: a flat shape with four equal sides, eight straight horizontal steps drawn as parallel bands from the bottom edge to the top edge, dark grey at the bottom and each band lighter than the one below, ending at the top edge in one wide pale stone landing, low stone kerbs down the left and right edges, no perspective, no walls and no sides visible'),
+  prop('spiral-stairs', { w: 2, h: 2 }, 1, 'a round spiral staircase of grey stone, seen from directly overhead like a floor plan: a full circle of wedge-shaped steps around a small round central post, the steps getting steadily darker clockwise from pale grey to almost black, inside a thin round stone rim, no perspective, no walls and no sides visible'),
+  prop('pillar', { w: 1, h: 1 }, 2, 'a grey stone pillar', {
+    versionPrompts: [
+      'the top of a round grey stone pillar, seen from directly overhead like a floor plan: a full circle of pale weathered stone with a carved raised ring and a few small cracks, no shaft and no sides visible',
+      'the top of a square grey stone pillar, seen from directly overhead like a floor plan: a full square block of pale weathered stone with a carved raised square border and a few small cracks and chips, no shaft and no sides visible',
+    ],
+  }),
+  prop('broken-pillar', { w: 1, h: 2 }, 1, 'a fallen broken grey stone pillar lying on its side on the ground, seen from directly overhead: a long fluted column lying from top to bottom of a tall narrow image, snapped into two pieces with a jagged gap, with a few small chips of stone beside it'),
+  prop('sarcophagus', { w: 1, h: 2 }, 2, 'a stone sarcophagus', {
+    versionPrompts: [
+      'a closed grey stone sarcophagus, seen from directly overhead like a floor plan: a tall narrow rectangular stone lid with a carved robed figure lying on it, arms crossed, head at the top, and a carved border, no sides visible',
+      'an open grey stone sarcophagus, seen from directly overhead like a floor plan: a tall narrow rectangular stone coffin with thick stone walls and a dark inside where an old skeleton lies in rags, skull at the top, the cracked lid gone, no outer sides visible',
+    ],
+  }),
+  prop('altar', { w: 2, h: 1 }, 1, 'an old stone altar, seen from directly overhead like a floor plan: a wide rectangular grey stone slab with a carved border, a worn dark red cloth runner across its middle, a bronze bowl in the centre and two short burning candles near the left and right ends, no front face or sides visible'),
+  prop('brazier', { w: 1, h: 1 }, 1, 'a round iron brazier seen straight down from directly overhead: a wide circular black iron bowl with a riveted rim and three small feet just showing, filled with glowing red coals and bright orange flames, no side view'),
+  prop('rubble', { w: 1, h: 1 }, 3, 'a loose pile of broken grey stone: a few large cracked blocks among many smaller chips and gravel, thinning out towards an irregular edge, all neutral grey, no wall, no bricks in rows and no brown earth'),
+  prop('bones', { w: 1, h: 1 }, 3, 'a small scatter of old yellowed bones on the ground: one small skull, some ribs and several long bones lying loosely with gaps between them, all to the same scale, dry and dusty'),
+  prop('spiked-pit', { w: 2, h: 2 }, 1, 'an open pit trap, seen from directly overhead like a floor plan: only a deep hole with four equal sides whose thin crumbled grey stone rim reaches the edges of the image, very dark inside, with sixteen large iron spikes in four rows of four, each spike big and clear, seen from straight above as a pale steel four-sided point like a small pyramid that is bright on one side and dark on the other, no floor tiles or ground around the rim, no perspective and no inner walls visible'),
+  prop('pressure-plate', { w: 1, h: 1 }, 1, 'a pressure plate trap in a stone floor, seen from directly overhead like a floor plan: one square grey stone slab sunk a little into a thin square stone frame, with a dark worn seam all round it and a faint worn circular carving in its middle, no sides visible'),
+  prop('trapdoor', { w: 1, h: 1 }, 1, 'a closed square wooden trapdoor, seen from directly overhead like a floor plan: old brown planks in a thin wooden frame with two black iron strap hinges on the left and an iron ring handle on the right, no sides visible'),
+  prop('floor-grate', { w: 1, h: 1 }, 1, 'a square iron floor grate over a drain, seen from directly overhead like a floor plan: thick rusty crossed iron bars in a square stone frame, with solid black darkness between the bars, no background colour showing between the bars'),
+  prop('cobweb', { w: 1, h: 1 }, 1, 'a simple cobweb for the corner of a room, seen from directly overhead: a quarter of a round spider web, its centre at the top left corner of the image, a few thick strands spreading from it and curved cross strands between them, all strands thick, solid and plain light grey, no dust, no spider and no frame, the flat background colour showing clean and unshaded through every gap'),
+  prop('stalagmites', { w: 1, h: 1 }, 3, 'a small group of five stalagmites, drawn as a map symbol from straight above like the contour lines of small hills on a map: each one a rounded blob of concentric grey brown stone rings with its small pale tip exactly in the middle of its own rings, different sizes, joined by a low rocky base, the cones never leaning and never seen from the side'),
+  prop('rock-column', { w: 2, h: 2 }, 1, 'a massive natural rock column in a cave, seen from directly overhead like a floor plan: one large solid roughly round mass of dark grey rock with a craggy uneven outline, cracked ledges and a lighter flat top, filling the image, no side view'),
+  prop('crystals', { w: 1, h: 1 }, 2, 'a cluster of glowing ice blue and teal crystals growing from a small patch of dark rock, seen from directly overhead: pointed faceted crystals spreading outwards from the middle, no purple and no pink'),
+  prop('mushrooms', { w: 1, h: 1 }, 3, 'a loose group of seven cave mushrooms, seen from straight above: flat round caps of clearly different sizes in brown, tan and cream, each a clean circle with fine lines running out from its centre, a darker middle and a thin pale rim, some overlapping, a little dark earth and moss between them, no pink and no purple, no stems and no side view'),
 ];
 
 /** Gemini aspect ratio for a piece: square, 16:9 for wide footprints, 9:16 for tall ones. */
@@ -100,29 +134,30 @@ export function aspectFor(p: Piece): '1:1' | '16:9' | '9:16' {
 
 const KEY_WORDS = { magenta: 'magenta (#FF00FF)', green: 'pure green (#00FF00)' } as const;
 
-/** The exact prompt sent to Gemini for a piece (every version alike), and recorded in the manifest. */
-export function buildPrompt(p: Piece): string {
+/** The exact prompt sent to Gemini for a piece (its version's own prompt, if it has one), and recorded in the manifest. */
+export function buildPrompt(p: Piece, version = 1): string {
+  const what = p.versionPrompts?.[version - 1] ?? p.prompt;
   let body: string;
   if (p.roof) {
-    const what = p.roof === 'rows' ? `a roof covering of ${p.prompt}, laid in straight rows that run horizontally across the image` : p.prompt;
+    const cover = p.roof === 'rows' ? `a roof covering of ${p.prompt}, laid in straight rows that run horizontally across the image` : p.prompt;
     body =
-      `Seamless tileable top-down texture of ${what}. It fills the image edge to edge with even lighting, ` +
+      `Seamless tileable top-down texture of ${cover}. It fills the image edge to edge with even lighting, ` +
       'no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. ' +
       'The area shown is about four and a half metres across. No grid and no guide lines of any kind.';
   } else if (p.kind === 'texture') {
     // No "battle-map squares" here: with that wording Gemini painted a square grid over the ground.
     body =
-      `Seamless tileable top-down ground texture of ${p.prompt}. It fills the image edge to edge with even lighting, ` +
+      `Seamless tileable top-down ground texture of ${what}. It fills the image edge to edge with even lighting, ` +
       'no vignette, no border and no objects cut off at the edges, and it looks the same near the edges as in the middle. ' +
       'The area shown is about nine metres across, so a clover or flower patch is about a sixth of the image wide. ' +
       'No grid and no guide lines of any kind.';
   } else {
     body =
-      `${p.prompt[0].toUpperCase()}${p.prompt.slice(1)}, seen from directly above (top-down orthographic view, as on a battle map), ` +
+      `${what[0].toUpperCase()}${what.slice(1)}, seen from directly above (top-down orthographic view, as on a battle map), ` +
       `centred, on a flat solid ${KEY_WORDS[p.key ?? 'magenta']} background, no cast shadow, nothing else in the image, ` +
       'no text, lettering, numbers or labels.';
     // No version number in the prompt: Gemini painted "Version 1 of 2" into the image.
-    if (p.versions > 1) body += ' Give it its own distinct shape and arrangement.';
+    if (p.versions > 1 && !p.versionPrompts) body += ' Give it its own distinct shape and arrangement.';
   }
   return `${STYLE_PROMPT} ${body}`;
 }

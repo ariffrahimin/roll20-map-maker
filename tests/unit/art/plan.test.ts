@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { planRun, type Job } from '../../../tools/art/plan';
 import { PIECES, buildPrompt, stemFor } from '../../../tools/art/pieces';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
+import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
 
 const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
 const stem = (j: Job): string => stemFor(j.piece, j.version);
@@ -30,9 +31,11 @@ test('--only regenerates the named pieces even when raw and cleaned files exist'
 test('prop prompts ask for no text and carry no version number', () => {
   // Gemini painted "Version 1 of 2" into an image when the prompt numbered the versions.
   for (const p of PIECES.filter((q) => q.kind === 'prop')) {
-    const prompt = buildPrompt(p);
-    expect(prompt, p.name).not.toMatch(/version\s*\d|\d\s*of\s*\d/i);
-    expect(prompt, p.name).toContain('no text');
+    for (let v = 1; v <= p.versions; v++) {
+      const prompt = buildPrompt(p, v);
+      expect(prompt, p.name).not.toMatch(/version\s*\d|\d\s*of\s*\d/i);
+      expect(prompt, p.name).toContain('no text');
+    }
   }
 });
 
@@ -60,4 +63,20 @@ test('pieces include the roof textures and buildings at their footprints', () =>
     // The app places them at the same footprints.
     expect(STARTER_PROPS[n], n).toMatchObject({ w, h });
   }
+});
+
+test('the dungeon pack is in the set at its footprints and versions', () => {
+  for (const [n, [w, h, versions]] of Object.entries(DUNGEON)) {
+    expect(PIECES.find((p) => p.name === n), n).toMatchObject({ kind: 'prop', footprint: { w, h }, versions });
+  }
+  for (const n of DUNGEON_TEXTURES) expect(PIECES.find((p) => p.name === n), n).toMatchObject({ kind: 'texture', versions: 1 });
+});
+
+test('a piece can describe each version differently', () => {
+  const by = (n: string) => PIECES.find((p) => p.name === n)!;
+  expect(buildPrompt(by('pillar'), 1)).toMatch(/round/i);
+  expect(buildPrompt(by('pillar'), 2)).toMatch(/square/i);
+  expect(buildPrompt(by('sarcophagus'), 1)).toMatch(/closed/i);
+  expect(buildPrompt(by('sarcophagus'), 2)).toMatch(/open/i);
+  for (const p of PIECES) if (p.versionPrompts) expect(p.versionPrompts, p.name).toHaveLength(p.versions);
 });

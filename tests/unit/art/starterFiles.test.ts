@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { describe, expect, test } from 'vitest';
 import { KEY_CLEAR, KEY_RGB, PX_PER_SQUARE, patchScore, seamScore, type Img, type Key } from '../../../tools/art/clean';
 import { PIECES, stemFor } from '../../../tools/art/pieces';
+import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
 
 const DIR = join(__dirname, '../../../src/assets/starter');
 const TEXTURE_PX = 1536;
@@ -30,11 +31,11 @@ const props = PIECES.filter((p) => p.kind === 'prop');
 const propJobs = props.flatMap((p) => Array.from({ length: p.versions }, (_, i) => ({ piece: p, version: i + 1 })));
 
 test('every starter piece has its files', () => {
-  // 10 ground and 4 roof textures, 23 prop images (tree, bush, rock 3 each; crate, barrel 2 each; 10 props with 1)
-  // and 9 building pieces
-  expect(textures).toHaveLength(14);
-  expect(propJobs).toHaveLength(32);
-  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(32);
+  // 12 ground and 4 roof textures, 23 prop images (tree, bush, rock 3 each; crate, barrel 2 each; 10 props with 1),
+  // 9 building pieces and 30 dungeon images
+  expect(textures).toHaveLength(16);
+  expect(propJobs).toHaveLength(62);
+  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(62);
   for (const f of files()) expect(existsSync(join(DIR, f)), f).toBe(true);
   expect(existsSync(join(DIR, 'manifest.json'))).toBe(true);
   // no extra versions beyond the plan's counts
@@ -98,4 +99,12 @@ describe('props are clean cut-outs', () => {
 test('the set stays under 30 MB', () => {
   const total = readdirSync(DIR).reduce((n, f) => n + statSync(join(DIR, f)).size, 0);
   expect(total).toBeLessThanOrEqual(30 * 1024 * 1024);
+});
+
+test('the dungeon pack adds at most 3 MB', () => {
+  const names = [...Object.keys(DUNGEON), ...DUNGEON_TEXTURES];
+  const sizes = PIECES.filter((p) => names.includes(p.name))
+    .flatMap((p) => Array.from({ length: p.versions }, (_, i) => statSync(join(DIR, `${stemFor(p, i + 1)}.webp`)).size));
+  expect(sizes).toHaveLength(32);
+  expect(sizes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(3 * 1024 * 1024);
 });

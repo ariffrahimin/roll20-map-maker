@@ -39,7 +39,7 @@ Kind names, labels, footprints and versions, used by every task. All have `group
 | `pressure-plate` | Pressure plate | 1×1 | 1 |
 | `trapdoor` | Trapdoor | 1×1 | 1 |
 | `floor-grate` | Floor grate | 1×1 | 1 |
-| `cobweb` | Cobweb | 1×1 | 2 |
+| `cobweb` | Cobweb | 1×1 | 1 |
 | `stalagmites` | Stalagmites | 1×1 | 3 |
 | `rock-column` | Rock column | 2×2 | 1 |
 | `crystals` | Crystals | 1×1 | 2 |

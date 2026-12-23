@@ -25,7 +25,7 @@ const ART_DIR = dirname(fileURLToPath(import.meta.url));
 const OUT = join(ART_DIR, 'out');
 const RAW = join(OUT, 'raw');
 const CALLS_LOG = join(ART_DIR, '.calls.log');
-const CALL_LIMIT = 100;
+const CALL_LIMIT = 300;
 const TEXTURE_PX = 1536;
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 const MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
@@ -94,7 +94,7 @@ async function generate(job: Job): Promise<{ bytes: Buffer; ext: string }> {
   const imageConfig: Record<string, string> = { aspectRatio: aspectFor(piece) };
   if (piece.kind === 'texture') imageConfig.imageSize = '2K';
   const body = {
-    contents: [{ parts: [{ text: buildPrompt(piece) }] }],
+    contents: [{ parts: [{ text: buildPrompt(piece, job.version) }] }],
     generationConfig: { responseModalities: ['IMAGE'], imageConfig },
   };
   // Logged before the request: a call that reached Gemini may be billed even if the reply is lost.
@@ -218,7 +218,7 @@ async function writeOutputs(): Promise<void> {
       height: meta.height,
       source: 'generated',
       model: MODEL,
-      prompt: buildPrompt(job.piece),
+      prompt: buildPrompt(job.piece, job.version),
       ...(job.piece.kind === 'prop' ? { key: job.piece.key ?? 'magenta' } : {}),
     });
     sheetItems.push({ piece: job.piece, version: job.version, input: file });

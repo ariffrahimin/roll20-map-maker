@@ -41,7 +41,7 @@ A new **Dungeon** chip in the Library, beside Starter and Buildings. Sizes are i
 | Pressure plate | 1×1 | 1 | no |
 | Trapdoor | 1×1 | 1 | no |
 | Floor grate | 1×1 | 1 | no |
-| Cobweb (for corners) | 1×1 | 2 | no |
+| Cobweb (for corners) | 1×1 | 1 | no |
 | Stalagmites | 1×1 | 3 | no |
 | Rock column | 2×2 | 1 | yes |
 | Crystals | 1×1 | 2 | no |
@@ -143,7 +143,7 @@ with crystals and mushrooms, rock columns, and a camp. No straight walls.
 ## Constraints
 
 - **Gemini budget:** the owner raised the limit from 100 to **300** images in total on 2026-12-23; 81 are used.
-  This pack needs 33 images (31 prop images and 2 textures), about 50 calls with retries. Stop and ask the
+  This pack needs 32 images (30 prop images and 2 textures), about 50 calls with retries. Stop and ask the
   owner if this pack reaches **70** calls. The art script's hard limit changes from 100 to 300.
 - Art follows the starter set's style prompt and cleaning, at the same sizes, and is recorded in the manifest.
 - Same stack and tests as today (Vitest, Playwright); no new dependencies.
