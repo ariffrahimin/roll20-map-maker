@@ -4,7 +4,8 @@ import type { WallLook } from './wallLook';
 
 /** A room wall's look as stored: absent fields stay absent. */
 type Look = Pick<Wall, 'style' | 'thickness'>;
-type UnitEdge = { dir: 'h' | 'v'; x: number; y: number; kind: WallKind; look: Look };
+/** One unit edge of a wall, with what the wall is there. */
+export type WallEdge = Edge & { kind: WallKind; look: Look };
 const sameLook = (a: Look, b: Look) => a.style === b.style && a.thickness === b.thickness;
 
 const EPS = 1e-6;
@@ -12,8 +13,8 @@ const key = (dir: 'h' | 'v', x: number, y: number) => `${dir}:${x},${y}`;
 const isInt = (n: number) => Number.isInteger(n);
 
 /** Unit edges of a wall lying wholly on grid lines with integer corners; null otherwise. */
-function unitEdges(w: Wall): UnitEdge[] | null {
-  const out: UnitEdge[] = [];
+export function unitEdges(w: Wall): WallEdge[] | null {
+  const out: WallEdge[] = [];
   const look: Look = {};
   if (w.style !== undefined) look.style = w.style;
   if (w.thickness !== undefined) look.thickness = w.thickness;
@@ -67,12 +68,13 @@ function covered(cov: Map<string, [number, number][]>, e: Edge): boolean {
  * Updates room walls after room edges flipped. Pure. Hand-drawn walls come first, unchanged and
  * in order; room walls are rebuilt as one wall per maximal straight run of one kind, after
  * removing `removed` edges and adding `added` ones (skipping edges a hand-drawn wall covers).
+ * An added edge may bring its own kind and look, and replaces a room edge already there.
  * Room walls that were moved off the grid become hand-drawn walls. Each edge keeps its wall's
- * look; added edges take `look` (none if not given), and a run only joins edges of one look.
+ * look; other added edges take `look` (none if not given), and a run only joins edges of one look.
  */
-export function applyEdgeChanges(walls: Wall[], added: Edge[], removed: Edge[], newId: () => string, look?: WallLook): Wall[] {
+export function applyEdgeChanges(walls: Wall[], added: (Edge | WallEdge)[], removed: Edge[], newId: () => string, look?: WallLook): Wall[] {
   const hand: Wall[] = [];
-  const room = new Map<string, UnitEdge>();
+  const room = new Map<string, WallEdge>();
   const addedLook: Look = look ? { style: look.style, thickness: look.thickness } : {};
   for (const w of walls) {
     if (!w.room) { hand.push(w); continue; }
@@ -84,7 +86,7 @@ export function applyEdgeChanges(walls: Wall[], added: Edge[], removed: Edge[], 
   const cov = coverage(hand);
   for (const e of added) {
     if (covered(cov, e)) continue;
-    room.set(key(e.dir, e.x, e.y), { dir: e.dir, x: e.x, y: e.y, kind: 'wall', look: addedLook });
+    room.set(key(e.dir, e.x, e.y), { dir: e.dir, x: e.x, y: e.y, ...('kind' in e ? { kind: e.kind, look: e.look } : { kind: 'wall', look: addedLook }) });
   }
 
   const has = (dir: 'h' | 'v', x: number, y: number) => room.has(key(dir, x, y));

@@ -2,10 +2,11 @@ import { deleteItems } from '../model/deleteItems';
 import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { batch, deleteArea, deleteLight, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../model/roofs';
 import { bordersOn } from '../model/mapDoc';
 import { CAVE_WIDTH } from '../editor/tools/caveBrush';
+import { newId } from '../editor/tools/tool';
 import { floorSlotFor, type RoomShape } from '../editor/tools/roomTool';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
@@ -466,7 +467,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       return h('section', {}, h('h2', {}, walls.length > 1 ? `${walls.length} walls` : 'Wall'),
         walls.length === 1 ? h('p', {}, `${walls[0].points.length - 1} segment(s)`) : null,
         ...wallLookRows(lookOf(walls[0]), (patch) => apply(setWallLook(ids, patch))),
-        h('button.danger', { type: 'button', onclick: () => { apply(batch('Delete', walls.map((w) => deleteWall(w.id)))); app.select([]); } }, 'Delete'));
+        h('button.danger', { type: 'button', onclick: () => remove(walls.map((w) => w.id)) }, 'Delete'));
     }
     const roofs = ids.map((id) => roofGroupById(app.doc, id)).filter((g) => g !== null);
     if (roofs.length) return roofSection(roofs.map((g) => g.id));
@@ -476,6 +477,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   function trapNote(objs: PlacedObject[]): HTMLElement | null {
     return objs.some((x) => STARTER_TRAPS.has(x.asset))
       ? h('p.hint', { dataset: { trapNote: '' } }, 'Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.') : null;
+  }
+
+  /** Deletes what `ids` name and clears the selection, or says why it can't and keeps it. */
+  function remove(ids: string[]): void {
+    const c = deleteItems(app.doc, ids, newId);
+    if (c && 'notice' in c) return app.notify(c.notice);
+    if (c) apply(c);
+    app.select([]);
   }
 
   /** A selection of two or more kinds of thing: how many of each, and one Delete for all of it. */
@@ -491,11 +500,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     return h('section', {}, h('h2', {}, `${total} things selected`),
       h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', ')),
       trapNote(doc.objects.filter((o) => ids.includes(o.id))),
-      h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => {
-        const c = deleteItems(app.doc, ids);
-        if (c) apply(c);
-        app.select([]);
-      } }, 'Delete'));
+      h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => remove(ids) }, 'Delete'));
   }
 
   function roofSection(roofIds: string[]): HTMLElement {

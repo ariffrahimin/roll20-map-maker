@@ -446,8 +446,12 @@ export class SelectTool implements Tool {
       case 'f': case 'F':
         return each('Flip', (o) => ({ flipX: !o.flipX }));
       case 'Delete': case 'Backspace': {
-        const del = deleteItems(this.ctx.doc, ids);
+        const del = deleteItems(this.ctx.doc, ids, newId);
         if (!del) return false;
+        if ('notice' in del) {
+          this.ctx.notify(del.notice);
+          return true;
+        }
         this.ctx.history.apply(del);
         this.ctx.select([]);
         this.ctx.refresh();

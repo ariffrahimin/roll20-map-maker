@@ -6,6 +6,7 @@ import { PRESETS } from '../../../src/model/scatterPresets';
 import { LightTool } from '../../../src/editor/tools/lightTool';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
+import { house } from '../model/items';
 
 test('place mode adds an object centred on a half-square', async () => {
   const ctx = await fakeCtx();
@@ -549,4 +550,20 @@ test('a rug goes under the furniture already on its layer, and a later rug on to
   for (const a of ['table', 'chair', 'large-rug', 'round-rug', 'crate']) put(a);
   const order = [...ctx.doc.objects].sort((a, b) => a.z - b.z).map((o) => o.asset.slice('starter:'.length));
   expect(order).toEqual(['large-rug', 'round-rug', 'table', 'chair', 'crate']);
+});
+
+test('Delete takes a whole house with its roof, or says that the roof is locked and keeps the selection', async () => {
+  const ctx = await fakeCtx(house());
+  const t = new SelectTool(ctx), all = ctx.doc.walls.map((w) => w.id), roofs = ctx.doc.layers.find((l) => l.kind === 'roofs')!;
+  ctx.select(all);
+  roofs.locked = true;
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(ctx.calls.notices).toEqual(['Roofs is locked']);
+  expect(ctx.calls.selected).toEqual(all);
+  expect(ctx.history.canUndo()).toBe(false);
+  roofs.locked = false;
+  t.onKey(key('Delete'));
+  expect(ctx.doc.walls).toEqual([]);
+  expect(ctx.doc.rooms!.roofs).toBeUndefined();
+  expect(ctx.calls.selected).toEqual([]);
 });

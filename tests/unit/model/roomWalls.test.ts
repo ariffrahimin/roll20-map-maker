@@ -146,3 +146,12 @@ test('rebuilt room walls keep each edge look; walls made before styles stay with
   expect(top.map((w) => [w.points[0].x, w.points[1].x, w.style ?? null]).sort()).toEqual([[1, 3, 'rough'], [3, 4, null]]);
   expect(top.find((w) => w.style === undefined)).not.toHaveProperty('thickness');
 });
+
+test('an added edge can bring its own kind and look, and replaces the plain edge under it', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  make(doc, box(2, 2, 4, 4));
+  const look = { style: 'wood', thickness: 'thick' } as const;
+  const walls = applyEdgeChanges(doc.walls, [{ dir: 'v', x: 5, y: 3, kind: 'door', look }], [], ids());
+  const right = walls.filter((w) => w.points.every((p) => p.x === 5));
+  expect(right.map((w) => [w.points[0].y, w.points[1].y, w.kinds[0], w.style])).toEqual([[2, 3, 'wall', undefined], [3, 4, 'door', 'wood'], [4, 5, 'wall', undefined]]);
+});
