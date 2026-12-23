@@ -6,6 +6,8 @@ import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 /** Squares: how close a click must be to a segment to convert it. */
 export const SEGMENT_HIT = 0.2;
+/** Squares from an opening's end within which a click starts a wall there instead of closing the opening. */
+const OPENING_END = 0.25;
 
 export { distToSegment };
 
@@ -19,21 +21,32 @@ export class WallTool implements Tool {
 
   constructor(private ctx: ToolContext) {}
 
+  /** What a new wall is made of. Opening may be chosen while a wall is being drawn; the wall stays a wall. */
+  private get drawKind(): WallKind {
+    return this.kind === 'opening' ? 'wall' : this.kind;
+  }
+
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
     if (this.points.length === 0 && !this.ctx.useLayer('walls')) return;
     if (this.points.length === 0 && this.kind !== 'wall' && this.convertSegment(e.grid)) return;
+    if (this.points.length === 0 && this.kind === 'wall' && this.closeOpening(e.grid)) return;
+    if (this.points.length === 0 && this.kind === 'opening') {
+      // On its own an opening would be an invisible wall.
+      this.ctx.notify('Click a wall to make an opening');
+      return;
+    }
     const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
     const last = this.points[this.points.length - 1];
     if (last && Math.abs(last.x - p.x) < 1e-9 && Math.abs(last.y - p.y) < 1e-9) return;
     this.points.push(p);
-    this.ctx.setPreviewWall(this.points, this.kind);
+    this.ctx.setPreviewWall(this.points, this.drawKind);
   }
 
   onPointerMove(e: ToolPointer): void {
     if (this.points.length === 0) return;
     const p = clampToMap(snapPoint(e.grid, { free: e.alt }), this.ctx.doc);
-    this.ctx.setPreviewWall([...this.points, p], this.kind);
+    this.ctx.setPreviewWall([...this.points, p], this.drawKind);
   }
 
   onPointerUp(_e: ToolPointer): void {}
@@ -69,8 +82,24 @@ export class WallTool implements Tool {
     const pts = this.points;
     this.cancel();
     if (pts.length < 2) return;
-    this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill(this.kind), style: this.look.style, thickness: this.look.thickness }));
+    this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill(this.drawKind), style: this.look.style, thickness: this.look.thickness }));
     this.ctx.refresh();
+  }
+
+  /** Turns the opening under `p` back into wall; near its ends a new wall starts instead. */
+  private closeOpening(p: Vec2): boolean {
+    for (const w of this.ctx.doc.walls) {
+      const segs = segmentsOf(w);
+      for (let i = 0; i < segs.length; i++) {
+        const { a, b, kind } = segs[i];
+        if (kind !== 'opening' || distToSegment(p, a, b) > SEGMENT_HIT) continue;
+        if (Math.min(Math.hypot(p.x - a.x, p.y - a.y), Math.hypot(p.x - b.x, p.y - b.y)) < OPENING_END) continue;
+        this.ctx.history.apply(setSegmentKind(w.id, i, 'wall'));
+        this.ctx.refresh();
+        return true;
+      }
+    }
+    return false;
   }
 
   private convertSegment(p: Vec2): boolean {

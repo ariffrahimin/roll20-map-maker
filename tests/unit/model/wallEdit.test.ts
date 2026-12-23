@@ -73,3 +73,10 @@ test('clampDelta keeps every point on the map', () => {
   expect(clampDelta(pts, { x: 5, y: -3 }, 10, 10)).toEqual({ x: 2, y: -1 });
   expect(clampDelta(pts, { x: -1, y: 1 }, 10, 10)).toEqual({ x: -1, y: 1 });
 });
+
+test('an opening slides like a door and stops at one', () => {
+  const w = wall([[0, 0], [1, 0], [2, 0], [4, 0], [5, 0], [6, 0]], ['wall', 'opening', 'wall', 'door', 'wall']);
+  const r = slideOpening(w, 1, { x: 5, y: 0 }, false);
+  expect(xy(r)).toEqual([[0, 0], [3, 0], [4, 0], [5, 0], [6, 0]]);
+  expect(r.kinds).toEqual(['wall', 'opening', 'door', 'wall']);
+});

@@ -293,7 +293,7 @@ export class SelectTool implements Tool {
     this.edit = null;
     if (ed) {
       const label = ed.what.kind === 'corner' ? 'Reshape wall'
-        : ed.orig.get(ed.what.wallId)!.kinds[ed.what.seg] === 'door' ? 'Move door' : 'Move window';
+        : `Move ${ed.orig.get(ed.what.wallId)!.kinds[ed.what.seg]}`;
       const cmds = this.restoreWalls(ed.orig, label);
       if (cmds.length) this.ctx.history.apply(batch(label, cmds));
       this.ctx.refresh();

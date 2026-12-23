@@ -363,14 +363,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'wall') {
       const w = app.tools.wall;
-      const kinds: [WallKind, string][] = [['wall', 'Wall'], ['door', 'Door'], ['window', 'Window']];
+      const kinds: [WallKind, string][] = [['wall', 'Wall'], ['door', 'Door'], ['window', 'Window'], ['opening', 'Opening']];
       return h('section', {}, h('h2', {}, 'Walls'),
         h('div.segmented', {}, ...kinds.map(([k, label]) => h('button', {
           type: 'button', className: w.kind === k ? 'active' : '', dataset: { kind: k },
           onclick: () => { w.kind = k; render(); },
         }, label))),
         ...wallLookRows(w.look, (patch) => (w.look = { ...w.look, ...patch })),
-        h('p.hint', {}, 'Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to place freely. With Door or Window chosen, click an existing wall segment to convert it.'));
+        h('p.hint', {}, 'Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to place freely. With Door, Window or Opening chosen, click an existing wall to put one there. With Wall chosen, click an opening to close it.'));
     }
     if (t === 'room') {
       const r = app.tools.room;

@@ -55,6 +55,19 @@ test('a door on an untouched edge survives', () => {
   expect([door.a.x, door.b.x].sort()).toEqual([3, 4]);
 });
 
+test('an opening on an untouched edge survives', () => {
+  const doc = createMap({ width: 10, height: 10 });
+  make(doc, box(2, 2, 4, 4));
+  const top = doc.walls.find((w) => w.points.every((p) => p.y === 2) && w.room)!;
+  const h = new History(doc);
+  h.apply(placeOpening(top.id, 0, { x: 3, y: 2 }, { x: 4, y: 2 }, 'opening'));
+  make(doc, box(5, 2, 6, 4));
+  const topSegs = kindAt(doc.walls, (a, b) => a.y === 2 && b.y === 2 && Math.max(a.x, b.x) <= 5);
+  expect(topSegs.map((s) => s.kind)).toEqual(['wall', 'opening', 'wall']);
+  const door = topSegs.find((s) => s.kind === 'opening')!;
+  expect([door.a.x, door.b.x].sort()).toEqual([3, 4]);
+});
+
 test('a deleted side stays deleted', () => {
   const doc = createMap({ width: 10, height: 10 });
   make(doc, box(2, 2, 3, 3));

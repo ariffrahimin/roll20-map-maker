@@ -164,3 +164,18 @@ test('corners where walls meet are filled: separate walls (as rooms store them) 
   expect(near(room, GRASS, 20), `room corner ${JSON.stringify(room)}`).toBe(false);
   expect(near(loop, GRASS, 20), `loop corner ${JSON.stringify(loop)}`).toBe(false);
 });
+
+test('an opening is a real gap: no stone, glass or shadow, in every style', async ({ page }) => {
+  const styles = ['plain', 'masonry', 'wood', 'battlement'];
+  await mapWith(page, styles.map((style, i) => ({
+    id: style, points: [1, 3, 5, 8].map((x) => ({ x, y: 1.5 + 2 * i })), kinds: ['wall', 'opening', 'wall'], style, thickness: 'thick',
+  })));
+  for (const [i, style] of styles.entries()) {
+    // Off the grid lines, which draw over the ground.
+    const y = 1.5 + 2 * i;
+    const [gap, shade, wall] = await pixelsAtGrid(page, [[4.4, y], [4.4, y + 0.3], [2.4, y]]);
+    expect(near(gap, GRASS, 2), `${style} gap ${JSON.stringify(gap)}`).toBe(true);
+    expect(near(shade, GRASS, 2), `${style} shadow ${JSON.stringify(shade)}`).toBe(true);
+    expect(near(wall, GRASS, 20), `${style} wall ${JSON.stringify(wall)}`).toBe(false);
+  }
+});

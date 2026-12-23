@@ -131,7 +131,7 @@ export function addWall(w: Wall): Command {
 export function setSegmentKind(wallId: string, index: number, kind: WallKind): Command {
   let prev: WallKind = 'wall';
   return {
-    label: kind === 'wall' ? 'Make wall' : kind === 'door' ? 'Make door' : 'Make window',
+    label: `Make ${kind}`,
     do: (d) => {
       const w = byId(d.walls, wallId);
       prev = w.kinds[index];
@@ -146,7 +146,7 @@ export function placeOpening(wallId: string, index: number, start: Vec2, end: Ve
   let prev: { points: Vec2[]; kinds: WallKind[] } | null = null;
   const same = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < 1e-9 && Math.abs(p.y - q.y) < 1e-9;
   return {
-    label: kind === 'door' ? 'Make door' : kind === 'window' ? 'Make window' : 'Make wall',
+    label: `Make ${kind}`,
     do: (d) => {
       const w = byId(d.walls, wallId);
       prev = { points: [...w.points], kinds: [...w.kinds] };

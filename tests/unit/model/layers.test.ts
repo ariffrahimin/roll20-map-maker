@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMap } from '../../../src/model/mapDoc';
-import { baseGround, ensureGround, itemLayer, layerOfItem, layerSummary, roofsLayer } from '../../../src/model/layers';
+import { baseGround, ensureGround, itemLayer, layerOfItem, layerSummary, roofsLayer, wallsLayer } from '../../../src/model/layers';
 import { planRoomChange } from '../../../src/model/rooms';
 import { pruneSelection } from '../../../src/model/selection';
 import { rectSquares } from '../../../src/model/squares';
@@ -21,6 +21,12 @@ describe('layers model', () => {
     expect(doc.layers.map((l) => l.id)).toEqual(['base', 'objects', 'lights', 'walls', 'roofs']);
     expect(doc.layers[4]).toEqual({ id: 'roofs', kind: 'roofs', name: 'Roofs' });
     expect(roofsLayer(doc).id).toBe('roofs');
+  });
+
+  it('the walls summary counts openings', () => {
+    const doc = createMap({ width: 10, height: 10 });
+    doc.walls.push({ id: 'w', points: [1, 2, 3, 4].map((x) => ({ x, y: 1 })), kinds: ['door', 'wall', 'opening'] });
+    expect(layerSummary(doc, wallsLayer(doc))).toBe('1 wall · 1 door · 1 opening');
   });
 
   it('the roofs summary counts groups', () => {

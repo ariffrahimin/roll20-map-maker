@@ -62,3 +62,11 @@ test('uvtt carries building outlines as walls', () => {
   const u = buildUvtt(d, 'AAAA', 70);
   expect(u.line_of_sight).toEqual([[{ x: 3, y: 2 }, { x: 7, y: 2 }, { x: 7, y: 8 }, { x: 3, y: 8 }, { x: 3, y: 2 }]]);
 });
+
+test('an opening breaks the sight line and is no portal', () => {
+  const d = createMap({ width: 6, height: 4 });
+  d.walls.push({ id: 'w', points: [1, 2, 3, 4].map((x) => ({ x, y: 1 })), kinds: ['wall', 'opening', 'wall'] });
+  const u = buildUvtt(d, 'AAAA', 70);
+  expect(u.line_of_sight).toEqual([[{ x: 1, y: 1 }, { x: 2, y: 1 }], [{ x: 3, y: 1 }, { x: 4, y: 1 }]]);
+  expect(u.portals).toEqual([]);
+});

@@ -121,7 +121,7 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
     }
     case 'walls': {
       const kinds = doc.walls.flatMap((w) => w.kinds);
-      return parts([[doc.walls.length, 'wall'], [kinds.filter((k) => k === 'door').length, 'door'], [kinds.filter((k) => k === 'window').length, 'window']]);
+      return parts([[doc.walls.length, 'wall'], [kinds.filter((k) => k === 'door').length, 'door'], [kinds.filter((k) => k === 'window').length, 'window'], [kinds.filter((k) => k === 'opening').length, 'opening']]);
     }
     case 'lights':
       return parts([[doc.lights.length, 'light']]);

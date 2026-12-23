@@ -39,7 +39,7 @@ for (let g = 0; g <= doc.height; g++) rect(0, g * PPG - 1, W, g * PPG + 1, [190,
 rect(0, 0, PPG, PPG, [40, 40, 40]); // top-left square marker
 
 const BAND = 5; // half-width in px of the band drawn under each wall
-const colours: Record<WallKind, RGB> = { wall: [30, 30, 30], door: [120, 70, 30], window: [120, 180, 230] };
+const colours: Record<WallKind, RGB> = { wall: [30, 30, 30], door: [120, 70, 30], window: [120, 180, 230], opening: [222, 214, 196] };
 for (let i = 0; i < kinds.length; i++) {
   const a = room[i], b = room[i + 1];
   rect(Math.min(a.x, b.x) * PPG - BAND, Math.min(a.y, b.y) * PPG - BAND,

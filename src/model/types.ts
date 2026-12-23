@@ -41,7 +41,8 @@ export interface PlacedObject {
   variant?: number;
 }
 
-export type WallKind = 'wall' | 'door' | 'window';
+/** An 'opening' is a gap in the wall: nothing is drawn there and it blocks nothing. */
+export type WallKind = 'wall' | 'door' | 'window' | 'opening';
 /** How a wall is drawn. Plain is the original flat line. */
 export type WallStyle = 'plain' | 'masonry' | 'rough' | 'wood' | 'battlement';
 export type WallThickness = 'thin' | 'standard' | 'thick';

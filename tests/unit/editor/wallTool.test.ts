@@ -131,3 +131,55 @@ test('new walls take the tool look: standard masonry by default, or the one chos
   expect(ctx.doc.walls[1]).toMatchObject({ style: 'wood', thickness: 'thick' });
   expect(ctx.doc.walls[0]).toMatchObject({ style: 'masonry', thickness: 'standard' });
 });
+
+test('an opening clicked onto a wall covers one square, and undo closes it', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }], kinds: ['wall'] });
+  const t = new WallTool(ctx);
+  t.kind = 'opening';
+  t.onPointerDown(ptr(2.5, 1.05));
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'opening', 'wall']);
+  ctx.history.undo();
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall']);
+});
+
+test('with Opening chosen, a click away from walls draws nothing and says what to do', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }], kinds: ['wall'] });
+  const t = new WallTool(ctx);
+  t.kind = 'opening';
+  t.onPointerDown(ptr(6, 6));
+  t.onPointerDown(ptr(8, 6));
+  t.onKey(key('Enter'));
+  expect(ctx.doc.walls).toHaveLength(1);
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(ctx.calls.notices).toContain('Click a wall to make an opening');
+});
+
+test('choosing Opening while a wall is being drawn still finishes a wall', async () => {
+  const ctx = await fakeCtx();
+  const t = new WallTool(ctx);
+  t.onPointerDown(ptr(1, 1));
+  t.onPointerDown(ptr(4, 1));
+  t.kind = 'opening';
+  t.onKey(key('Enter'));
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall']);
+});
+
+test('a door turns into an opening, and with Wall chosen a click in the opening closes it', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ id: 'w', points: [1, 2, 3, 4].map((x) => ({ x, y: 1 })), kinds: ['wall', 'door', 'wall'] });
+  const t = new WallTool(ctx);
+  t.kind = 'opening';
+  t.onPointerDown(ptr(2.5, 1));
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'opening', 'wall']);
+  t.kind = 'wall';
+  t.onPointerDown(ptr(2.5, 1));
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'wall', 'wall']);
+  expect(ctx.calls.preview).toBe(null);
+  // At an opening's end a new wall still starts, so walls can be joined to it.
+  ctx.history.undo();
+  t.onPointerDown(ptr(2, 1));
+  expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'opening', 'wall']);
+  expect(ctx.calls.preview).toHaveLength(1);
+});

@@ -72,7 +72,7 @@ export class WallLayer extends Graphics {
     // Plain walls: stone first so doors and windows sit on top of the wall ends they meet.
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) + 0.04, STONE_EDGE, 1, 'round');
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) - 0.04, STONE, 1, 'round');
-    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind !== 'wall') this.opening(s, wallWidth(lookOf(w)), 1);
+    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'door' || s.kind === 'window') this.opening(s, wallWidth(lookOf(w)), 1);
     // Textured walls: every shadow, then every outline, then bodies, so walls that meet join cleanly.
     // Walls of one look whose ends meet are stroked as one line, so their corners are mitred, not notched.
     const chains = this.chains(textured);
@@ -127,8 +127,10 @@ export class WallLayer extends Graphics {
   private shadow(w: Wall): void {
     const W = wallWidth(lookOf(w));
     const d = { x: W * 0.18, y: W * 0.28 };
-    for (const grow of [0.1, 0.05, 0]) {
-      this.polyline(w.points, d).stroke({ width: W * 1.15 + grow, color: 0x000000, alpha: 0.16, cap: 'round', join: 'round' });
+    for (const run of runs(w, (k) => k !== 'opening')) {
+      for (const grow of [0.1, 0.05, 0]) {
+        this.polyline(run, d).stroke({ width: W * 1.15 + grow, color: 0x000000, alpha: 0.16, cap: 'round', join: 'round' });
+      }
     }
   }
 

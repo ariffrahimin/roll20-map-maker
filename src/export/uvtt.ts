@@ -53,6 +53,7 @@ export function buildUvtt(doc: MapDoc, imageBase64: string, ppg: number): UvttFi
         continue;
       }
       run = null;
+      if (seg.kind === 'opening') continue;
       portals.push({
         position: { x: (seg.a.x + seg.b.x) / 2, y: (seg.a.y + seg.b.y) / 2 },
         bounds: [pt(seg.a), pt(seg.b)],

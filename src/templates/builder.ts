@@ -8,7 +8,7 @@ import { planRoomChange } from '../model/rooms';
 import { applyEdgeChanges } from '../model/roomWalls';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { fillSquares, rectSquares, type Square } from '../model/squares';
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type PaintLayer, type PathStyle, type ScatterPreset, type WallStyle, type WallThickness } from '../model/types';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type PaintLayer, type PathStyle, type ScatterPreset, type WallKind, type WallStyle, type WallThickness } from '../model/types';
 import { floorSlotFor } from '../editor/tools/roomTool';
 import { SEGMENT_HIT } from '../editor/tools/wallTool';
 
@@ -104,8 +104,8 @@ export class MapBuilder {
     return this;
   }
 
-  /** Turns the wall segment within SEGMENT_HIT of (x, y) into a door or window, as the Walls tool does; throws if no wall is there. */
-  opening(kind: 'door' | 'window', x: number, y: number): this {
+  /** Turns the wall segment within SEGMENT_HIT of (x, y) into a door, window or opening, as the Walls tool does; throws if no wall is there. */
+  opening(kind: Exclude<WallKind, 'wall'>, x: number, y: number): this {
     const p = { x, y };
     for (const w of this.doc.walls) {
       const segs = segmentsOf(w);
