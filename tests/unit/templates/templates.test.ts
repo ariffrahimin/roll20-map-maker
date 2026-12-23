@@ -4,12 +4,39 @@ import { buildUvtt } from '../../../src/export/uvtt';
 import { roofGroups } from '../../../src/model/roofs';
 import { segmentsOf } from '../../../src/model/geometry';
 import { STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
-import type { PaintLayer } from '../../../src/model/types';
+import type { WallSegment } from '../../../src/model/geometry';
+import type { MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 
 const IDS = [
   'millbrook', 'greywatch-keep', 'crossing-inn', 'under-hollow',
-  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut',
+  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt',
 ];
+
+/** Can someone walk from one point to another over room squares, with the doors in `shut` closed? */
+function reaches(doc: MapDoc, from: Vec2, to: Vec2, shut: WallSegment[]): boolean {
+  const { width: w } = doc, ids = doc.rooms!.ids;
+  const solid = [...doc.walls.flatMap(segmentsOf).filter((s) => s.kind !== 'door'), ...shut];
+  /** Does the step between neighbouring square centres p and q cross a wall? */
+  const blocked = (p: Vec2, q: Vec2) => solid.some(({ a, b }) => {
+    const x = (p.x + q.x) / 2, y = (p.y + q.y) / 2;
+    return p.y === q.y
+      ? a.x === b.x && a.x === x && Math.min(a.y, b.y) < y && Math.max(a.y, b.y) > y
+      : a.y === b.y && a.y === y && Math.min(a.x, b.x) < x && Math.max(a.x, b.x) > x;
+  });
+  const at = (p: Vec2) => Math.floor(p.y) * w + Math.floor(p.x);
+  const seen = new Set([at(from)]), queue = [at(from)];
+  for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+    if (i === at(to)) return true;
+    const p = { x: (i % w) + 0.5, y: Math.floor(i / w) + 0.5 };
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const q = { x: p.x + dx, y: p.y + dy };
+      if (q.x < 0 || q.y < 0 || q.x > w || q.y > doc.height || !ids[at(q)] || seen.has(at(q)) || blocked(p, q)) continue;
+      seen.add(at(q));
+      queue.push(at(q));
+    }
+  }
+  return false;
+}
 
 describe('template list', () => {
   it('ids and names', () => {
@@ -96,5 +123,31 @@ describe('template contents', () => {
     expect(doc.walls.length).toBeGreaterThan(1);
     expect(doc.walls.every((w) => w.style === 'masonry')).toBe(true);
     expect(doc.rooms).toBeUndefined();
+  });
+
+  it('The Sunken Crypt has its tombs, traps and pillars, and two ways to the altar', () => {
+    const doc = templateById('sunken-crypt')!.build();
+    const count = (a: string) => doc.objects.filter((o) => o.asset === `starter:${a}`).length;
+    expect(count('stairs-down') + count('stairs-up')).toBeGreaterThanOrEqual(1);
+    expect(count('pillar')).toBeGreaterThanOrEqual(4);
+    expect(count('sarcophagus')).toBeGreaterThanOrEqual(3);
+    expect(count('altar')).toBe(1);
+    expect(count('brazier')).toBeGreaterThanOrEqual(2);
+    expect(count('spiked-pit')).toBeGreaterThanOrEqual(1);
+    expect(count('pressure-plate')).toBeGreaterThanOrEqual(1);
+    const stairs = doc.objects.find((o) => o.asset.startsWith('starter:stairs-'))!.pos;
+    const altar = doc.objects.find((o) => o.asset === 'starter:altar')!.pos;
+    const doors = doc.walls.flatMap(segmentsOf).filter((s) => s.kind === 'door');
+    expect(doors.length).toBeGreaterThanOrEqual(3);
+    expect(reaches(doc, stairs, altar, [])).toBe(true);
+    // Shut every door and there is no way: the walls really are walls.
+    expect(reaches(doc, stairs, altar, doors)).toBe(false);
+    // Shut the doors on any one side of a room and there is still a way round.
+    const side = (d: WallSegment) => (d.a.x === d.b.x ? `x${d.a.x}` : `y${d.a.y}`);
+    for (const k of new Set(doors.map(side))) expect(reaches(doc, stairs, altar, doors.filter((d) => side(d) === k)), `doors on ${k}`).toBe(true);
+    // Every room can be entered.
+    for (let i = 0; i < doc.rooms!.ids.length; i++) {
+      if (doc.rooms!.ids[i]) expect(reaches(doc, stairs, { x: (i % doc.width) + 0.5, y: Math.floor(i / doc.width) + 0.5 }, []), `square ${i}`).toBe(true);
+    }
   });
 });
