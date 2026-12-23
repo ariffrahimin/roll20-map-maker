@@ -111,3 +111,64 @@ test('taking the cave away leaves the picture exactly as it was', async ({ page 
   await resetView(page);
   expect((await shot()).equals(before)).toBe(true);
 });
+
+/** Presses, moves and releases the real mouse along grid points. */
+async function dragAlong(page: Page, pts: [number, number][]) {
+  const at: { x: number; y: number }[] = await page.evaluate((pts) => {
+    const app = (window as any).__app, r = app.renderer.canvas.getBoundingClientRect();
+    return pts.map(([x, y]) => { const s = app.renderer.viewport.gridToScreen({ x, y }); return { x: r.left + s.x, y: r.top + s.y }; });
+  }, pts);
+  await page.mouse.move(at[0].x, at[0].y);
+  await page.mouse.down();
+  for (const p of at.slice(1)) await page.mouse.move(p.x, p.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test('digging with the Rooms tool, joining the cave to a room and exporting it', async ({ page }) => {
+  await caveMap(page, { cave: false });
+  await page.keyboard.press('o');
+  await page.locator('[data-room-shape="cave"]').click();
+  await expect(page.locator('[data-room-roof]')).toHaveCount(0);
+  await expect(page.locator('[data-wall-style]')).toHaveCount(0);
+  await dragAlong(page, [[2.5, 8], [4, 4.5], [10.8, 4.5]]);
+  expect(await page.evaluate(() => (window as any).__app.doc.cave?.mask.some((v: number) => v))).toBe(true);
+  // The lip shows: dark stone where there was grass, just above the passage.
+  const lip = await page.evaluate(() => {
+    const w = window as any, s = w.__caves.caveShape(w.__app.doc);
+    let y = 4.5;
+    while (w.__caves.distanceAt(s, { x: 7.4, y }) > -0.25) y -= 0.01;
+    return [7.4, y] as [number, number];
+  });
+  await page.mouse.move(700, 880);
+  expect(near((await pixelsAtGrid(page, [lip]))[0], GRASS, 25)).toBe(false);
+
+  const width = page.locator('[data-cave-width]');
+  await expect(width).toHaveValue('3');
+  await page.keyboard.press(']');
+  await expect(width).toHaveValue('3.5');
+  await expect(page.locator('.properties')).toContainText('3.5 squares');
+
+  const filled = () => page.evaluate(() => !!(window as any).__app.doc.cave?.fill);
+  await page.locator('[data-cave-rock="fill"]').click();
+  expect(await filled()).toBe(true);
+  await expect(page.locator('[data-cave-rock="fill"]')).toHaveClass(/active/);
+  await expect(page.locator('.properties')).toContainText('Rock covers everything outside caves and rooms.');
+  await page.keyboard.press('Control+z');
+  expect(await filled()).toBe(false);
+  await expect(page.locator('[data-cave-rock="edge"]')).toHaveClass(/active/);
+
+  // An opening where the passage meets the room's left wall.
+  await page.keyboard.press('w');
+  await page.locator('[data-kind="opening"]').click();
+  await dragAlong(page, [[11, 4.5]]);
+  const los: { x: number; y: number }[][] = await page.evaluate(async () => {
+    const r = await (window as any).__export.prepareExport((window as any).__app, { kind: 'uvtt', ppg: 70, format: 'png' });
+    return JSON.parse(new TextDecoder().decode(r.data)).line_of_sight;
+  });
+  const cross = (o: any, a: any, b: any) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const sees = (a: { x: number; y: number }, b: { x: number; y: number }) => !los.some((l) => l.slice(1).some((q, i) =>
+    cross(a, b, l[i]) * cross(a, b, q) <= 0 && cross(l[i], q, a) * cross(l[i], q, b) <= 0));
+  expect(sees({ x: 12.5, y: 4.55 }, { x: 8, y: 4.45 })).toBe(true);
+  expect(sees({ x: 8, y: 4.5 }, { x: 8.1, y: 1.5 })).toBe(false);
+  expect(sees({ x: 12.5, y: 5.6 }, { x: 8, y: 5.55 })).toBe(false);
+});

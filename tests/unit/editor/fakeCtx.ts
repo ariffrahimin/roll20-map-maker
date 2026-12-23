@@ -13,7 +13,7 @@ const noPlatform = {} as Platform;
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { groundDirty: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewCircle: null as { x: number; y: number; r: number } | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
+  const calls = { groundDirty: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
   const history = new History(doc);
   // The selected and last-used layers, kept as the App keeps them.
   let mem = initialMemory(doc);
@@ -32,6 +32,8 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     setPreviewWall: (pts: Vec2[] | null, _k: WallKind) => void (calls.preview = pts),
     setPreviewRect: (r) => void (calls.previewRect = r),
     setPreviewCircle: (c) => void (calls.previewCircle = c),
+    setPreviewCells: (m) => void (calls.previewCells = m),
+    settingsChanged: () => void calls.settings++,
     setPreviewPath: (p) => void (calls.previewPath = p),
     setPathHandles: (pts) => void (calls.pathHandles = pts),
     pxPerSquare: () => 70,

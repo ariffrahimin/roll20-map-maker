@@ -17,6 +17,10 @@ export interface ToolContext {
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null): void;
   /** Outline of the brush, centre and radius in grid squares (or null to clear it). */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
+  /** Outline of the cells brushed so far, 8 per square (or null to clear it). */
+  setPreviewCells(mask: Uint8Array | null): void;
+  /** A tool's setting changed from the keyboard: the panel shows it. */
+  settingsChanged(): void;
   /** An unfinished path, drawn as a real one on top of the others (or null to clear it). */
   setPreviewPath(p: MapPath | null): void;
   /** Round handles at these points, in grid squares (or null to clear them). */

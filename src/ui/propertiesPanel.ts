@@ -4,7 +4,8 @@ import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../model/roofs';
 import { bordersOn } from '../model/mapDoc';
-import { floorSlotFor } from '../editor/tools/roomTool';
+import { CAVE_WIDTH } from '../editor/tools/caveBrush';
+import { floorSlotFor, type RoomShape } from '../editor/tools/roomTool';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
@@ -374,12 +375,30 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'room') {
       const r = app.tools.room;
+      const cave = r.shape === 'cave';
       const floors = app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name));
       const floor = h('select', { dataset: { roomFloor: '' } },
         h('option', { value: '' }, 'No floor'),
         ...floors.map((m) => h('option', { value: m.id }, m.name)));
-      floor.value = r.floor ?? '';
-      floor.addEventListener('change', () => { r.floor = floor.value || null; render(); });
+      const chosen = cave ? r.caveFloor : r.floor;
+      floor.value = chosen ?? '';
+      floor.addEventListener('change', () => { r[cave ? 'caveFloor' : 'floor'] = floor.value || null; render(); });
+      const shapes = segmented<RoomShape>('roomShape', [['box', 'Box'], ['shape', 'Shape'], ['cave', 'Cave']], r.shape, (v) => (r.shape = v));
+      const noSlot = chosen && floorGround(app) && !floorSlotFor(app.doc, chosen, floorGround(app))
+        ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null;
+      if (cave) {
+        const brush = slider('Brush', r.caveWidth, CAVE_WIDTH.min, CAVE_WIDTH.max, CAVE_WIDTH.step, (v) => (r.caveWidth = v), (v) => (v === 1 ? '1 square' : `${v} squares`));
+        brush.querySelector('input')!.setAttribute('data-cave-width', '');
+        const fill = !!app.doc.cave?.fill;
+        return h('section', {}, h('h2', {}, 'Rooms'), shapes,
+          h('label.field', {}, h('span', {}, 'Floor'), floor),
+          brush,
+          h('div.field', {}, h('span', {}, 'Rock around caves'),
+            segmented<'edge' | 'fill'>('caveRock', [['edge', 'Edge only'], ['fill', 'Fill the map']], fill ? 'fill' : 'edge', (v) => r.fillMap(v === 'fill'))),
+          h('p.hint', {}, 'Drag to dig a cave. Alt-drag fills rock back in. [ and ] change the brush. Caves stop at room walls: join them with a door or an opening.'
+            + (fill ? ' Rock covers everything outside caves and rooms.' : '')),
+          noSlot);
+      }
       const roof = h('select', { dataset: { roomRoof: '' } },
         h('option', { value: '' }, 'None'),
         ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
@@ -389,12 +408,12 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         ? 'Drag a box to make a room. Alt-drag to erase room area.'
         : 'Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish. Esc cancels.';
       return h('section', {}, h('h2', {}, 'Rooms'),
-        segmented<'box' | 'shape'>('roomShape', [['box', 'Box'], ['shape', 'Shape']], r.shape, (v) => (r.shape = v)),
+        shapes,
         h('label.field', {}, h('span', {}, 'Floor'), floor),
         h('label.field', {}, h('span', {}, 'Roof'), roof),
         ...wallLookRows(r.look, (patch) => (r.look = { ...r.look, ...patch })),
         h('p.hint', {}, hint),
-        r.floor && floorGround(app) && !floorSlotFor(app.doc, r.floor, floorGround(app)) ? h('p.warning', {}, "All 8 ground slots are in use, so this floor can't be added. Pick a texture already on the map, or No floor.") : null);
+        noSlot);
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},

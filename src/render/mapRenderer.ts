@@ -25,6 +25,7 @@ export class MapRenderer {
   private selection = new Graphics();
   private previewRect = new Graphics();
   private previewCircle = new Graphics();
+  private previewCells = new Graphics();
   private handles = new Graphics();
   private handlePoints: Vec2[] | null = null;
   /** Zoom the handles were last drawn at; they are sized in screen pixels. */
@@ -46,7 +47,7 @@ export class MapRenderer {
     this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => this.stack.drawWalls(this.doc, this.preview) });
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     app.stage.addChild(this.world);
-    this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCircle, this.handles);
+    this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCircle, this.handles);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -162,6 +163,15 @@ export class MapRenderer {
     if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: 1, color: this.accent, pixelLine: true });
   }
 
+  /** Show the outline of a mask's cells, or null to clear it. */
+  setPreviewCells(mask: Uint8Array | null): void {
+    this.previewCells.clear();
+    if (!mask) return;
+    const runs = outlineRuns(this.doc, { mask });
+    for (let i = 0; i < runs.length; i += 4) this.previewCells.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
+    if (runs.length) this.previewCells.stroke({ width: 2 / this.viewport.pxPerSquare, color: this.accent, cap: 'square' });
+  }
+
   setLightsVisible(v: boolean): void {
     this.stack.lights.visible = v;
   }
@@ -237,7 +247,7 @@ export class MapRenderer {
   }
 }
 
-const outlines = new WeakMap<ScatterArea, Float32Array>();
+const outlines = new WeakMap<Pick<ScatterArea, 'mask'>, Float32Array>();
 
 /** Four mask cells read as one word: all empty or all set. */
 const EMPTY4 = 0;
@@ -249,7 +259,7 @@ const FULL4 = 0x01010101;
  * area on every move, so both passes go row by row and skip four uniform cells at a time
  * (a row is a whole number of squares, CELLS_PER_SQUARE cells each, so words never straddle rows).
  */
-export function outlineRuns(doc: Pick<MapDoc, 'width' | 'height'>, area: ScatterArea): Float32Array {
+export function outlineRuns(doc: Pick<MapDoc, 'width' | 'height'>, area: Pick<ScatterArea, 'mask'>): Float32Array {
   const hit = outlines.get(area);
   if (hit) return hit;
   const out: number[] = [];

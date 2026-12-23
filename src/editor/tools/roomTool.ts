@@ -1,4 +1,5 @@
-import { batch, paintGround, setGroundSlot, setRooms } from '../../model/commands';
+import { caveWithout } from '../../model/caves';
+import { batch, paintGround, setCave, setGroundSlot, setRooms } from '../../model/commands';
 import { clampToMap } from '../../model/geometry';
 import { readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
 import { planRoomChange, roomsOf } from '../../model/rooms';
@@ -6,18 +7,14 @@ import { applyEdgeChanges } from '../../model/roomWalls';
 import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
 import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import type { Command } from '../../model/history';
-import { MASK_PX_PER_SQUARE, type AssetId, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
+import { MASK_PX_PER_SQUARE, type AssetId, type PaintLayer, type Vec2 } from '../../model/types';
+import { CaveBrush, type CaveSettings } from './caveBrush';
+import { floorSlotFor } from './floorSlot';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
-import { baseGround, ensureGround, roofsLayer } from '../../model/layers';
+import { ensureGround, roofsLayer } from '../../model/layers';
 import type { RoofMaterial } from '../../model/roofs';
 
-/** The ground slot to paint a room floor with: one already holding `asset`, else the first empty one, else null. */
-export function floorSlotFor(doc: MapDoc, asset: AssetId, ground: GroundState = baseGround(doc)): { slot: number; assign: boolean } | null {
-  const have = ground.slots.indexOf(asset);
-  if (have >= 0) return { slot: have, assign: false };
-  const empty = ground.slots.indexOf(null);
-  return empty >= 0 ? { slot: empty, assign: true } : null;
-}
+export { floorSlotFor };
 
 const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
   if (a.length !== b.length) return false;
@@ -25,22 +22,48 @@ const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
   return true;
 };
 
-/** Drag a box or click an orthogonal outline to make a room: floor plus walls. Alt-drag erases. */
-export class RoomTool implements Tool {
+export type RoomShape = 'box' | 'shape' | 'cave';
+
+/**
+ * Drag a box or click an orthogonal outline to make a room: floor plus walls. Alt-drag erases. The Cave shape
+ * digs caves instead (see CaveBrush).
+ */
+export class RoomTool implements Tool, CaveSettings {
   readonly id = 'room';
-  shape: 'box' | 'shape' = 'box';
   floor: AssetId | null = 'starter:flagstone';
   /** Style and thickness of the walls rooms are made with. */
   look: WallLook = { ...DEFAULT_WALL_LOOK };
   /** The roof new rooms get; null for none (which also clears roofs a room is drawn over). */
   roof: RoofMaterial | null = null;
+  caveFloor: AssetId | null = 'starter:cave-rock';
+  caveWidth = 3;
 
+  private shown: RoomShape = 'box';
+  private cave: CaveBrush;
   private box: { start: Square; erase: boolean } | null = null;
   private points: Vec2[] = [];
 
-  constructor(private ctx: ToolContext) {}
+  constructor(private ctx: ToolContext) {
+    this.cave = new CaveBrush(ctx, this);
+  }
+
+  get shape(): RoomShape {
+    return this.shown;
+  }
+  /** Changing it drops whatever was half drawn. */
+  set shape(s: RoomShape) {
+    if (s === this.shown) return;
+    this.cancel();
+    this.shown = s;
+  }
+
+  /** Rock over everything outside caves and rooms, or only around caves. */
+  fillMap(on: boolean): void {
+    this.cave.fillMap(on);
+  }
 
   onPointerDown(e: ToolPointer): void {
+    if (this.shape === 'cave') return this.cave.onPointerDown(e);
     if (e.button !== 0) return;
     // A room's floor and walls go on the paint layer used last and the walls layer: both must be open.
     if (!this.box && this.points.length === 0 && !this.layers()) return;
@@ -64,11 +87,13 @@ export class RoomTool implements Tool {
   }
 
   onPointerMove(e: ToolPointer): void {
-    if (this.box) this.showBox(squareAt(e.grid));
+    if (this.shape === 'cave') this.cave.onPointerMove(e);
+    else if (this.box) this.showBox(squareAt(e.grid));
     else if (this.points.length) this.ctx.setPreviewWall([...this.points, this.orthogonal(this.snap(e.grid))], 'wall');
   }
 
   onPointerUp(e: ToolPointer): void {
+    if (this.shape === 'cave') return this.cave.onPointerUp();
     const b = this.box;
     if (!b) return;
     this.box = null;
@@ -81,6 +106,7 @@ export class RoomTool implements Tool {
   }
 
   onKey(k: KeyboardEvent): boolean {
+    if (this.shape === 'cave') return this.cave.onKey(k);
     if (k.key === 'Enter' && this.points.length) {
       this.finish();
       return true;
@@ -93,6 +119,7 @@ export class RoomTool implements Tool {
   }
 
   cancel(): void {
+    this.cave.cancel();
     this.box = null;
     this.points = [];
     this.ctx.setPreviewRect(null);
@@ -100,6 +127,8 @@ export class RoomTool implements Tool {
   }
 
   commitPending(): boolean {
+    // Undo and save come through here mid-hover: the cave's brush circle stays.
+    if (this.shape === 'cave') return this.cave.drop();
     const dropped = this.box !== null || this.points.length > 0;
     this.cancel();
     return dropped;
@@ -182,6 +211,9 @@ export class RoomTool implements Tool {
     }
     if (!roomsChanged && cmds.length === 0) return;
     cmds.push(setRooms(next, applyEdgeChanges(doc.walls, added, removed, newId, this.look)));
+    // A room takes the place of any cave under it, for good: erasing the room leaves rock.
+    const cave = mode === 'add' ? caveWithout(doc, squares) : doc.cave;
+    if (cave !== doc.cave) cmds.push(setCave(cave));
     this.ctx.history.apply(batch(mode === 'add' ? 'Make room' : 'Erase rooms', cmds));
     if (rect) this.ctx.markGroundDirty(rect, paint.id);
     this.ctx.refresh();

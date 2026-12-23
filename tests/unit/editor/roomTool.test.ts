@@ -6,6 +6,7 @@ import type { MapDoc, Wall } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
 import { roofGroups } from '../../../src/model/roofs';
+import { maskAt } from '../../../src/model/scatterMask';
 
 const snapshot = (d: MapDoc) => ({
   w: [Array.from(baseGround(d).weights[0]), Array.from(baseGround(d).weights[1])],
@@ -322,4 +323,22 @@ test('a hidden Roofs layer still records the roof', async () => {
   drag(t, [2.5, 2.5], [4.5, 3.5]);
   expect(roofGroups(ctx.doc)).toHaveLength(1);
   expect(ctx.calls.notices).toContain('Roofs is hidden');
+});
+
+test('a room over a cave fills those squares in, in the same step; erasing the room leaves rock', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx), doc = ctx.doc;
+  t.shape = 'cave';
+  drag(t, [1.5, 5], [8.5, 5]);
+  const cave = Array.from(doc.cave!.mask), before = snapshot(doc);
+  t.shape = 'box';
+  drag(t, [4.5, 3.5], [6.5, 6.5]);
+  expect(maskAt(doc, doc.cave!.mask, { x: 5, y: 5 })).toBe(false);
+  expect(maskAt(doc, doc.cave!.mask, { x: 2, y: 5 })).toBe(true);
+  ctx.history.undo();
+  expect(Array.from(doc.cave!.mask)).toEqual(cave);
+  expect(snapshot(doc)).toEqual(before);
+  ctx.history.redo();
+  drag(t, [4.5, 3.5], [6.5, 6.5], { alt: true });
+  expect(doc.rooms?.ids.some((v) => v) ?? false).toBe(false);
+  expect(maskAt(doc, doc.cave!.mask, { x: 5, y: 5 })).toBe(false);
 });

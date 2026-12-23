@@ -507,3 +507,50 @@ test('making a room on a 50x50 roofed map takes under 200 ms', async ({ page }) 
   console.log(`room on 50x50 roofed map: median ${ms.toFixed(1)} ms`);
   if (TIMING_CHECKED) expect(ms).toBeLessThan(200);
 });
+
+/** A cave of about 300 squares winding across a 100x100 map. */
+const WINDING_CAVE = `
+  const mask = new Uint8Array(100 * 100 * 64);
+  let last = null;
+  for (let i = 0; i <= 60; i++) {
+    const p = { x: 4 + i * 1.5, y: 50 + 30 * Math.sin(i / 6) };
+    window.__caves.stampCave(app.doc, mask, last ?? p, p, 2, 1);
+    last = p;
+  }
+  app.doc.cave = { mask };
+  app.refresh();
+`;
+
+test('digging a cave on a 100x100 map stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate((add) => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    new Function('app', add)(app);
+  }, WINDING_CAVE);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const cells = () => page.evaluate(() => (window as any).__app.doc.cave.mask.reduce((n: number, v: number) => n + v, 0));
+  const before = await cells();
+  const r = await measure(page, "app.setTool('room'); app.tools.room.shape = 'cave'; return [40, 40];", 200);
+  console.log(`cave stroke 100x100: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(await cells()).toBeGreaterThan(before);
+  expectMoveAdds(r);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+
+  // Letting go works out the edge, the floor and the undo step in one go.
+  const release: number = await page.evaluate(() => {
+    const app = (window as any).__app, t = app.tools.room, times: number[] = [];
+    const e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    for (let i = 0; i < 7; i++) {
+      const t0 = performance.now();
+      t.onPointerDown(e(10 + i * 11, 8));
+      t.onPointerMove(e(16 + i * 11, 14));
+      t.onPointerUp(e(16 + i * 11, 14));
+      times.push(performance.now() - t0);
+    }
+    return times.sort((a, b) => a - b)[3];
+  });
+  console.log(`a whole cave stroke 100x100: median ${release.toFixed(1)} ms`);
+  test.info().annotations.push({ type: 'cave stroke', description: `${release.toFixed(1)} ms` });
+  if (TIMING_CHECKED) expect(release).toBeLessThan(200);
+});

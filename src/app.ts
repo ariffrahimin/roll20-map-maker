@@ -107,6 +107,12 @@ export class App implements ToolContext {
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
     this.renderer.setPreviewCircle(c);
   }
+  setPreviewCells(mask: Uint8Array | null): void {
+    this.renderer.setPreviewCells(mask);
+  }
+  settingsChanged(): void {
+    this.emit('tool');
+  }
   setPreviewPath(p: MapPath | null): void {
     this.renderer.setPreviewPath(p);
   }
