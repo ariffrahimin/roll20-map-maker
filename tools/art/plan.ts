@@ -29,14 +29,16 @@ export function selectJobs(only: string[], pieces: Piece[] = PIECES): Job[] {
 /**
  * Default run: nothing with a cleaned file is touched; a missing one is re-cleaned from its raw file
  * if there is one (no call, so a clean-up failure never costs a second call), else generated.
- * With `only`, the named images are always generated again.
+ * With `only`, the named images are always generated again. A piece painted in another service is
+ * never generated here: it is listed in `elsewhere` until its raw file has been saved.
  */
 export function planRun(
   only: string[] | null,
   has: { cleaned: (j: Job) => boolean; raw: (j: Job) => boolean },
   pieces: Piece[] = PIECES,
-): { generate: Job[]; reclean: Job[] } {
-  if (only) return { generate: selectJobs(only, pieces), reclean: [] };
+): { generate: Job[]; reclean: Job[]; elsewhere: Job[] } {
+  const split = (jobs: Job[]) => ({ generate: jobs.filter((j) => !j.piece.service), elsewhere: jobs.filter((j) => j.piece.service) });
+  if (only) return { ...split(selectJobs(only, pieces)), reclean: [] };
   const missing = allJobs(pieces).filter((j) => !has.cleaned(j));
-  return { generate: missing.filter((j) => !has.raw(j)), reclean: missing.filter((j) => has.raw(j)) };
+  return { ...split(missing.filter((j) => !has.raw(j))), reclean: missing.filter((j) => has.raw(j)) };
 }

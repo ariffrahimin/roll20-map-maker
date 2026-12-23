@@ -3,13 +3,16 @@ import { planRun, type Job } from '../../../tools/art/plan';
 import { PIECES, buildPrompt, stemFor } from '../../../tools/art/pieces';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
+import { FURNITURE } from './furnitureSet';
 
 const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
 const stem = (j: Job): string => stemFor(j.piece, j.version);
 
 test('a default run generates everything that is missing', () => {
   const plan = planRun(null, { cleaned: () => false, raw: () => false });
-  expect(plan.generate).toHaveLength(PIECES.reduce((n, p) => n + p.versions, 0));
+  const made = (elsewhere: boolean) => PIECES.filter((p) => !!p.service === elsewhere).reduce((n, p) => n + p.versions, 0);
+  expect(plan.generate).toHaveLength(made(false));
+  expect(plan.elsewhere).toHaveLength(made(true));
   expect(plan.reclean).toEqual([]);
 });
 
@@ -79,4 +82,25 @@ test('a piece can describe each version differently', () => {
   expect(buildPrompt(by('sarcophagus'), 1)).toMatch(/closed/i);
   expect(buildPrompt(by('sarcophagus'), 2)).toMatch(/open/i);
   for (const p of PIECES) if (p.versionPrompts) expect(p.versionPrompts, p.name).toHaveLength(p.versions);
+});
+
+test('the furniture is in the set at its footprints', () => {
+  expect(Object.keys(FURNITURE)).toHaveLength(25);
+  for (const [n, [w, h]] of Object.entries(FURNITURE)) {
+    expect(PIECES.find((p) => p.name === n), n).toMatchObject({ kind: 'prop', footprint: { w, h }, versions: 1, service: 'openart' });
+  }
+});
+
+test('pieces painted in OpenArt are never generated here, only cleaned', () => {
+  expect(planRun(['armchair'], { cleaned: () => true, raw: () => true })).toMatchObject({ generate: [], reclean: [] });
+  expect(stems(planRun(['armchair', 'crate-1'], { cleaned: () => false, raw: () => false }).elsewhere)).toEqual(['armchair']);
+  const plan = planRun(null, { cleaned: (j) => stem(j) !== 'armchair', raw: (j) => stem(j) === 'armchair' });
+  expect(stems(plan.reclean)).toEqual(['armchair']);
+  expect(plan.elsewhere).toEqual([]);
+});
+
+test('red and purple pieces are painted on green', () => {
+  for (const p of PIECES.filter((q) => q.kind === 'prop' && /\b(wine red|crimson|purple|pink)\b/.test(q.prompt.replace(/no (pink|purple)/g, '')))) {
+    expect(p.key, p.name).toBe('green');
+  }
 });

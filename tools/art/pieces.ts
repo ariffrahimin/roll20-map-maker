@@ -1,4 +1,4 @@
-// The starter set: 12 ground textures, 4 roof textures, 15 props, 9 building pieces and 19 dungeon props, with the prompt for each.
+// The starter set: 12 ground textures, 4 roof textures, 15 props, 9 building pieces, 19 dungeon props and 25 pieces of furniture, with the prompt for each.
 // Ids, footprints and version counts are fixed by the app; see the plan's Global Constraints.
 
 export type Piece = {
@@ -13,6 +13,8 @@ export type Piece = {
   edgeToEdge?: boolean;
   /** Pixels per square of the cleaned image (default 256); building pieces are 128. */
   pxPerSquare?: number;
+  /** Painted with the same model in another service; its raw file is saved by hand. */
+  service?: 'openart';
   /** A roof texture: pitched roofs are laid in rows, a flat roof is slabs. */
   roof?: 'rows' | 'flat';
 };
@@ -43,6 +45,12 @@ const prop = (
   prompt: string,
   extra: Partial<Piece> = {},
 ): Piece => ({ name, kind: 'prop', footprint, versions, key: 'magenta', prompt, ...extra });
+
+/** A piece of furniture: one version, painted in OpenArt. Those that stand against a wall have their back along the top edge. */
+const furniture = (name: string, w: number, h: number, what: string, key: 'magenta' | 'green' = 'magenta'): Piece =>
+  prop(name, { w, h }, 1, `${what}, no sides visible`, { key, service: 'openart' });
+
+const OVERHEAD = 'seen from directly overhead like a floor plan:';
 
 export const PIECES: Piece[] = [
   tex('grass', 'lush deep-green meadow grass with a few large clumps of clover and small white, yellow, blue and violet flowers, each clump about one sixth of the image across, spread evenly'),
@@ -122,6 +130,32 @@ export const PIECES: Piece[] = [
   prop('rock-column', { w: 2, h: 2 }, 1, 'a massive natural rock column in a cave, seen from directly overhead like a floor plan: one large solid roughly round mass of dark grey rock with a craggy uneven outline, cracked ledges and a lighter flat top, filling the image, no side view'),
   prop('crystals', { w: 1, h: 1 }, 2, 'a cluster of glowing ice blue and teal crystals growing from a small patch of dark rock, seen from directly overhead: pointed faceted crystals spreading outwards from the middle, no purple and no pink'),
   prop('mushrooms', { w: 1, h: 1 }, 3, 'a loose group of seven cave mushrooms, seen from straight above: flat round caps of clearly different sizes in brown, tan and cream, each a clean circle with fine lines running out from its centre, a darker middle and a thin pale rim, some overlapping, a little dark earth and moss between them, no pink and no purple, no stems and no side view'),
+
+  furniture('hearth', 2, 1, `a stone fireplace set against a wall, ${OVERHEAD} a wide rectangle of grey stone blocks with a thick straight back along the top edge and a short stone jamb at the left and right, between them a dark hearth with charred logs and glowing orange embers, and a flat stone hearth slab along the bottom edge, no light spilling outside the stone`),
+  furniture('stove', 1, 1, `a cast iron cooking stove, ${OVERHEAD} a square dark grey iron top with two round cooking plates, a copper pan on one of them, a thin glow of embers around the other, and a round flue pipe at the middle of the top edge`),
+  furniture('kitchen-counter', 2, 1, `a long wooden kitchen work counter, ${OVERHEAD} a wide rectangle of brown planks holding a cutting board with a knife and a cut loaf of bread, a clay bowl of green apples and a few carrots`),
+  furniture('cauldron', 1, 1, 'a round black iron cauldron seen straight down from directly overhead: a thick iron rim with two ring handles, filled with bubbling brown stew with bits of vegetables, a wooden ladle resting inside, no legs'),
+  furniture('larder-shelf', 2, 1, `a long wooden larder shelf stocked with food, ${OVERHEAD} a wide narrow rectangular wooden frame with a straight back along the top edge, packed with clay jars, round cheeses, sacks of flour, sausages and glass bottles seen from their tops, no front face`),
+  furniture('bar-counter', 3, 1, `a long tavern bar counter, ${OVERHEAD} one wide polished rectangle of dark brown planks with a slightly lighter wooden edge all round, holding four pewter mugs, two bottles, a folded cloth and a few wet rings`),
+  furniture('keg-rack', 2, 1, `three wooden ale kegs lying side by side on a low wooden rack, ${OVERHEAD} each keg a stout barrel lying down with its long side running from the top edge to the bottom edge, brown staves with dark iron hoops, a small brass tap at each bottom end`),
+  furniture('long-table', 4, 1, `one very long banquet table, ${OVERHEAD} a very wide low rectangle, four times as wide as it is tall, of long brown wooden planks with a bare worn top and dark iron nails, no plates, no chairs`),
+  furniture('round-table', 2, 2, `a large round wooden tavern table, ${OVERHEAD} a full circle of brown planks with a darker wooden rim, a bare worn top with a few scratches, no chairs`),
+  furniture('bench', 2, 1, `a plain wooden bench, ${OVERHEAD} one narrow wide plank seat, five times as wide as it is tall, of worn brown wood with two dark wooden pegs near each end`),
+  furniture('stool', 1, 1, `a small round wooden stool, ${OVERHEAD} a full circle of brown wood with a visible grain, a slightly worn dip in the middle and three dark round pegs where the legs join, no legs visible`),
+  furniture('double-bed', 2, 2, `a wide double bed, ${OVERHEAD} a brown wooden frame with a carved headboard as a wooden bar along the top edge, two white pillows side by side below it, a wine red blanket with a gold border, neatly folded back`, 'green'),
+  furniture('wardrobe', 2, 1, `a closed wooden wardrobe, ${OVERHEAD} the flat wide rectangular top of a heavy brown cabinet with a carved raised border, straight at the top edge, and two small brass knobs just showing at the bottom edge, no front face or doors visible`),
+  furniture('desk', 2, 1, `a writing desk, ${OVERHEAD} a wide rectangle of polished brown wood holding an open book, a sheet of blank parchment with a white quill, a small ink pot, a short candle in a brass holder and a rolled scroll`),
+  furniture('armchair', 1, 1, `a padded armchair, ${OVERHEAD} a square seat cushion in wine red cloth, a thick curved padded backrest along the top edge and a padded armrest down the left and right sides, with brown wood showing at the front ends of the armrests, open at the bottom edge`, 'green'),
+  furniture('throne', 1, 1, `a royal throne, ${OVERHEAD} a square seat with a wine red cushion, a thick carved and gilded wooden backrest along the top edge with a small gold crown shape in its middle, and gilded armrests ending in round knobs, open at the bottom edge`, 'green'),
+  furniture('banner', 1, 1, `a heraldic banner on a stand, ${OVERHEAD} a brown wooden crossbar with gold ball ends along the top edge, and hanging from it a wine red cloth laid flat towards the bottom edge, with a gold border, a plain gold lion emblem and a swallow-tailed end`, 'green'),
+  furniture('large-rug', 3, 2, `a large rectangular woven rug lying flat, ${OVERHEAD} a wide rectangle with straight edges in wine red with a broad gold and dark blue border of simple repeating diamonds, one large plain medallion in the middle and a short fringe along the left and right ends`, 'green'),
+  furniture('round-rug', 2, 2, `a round woven rug lying flat, ${OVERHEAD} a full circle with simple rings of wine red, gold and dark blue, a plain star in the middle and a short even fringe all round`, 'green'),
+  furniture('carpet-runner', 1, 3, `a long narrow carpet runner lying flat, ${OVERHEAD} a tall narrow rectangle, three times as tall as it is wide, in wine red with a plain gold stripe along the left and right edges and a short gold fringe at the top and bottom ends`, 'green'),
+  furniture('anvil', 1, 1, `a blacksmith's iron anvil on a round wooden stump, ${OVERHEAD} the long flat steel top of the anvil with its pointed horn to the left and a square heel to the right, a hammer lying across it, the round tree stump showing behind it`),
+  furniture('forge', 2, 2, `a blacksmith's stone forge set against a wall, ${OVERHEAD} a square block of grey stone with a thick straight back along the top edge, a deep square fire bed in the middle full of glowing orange coals, iron tongs and a poker lying on the stone rim, and leather bellows on the right side pointing at the coals, no light spilling outside the stone`),
+  furniture('workbench', 2, 1, `a craftsman's wooden workbench, ${OVERHEAD} a wide rectangle of thick scarred brown planks with a wooden vice at the left end, holding a hand saw, a hammer, two chisels, a wooden plane and a few curled wood shavings`),
+  furniture('weapon-rack', 2, 1, `a wooden weapon rack, ${OVERHEAD} a wide narrow wooden frame with a straight back along the top edge, holding a row of weapons laid side by side with their points towards the top edge: two swords, an axe, a mace and two spears, steel blades and brown grips`),
+  furniture('market-stall', 3, 2, `a market stall, ${OVERHEAD} a wide rectangular cloth awning with straight broad stripes in cream and faded blue running from the top edge to the bottom edge, a scalloped edge along the bottom, with a narrow wooden counter below it showing baskets of apples, bread and green cabbages`),
 ];
 
 /** Gemini aspect ratio for a piece: square, 16:9 for wide footprints, 9:16 for tall ones. */

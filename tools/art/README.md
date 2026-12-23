@@ -18,10 +18,15 @@ npm run art -- [flags]
 | `--only a,b-2` | Regenerates the named pieces, overwriting existing output. `tree` is all versions of tree; `tree-2` is version 2 only. Everything else is left alone. |
 | `--clean-only` | Rebuilds cleaned images, sheet and manifest from `out/raw/` with zero calls. Combine with `--only` to redo some pieces. Use it after changing `clean.ts`. |
 | `--dry-run` | Prints what would be generated and how many calls are used, then exits. |
+| `--prompts a,b` | Prints the exact prompt and aspect ratio of each named piece as JSON, for painting it in another service. No calls. |
 | `--check` | GETs the model list to test network and key. Not a generation call. |
 | `--allow-over` | Allow passing 300 calls (owner approval only). |
 
 A piece whose cleaned image fails its checks is not written (and any older cleaned file for it is removed); its raw file is kept in `out/raw/`, the failure is reported at the end and the exit code is 1. After an API error the run stops making calls.
+
+## Pieces painted in OpenArt
+
+The furniture (`service: 'openart'` in `pieces.ts`) is painted with the same model through OpenArt, so this script never generates it. Get the prompt with `--prompts`, paint it with Nano Banana Pro at 1K and the printed aspect ratio, prompt enhancement off, and save the picture as `out/raw/<name>.png` (or `.jpg`, `.webp`). Then run `--clean-only --only <name>`.
 
 ## Network and key
 
@@ -32,7 +37,7 @@ The key is read from `GEMINI_API_KEY` and sent as `x-goog-api-key` only if set; 
 - `out/raw/<name>.png` - what Gemini returned, kept so cleaning can be re-run.
 - `out/<name>.webp`, or `out/<name>-N.webp` for multi-version props - cleaned images: textures opaque 1536 x 1536 and seamless; props with alpha at footprint x 256 px (building pieces x 128 px), no shadow, clear border (door frame touches left and right). Roof textures (`roof-*`) are cleaned like ground textures; their rows run across the image.
 - `out/sheet.png` - at most 4096 px on the long side: each texture tiled 3 x 3, each prop version on grass with the app shadow, a sample map, with labels.
-- `out/manifest.json` - `{ "entries": [{ file, id, version, width, height, source: "generated", model, prompt, key? }] }`, built from the files present.
+- `out/manifest.json` - `{ "entries": [{ file, id, version, width, height, source: "generated", model, prompt, service?, key? }] }`, built from the files present.
 
 ## Cleaning (`clean.ts`)
 

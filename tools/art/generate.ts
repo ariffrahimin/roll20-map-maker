@@ -40,16 +40,17 @@ const KEY_LEFTOVER_RADIUS = 110;
 // Gemini's background may be a different shade of the key colour; further than this, it is not the key.
 const KEY_SHADE_MAX = 100;
 
-type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean };
+type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean; prompts: string[] | null };
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false };
+  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false, prompts: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--allow-over') args.allowOver = true;
     else if (a === '--clean-only') args.cleanOnly = true;
     else if (a === '--dry-run') args.dryRun = true;
     else if (a === '--check') args.check = true;
+    else if (a === '--prompts') args.prompts = (argv[++i] ?? '').split(',').filter(Boolean);
     else if (a === '--only') args.only = (argv[++i] ?? '').split(',').filter(Boolean);
     else if (a.startsWith('--only=')) args.only = a.slice(7).split(',').filter(Boolean);
     else throw new Error(`unknown argument: ${a}`);
@@ -219,6 +220,7 @@ async function writeOutputs(): Promise<void> {
       source: 'generated',
       model: MODEL,
       prompt: buildPrompt(job.piece, job.version),
+      ...(job.piece.service ? { service: job.piece.service } : {}),
       ...(job.piece.kind === 'prop' ? { key: job.piece.key ?? 'magenta' } : {}),
     });
     sheetItems.push({ piece: job.piece, version: job.version, input: file });
@@ -233,6 +235,10 @@ async function writeOutputs(): Promise<void> {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.check) return checkConnectivity();
+  if (args.prompts) {
+    console.log(JSON.stringify(selectJobs(args.prompts).map((j) => ({ stem: stem(j), aspect: aspectFor(j.piece), prompt: buildPrompt(j.piece, j.version) })), null, 2));
+    return;
+  }
   mkdirSync(RAW, { recursive: true });
 
   const named = args.only ? selectJobs(args.only) : null;
@@ -266,6 +272,7 @@ async function main(): Promise<void> {
         report(job, err);
       }
     }
+    for (const j of plan.elsewhere) console.log(`  ${stem(j)} is painted in ${j.piece.service}: see --prompts; save it in out/raw/, then use --clean-only`);
     const used = callsMade();
     console.log(`${todo.length} image(s) to generate; ${used} of ${CALL_LIMIT} calls used so far`);
     for (const j of todo) console.log(`  ${stem(j)}  (${aspectFor(j.piece)}${j.piece.kind === 'texture' ? ', 2K' : ''})`);
