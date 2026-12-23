@@ -162,3 +162,56 @@ test('without a cave the lines are what they were, and hiding the walls keeps th
   wallsLayer(doc).hidden = true;
   expect(lines(doc)).toEqual(shown);
 });
+
+/** The same made-up map for the same seed: rooms, doors, windows, openings and caves anywhere, half of them with rock filling the map. */
+function madeUp(seed: number): MapDoc {
+  let r = seed * 7919;
+  const rnd = () => ((r = (Math.imul(r ^ (r >>> 15), 2246822519) + 0x9e3779b9) | 0) >>> 0) / 4294967296;
+  const upTo = (n: number) => Math.floor(rnd() * n);
+  const b = new MapBuilder('Made up', 18, 14, 'grass'), fill = rnd() < 0.5, rooms: [number, number, number, number][] = [];
+  for (let n = 1 + upTo(3); n > 0; n--) {
+    const x = 1 + upTo(12), y = 1 + upTo(8), w = 1 + upTo(4), h = 1 + upTo(4);
+    b.room(x, y, x + w, y + h, { floor: null });
+    rooms.push([x, y, x + w + 1, y + h + 1]);
+  }
+  for (let i = 0; i < 5; i++) {
+    const [x0, y0, x1, y1] = rooms[upTo(rooms.length)], side = upTo(4), kind = (['door', 'window', 'opening'] as const)[upTo(3)];
+    const x = side < 2 ? [x0, x1][side] : x0 + 0.5 + upTo(x1 - x0), y = side < 2 ? y0 + 0.5 + upTo(y1 - y0) : [y0, y1][side - 2];
+    // Where another room swallowed the wall there is nothing to open.
+    if (b.doc.walls.some((w) => segmentsOf(w).some((g) => distToSegment({ x, y }, g.a, g.b) < 0.01))) b.opening(kind, x, y);
+  }
+  const p = (): Pt => [rnd() * 18, rnd() * 14];
+  for (let i = 0; i < 3; i++) b.cave([p(), p(), p()], 1 + rnd() * 3, null);
+  return (fill ? b.fillRock() : b).doc;
+}
+
+test('60 made-up maps: nobody sees into rock through a cave, a door, a window or an opening', () => {
+  const out: string[] = [];
+  let looked = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const doc = madeUp(seed), s = caveShape(doc)!, ls = lines(doc);
+    for (let y = 0.41; y < doc.height; y += 1.7) for (let x = 0.37; x < doc.width; x += 1.7) {
+      const a = { x, y };
+      if (!inRoom(doc, a) && distanceAt(s, a) < 0.15) continue;
+      for (let k = 0; k < 24; k++) {
+        const dx = Math.cos(k * 0.2627), dy = Math.sin(k * 0.2627);
+        // With rock around caves only, a door out of reach of any cave leads to open ground, which is there to be seen.
+        let rock = !!doc.cave!.fill;
+        for (let t = 0.1; t < 25; t += 0.1) {
+          const b = { x: x + dx * t, y: y + dy * t };
+          if (!onMap(doc, b)) break;
+          const d = inRoom(doc, b) ? null : distanceAt(s, b);
+          // Out of a room's far door is a fresh start.
+          if (d === null) { rock = !!doc.cave!.fill; continue; }
+          if (d > -0.45) rock = true;
+          if (d > -0.6) continue;
+          looked++;
+          if (rock && sees(ls, a, b)) out.push(`map ${seed}: ${x.toFixed(2)},${y.toFixed(2)} sees ${b.x.toFixed(2)},${b.y.toFixed(2)}`);
+          break;
+        }
+      }
+    }
+  }
+  expect(looked).toBeGreaterThan(20000);
+  expect(out).toEqual([]);
+});
