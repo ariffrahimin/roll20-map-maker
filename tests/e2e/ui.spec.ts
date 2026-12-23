@@ -62,9 +62,9 @@ test('Save then Open restores an identical map', async ({ page }, info) => {
 test('asset panel lists the starter ground textures and props', async ({ page }) => {
   await openApp(page);
   await page.click('[data-tab-button="ground"]');
-  await expect(page.locator('[data-tab="ground"] .asset-tile')).toHaveCount(10);
+  await expect(page.locator('[data-tab="ground"] .asset-tile')).toHaveCount(12);
   await page.click('[data-tab-button="object"]');
-  await expect(page.locator('[data-tab="object"] .asset-tile')).toHaveCount(24);
+  await expect(page.locator('[data-tab="object"] .asset-tile')).toHaveCount(43);
 });
 
 test('clicking a prop enters place mode and a canvas click places it', async ({ page }) => {
