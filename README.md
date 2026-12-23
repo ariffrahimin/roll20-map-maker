@@ -43,6 +43,9 @@ Apps from 0.2.2 on find the new version by themselves and offer to update: see [
 
 ## Making a map
 
+Every shortcut named here is the first one: you can change it, and see the whole list, in
+[Settings](#settings-and-shortcuts).
+
 | Tool | Key | What it does |
 |---|---|---|
 | Select | V | Pick, move, rotate (R / Shift+R), resize (`]` / `[`), flip (F) and delete objects, walls and lights. Drag a box over empty ground to pick everything inside it (Shift adds to what is picked, Esc drops the box). A box drawn inside a room picks the furniture and leaves the walls. A picked group moves together and keeps its arrangement |
@@ -77,8 +80,8 @@ new project with that one map. **Import map…** adds a `.battlemap` to the open
 **Export as .battlemap…** saves one map as a `.battlemap` for anyone still on an older version.
 
 **Projects** in the toolbar closes the project and goes back to the start screen. The app asks
-before closing a project with changes that aren't saved. It also autosaves every minute, and
-offers to restore your work if it closed unexpectedly.
+before closing a project with changes that aren't saved. It also saves a recovery copy every minute (or
+every 5 or 10, see [Settings](#settings-and-shortcuts)), and offers to restore your work if it closed unexpectedly.
 
 | Keys (Ctrl on Windows) | What they do |
 |---|---|
@@ -89,6 +92,19 @@ offers to restore your work if it closed unexpectedly.
 | Cmd+Shift+S | Save as… |
 
 Maps can be from 1 × 1 up to 100 × 100 squares.
+
+## Settings and shortcuts
+
+**File → Settings…** (Cmd+, / Ctrl+,) opens the Settings window. The start screen has a link to it too. Every change
+applies at once and is remembered on your computer; nothing of it goes into your projects.
+
+- **General:** theme, bigger text, how often a recovery copy is saved, and whether to look for updates at start.
+- **Editing:** whether the grid shows at start, whether things snap to it (Alt always does the opposite), and the
+  speed and direction of the zoom wheel.
+- **Export:** what the export window starts with.
+- **Shortcuts** (also under **File → Keyboard shortcuts…**, or press `?`): every shortcut, with a search box. Press
+  **Change** beside one, then the keys you want. If another action has them, the app offers to swap the two. **Reset**
+  brings back the first keys. Copy, cut, paste, Esc and Enter always stay the same.
 
 ## Putting a map into Roll20
 
@@ -152,7 +168,8 @@ Project layout:
 
 - `src/model`: the map document, undoable commands and history
 - `src/render`: PixiJS (WebGL) layers for the ground, objects, walls, lights and grid
-- `src/editor`: tools and keyboard shortcuts
+- `src/editor`: tools and keyboard shortcuts (`keymap.ts` lists every action and its first keys)
+- `src/settings`: what the app remembers for the person using it
 - `src/export`: the Universal VTT and image exports, and Roll20 size limits
 - `src/project`: `.mapproject` and `.battlemap` files, the open project, recent projects and autosave
 - `src/assets`: the starter art (`src/assets/starter`, with its manifest) and the art library

@@ -19,6 +19,7 @@ const MOUSE_ROWS: readonly Row[] = [
   { label: 'Paint a straight line with the pencil', keys: ['Shift+click'] },
   { label: 'Place without snapping, or with it when snapping is off', keys: ['Alt'] },
   { label: 'Erase with Rooms, caves or Scatter', keys: ['Alt+drag'] },
+  { label: 'Take a point out of a path', keys: ['Alt+click'] },
 ];
 export const OTHER_ROWS: readonly Row[] = [...FIXED_ROWS, ...MOUSE_ROWS];
 
