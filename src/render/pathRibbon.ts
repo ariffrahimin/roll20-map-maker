@@ -54,13 +54,20 @@ export interface Ribbon {
   indices: Uint32Array;
 }
 
+/**
+ * How far each segment's rectangle runs on past both ends, in squares. Pieces that only touched, one
+ * with a corner in the middle of the other's edge, would let single pixels of the ground show through.
+ */
+const OVERLAP = 0.002;
+
 /** Largest angle one kite of a round join or cap covers. */
 const FAN_STEP = Math.PI / 4;
 
 /**
  * Triangles that cover every spot within `reach` of the line exactly once or a little more, each
  * vertex carrying an offset whose interpolated length is that spot's distance to the line:
- * - a rectangle along each segment (offset = sideways distance, exact inside the segment's slab);
+ * - a rectangle along each segment (offset = sideways distance, exact inside the segment's slab and
+ *   at most OVERLAP short in the sliver past its ends);
  * - at each bend, a fan of kites on the outer side, around the bend point (offset = from that point);
  * - a half-disc fan at each end (a full disc for a single point).
  * Nothing is mitred, so sharp bends and repeated points can't make spikes, and the triangles stay
@@ -105,10 +112,11 @@ export function buildRibbon(line: Vec2[], s: PathShape): Ribbon {
       const d = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
       dirs.push(d);
       const nx = -d.y * R, ny = d.x * R;
-      const v0 = vert(a.x + nx, a.y + ny, 0, R);
-      const v1 = vert(a.x - nx, a.y - ny, 0, -R);
-      const v2 = vert(b.x + nx, b.y + ny, 0, R);
-      const v3 = vert(b.x - nx, b.y - ny, 0, -R);
+      const ox = d.x * OVERLAP, oy = d.y * OVERLAP;
+      const v0 = vert(a.x - ox + nx, a.y - oy + ny, 0, R);
+      const v1 = vert(a.x - ox - nx, a.y - oy - ny, 0, -R);
+      const v2 = vert(b.x + ox + nx, b.y + oy + ny, 0, R);
+      const v3 = vert(b.x + ox - nx, b.y + oy - ny, 0, -R);
       idx.push(v0, v1, v2, v1, v3, v2);
     }
     // Round caps: half discs from one side, round the end, to the other.

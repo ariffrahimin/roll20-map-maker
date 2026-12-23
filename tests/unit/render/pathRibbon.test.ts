@@ -62,7 +62,8 @@ for (const [name, points] of cases) {
       const d = distToLine(p, line);
       if (d > shape.extent) continue;
       checked++;
-      expect(Math.abs(drawnDistance(r, p) - d), `at ${p.x},${p.y}`).toBeLessThan(1e-4);
+      // Neighbouring pieces overlap by 0.002 squares, where the distance may be that much short.
+      expect(Math.abs(drawnDistance(r, p) - d), `at ${p.x},${p.y}`).toBeLessThan(2.1e-3);
     }
     expect(checked).toBeGreaterThan(200);
   });
@@ -93,3 +94,39 @@ test('a ribbon has few triangles beyond its segments (no overdraw from per-point
   // Two per segment, plus small fans at bends and both ends.
   expect(r.indices.length / 3).toBeLessThanOrEqual((line.length - 1) * 2 + (line.length - 2) * 2 + 16);
 });
+
+/** How deep p lies inside the triangle it is deepest in (0 on an edge, negative outside all). */
+function depthInside(r: Ribbon, p: Vec2): number {
+  let best = -Infinity;
+  const at = (i: number): Vec2 => ({ x: r.positions[i * 2], y: r.positions[i * 2 + 1] });
+  for (let t = 0; t < r.indices.length; t += 3) {
+    const v = [at(r.indices[t]), at(r.indices[t + 1]), at(r.indices[t + 2])];
+    const turn = Math.sign((v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[1].y - v[0].y) * (v[2].x - v[0].x));
+    let d = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const a = v[k], b = v[(k + 1) % 3];
+      d = Math.min(d, (turn * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x))) / Math.hypot(b.x - a.x, b.y - a.y));
+    }
+    best = Math.max(best, d);
+  }
+  return best;
+}
+
+// Edges that only touch, with a corner of one in the middle of the other, let single pixels of the ground through.
+for (const [name, points] of cases.slice(0, 4)) {
+  test(`${name}: neighbouring pieces overlap, so no pixel falls between them`, () => {
+    const line = ribbonLine(points);
+    const r = buildRibbon(line, shape);
+    for (let i = 0; i < line.length; i++) {
+      for (const [a, b] of [[line[i - 1], line[i]], [line[i], line[i + 1]]]) {
+        if (!a || !b) continue;
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+        for (const f of [-0.9, -0.5, -0.1, 0.1, 0.5, 0.9]) {
+          const p = { x: line[i].x + n.x * f * shape.reach, y: line[i].y + n.y * f * shape.reach };
+          expect(depthInside(r, p), `at point ${i}, ${f} across`).toBeGreaterThan(5e-4);
+        }
+      }
+    }
+  });
+}
