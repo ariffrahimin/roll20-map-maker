@@ -301,13 +301,13 @@ export class App implements ToolContext {
     if (!clip) return;
     this.commitPending();
     const at = this.pastePoint();
-    const target = this.layerTarget('objects');
-    let p = pasteAt(this.doc, clip, at, target?.id ?? '', newId);
+    const target = this.layerTarget('objects'), paint = this.layerTarget('paint')!.id;
+    let p = pasteAt(this.doc, clip, at, { objects: target?.id ?? '', paint }, newId);
     if (!('notice' in p) && !target && needsObjectLayer(this.doc, clip)) {
       // The map has no object layer: one is added, as when placing an object.
       const added = this.useLayer('objects');
       if (!added) return;
-      p = pasteAt(this.doc, clip, at, added.id, newId);
+      p = pasteAt(this.doc, clip, at, { objects: added.id, paint }, newId);
     }
     this.finishPaste(p);
   }
@@ -322,7 +322,8 @@ export class App implements ToolContext {
       return;
     }
     this.commitPending();
-    if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify("Duplicated. Scatter areas and roofs can't be copied.");
+    const p = clip.rooms ? pasteAt(this.doc, clip, this.pastePoint(), { objects: '', paint: this.layerTarget('paint')!.id }, newId) : duplicateItems(this.doc, clip, newId);
+    if (this.finishPaste(p) && leftOut) this.notify("Duplicated. Scatter areas and roofs can't be copied.");
   }
 
   private finishPaste(p: Paste): boolean {
@@ -331,6 +332,7 @@ export class App implements ToolContext {
       return false;
     }
     this.history.apply(p.command);
+    if (p.ground) this.markGroundDirty(p.ground.rect, p.ground.layer);
     this.setTool('select');
     this.select(p.ids);
     this.refresh();

@@ -23,7 +23,7 @@ function run(doc: MapDoc, p: Paste, h = new History(doc)): string[] {
   h.apply(p.command);
   return p.ids;
 }
-const paste = (doc: MapDoc, clip: Clip, at: Vec2, layer = layerId(doc)) => pasteAt(doc, clip, at, layer, nextId);
+const paste = (doc: MapDoc, clip: Clip, at: Vec2, layer = layerId(doc)) => pasteAt(doc, clip, at, { objects: layer, paint: 'base' }, nextId);
 const notice = (p: Paste) => ('notice' in p ? p.notice : null);
 
 /** A table, two chairs set close to it, a wall with a door, a path and a light. */

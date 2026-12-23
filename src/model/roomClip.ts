@@ -1,0 +1,137 @@
+import type { Box } from './boxSelect';
+import { caveWithout } from './caves';
+import { setCave, setRooms } from './commands';
+import { copyFloor, pasteFloor, type FloorClip } from './floorClip';
+import type { Command } from './history';
+import { baseLayer, blockedReason, layerById, roofsLayer, wallsLayer } from './layers';
+import type { GroundRect } from './mapDoc';
+import { planRoomChange, roomsOf, type Edge } from './rooms';
+import { applyEdgeChanges, unitEdges, type WallEdge } from './roomWalls';
+import type { Square } from './squares';
+import type { MapDoc, RoomState, Vec2, Wall } from './types';
+import type { WholeRooms } from './wholeRooms';
+
+/** Rooms lifted off a map, with everything that makes them look and work as they do. */
+export interface RoomClip {
+  /** Top-left square and size, on the map they were copied from. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** w*h: 0 where no copied room is, else 1, 2, 3… for each room. */
+  ids: Uint16Array;
+  /** w*h: roof codes, as in RoomState. */
+  roofs: Uint8Array;
+  floor: FloorClip;
+  /** The walls on the rooms' outlines, on that map's grid. An outline edge without one is open. */
+  walls: WallEdge[];
+  /** Ids of the walls they were part of, so that Cut can name them. */
+  wallIds: string[];
+}
+
+const edgeKey = (e: Edge) => `${e.dir}${e.x},${e.y}`;
+
+/** Copies whole rooms. `rest` is what their walls do besides going around them, as ordinary walls. */
+export function copyRooms(doc: MapDoc, whole: WholeRooms): { clip: RoomClip; rest: Wall[] } {
+  const xs = whole.squares.map((s) => s.x), ys = whole.squares.map((s) => s.y);
+  const x = xs.reduce((a, b) => Math.min(a, b)), y = ys.reduce((a, b) => Math.min(a, b));
+  const w = xs.reduce((a, b) => Math.max(a, b)) - x + 1, h = ys.reduce((a, b) => Math.max(a, b)) - y + 1;
+  const ids = new Uint16Array(w * h), roofs = new Uint8Array(w * h), rooms = roomsOf(doc);
+  const number = new Map(whole.rooms.map((id, i) => [id, i + 1]));
+  for (const s of whole.squares) {
+    const from = s.y * doc.width + s.x, to = (s.y - y) * w + s.x - x;
+    ids[to] = number.get(rooms.ids[from])!;
+    roofs[to] = rooms.roofs?.[from] ?? 0;
+  }
+  const at = (sx: number, sy: number) => (sx < x || sy < y || sx >= x + w || sy >= y + h ? 0 : ids[(sy - y) * w + sx - x]);
+  const onOutline = (e: Edge) => at(e.x, e.y) !== (e.dir === 'h' ? at(e.x, e.y - 1) : at(e.x - 1, e.y));
+  const walls: WallEdge[] = [], rest: Wall[] = [], around = new Set(whole.walls);
+  for (const wall of doc.walls) {
+    if (!around.has(wall.id)) continue;
+    const others: WallEdge[] = [];
+    for (const e of unitEdges(wall)!) (onOutline(e) ? walls : others).push(e);
+    // Joined back into straight walls, still under the id of the wall they are part of.
+    if (others.length) rest.push(...applyEdgeChanges([], others, [], () => wall.id));
+  }
+  return { clip: { x, y, w, h, ids, roofs, floor: copyFloor(doc, whole.squares, { x, y }, { w, h }), walls, wallIds: whole.walls }, rest };
+}
+
+/** What setting rooms down does, or why it can't be done. */
+type Landed = { commands: Command[]; ids: string[]; ground: { rect: GroundRect; layer: string }; roofsHidden: boolean } | { notice: string };
+
+/**
+ * Sets the rooms down moved by `d` (whole squares, wholly on the map). Rooms and caves on those squares
+ * give way: a room that is only partly covered keeps the rest and gets a wall along the cut. The
+ * copy's walls win where another room has one too; hand-drawn walls stay.
+ */
+export function landRooms(doc: MapDoc, clip: RoomClip, d: Vec2, paintLayer: string, newId: () => string): Landed {
+  const paint = layerById(doc, paintLayer) ?? baseLayer(doc);
+  const why = blockedReason(paint) ?? blockedReason(wallsLayer(doc));
+  if (paint.kind !== 'paint' || why) return { notice: why ?? `${paint.name} can't hold a floor` };
+  const at: Square = { x: clip.x + d.x, y: clip.y + d.y }, { width: w, height: h } = doc;
+  const squares: Square[] = [];
+  clip.ids.forEach((id, i) => { if (id) squares.push({ x: at.x + (i % clip.w), y: at.y + Math.floor(i / clip.w) }); });
+
+  const cleared = planRoomChange(doc, squares, 'erase'), rooms = settle(doc, cleared.next, clip, at, squares);
+  const old = roomsOf(doc).roofs, roofs = roofsLayer(doc);
+  const roofsChange = squares.some(({ x, y }) => (old?.[y * w + x] ?? 0) !== (rooms.roofs?.[y * w + x] ?? 0));
+  if (roofs.locked && roofsChange) return { notice: `${roofs.name} is locked` };
+  const floor = pasteFloor(doc, clip.floor, squares, at, paint);
+  if ('notice' in floor) return floor;
+
+  // Room walls between two of the squares go with the rooms that were there.
+  const under = new Uint8Array(w * h);
+  for (const s of squares) under[s.y * w + s.x] = 1;
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && under[y * w + x] === 1;
+  const between = doc.walls.filter((x) => x.room).flatMap((x) => unitEdges(x) ?? [])
+    .filter((e) => inside(e.x, e.y) && (e.dir === 'h' ? inside(e.x, e.y - 1) : inside(e.x - 1, e.y)));
+  const placed = clip.walls.map((e): WallEdge => ({ ...e, x: e.x + d.x, y: e.y + d.y }));
+  const walls = applyEdgeChanges(doc.walls, [...cleared.added, ...placed], [...cleared.removed, ...between], newId);
+
+  const mine = new Set(placed.map(edgeKey)), cave = caveWithout(doc, squares);
+  return {
+    commands: [...floor.commands, setRooms(rooms, walls), ...(cave === doc.cave ? [] : [setCave(cave)])],
+    ids: walls.filter((x) => x.room && unitEdges(x)!.every((e) => mine.has(edgeKey(e)))).map((x) => x.id),
+    ground: { rect: floor.rect, layer: paint.id },
+    roofsHidden: roofsChange && !!roofs.hidden,
+  };
+}
+
+/** `cleared` with the clip's rooms and roofs on `squares`, under room ids not in use. */
+function settle(doc: MapDoc, cleared: RoomState, clip: RoomClip, at: Square, squares: Square[]): RoomState {
+  const { width: w, height: h } = doc;
+  const ids = cleared.ids.slice(), hs = cleared.h.slice(), vs = cleared.v.slice(), roofs = cleared.roofs?.slice() ?? new Uint8Array(w * h);
+  const highest = ids.reduce((a, b) => Math.max(a, b), 0);
+  for (const s of squares) {
+    const from = (s.y - at.y) * clip.w + s.x - at.x, to = s.y * w + s.x;
+    ids[to] = highest + clip.ids[from];
+    roofs[to] = clip.roofs[from];
+  }
+  // A room edge is where the room on one side isn't the room on the other.
+  const room = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : ids[y * w + x]);
+  const flag = (a: number, b: number) => (a === b ? 0 : 1);
+  for (const { x, y } of squares) {
+    const id = room(x, y);
+    hs[y * w + x] = flag(id, room(x, y - 1));
+    hs[(y + 1) * w + x] = flag(id, room(x, y + 1));
+    vs[y * (w + 1) + x] = flag(id, room(x - 1, y));
+    vs[y * (w + 1) + x + 1] = flag(id, room(x + 1, y));
+  }
+  return { ids, h: hs, v: vs, ...(roofs.some((c) => c) && { roofs }) };
+}
+
+/** The rooms' squares as boxes, one for each run in a row, and their walls as lines; openings leave a gap. */
+export function roomOutline(clip: RoomClip): { boxes: Box[]; lines: [number, number, number, number][] } {
+  const boxes: Box[] = [];
+  for (let y = 0; y < clip.h; y++) {
+    for (let x = 0; x < clip.w; x++) {
+      if (!clip.ids[y * clip.w + x]) continue;
+      const from = x;
+      while (x < clip.w && clip.ids[y * clip.w + x]) x++;
+      boxes.push({ x: clip.x + from, y: clip.y + y, w: x - from, h: 1 });
+    }
+  }
+  const solid = clip.walls.filter((e) => e.kind !== 'opening').map((e): WallEdge => ({ dir: e.dir, x: e.x, y: e.y, kind: 'wall', look: {} }));
+  const lines = applyEdgeChanges([], solid, [], () => '').map((l): [number, number, number, number] => [l.points[0].x, l.points[0].y, l.points[1].x, l.points[1].y]);
+  return { boxes, lines };
+}
