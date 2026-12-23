@@ -1,6 +1,6 @@
 # Roads and wilds (0.5.0): design
 
-Date: 2026-12-23. Status: waiting for the owner's approval.
+Date: 2026-12-23. Status: approved by the owner 2026-12-23.
 
 ## Intent
 
@@ -21,9 +21,10 @@ feedback on 0.4.0 may still change the order of work.
 
 ### Copying whole rooms
 
-**When a room is whole.** A room comes along when **all the room walls that stand on its outline are selected** (at
-least one). A box drawn around the house does this. A box drawn inside the room picks only the furniture, as
-today. Selecting some of a room's walls copies just those walls, as today.
+**When a room is whole.** A room comes along when **all the room walls that stand on its outline are selected**,
+and there are at least two (settled while planning, so that deleting a room's last wall by hand removes only that
+wall). A box drawn around the house does this. A box drawn inside the room picks only the furniture, as today.
+Selecting some of a room's walls copies just those walls, as today.
 
 **What comes along:** the floor as it looks, the roof, the walls with their doors, windows and openings, and the
 room itself, so the copy can be extended with the Rooms tool. Furniture and lights come if they are selected.
@@ -43,11 +44,14 @@ lands. Instead Paste and Duplicate show its outline under the pointer, in whole 
   windows. Hand-drawn walls stay as they are, as with the Rooms tool.
 - Objects, lights, paths and Scatter areas already there stay.
 - The floor goes on the paint layer the Rooms tool would use. If that layer has no free places for the floor's
-  textures, or a layer it needs is hidden or locked, nothing is pasted and a notice says why.
+  textures, or a layer it needs is hidden or locked, nothing is pasted and a notice says why. A hidden Roofs
+  layer is fine (settled while planning): GMs hide it to see inside. The roof is copied and pasted, and a
+  notice says that the layer is hidden, as with the Rooms tool.
 - It is one undo step, and works between maps of the project like any other copy.
 
 **Cut and Delete** take a whole room away: its walls, the room and its roof. Today Delete leaves the roof hanging.
-The painted floor stays, as when a room is erased. A wall shared with a room that stays is kept.
+The painted floor stays, as when a room is erased. A wall shared with a room that stays is kept. If the room
+has a roof and the Roofs layer is locked, nothing is removed and a notice says so.
 
 **Dragging** a whole room still moves only its walls and furniture, as the owner chose on 2026-12-19. The first
 time in a session, a notice adds: "The floor stays behind. To move a whole room, cut and paste it."
