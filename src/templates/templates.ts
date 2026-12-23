@@ -11,6 +11,7 @@ import { bogHut } from './maps/bogHut';
 import { sunkenCrypt } from './maps/sunkenCrypt';
 import { glimmerCave } from './maps/glimmerCave';
 import { ashdownManor } from './maps/ashdownManor';
+import { alderBridge } from './maps/alderBridge';
 
 /** A finished map a GM can start from: built fresh, the same every time, from starter art only. */
 export interface MapTemplate {
@@ -26,7 +27,7 @@ export interface MapTemplate {
 export const TEMPLATES: readonly MapTemplate[] = [
   millbrook, greywatchKeep, crossingInn, underHollow,
   forestCrossroads, snowboundWatchtower, oasisRuins, bogHut,
-  sunkenCrypt, glimmerCave, ashdownManor,
+  sunkenCrypt, glimmerCave, ashdownManor, alderBridge,
 ];
 
 export function templateById(id: string): MapTemplate | undefined {

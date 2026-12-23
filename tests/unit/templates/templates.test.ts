@@ -3,15 +3,18 @@ import { TEMPLATES, templateById } from '../../../src/templates/templates';
 import { buildUvtt } from '../../../src/export/uvtt';
 import { roofGroups } from '../../../src/model/roofs';
 import { segmentsOf } from '../../../src/model/geometry';
-import { starterVersions, STARTER_PROPS, STARTER_RUGS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
+import { starterVersions, STARTER_PROPS, STARTER_RUGS, STARTER_TEXTURES, STARTER_UNDER } from '../../../src/assets/starterArt';
 import { FURNITURE } from '../art/furnitureSet';
+import { OUTDOORS } from '../art/outdoorSet';
+import { distToSegment } from '../../../src/model/geometry';
+import { smoothPath } from '../../../src/model/pathGeometry';
 import { caveShape, distanceAt } from '../../../src/model/caveShape';
 import type { WallSegment } from '../../../src/model/geometry';
 import type { MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 
 const IDS = [
   'millbrook', 'greywatch-keep', 'crossing-inn', 'under-hollow',
-  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt', 'glimmer-cave', 'ashdown-manor',
+  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt', 'glimmer-cave', 'ashdown-manor', 'alder-bridge',
 ];
 
 /** Can someone walk from one point to another over room squares, with the doors in `shut` closed? */
@@ -118,8 +121,8 @@ describe.each(TEMPLATES)('$id', (t) => {
     const openings = doc.walls.flatMap(segmentsOf).filter((s) => s.kind === 'door' || s.kind === 'window');
     expect(u.portals.length).toBe(openings.length);
     expect(u.lights.length).toBe(doc.lights.length);
-    // Walls become sight lines; only the open woods of Forest Crossroads has none.
-    expect(u.line_of_sight.length > 0).toBe(t.id !== 'forest-crossroads');
+    // Walls become sight lines; only the open country of these two has none.
+    expect(u.line_of_sight.length > 0).toBe(!['forest-crossroads', 'alder-bridge'].includes(t.id));
   });
 
   it('is the same map every time', () => {
@@ -206,6 +209,51 @@ describe('template contents', () => {
     // Rugs lie under the furniture.
     const top = Math.max(...doc.objects.filter((o) => STARTER_RUGS.has(o.asset)).map((o) => o.z));
     expect(top).toBeLessThan(Math.min(...solid.map((o) => o.z)));
+  });
+
+  it('Alder Bridge carries the road over the river, with a camp on the bank and a boat at the jetty', () => {
+    const doc = templateById('alder-bridge')!.build();
+    const at = (a: string) => doc.objects.filter((o) => o.asset === `starter:${a}`);
+    const used = new Set([...doc.objects.map((o) => o.asset), ...doc.scatter!.flatMap((s) => s.picks.map((p) => p.asset))]);
+    expect(Object.keys(OUTDOORS).filter((k) => used.has(`starter:${k}`)).length).toBeGreaterThanOrEqual(15);
+    for (const a of ['tent', 'campfire', 'gate', 'hay-bale', 'signpost']) expect(at(a).length, a).toBeGreaterThanOrEqual(1);
+    for (const a of ['stone-bridge', 'jetty', 'rowboat']) expect(at(a).length, a).toBe(1);
+    expect(doc.lights.length).toBeGreaterThanOrEqual(2);
+    expect(doc.rooms).toBeUndefined();
+    expect(doc.walls).toEqual([]);
+
+    /** How far p is outside the nearest path of a texture (negative when on it), measured to its smooth centre line. */
+    const off = (texture: string, p: Vec2) => Math.min(...doc.paths!.filter((q) => q.texture === `starter:${texture}`).map((q) => {
+      const line = smoothPath(q.points);
+      return Math.min(...line.slice(1).map((b, i) => distToSegment(p, line[i], b))) - q.width / 2;
+    }));
+    // The bridge spans the river: its ends are on the banks, and on the road.
+    const bridge = at('stone-bridge')[0];
+    const end = (o: typeof bridge, d: number): Vec2 => {
+      const a = (o.rotation * Math.PI) / 180;
+      return { x: o.pos.x + Math.cos(a) * d, y: o.pos.y + Math.sin(a) * d };
+    };
+    expect(off('water', bridge.pos)).toBeLessThan(-1);
+    for (const d of [-2.5, 2.5]) {
+      expect(off('water', end(bridge, d)), `bridge end ${d}`).toBeGreaterThan(0.2);
+      expect(off('dirt', end(bridge, d)), `bridge end ${d}`).toBeLessThan(-0.5);
+    }
+    // One end of the jetty is on land and the other over the water; the boat floats.
+    const jetty = [end(at('jetty')[0], -1.4), end(at('jetty')[0], 1.4)].map((p) => off('water', p)).sort((a, b) => a - b);
+    expect(jetty[0]).toBeLessThan(-0.3);
+    expect(jetty[1]).toBeGreaterThan(0.2);
+    expect(off('water', at('rowboat')[0].pos)).toBeLessThan(-0.5);
+    // What stands on the bridge or jetty is above them, nothing else is in the water, and nothing stands in anything else.
+    const under = doc.objects.filter((o) => STARTER_UNDER.has(o.asset)), solid = doc.objects.filter((o) => !STARTER_UNDER.has(o.asset));
+    expect(Math.max(...under.map((o) => o.z))).toBeLessThan(Math.min(...solid.map((o) => o.z)));
+    for (const o of solid) {
+      if (o.asset === 'starter:rowboat' || o.asset === 'starter:reeds' || (Math.abs(o.pos.x - bridge.pos.x) < 2.5 && Math.abs(o.pos.y - bridge.pos.y) < 1.5)) continue;
+      expect(off('water', o.pos), `${o.asset} at ${o.pos.x},${o.pos.y}`).toBeGreaterThan(0);
+    }
+    solid.forEach((o, i) => solid.slice(i + 1).forEach((q) =>
+      expect(Math.hypot(o.pos.x - q.pos.x, o.pos.y - q.pos.y), `${o.asset} and ${q.asset} at ${q.pos.x},${q.pos.y}`).toBeGreaterThanOrEqual(0.6)));
+    // Every piece with versions says which one it is.
+    for (const o of doc.objects) if (starterVersions(o.asset) > 1) expect(o.variant, o.asset).toBeDefined();
   });
 
   it('The Glimmer Cave is all cave, and everything in it can be reached', () => {
