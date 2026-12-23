@@ -1,3 +1,4 @@
+import { castsShadow } from '../../../src/render/textures';
 import { expect, test } from 'vitest';
 import { blurAlpha, shadowPlacement } from '../../../src/render/propShadows';
 
@@ -41,4 +42,10 @@ test('blurAlpha spreads a hard edge over the radius and keeps the total', () => 
   for (let x = 0; x < w; x++) expect(row[w - 1 - x], `symmetric at ${x}`).toBe(row[x]);
   const col = Array.from({ length: h }, (_, y) => out[y * w + 20]);
   expect(col).toEqual(row);
+});
+
+test('props set into the floor cast no shadow; standing ones and buildings do', () => {
+  for (const k of ['stairs-down', 'spiral-stairs', 'spiked-pit', 'pressure-plate', 'trapdoor', 'floor-grate', 'cobweb']) expect(castsShadow(`starter:${k}`), k).toBe(false);
+  for (const k of ['crate', 'tree', 'house', 'pillar', 'sarcophagus', 'stairs-up', 'rubble', 'rock-column']) expect(castsShadow(`starter:${k}`), k).toBe(true);
+  for (const id of ['starter:grass', 'starter:toString', 'user:abc']) expect(castsShadow(id), id).toBe(false);
 });

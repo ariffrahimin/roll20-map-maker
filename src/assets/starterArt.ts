@@ -69,6 +69,11 @@ export const STARTER_COMPANIONS: Record<AssetId, AssetId> = { 'starter:windmill'
 /** Props a GM usually wants kept from the players: selecting one says that it shows on the exported map. */
 export const STARTER_TRAPS: ReadonlySet<AssetId> = new Set(['starter:spiked-pit', 'starter:pressure-plate', 'starter:trapdoor']);
 
+/** Props set into the floor (or, like a cobweb, too thin to stand on it): they cast no shadow, which would make them look raised. */
+export const STARTER_FLAT: ReadonlySet<AssetId> = new Set([
+  'starter:stairs-down', 'starter:spiral-stairs', 'starter:spiked-pit', 'starter:pressure-plate', 'starter:trapdoor', 'starter:floor-grate', 'starter:cobweb',
+]);
+
 /** Nominal size of the starter art: textures and props alike are painted at 256 px per square. */
 export const STARTER_PX_PER_SQUARE = 256;
 

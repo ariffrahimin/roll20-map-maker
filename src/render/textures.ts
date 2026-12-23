@@ -1,6 +1,6 @@
 import { BufferImageSource, ImageSource, Texture, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
-import { STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterImageUrl } from '../assets/starterArt';
+import { STARTER_FLAT, STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterImageUrl } from '../assets/starterArt';
 import type { AssetId } from '../model/types';
 import { silhouette } from './propShadows';
 
@@ -125,9 +125,9 @@ export class TextureCache {
   }
 }
 
-/** Only starter props cast a shadow; imported or embedded art and ground textures don't. (No `Object.hasOwn`: macOS 11's WebKit lacks it.) */
-function castsShadow(id: AssetId): boolean {
-  return id.startsWith('starter:') && Object.prototype.hasOwnProperty.call(STARTER_PROPS, id.slice('starter:'.length));
+/** Only starter props that stand on the floor cast a shadow; imported or embedded art and ground textures don't. (No `Object.hasOwn`: macOS 11's WebKit lacks it.) */
+export function castsShadow(id: AssetId): boolean {
+  return id.startsWith('starter:') && Object.prototype.hasOwnProperty.call(STARTER_PROPS, id.slice('starter:'.length)) && !STARTER_FLAT.has(id);
 }
 
 function silhouetteTexture(img: ImageBitmap): Texture {
