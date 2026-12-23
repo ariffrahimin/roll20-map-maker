@@ -6,9 +6,10 @@ Paint ground textures, place props, draw walls, doors and windows, add lights, t
 file that Roll20 can load with the image, grid size, walls and lights already set up.
 Runs on Mac (macOS 11 or later) and Windows. Android is planned for later.
 
-It ships with a hand-painted starter set: 12 ground textures, 10 everyday props, 30 pieces of furniture, nine buildings and 19
-dungeon and cave props, with a few versions of some props (trees, rocks, rubble, mushrooms and more) so a
-scattered forest or cave doesn't repeat itself. Buildings, pillars and rock columns block sight in Roll20.
+It ships with a hand-painted starter set: 12 ground textures, 10 everyday props, 30 pieces of furniture, nine
+buildings and 19 dungeon and cave props, with a few versions of some props (trees, rocks, rubble, mushrooms and
+more) so a scattered forest or cave doesn't repeat itself. A new rug goes under the furniture. Buildings, pillars
+and rock columns block sight in Roll20.
 You can add your own art packs too (see [Adding your own art](#adding-your-own-art)).
 The starter art is AI-generated with Google Gemini and OpenArt and painted to one style; your own art packs work alongside it.
 
