@@ -83,6 +83,17 @@ export interface RoomState {
   roofs?: Uint8Array;
 }
 
+/**
+ * The painted cave. Never changed in place once it is in a map: every change makes a new object, and a new
+ * mask when cells change, so the edge worked out from it can be reused.
+ */
+export interface CaveState {
+  /** 8 cells per square along each axis (see scatterMask), row-major: 1 = dug, 0 = rock. Room squares stay 0. */
+  mask: Uint8Array;
+  /** Solid rock covers everything outside caves and rooms. */
+  fill?: true;
+}
+
 export type LayerKind = 'paint' | 'objects' | 'walls' | 'lights' | 'roofs';
 
 export interface LayerBase {
@@ -125,6 +136,8 @@ export interface MapDoc {
   lights: Light[];
   /** Missing means no rooms. */
   rooms?: RoomState;
+  /** Missing means no cave and no rock. */
+  cave?: CaveState;
   /** Missing means no scatter areas. Later areas draw above earlier ones. */
   scatter?: ScatterArea[];
   /** Missing means no paths. Later paths draw above earlier ones. */

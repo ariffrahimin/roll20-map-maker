@@ -27,6 +27,12 @@ describe('layers model', () => {
     const doc = createMap({ width: 10, height: 10 });
     doc.walls.push({ id: 'w', points: [1, 2, 3, 4].map((x) => ({ x, y: 1 })), kinds: ['door', 'wall', 'opening'] });
     expect(layerSummary(doc, wallsLayer(doc))).toBe('1 wall · 1 door · 1 opening');
+    doc.cave = { mask: new Uint8Array(6400).fill(1) };
+    expect(layerSummary(doc, wallsLayer(doc))).toBe('1 wall · 1 door · 1 opening · cave');
+    doc.walls = [];
+    expect(layerSummary(doc, wallsLayer(doc))).toBe('Cave');
+    doc.cave = { mask: new Uint8Array(6400), fill: true };
+    expect(layerSummary(doc, wallsLayer(doc))).toBe('Rock');
   });
 
   it('the roofs summary counts groups', () => {

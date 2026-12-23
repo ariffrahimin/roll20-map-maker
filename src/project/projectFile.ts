@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import type { AssetMeta, StoredAsset } from '../assets/types';
+import { packCells, tidyCave, unpackCells } from '../model/caves';
 import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
@@ -42,7 +43,7 @@ export function referencedUserAssets(doc: MapDoc): AssetId[] {
 
 /** A map's zip entries (paths as in a .battlemap), without assets. */
 export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
-  const { rooms, scatter, paths, layers, ...rest } = doc;
+  const { rooms, cave, scatter, paths, layers, ...rest } = doc;
   const weightFiles: Record<string, Uint8Array> = {};
   const bytesOf = (a: Uint8ClampedArray) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   // Layer metadata goes in map.json; each paint layer's weights in its own files (the base layer's where version 1 kept them).
@@ -62,8 +63,10 @@ export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
     maskFiles[`scatter/area-${savedAreas.length}.bin`] = readCells(doc, mask, box);
     savedAreas.push({ ...a, maskBox: box } as Omit<ScatterArea, 'mask'>);
   }
+  // The cave goes inside map.json, not in a file of its own: 0.2.x keeps map.json parts it doesn't know when it
+  // saves a map, but drops files it doesn't know.
   const files: Record<string, Uint8Array> = {
-    'map.json': strToU8(JSON.stringify({ ...rest, layers: savedLayers, ...(savedAreas.length ? { scatter: savedAreas } : {}), ...(paths?.length ? { paths } : {}) })),
+    'map.json': strToU8(JSON.stringify({ ...rest, layers: savedLayers, ...(cave ? { cave: { cells: packCells(cave.mask), ...(cave.fill ? { fill: true } : {}) } } : {}), ...(savedAreas.length ? { scatter: savedAreas } : {}), ...(paths?.length ? { paths } : {}) })),
     ...maskFiles,
     ...weightFiles,
   };
@@ -287,6 +290,13 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
     }
   } else {
     delete doc.rooms;
+  }
+
+  if (raw.cave !== undefined) {
+    const mask = unpackCells(raw.cave?.cells, emptyMask(doc).length);
+    if (!mask) throw new ProjectFormatError('The cave in this file is damaged.');
+    const cave = tidyCave({ mask, ...(raw.cave.fill === true ? { fill: true as const } : {}) });
+    if (cave) doc.cave = cave; else delete doc.cave;
   }
 
   for (const o of doc.objects) if ('variant' in o && !validVariant(o.asset, o.variant)) delete o.variant;

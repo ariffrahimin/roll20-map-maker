@@ -1,5 +1,6 @@
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, type Layer, type LightsLayer, type MapDoc, type MapPath, type ObjectsLayer, type PaintLayer, type PlacedObject, type RoofsLayer, type ScatterArea, type WallsLayer } from './types';
 import { roofGroupById, roofGroups } from './roofs';
+import { isEmpty } from './scatterMask';
 
 /** The layers a new map starts with, and an update-1 map is converted to: today's draw order. */
 export function defaultLayers(ground: GroundState): Layer[] {
@@ -121,7 +122,10 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
     }
     case 'walls': {
       const kinds = doc.walls.flatMap((w) => w.kinds);
-      return parts([[doc.walls.length, 'wall'], [kinds.filter((k) => k === 'door').length, 'door'], [kinds.filter((k) => k === 'window').length, 'window'], [kinds.filter((k) => k === 'opening').length, 'opening']]);
+      const walls = parts([[doc.walls.length, 'wall'], [kinds.filter((k) => k === 'door').length, 'door'], [kinds.filter((k) => k === 'window').length, 'window'], [kinds.filter((k) => k === 'opening').length, 'opening']]);
+      if (!doc.cave) return walls;
+      const rock = isEmpty(doc.cave.mask) ? 'rock' : 'cave';
+      return doc.walls.length ? `${walls} · ${rock}` : rock[0].toUpperCase() + rock.slice(1);
     }
     case 'lights':
       return parts([[doc.lights.length, 'light']]);

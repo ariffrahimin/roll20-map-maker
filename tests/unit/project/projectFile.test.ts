@@ -5,6 +5,7 @@ import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
 import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
+import { packCells, stampCave } from '../../../src/model/caves';
 import type { MapPath, PaintLayer, PlacedObject, ScatterArea } from '../../../src/model/types';
 import { ProjectFormatError, loadProject, referencedUserAssets, saveProject } from '../../../src/project/projectFile';
 import { baseGround, ensureGround, itemLayer } from '../../../src/model/layers';
@@ -503,4 +504,31 @@ test('collects user assets from every paint layer', () => {
   ensureGround(d, p).slots[0] = 'user:ddd';
   d.layers.splice(1, 0, p);
   expect(referencedUserAssets(d)).toEqual(['user:ddd']);
+});
+
+function caveMap(fill = false) {
+  const d = createMap({ width: 6, height: 5 });
+  const mask = emptyMask(d);
+  stampCave(d, mask, { x: 1, y: 1 }, { x: 5, y: 4 }, 2, 1);
+  d.cave = { mask, ...(fill ? { fill: true as const } : {}) };
+  return d;
+}
+
+test.each([false, true])('a cave is saved and comes back the same (rock fill: %s)', (fill) => {
+  const d = caveMap(fill);
+  expect(loadProject(saveProject(d, new Map())).doc).toEqual(d);
+});
+
+test('the cave is kept inside map.json, which 0.2.x carries through a save', () => {
+  const d = caveMap(true), files = unzipSync(saveProject(d, new Map()));
+  expect(Object.keys(files).filter((f) => f.includes('cave'))).toEqual([]);
+  expect(JSON.parse(strFromU8(files['map.json'])).cave).toEqual({ cells: packCells(d.cave!.mask), fill: true });
+  const none = unzipSync(saveProject(createMap({ width: 6, height: 5 }), new Map()));
+  expect('cave' in JSON.parse(strFromU8(none['map.json']))).toBe(false);
+});
+
+test.each([[{ cells: 'AAAA' }], [{ cells: 5 }], [{}], ['x'], [null]])('a damaged cave is refused: %j', (cave) => {
+  const files = unzipSync(saveProject(caveMap(), new Map()));
+  files['map.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files['map.json'])), cave }));
+  expect(() => loadProject(zipSync(files))).toThrow(new ProjectFormatError('The cave in this file is damaged.'));
 });

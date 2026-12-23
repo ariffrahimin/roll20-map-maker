@@ -3,7 +3,7 @@ import { baseGround, baseLayer, ensureGround, layerById } from './layers';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { roofCode, roofGroupById, withRoofs, type RoofMaterial } from './roofs';
 import { writeCells, type CellRect } from './scatterMask';
-import { type AssetId, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
+import { type AssetId, type CaveState, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
   const item = list.find((x) => x.id === id);
@@ -333,6 +333,23 @@ export function setRoofMaterial(doc: MapDoc, groupIds: string | string[], materi
   const c = setRooms(withRoofs(doc.rooms, groups.flatMap((g) => g.squares), roofCode(material)), doc.walls);
   c.label = material ? 'Change roof' : 'Remove roof';
   return c;
+}
+
+/** Replaces the map's cave (undefined: none). */
+export function setCave(next: CaveState | undefined, label = 'Change cave'): Command {
+  let prev: CaveState | undefined;
+  const put = (d: MapDoc, c: CaveState | undefined) => {
+    if (c) d.cave = c; else delete d.cave;
+  };
+  return {
+    label,
+    bytes: next?.mask.length ?? 0,
+    do: (d) => {
+      prev = d.cave;
+      put(d, next);
+    },
+    undo: (d) => put(d, prev),
+  };
 }
 
 /** Replaces the area at `id` with a shallow copy so renderers can detect the change by reference. */
