@@ -24,6 +24,12 @@ export function clampToMap(p: Vec2, doc: MapDoc): Vec2 {
   };
 }
 
+/** `p` moved by `d`, without the last-digit noise that would leave a snapped position just off the grid. */
+export function movedBy(p: Vec2, d: Vec2): Vec2 {
+  const add = (v: number, by: number) => (by === 0 ? v : Math.round((v + by) * 1e9) / 1e9);
+  return { x: add(p.x, d.x), y: add(p.y, d.y) };
+}
+
 export interface WallSegment {
   a: Vec2;
   b: Vec2;

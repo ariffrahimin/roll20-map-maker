@@ -133,3 +133,10 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
       return parts([[roofGroups(doc).length, 'roof']]);
   }
 }
+
+/** Why nothing can be done on this layer, or null when it is open. */
+export function blockedReason(layer: Layer): string | null {
+  if (layer.locked) return `${layer.name} is locked`;
+  if (layer.hidden) return `${layer.name} is hidden`;
+  return null;
+}

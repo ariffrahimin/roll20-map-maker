@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { afterLayersChanged, blockedReason, initialMemory, resolveTarget } from '../../../src/editor/layerTargets';
+import { afterLayersChanged, initialMemory, resolveTarget } from '../../../src/editor/layerTargets';
+import { blockedReason } from '../../../src/model/layers';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { LightTool } from '../../../src/editor/tools/lightTool';
 import { PathTool } from '../../../src/editor/tools/pathTool';

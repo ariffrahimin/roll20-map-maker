@@ -1,0 +1,230 @@
+import { describe, expect, test } from 'vitest';
+import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste } from '../../../src/model/clipboard';
+import { History } from '../../../src/model/history';
+import { createMap } from '../../../src/model/mapDoc';
+import { roofGroups } from '../../../src/model/roofs';
+import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
+import { PRESETS } from '../../../src/model/scatterPresets';
+import type { MapDoc, Vec2 } from '../../../src/model/types';
+import { loadProject, saveProject } from '../../../src/project/projectFile';
+import { MapBuilder } from '../../../src/templates/builder';
+import { crate, light, path, wall } from './items';
+
+let n = 0;
+const nextId = () => `new-${n++}`;
+const map = (width = 24, height = 24): MapDoc => createMap({ width, height });
+const clipOf = (doc: MapDoc, ids: string[]): Clip => copyItems(doc, ids).clip!;
+const allIds = (d: MapDoc) => [...d.objects, ...d.walls, ...(d.paths ?? []), ...d.lights].map((x) => x.id);
+const layerId = (d: MapDoc) => d.layers.find((l) => l.kind === 'objects')!.id;
+/** Runs a paste that must work; returns the new ids. */
+function run(doc: MapDoc, p: Paste, h = new History(doc)): string[] {
+  if ('notice' in p) throw new Error(p.notice);
+  h.apply(p.command);
+  return p.ids;
+}
+const paste = (doc: MapDoc, clip: Clip, at: Vec2, layer = layerId(doc)) => pasteAt(doc, clip, at, layer, nextId);
+const notice = (p: Paste) => ('notice' in p ? p.notice : null);
+
+/** A table, two chairs set close to it, a wall with a door, a path and a light. */
+function furnished(): MapDoc {
+  const doc = map();
+  doc.objects.push(
+    crate('table', 4, 4, { asset: 'starter:table', rotation: 90, scale: 1.2, z: 5 }),
+    crate('chair-1', 3.3, 4.1, { asset: 'starter:chair', flipX: true, z: 9 }),
+    crate('chair-2', 4.7, 3.9, { asset: 'starter:chair', variant: 0, z: 7 }),
+  );
+  doc.walls.push({ ...wall('w', [2, 6], [4, 6], [5, 6], [7, 6]), kinds: ['wall', 'door', 'window'], room: true, style: 'wood', thickness: 'thick' });
+  doc.paths = [{ ...path('p', [2, 7], [7, 7]), width: 1.5 }];
+  doc.lights.push(light('l', 5, 5, { radius: 7, color: '#123456', intensity: 0.4 }));
+  return doc;
+}
+
+describe('copying', () => {
+  test('a copy is independent of the original and of other copies', () => {
+    const doc = furnished();
+    const before = structuredClone(doc.objects), clip = clipOf(doc, allIds(doc));
+    doc.objects[0].pos.x += 3; doc.walls[0].points[0].x += 1; doc.walls[0].kinds[0] = 'opening'; doc.paths![0].points[0].y = 0; doc.lights.length = 0;
+    const a = run(doc, paste(doc, clip, { x: 12, y: 12 })), b = run(doc, paste(doc, clip, { x: 12, y: 12 }));
+    expect(new Set([...a, ...b, ...allIds(furnished())]).size).toBe(a.length + b.length + 6);
+    const pasted = doc.objects.slice(3, 6), d = { x: pasted[0].pos.x - before[0].pos.x, y: pasted[0].pos.y - before[0].pos.y };
+    pasted.forEach((o, i) => {
+      expect(o.pos.x - before[i].pos.x).toBeCloseTo(d.x);
+      expect(o.pos.y - before[i].pos.y).toBeCloseTo(d.y);
+    });
+    expect(doc.walls[1].kinds).toEqual(['wall', 'door', 'window']);
+    expect(doc.lights).toHaveLength(2);
+    // Changing one pasted copy leaves the next one alone.
+    doc.walls[1].points[0].x = 0; doc.objects[3].pos.x = 0;
+    const c = run(doc, paste(doc, clip, { x: 12, y: 12 }));
+    expect(doc.objects.find((o) => o.id === c[0])!.pos).toEqual(doc.objects[6].pos);
+  });
+
+  test('every setting comes along; a room wall becomes an ordinary one', () => {
+    const doc = furnished(), src = furnished();
+    run(doc, paste(doc, clipOf(doc, allIds(doc)), { x: 12, y: 12 }));
+    const strip = <T extends object>(o: T, ...keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+    doc.objects.slice(3).forEach((o, i) => expect(strip(o, 'id', 'pos', 'z', 'layer')).toEqual(strip(src.objects[i], 'id', 'pos', 'z', 'layer')));
+    expect(strip(doc.walls[1], 'id', 'points')).toEqual(strip(src.walls[0], 'id', 'points', 'room'));
+    expect(strip(doc.paths![1], 'id', 'points', 'layer')).toEqual(strip(src.paths![0], 'id', 'points', 'layer'));
+    expect(strip(doc.lights[1], 'id', 'pos')).toEqual(strip(src.lights[0], 'id', 'pos'));
+    expect(doc.walls[0].room).toBe(true);
+  });
+
+  test('copies go on top, in the order they had', () => {
+    const doc = furnished();
+    doc.objects.push(crate('top', 20, 20, { z: 40 }));
+    const ids = run(doc, paste(doc, clipOf(doc, ['table', 'chair-1', 'chair-2']), { x: 12, y: 12 }));
+    expect(doc.objects.filter((o) => ids.includes(o.id)).map((o) => o.z)).toEqual([41, 43, 42]);
+  });
+
+  test('scatter areas, roofs and things on closed layers are left out', () => {
+    const doc = new MapBuilder('R', 20, 16, 'grass').room(2, 2, 4, 4, { roof: 'slate' }).obj('table', 3, 3).light(3, 3, 4).doc;
+    const mask = emptyMask(doc); mask.fill(1, 0, CELLS_PER_SQUARE);
+    doc.scatter = [{ id: 'area', preset: 'forest', picks: PRESETS.forest, density: 1, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
+    const o = doc.objects[0].id, l = doc.lights[0].id, roof = roofGroups(doc)[0].id;
+    expect(copyItems(doc, [o]).leftOut).toBe(false);
+    const mixed = copyItems(doc, [o, 'area', roof, 'gone']);
+    expect(mixed.leftOut).toBe(true);
+    expect(clipIds(mixed.clip!)).toEqual([o]);
+    expect(copyItems(doc, [roof])).toEqual({ clip: null, leftOut: true });
+    expect(copyItems(doc, ['area'])).toEqual({ clip: null, leftOut: true });
+    expect(copyItems(doc, [])).toEqual({ clip: null, leftOut: false });
+    doc.layers.find((x) => x.kind === 'lights')!.locked = true;
+    expect(clipIds(copyItems(doc, [o, l]).clip!)).toEqual([o]);
+  });
+});
+
+describe('where a paste lands', () => {
+  test('the middle goes under the pointer, by half squares, or whole ones with walls', () => {
+    const doc = furnished();
+    // The objects' middle is (4, 4).
+    run(doc, paste(doc, clipOf(doc, ['table', 'chair-1', 'chair-2']), { x: 10.7, y: 12.2 }));
+    expect(doc.objects[3].pos).toEqual({ x: 10.5, y: 12 });
+    expect(doc.objects[4].pos).toEqual({ x: 9.8, y: 12.1 });
+    // The wall's middle is (4.5, 6).
+    run(doc, paste(doc, clipOf(doc, ['w']), { x: 10.7, y: 12.2 }));
+    expect(doc.walls[1].points[0]).toEqual({ x: 8, y: 12 });
+  });
+
+  test.each([[0, 0], [24, 0], [0, 24], [24, 24], [0.2, 23.9]])('near a corner (%s, %s) the group is shifted onto the map, whole', (x, y) => {
+    const doc = furnished(), src = furnished();
+    run(doc, paste(doc, clipOf(doc, ['table', 'chair-1', 'w', 'l']), { x, y }));
+    const pts = [...doc.objects.slice(3).map((o) => o.pos), ...doc.walls[1].points, doc.lights[1].pos];
+    for (const p of pts) {
+      expect(p.x).toBeGreaterThanOrEqual(0); expect(p.x).toBeLessThanOrEqual(24);
+      expect(p.y).toBeGreaterThanOrEqual(0); expect(p.y).toBeLessThanOrEqual(24);
+    }
+    for (const p of doc.walls[1].points) expect([p.x % 1, p.y % 1]).toEqual([0, 0]);
+    const d = doc.walls[1].points[0].x - src.walls[0].points[0].x;
+    expect(doc.objects[3].pos.x - src.objects[0].pos.x).toBeCloseTo(d);
+    expect(doc.objects[4].pos.x - src.objects[1].pos.x).toBeCloseTo(d);
+  });
+
+  test('a group larger than the map is refused', () => {
+    const doc = map(30, 30), small = map(10, 10);
+    doc.objects.push(crate('a', 1, 1), crate('b', 28, 1));
+    expect(notice(paste(small, clipOf(doc, ['a', 'b']), { x: 5, y: 5 }))).toBe('The copy is bigger than this map');
+    // One that just fits goes on, even off the grid.
+    doc.objects.push(crate('c', 3.3, 1), crate('d', 13.2, 1));
+    const ids = run(small, paste(small, clipOf(doc, ['c', 'd']), { x: 9, y: 5 }));
+    expect(ids).toHaveLength(2);
+    for (const o of small.objects) { expect(o.pos.x).toBeGreaterThanOrEqual(0); expect(o.pos.x).toBeLessThanOrEqual(10); }
+  });
+
+  test('a river that runs off the map can be pasted and duplicated', () => {
+    const doc = map();
+    doc.paths = [path('river', [-1, 5], [12, 7], [25, 5])];
+    const clip = clipOf(doc, ['river']);
+    run(doc, paste(doc, clip, { x: 12, y: 16 }));
+    expect(doc.paths[1].points).toEqual([{ x: -1, y: 15 }, { x: 12, y: 17 }, { x: 25, y: 15 }]);
+    run(doc, duplicateItems(doc, clip, nextId));
+    expect(doc.paths[2].points[0]).toEqual({ x: 0, y: 6 });
+    // With a table beside it, the river doesn't hold the group back.
+    doc.objects.push(crate('t', 3, 3));
+    run(doc, paste(doc, clipOf(doc, ['river', 't']), { x: 20, y: 3 }));
+    expect(doc.objects[1].pos).toEqual({ x: 20, y: 3 });
+  });
+
+  test('a path stays within the distance a map file allows', () => {
+    const doc = map();
+    doc.paths = [path('far', [1023, 5], [1024, 5])];
+    run(doc, duplicateItems(doc, clipOf(doc, ['far']), nextId));
+    expect(doc.paths[1].points[1].x).toBe(1024);
+    expect(() => loadProject(saveProject(doc, new Map()))).not.toThrow();
+  });
+});
+
+describe('duplicating', () => {
+  const at = (doc: MapDoc, id: string) => { run(doc, duplicateItems(doc, clipOf(doc, [id]), nextId)); return doc.objects[doc.objects.length - 1].pos; };
+  test('goes one square right and down, or where there is room', () => {
+    const doc = map(10, 10);
+    doc.objects.push(crate('a', 4, 4), crate('corner', 9.5, 9.5), crate('top-right', 9.5, 0.5));
+    expect(at(doc, 'a')).toEqual({ x: 5, y: 5 });
+    expect(at(doc, 'corner')).toEqual({ x: 8.5, y: 8.5 });
+    expect(at(doc, 'top-right')).toEqual({ x: 8.5, y: 1.5 });
+  });
+  test('says so when there is no room at all', () => {
+    const doc = map(10, 10);
+    doc.walls.push(wall('all', [0, 0], [10, 0], [10, 10], [0, 10], [0, 0]), wall('wide', [0, 3], [10, 3]));
+    expect(notice(duplicateItems(doc, clipOf(doc, ['all']), nextId))).toBe('There is no room for a copy on this map');
+    run(doc, duplicateItems(doc, clipOf(doc, ['wide']), nextId));
+    expect(doc.walls[2].points).toEqual([{ x: 0, y: 4 }, { x: 10, y: 4 }]);
+  });
+  test('something dragged off the map still gives a copy that can be reached', () => {
+    const doc = map(10, 10);
+    doc.objects.push(crate('off', -4, 5));
+    expect(at(doc, 'off')).toEqual({ x: 0, y: 6 });
+  });
+});
+
+describe('layers', () => {
+  /** furnished(), with a second object layer holding chair-1. */
+  function twoLayers(): MapDoc {
+    const doc = furnished();
+    doc.layers.push({ id: 'upper', name: 'Upper', kind: 'objects' } as MapDoc['layers'][number]);
+    doc.objects[1].layer = 'upper';
+    return doc;
+  }
+  const layersOf = (doc: MapDoc, ids: string[]) => ids.map((id) => doc.objects.find((o) => o.id === id)?.layer);
+
+  test('on the same map each thing keeps its layer', () => {
+    const doc = twoLayers(), clip = clipOf(doc, ['table', 'chair-1']);
+    expect(needsObjectLayer(doc, clip)).toBe(false);
+    expect(layersOf(doc, run(doc, paste(doc, clip, { x: 9, y: 9 }, 'nowhere')))).toEqual([layerId(doc), 'upper']);
+  });
+  test('on another map, or once its layer is gone, it goes to the given layer', () => {
+    const doc = twoLayers(), clip = clipOf(doc, ['table', 'chair-1', 'p']), other = twoLayers();
+    expect(needsObjectLayer(other, clip)).toBe(true);
+    const ids = run(other, paste(other, clip, { x: 9, y: 9 }, 'upper'));
+    expect(layersOf(other, ids.slice(0, 2))).toEqual(['upper', 'upper']);
+    expect(other.paths![1].layer).toBe('upper');
+    doc.layers = doc.layers.filter((l) => l.id !== 'upper');
+    expect(needsObjectLayer(doc, clip)).toBe(true);
+    expect(layersOf(doc, run(doc, paste(doc, clip, { x: 9, y: 9 })).slice(0, 2))).toEqual([layerId(doc), layerId(doc)]);
+  });
+  test('walls and lights alone need no object layer', () => {
+    const doc = furnished();
+    expect(needsObjectLayer(map(), clipOf(doc, ['w', 'l']))).toBe(false);
+  });
+  test.each([['upper', 'chair-1', 'hidden'], ['walls', 'w', 'locked'], ['lights', 'l', 'hidden']] as const)('a closed %s layer stops the whole paste', (id, item, how) => {
+    const doc = twoLayers(), clip = clipOf(doc, ['table', item]);
+    const layer = doc.layers.find((l) => l.id === id || l.kind === id)!;
+    Object.assign(layer, { [how]: true });
+    expect(notice(paste(doc, clip, { x: 9, y: 9 }))).toBe(`${layer.name} is ${how}`);
+    expect(notice(duplicateItems(doc, clip, nextId))).toBe(`${layer.name} is ${how}`);
+    expect(notice(paste(doc, clipOf(doc, ['table']), { x: 9, y: 9 }))).toBe(null);
+  });
+});
+
+test('undo puts the map back exactly, and a pasted map saves and reopens the same', () => {
+  const src = furnished(), clip = clipOf(src, allIds(src)), doc = map();
+  const empty = structuredClone(doc), h = new History(doc);
+  run(doc, paste(doc, clip, { x: 9, y: 9 }), h);
+  const full = structuredClone(doc);
+  expect(loadProject(saveProject(doc, new Map())).doc).toEqual(full);
+  h.undo();
+  expect(doc).toEqual(empty);
+  expect('paths' in doc).toBe(false);
+  h.redo();
+  expect(doc).toEqual(full);
+});

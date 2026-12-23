@@ -1,6 +1,6 @@
 import type { History } from '../model/history';
 import { addLayer } from '../model/layerCommands';
-import { baseLayer, layerById, objectLayers } from '../model/layers';
+import { baseLayer, blockedReason, layerById, objectLayers } from '../model/layers';
 import type { Layer, LayerKind, MapDoc, ObjectsLayer } from '../model/types';
 
 /** The selected layer, and the paint and object layers used last. */
@@ -37,13 +37,6 @@ export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): {
     return bottom ? { layer: bottom } : { layer: null, create: newObjectsLayer(doc) };
   }
   return { layer: doc.layers.find((l) => l.kind === kind) ?? null };
-}
-
-/** Why nothing can be done on this layer, or null when it is open. */
-export function blockedReason(layer: Layer): string | null {
-  if (layer.locked) return `${layer.name} is locked`;
-  if (layer.hidden) return `${layer.name} is hidden`;
-  return null;
 }
 
 /** `mem` with `layer` selected (unless `select` is false) and remembered as the last of its kind. */

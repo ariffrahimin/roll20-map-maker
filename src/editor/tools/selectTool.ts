@@ -2,7 +2,7 @@ import { STARTER_COMPANIONS } from '../../assets/starterArt';
 import { boxBetween, itemsInBox } from '../../model/boxSelect';
 import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
 import { deleteItems } from '../../model/deleteItems';
-import { clampToMap, segmentsOf, snapPoint } from '../../model/geometry';
+import { clampToMap, movedBy, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
 import { clampPathPoint } from '../../model/pathStyles';
@@ -17,8 +17,6 @@ import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
-/** `v + d` without the last-digit noise that would leave a snapped position just off the grid. */
-const moved = (v: number, d: number) => (d === 0 ? v : Math.round((v + d) * 1e9) / 1e9);
 /** Pointer travel, in screen pixels, below which a press on empty ground is a click and not a box. */
 const BOX_MIN = 4;
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
@@ -242,7 +240,7 @@ export class SelectTool implements Tool {
     if (!this.drag.moved && Math.hypot(dx, dy) < 0.05) return;
     this.drag.moved = true;
     const d = this.dragStep({ x: dx, y: dy }, this.drag.free || e.alt);
-    const by = (p: Vec2): Vec2 => ({ x: moved(p.x, d.x), y: moved(p.y, d.y) });
+    const by = (p: Vec2): Vec2 => movedBy(p, d);
     for (const o of this.ctx.doc.objects) {
       const from = this.drag.origin.get(o.id);
       if (from) o.pos = by(from);
