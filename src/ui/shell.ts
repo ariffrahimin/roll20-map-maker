@@ -4,6 +4,7 @@ import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
 import { isReload } from '../editor/keymap';
+import { openSettings } from '../settings/settings';
 import { exportWithDialog } from './exportDialog';
 import { confirmDialog, messageDialog } from './dialogs';
 import { h } from './dom';
@@ -22,10 +23,11 @@ import type { AvailableUpdate } from '../platform/types';
 
 /** Builds the window layout around the canvas, the start screen over it, and wires file actions. */
 export async function startShell(root: HTMLElement, platform: Platform): Promise<App> {
-  const theme = await createThemeController(platform, window.matchMedia('(prefers-color-scheme: dark)'), applyTheme);
+  const settings = await openSettings(platform);
+  const theme = createThemeController(settings, window.matchMedia('(prefers-color-scheme: dark)'), applyTheme);
   const stage = h('main.stage');
   root.append(stage);
-  const app = await App.create(stage, platform);
+  const app = await App.create(stage, platform, settings);
   app.theme = theme;
   const mapColours = () => {
     const t = THEMES[theme.mode()];
@@ -55,7 +57,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
       showUpdateNotice(update, runUpdate);
     };
     Object.assign(window, {
-      __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme,
+      __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme, __settings: settings,
       __updates: { offer, installs: () => installs, relaunches: () => relaunches },
     });
   }

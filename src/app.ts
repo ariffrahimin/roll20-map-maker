@@ -3,7 +3,8 @@ import { TEMPLATES } from './templates/templates';
 import { AssetLibrary } from './assets/library';
 import { OnePress, bindClipboardEvents, isField, isForPage } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
-import { FIRST_KEYS, Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
+import { keyTable } from './editor/keyEdits';
+import { Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
@@ -16,6 +17,7 @@ import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
 import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste, type Targets } from './model/clipboard';
+import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
 import { History } from './model/history';
@@ -61,7 +63,7 @@ export class App implements ToolContext {
   /** Ids, hidden and locked of every layer, to tell when the selection needs pruning. */
   private layerState = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   /** The key (`KeyboardEvent.code`) held down to move the map. */
@@ -77,8 +79,16 @@ export class App implements ToolContext {
     readonly library: AssetLibrary,
     public doc: MapDoc,
     readonly renderer: MapRenderer,
+    /** What the GM chose for the app; remembered on this computer. */
+    readonly settings: SettingsStore,
   ) {
-    this.keys = new Keymap(FIRST_KEYS, platform.isMac);
+    const keymap = () => new Keymap(keyTable(settings.get().keys), platform.isMac);
+    this.keys = keymap();
+    settings.onChange((_s, changed) => {
+      if (!changed.has('keys')) return;
+      this.keys = keymap();
+      this.emit('keys');
+    });
     this.history = new History(doc);
     this.mem = initialMemory(doc);
     this.layersBefore = doc.layers;
@@ -90,12 +100,12 @@ export class App implements ToolContext {
     this.bindInput();
   }
 
-  static async create(host: HTMLElement, platform: Platform): Promise<App> {
+  static async create(host: HTMLElement, platform: Platform, settings: SettingsStore): Promise<App> {
     const library = new AssetLibrary(platform, decodeImageSize);
     await library.loadStarter();
     const doc = createMap({});
     const renderer = await MapRenderer.create(host, doc, library);
-    const app = new App(platform, library, doc, renderer);
+    const app = new App(platform, library, doc, renderer, settings);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
       Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES } });
     }

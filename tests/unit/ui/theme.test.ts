@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Platform } from '../../../src/platform/types';
-import { SETTINGS_KEY, THEMES, contrastRatio, createThemeController, cssVariables, resolveTheme, type MediaLike, type ThemeMode } from '../../../src/ui/theme';
+import { SETTINGS_KEY, openSettings } from '../../../src/settings/settings';
+import { THEMES, contrastRatio, createThemeController, cssVariables, resolveTheme, type MediaLike, type ThemeMode } from '../../../src/ui/theme';
 
 function mem(initial?: string) {
   const store = new Map<string, Uint8Array>();
@@ -73,7 +74,7 @@ test('follows the system setting live', async () => {
   const { p } = mem();
   const m = media(false);
   const applied: ThemeMode[] = [];
-  const c = await createThemeController(p, m, (mode) => applied.push(mode));
+  const c = createThemeController(await openSettings(p), m, (mode) => applied.push(mode));
   expect(c.choice()).toBe('system');
   expect(applied).toEqual(['light']);
   m.fire(true);
@@ -85,7 +86,7 @@ test('an explicit choice ignores the system and is saved', async () => {
   const { p, saved } = mem();
   const m = media(false);
   const applied: ThemeMode[] = [];
-  const c = await createThemeController(p, m, (mode) => applied.push(mode));
+  const c = createThemeController(await openSettings(p), m, (mode) => applied.push(mode));
   const heard: ThemeMode[] = [];
   c.onChange((mode) => heard.push(mode));
   await c.set('dark');
@@ -98,7 +99,7 @@ test('an explicit choice ignores the system and is saved', async () => {
 
 test('a saved choice is used at start', async () => {
   const { p } = mem('{"theme":"dark"}');
-  const c = await createThemeController(p, media(false), () => {});
+  const c = createThemeController(await openSettings(p), media(false), () => {});
   expect(c.choice()).toBe('dark');
   expect(c.mode()).toBe('dark');
 });
@@ -106,7 +107,7 @@ test('a saved choice is used at start', async () => {
 test('bad settings fall back to system', async () => {
   for (const raw of ['not json', '{"theme":"purple"}', '[1,2]', 'null']) {
     const { p } = mem(raw);
-    const c = await createThemeController(p, media(true), () => {});
+    const c = createThemeController(await openSettings(p), media(true), () => {});
     expect(c.choice()).toBe('system');
     expect(c.mode()).toBe('dark');
   }
@@ -114,13 +115,13 @@ test('bad settings fall back to system', async () => {
 
 test('a failing settings read falls back to system', async () => {
   const p = { appDataRead: async () => { throw new Error('disk'); }, appDataWrite: async () => {} } as unknown as Platform;
-  const c = await createThemeController(p, media(false), () => {});
+  const c = createThemeController(await openSettings(p), media(false), () => {});
   expect(c.choice()).toBe('system');
 });
 
 test('saving keeps other settings keys', async () => {
   const { p, saved } = mem('{"theme":"light","other":1}');
-  const c = await createThemeController(p, media(false), () => {});
+  const c = createThemeController(await openSettings(p), media(false), () => {});
   await c.set('dark');
   expect(saved()).toEqual({ theme: 'dark', other: 1 });
 });

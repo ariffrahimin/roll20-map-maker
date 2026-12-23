@@ -1,7 +1,8 @@
-import type { Platform } from '../platform/types';
+import type { SettingsStore, ThemeChoice } from '../settings/settings';
+
+export type { ThemeChoice };
 
 export type ThemeMode = 'light' | 'dark';
-export type ThemeChoice = 'system' | ThemeMode;
 
 /** One look's colours and type. Colours are `#rrggbb`. */
 export interface ThemeTokens {
@@ -84,9 +85,6 @@ export function cssVariables(t: ThemeTokens): Record<string, string> {
   };
 }
 
-/** App settings file, shared with any later settings: writes keep keys they don't know. */
-export const SETTINGS_KEY = 'settings.json';
-
 export interface MediaLike {
   matches: boolean;
   addEventListener(type: 'change', cb: () => void): void;
@@ -95,21 +93,9 @@ export interface MediaLike {
 export interface ThemeController {
   choice(): ThemeChoice;
   mode(): ThemeMode;
-  set(c: ThemeChoice): Promise<void>;
+  /** Resolves false when the choice couldn't be saved. */
+  set(c: ThemeChoice): Promise<boolean>;
   onChange(cb: (mode: ThemeMode) => void): () => void;
-}
-
-const isChoice = (v: unknown): v is ThemeChoice => v === 'system' || v === 'light' || v === 'dark';
-
-async function readSettings(p: Platform): Promise<Record<string, unknown>> {
-  try {
-    const raw = await p.appDataRead(SETTINGS_KEY);
-    if (!raw) return {};
-    const data: unknown = JSON.parse(new TextDecoder().decode(raw));
-    return data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
 }
 
 /**
@@ -117,31 +103,26 @@ async function readSettings(p: Platform): Promise<Record<string, unknown>> {
  * light/dark setting live while the choice is System. `apply` runs at start and on every change
  * of the look.
  */
-export async function createThemeController(p: Platform, media: MediaLike, apply: (mode: ThemeMode) => void): Promise<ThemeController> {
-  const settings = await readSettings(p);
-  let choice: ThemeChoice = isChoice(settings.theme) ? settings.theme : 'system';
-  let mode = resolveTheme(choice, media.matches);
+export function createThemeController(settings: SettingsStore, media: MediaLike, apply: (mode: ThemeMode) => void): ThemeController {
+  const choice = () => settings.get().theme;
+  let mode = resolveTheme(choice(), media.matches);
   const listeners = new Set<(mode: ThemeMode) => void>();
   apply(mode);
 
   const update = () => {
-    const next = resolveTheme(choice, media.matches);
+    const next = resolveTheme(choice(), media.matches);
     if (next === mode) return;
     mode = next;
     apply(mode);
     listeners.forEach((cb) => cb(mode));
   };
   media.addEventListener('change', update);
+  settings.onChange((_s, changed) => { if (changed.has('theme')) update(); });
 
   return {
-    choice: () => choice,
+    choice,
     mode: () => mode,
-    async set(c) {
-      choice = c;
-      update();
-      const current = await readSettings(p);
-      await p.appDataWrite(SETTINGS_KEY, new TextEncoder().encode(JSON.stringify({ ...current, theme: c })));
-    },
+    set: (c) => settings.set({ theme: c }),
     onChange(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);
