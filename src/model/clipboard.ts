@@ -1,4 +1,4 @@
-import { STARTER_RUGS } from '../assets/starterArt';
+import { STARTER_RUGS, starterVersions } from '../assets/starterArt';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
 import { movedBy } from './geometry';
 import type { Command } from './history';
@@ -7,6 +7,7 @@ import { clampPathPoint } from './pathStyles';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
 import type { Layer, Light, MapDoc, MapPath, PlacedObject, Vec2, Wall } from './types';
+import { versionOf } from './variants';
 
 /** What Copy remembers: its own copies of the things, so later changes to the map don't reach it. */
 export interface Clip {
@@ -24,6 +25,9 @@ export type Paste = { command: Command; ids: string[] } | { notice: string };
 
 const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((p) => ({ ...p }));
 
+/** The picture version an object shows, written down: unwritten it follows from the id, and a copy's id is new. */
+const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (starterVersions(o.asset) > 1 ? { variant: versionOf(o.asset, o.id, o.variant) } : {});
+
 /**
  * Copies of the objects, walls, paths and lights among `ids`, except on hidden or locked layers.
  * `clip` is null when there are none; `leftOut` says that `ids` also had scatter areas or roofs,
@@ -34,7 +38,7 @@ export function copyItems(doc: MapDoc, ids: string[]): { clip: Clip | null; left
   const take = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => picked.has(x.id));
   const clip: Clip = {
     from: doc,
-    objects: take(doc.objects).map((o) => ({ ...o, pos: { ...o.pos }, layer: itemLayer(doc, o)?.id })),
+    objects: take(doc.objects).map((o) => ({ ...o, ...versionShown(o), pos: { ...o.pos }, layer: itemLayer(doc, o)?.id })),
     walls: take(doc.walls).map(({ room: _room, ...w }) => ({ ...w, points: copyPoints(w.points), kinds: [...w.kinds] })),
     paths: take(doc.paths ?? []).map((p) => ({ ...p, points: copyPoints(p.points), layer: itemLayer(doc, p)?.id })),
     lights: take(doc.lights).map((l) => ({ ...l, pos: { ...l.pos } })),

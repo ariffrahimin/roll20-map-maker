@@ -6,6 +6,7 @@ import { roofGroups } from '../../../src/model/roofs';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { PRESETS } from '../../../src/model/scatterPresets';
 import type { MapDoc, Vec2 } from '../../../src/model/types';
+import { versionOf } from '../../../src/model/variants';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
 import { crate, light, path, wall } from './items';
@@ -40,6 +41,19 @@ function furnished(): MapDoc {
 }
 
 describe('copying', () => {
+  test('a copy keeps the picture its original shows, chosen by hand or not', () => {
+    const doc = map(), look = (o: MapDoc['objects'][number]) => versionOf(o.asset, o.id, o.variant);
+    for (let i = 0; i < 12; i++) doc.objects.push(crate(`tree-${i}`, 2 + i, 4, { asset: 'starter:tree', z: i }));
+    doc.objects[3].variant = 1;
+    const looks = doc.objects.map(look);
+    expect(new Set(looks).size).toBeGreaterThan(1);
+    const clip = clipOf(doc, allIds(doc));
+    run(doc, paste(doc, clip, { x: 12, y: 12 }));
+    run(doc, duplicateItems(doc, clip, nextId));
+    expect(doc.objects.slice(12, 24).map(look)).toEqual(looks);
+    expect(doc.objects.slice(24).map(look)).toEqual(looks);
+  });
+
   test('a copy is independent of the original and of other copies', () => {
     const doc = furnished();
     const before = structuredClone(doc.objects), clip = clipOf(doc, allIds(doc));
