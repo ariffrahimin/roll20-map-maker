@@ -2,6 +2,7 @@ import type { App } from '../app';
 import { DEFAULT_PPG, PPG_OPTIONS } from '../export/sizing';
 import type { Settings } from '../settings/settings';
 import { h } from './dom';
+import { buildShortcutsTab } from './shortcutsTab';
 
 export type SettingsTab = 'general' | 'editing' | 'export' | 'shortcuts';
 
@@ -48,6 +49,7 @@ export function openSettingsWindow(app: App, tab: SettingsTab = 'general'): void
     return row(label, box, hint);
   };
 
+  const shortcuts = buildShortcutsTab(app, change);
   const pages: Record<SettingsTab, HTMLElement[]> = {
     general: [
       choice('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
@@ -68,7 +70,7 @@ export function openSettingsWindow(app: App, tab: SettingsTab = 'general'): void
       choice('exportFormat', 'Image format', [['png', 'PNG'], ['webp', 'WebP']], 'PNG looks best. WebP makes a smaller file.'),
       h('p.hint', {}, 'The export window starts with these. You can still choose differently there.'),
     ],
-    shortcuts: [h('div', { dataset: { shortcuts: '' } })],
+    shortcuts: [shortcuts.el],
   };
 
   const panels = TABS.map(([id]) => h('div.settings-page', { id: `settings-${id}`, role: 'tabpanel', 'aria-labelledby': `settings-tab-${id}` }, ...pages[id]));
@@ -97,6 +99,7 @@ export function openSettingsWindow(app: App, tab: SettingsTab = 'general'): void
   const stop = settings.onChange(sync);
   dlg.addEventListener('close', () => {
     stop();
+    shortcuts.stop();
     dlg.remove();
     open = null;
   });

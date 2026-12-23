@@ -68,7 +68,12 @@ export const TOOL_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(['rotate', 
 /** The only actions that work while the start screen shows. */
 export const START_SCREEN_ACTIONS: readonly ActionId[] = ['new-project', 'open', 'settings', 'shortcuts'];
 
-const NOT_KEYS = new Set(['shift', 'control', 'alt', 'altgraph', 'meta', 'capslock', 'numlock', 'scrolllock', 'fn', 'fnlock', 'os', 'hyper', 'super', 'dead', 'process', 'unidentified', 'compose']);
+const MODIFIERS = new Set(['shift', 'control', 'alt', 'altgraph', 'meta', 'capslock', 'numlock', 'scrolllock', 'fn', 'fnlock', 'os', 'hyper', 'super']);
+/** Presses that name no key: accents waiting for their letter, and input methods. */
+const NOT_KEYS = new Set([...MODIFIERS, 'dead', 'process', 'unidentified', 'compose']);
+
+/** True for Shift, Ctrl and the like pressed alone, on the way to a whole shortcut. */
+export const isModifierPress = (e: KeyboardEvent): boolean => MODIFIERS.has(e.key.toLowerCase());
 
 /** Digits, punctuation and the like: keys that have no capital form. */
 export const isSymbol = (k: string): boolean => k.length === 1 && k === k.toUpperCase();

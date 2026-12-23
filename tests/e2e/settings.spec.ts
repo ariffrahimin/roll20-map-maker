@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { menuAction, openApp } from './helpers';
+import { menuAction, openApp, settingsSaved } from './helpers';
 
 const change = (page: Page, patch: Record<string, unknown>) => page.evaluate((p) => (window as any).__settings.set(p), patch);
 
@@ -199,6 +199,7 @@ test('every setting changes at once and is there again after a reload', async ({
   });
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
   await expect(win(page).locator('.settings-note')).toHaveText('');
+  await settingsSaved(page);
   await page.reload();
   await page.locator('section.start-screen [data-action="settings"]').click();
   await each(async (k, v) => {

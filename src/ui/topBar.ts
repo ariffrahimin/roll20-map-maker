@@ -2,6 +2,7 @@ import type { App } from '../app';
 import type { ActionId } from '../editor/keymap';
 import { h } from './dom';
 import { icon } from './icons';
+import { keyTitle } from './keyTitle';
 import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
 import type { ThemeChoice } from './theme';
 
@@ -76,8 +77,8 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
   app.on('doc', syncStatus);
   syncStatus();
 
-  const iconButton = (action: string, name: 'undo' | 'redo', title: string, onclick: () => void) =>
-    h('button.icon-button', { type: 'button', dataset: { action }, title, 'aria-label': title, onclick }, icon(name, 18));
+  const iconButton = (name: 'undo' | 'redo', label: string, onclick: () => void) =>
+    keyTitle(app, h('button.icon-button', { type: 'button', dataset: { action: `${name}-button` }, 'aria-label': label, onclick }, icon(name, 18)), label, name);
 
   return h('header.top-bar', {},
     h('div.brand', {}, icon('map', 22), h('span.brand-name', {}, 'Map Maker')),
@@ -85,9 +86,9 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
     switcher,
     h('div.spacer'),
     status,
-    iconButton('undo-button', 'undo', app.keys.title('Undo', 'undo'), () => app.undo()),
-    iconButton('redo-button', 'redo', app.keys.title('Redo', 'redo'), () => app.redo()),
-    h('button.primary.export-button', { type: 'button', dataset: { action: 'export-button' }, title: app.keys.title('Export for Roll20', 'export'), onclick: actions.exportMap },
-      icon('export', 18), h('span', {}, 'Export for Roll20')),
+    iconButton('undo', 'Undo', () => app.undo()),
+    iconButton('redo', 'Redo', () => app.redo()),
+    keyTitle(app, h('button.primary.export-button', { type: 'button', dataset: { action: 'export-button' }, onclick: actions.exportMap },
+      icon('export', 18), h('span', {}, 'Export for Roll20')), 'Export for Roll20', 'export'),
   );
 }

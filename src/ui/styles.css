@@ -194,6 +194,22 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .setting .segmented { flex: none; flex-wrap: nowrap; }
 .setting .segmented button { padding: 4px 12px; white-space: nowrap; }
 .setting input[type=checkbox] { width: calc(16px * var(--text-scale)); height: calc(16px * var(--text-scale)); margin: 0 4px 0 0; flex: none; }
+.key-search { position: sticky; top: -8px; z-index: 1; margin: 0 -8px; padding: 8px; background: var(--panel); }
+.key-search input { width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; }
+.key-search input:focus { border-color: var(--accent); outline: none; }
+.key-list h3 { margin: 14px 0 2px; font: 600 calc(11px * var(--text-scale)) var(--font-body); color: var(--faint); text-transform: uppercase; letter-spacing: .08em; }
+.key-row { display: grid; grid-template-columns: minmax(0, 1fr) auto calc(128px * var(--text-scale)); align-items: center; gap: 0 12px;
+  min-height: calc(36px * var(--text-scale)); padding: 3px 8px; margin: 0 -8px; }
+.key-row + .key-row { border-top: 1px solid var(--line); }
+.key-row.busy { background: var(--selected); border-radius: var(--radius); }
+.key-row .keys { color: var(--faint); font-size: calc(12px * var(--text-scale)); text-align: right; }
+.key-row kbd { display: inline-block; font: 600 calc(12px * var(--text-scale)) var(--font-body); color: var(--text); background: var(--field); border: 1px solid var(--line); border-bottom-width: 2px;
+  border-radius: 4px; padding: 1px 7px; min-width: 1.9em; text-align: center; white-space: nowrap; }
+.key-row .key-wait { color: var(--accent); font-weight: 600; }
+.key-buttons { display: flex; justify-content: flex-end; gap: 4px; }
+.key-buttons button { padding: 2px 9px; font-size: calc(13px * var(--text-scale)); }
+.modal .key-note { grid-column: 1 / -1; margin: 2px 0 5px; color: var(--text); }
+.key-foot { padding: 16px 0 10px; }
 .settings-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 22px; border-top: 1px solid var(--line); }
 .settings-foot .settings-note { margin: 0; color: var(--danger); }
 .new-map .template-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 2px;

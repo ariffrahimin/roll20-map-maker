@@ -166,3 +166,8 @@ export async function openMapSwitcher(page: Page): Promise<void> {
   await page.locator('[data-action="maps"]').click();
   await panel.waitFor({ state: 'visible' });
 }
+
+/** Waits until every settings change so far is written, as before a reload. */
+export async function settingsSaved(page: Page): Promise<void> {
+  await page.evaluate(() => (window as any).__settings.set({}));
+}

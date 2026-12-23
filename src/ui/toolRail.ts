@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import type { ToolId } from '../editor/tools/tool';
 import { h } from './dom';
+import { keyTitle } from './keyTitle';
 import { icon, type IconName } from './icons';
 
 const TOOLS: { id: Exclude<ToolId, 'pan'>; label: string; icon: IconName }[] = [
@@ -15,12 +16,12 @@ const TOOLS: { id: Exclude<ToolId, 'pan'>; label: string; icon: IconName }[] = [
 
 /** The column of tools down the left edge, each with its icon and name, then the grid switch. */
 export function buildToolRail(app: App): HTMLElement {
-  const toolButtons = TOOLS.map((t) => h('button.rail-button', {
-    type: 'button', dataset: { tool: t.id }, title: app.keys.title(t.label, `tool:${t.id}`),
+  const toolButtons = TOOLS.map((t) => keyTitle(app, h('button.rail-button', {
+    type: 'button', dataset: { tool: t.id },
     onclick: () => app.setTool(t.id),
-  }, icon(t.icon, 22), h('span', {}, t.label)));
-  const grid = h('button.rail-button', { type: 'button', dataset: { action: 'grid-toggle' }, title: app.keys.title('Show grid', 'grid'),
-    onclick: () => app.setGridVisible(!app.renderer.gridVisible) }, icon('grid', 22), h('span', {}, 'Grid'));
+  }, icon(t.icon, 22), h('span', {}, t.label)), t.label, `tool:${t.id}`));
+  const grid = keyTitle(app, h('button.rail-button', { type: 'button', dataset: { action: 'grid-toggle' },
+    onclick: () => app.setGridVisible(!app.renderer.gridVisible) }, icon('grid', 22), h('span', {}, 'Grid')), 'Show grid', 'grid');
 
   const sync = () => {
     for (const b of toolButtons) {

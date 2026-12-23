@@ -88,6 +88,9 @@ export class App implements ToolContext {
     settings.onChange((_s, changed) => {
       if (!changed.has('keys')) return;
       this.keys = keymap();
+      // The key held to move the map may mean something else now.
+      this.panKey = this.panning = null;
+      this.renderer.canvas.style.cursor = '';
       this.emit('keys');
     });
     this.history = new History(doc);

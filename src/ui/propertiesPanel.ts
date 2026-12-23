@@ -15,6 +15,7 @@ import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scat
 import { versionOf } from '../model/variants';
 import type { GroundState, Light, MapPath, PathSettings, PathStyle, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
+import type { ActionId } from '../editor/keymap';
 import { h } from './dom';
 import { thumbnailUrl } from './thumbnails';
 import { baseLayer, layerOfItem, objectLayers } from '../model/layers';
@@ -74,6 +75,9 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       render();
     }
   };
+
+  /** The keys these actions have now, leaving out those without one. */
+  const hints = (...ids: ActionId[]): string[] => ids.map((id) => app.keys.hint(id)).filter(Boolean);
 
   /** A row of buttons, one active; `key` becomes the data attribute (e.g. paintMode → data-paint-mode). */
   function segmented<T extends string>(key: string, options: [T, string][], current: T, pick: (v: T) => void): HTMLElement {
@@ -392,13 +396,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       if (cave) {
         const brush = slider('Brush', r.caveWidth, CAVE_WIDTH.min, CAVE_WIDTH.max, CAVE_WIDTH.step, (v) => (r.caveWidth = v), (v) => (v === 1 ? '1 square' : `${v} squares`));
         brush.querySelector('input')!.setAttribute('data-cave-width', '');
-        const fill = !!app.doc.cave?.fill;
+        const fill = !!app.doc.cave?.fill, brushBy = hints('smaller', 'bigger');
+        const brushKeys = brushBy.length ? `${brushBy.join(' and ')} ${brushBy.length > 1 ? 'change' : 'changes'} the brush. ` : '';
         return h('section', {}, h('h2', {}, 'Rooms'), shapes,
           h('label.field', {}, h('span', {}, 'Floor'), floor),
           brush,
           h('div.field', {}, h('span', {}, 'Rock around caves'),
             segmented<'edge' | 'fill'>('caveRock', [['edge', 'Edge only'], ['fill', 'Fill the map']], fill ? 'fill' : 'edge', (v) => r.fillMap(v === 'fill'))),
-          h('p.hint', {}, 'Drag to dig a cave. Alt-drag fills rock back in. [ and ] change the brush. Caves stop at room walls: join them with a door or an opening.'
+          h('p.hint', {}, 'Drag to dig a cave. Alt-drag fills rock back in. ' + brushKeys + 'Caves stop at room walls: join them with a door or an opening.'
             + (fill ? ' Rock covers everything outside caves and rooms.' : '')),
           noSlot);
       }
@@ -418,10 +423,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         h('p.hint', {}, hint),
         noSlot);
     }
-    if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move. Delete removes it.'));
+    if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move.' + hints('delete').map((k) => ` ${k} removes it.`).join('')));
     if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set the room down. Esc cancels.'));
+    const keys = ([['rotate', ' / ', 'rotate', 'rotate-back'], ['scale', ' ', 'smaller', 'bigger'], ['flip', '', 'flip'], ['removes', '', 'delete']] as const).flatMap(([what, between, ...ids]) => {
+      const by = hints(...ids);
+      return by.length ? [`${by.join(between)} ${what}`] : [];
+    });
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move; drag a wall corner to reshape, or a door or window to slide it. R / Shift+R rotate, [ ] scale, F flip, Delete removes.'));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move; drag a wall corner to reshape, or a door or window to slide it.' + (keys.length ? ` ${keys.join(', ')}.` : '')));
   }
 
   function selectionSection(): HTMLElement | null {
@@ -565,6 +574,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.on('tool', render);
   app.on('selection', render);
   app.on('doc', render);
+  app.on('keys', render);
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
   app.settings.onChange((_s, changed) => { if (changed.has('snap')) render(); });

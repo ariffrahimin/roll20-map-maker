@@ -2,6 +2,7 @@ import type { App } from '../app';
 import type { SessionMap } from '../project/session';
 import { h } from './dom';
 import { icon } from './icons';
+import { keyTitle } from './keyTitle';
 import { showMenu, type MenuItem } from './menu';
 import type { ProjectActions } from './projectActions';
 
@@ -66,7 +67,7 @@ export function buildMapSwitcher(app: App, actions: ProjectActions): HTMLElement
     h('div.switcher-heading', {}, 'Maps'),
     list,
     h('div.maps-buttons', {},
-      h('button', { type: 'button', dataset: { action: 'new' }, title: app.keys.title('New map', 'new'), onclick: () => { close(); void actions.newMap(); } }, icon('plus', 16), 'New map'),
+      keyTitle(app, h('button', { type: 'button', dataset: { action: 'new' }, onclick: () => { close(); void actions.newMap(); } }, icon('plus', 16), 'New map'), 'New map', 'new'),
       h('button', { type: 'button', dataset: { action: 'import-map' }, title: 'Add a .battlemap file to this project as a new map', onclick: () => { close(); void actions.importMap(); } }, 'Import map…'),
     ),
   );
