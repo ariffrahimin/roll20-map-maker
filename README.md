@@ -6,8 +6,9 @@ Paint ground textures, place props, draw walls, doors and windows, add lights, t
 file that Roll20 can load with the image, grid size, walls and lights already set up.
 Runs on Mac (macOS 11 or later) and Windows. Android is planned for later.
 
-It ships with a hand-painted starter set: 10 ground textures and 15 props, with a few versions of
-some props (trees, bushes, rocks, crates and barrels) so a scattered forest doesn't repeat itself.
+It ships with a hand-painted starter set: 12 ground textures, 15 everyday props, nine buildings and 19
+dungeon and cave props, with a few versions of some props (trees, rocks, rubble, mushrooms and more) so a
+scattered forest or cave doesn't repeat itself. Buildings, pillars and rock columns block sight in Roll20.
 You can add your own art packs too (see [Adding your own art](#adding-your-own-art)).
 The starter art is AI-generated with Google Gemini and painted to one style; your own art packs work alongside it.
 
@@ -46,7 +47,7 @@ Apps from 0.2.2 on find the new version by themselves and offer to update: see [
 | Paint | B | Paint the ground. Pick a ground slot on the left, then a texture for it. **Squares** (the default) paints whole grid squares like RPG Maker: **Pencil** (size 1–3, Shift-click for a straight line), **Rectangle** (drag a box) or **Fill** (click an area of one texture). **Soft brush** paints with soft, blended edges. **Borders between textures** (on by default) gives a ragged edge with a soft shadow where squares of different textures meet; the texture lower in the list goes on top. It shows in the Roll20 export too. As in RPG Maker, squares that touch only at a corner don't join up: a one-square diagonal path of the texture underneath shows as a chain of blobs, so paint diagonal roads and rivers with a texture lower in the list |
 | Walls | W | Click to add points, Enter or double-click to finish, Esc to cancel. To make a door or window, pick **Door** or **Window** on the right, then click a wall segment (or draw a new one) |
 | Rooms | O | Drag a box, or click the corners of a shape, to make a room: the floor is painted and walls go up around it. Rooms that touch share a wall; a room drawn over others opens into them. Alt-drag erases room area. Room walls are normal walls: add doors with the Walls tool, and they export to Roll20. |
-| Scatter | T | Paint an area and it fills with props (Forest, Rocky ground, Scrub, or your own pick of props, starter or imported). Click an area to select it, then change its density, size range or props, or Reshuffle. Drag to grow it; Alt-drag cuts clearings and roads. **Break apart** turns it into ordinary props you can move one by one. Props keep clear of walls and show in the Roll20 export. |
+| Scatter | T | Paint an area and it fills with props (Forest, Rocky ground, Scrub, Rubble, Cave growth, or your own pick of props, starter or imported). Click an area to select it, then change its density, size range or props, or Reshuffle. Drag to grow it; Alt-drag cuts clearings and roads. **Break apart** turns it into ordinary props you can move one by one. Props keep clear of walls and show in the Roll20 export. |
 | Paths | P | Click to add bend points, then Enter or double-click to finish: you get a smooth, textured road, trail, river or stream with natural edges. Pick a style (Dirt road, Cobblestone road, Trail, River, Stream) or set the texture, width, edges and bank yourself; any imported ground texture works. Drag a point to move it, drag from the line to add one, Alt-click a point to remove it. With Select you can click a path and move it whole. Scatter props keep off paths, and paths show in the Roll20 export. |
 | Lights | L | Click to add a light, drag to move it |
 
