@@ -17,8 +17,9 @@ const foot = (kind: string) => STARTER_PROPS[kind];
 const box = (kind: string) => [rect(foot(kind).w, foot(kind).h)];
 
 /**
- * Where each building blocks sight in Roll20: loops in squares, centred on the piece as placed
- * unturned at scale 1. The gatehouse is two towers with a 2-square passage between them.
+ * Where each building, pillar and rock column blocks sight in Roll20: loops in squares, centred on the
+ * piece as placed unturned at scale 1. The gatehouse is two towers with a 2-square passage between them.
+ * Pillars and rock columns are a little inside their paint, so players still see the stone itself.
  */
 export const BUILDING_OUTLINES: Record<AssetId, Vec2[][]> = {
   'starter:cottage': box('cottage'),
@@ -32,12 +33,14 @@ export const BUILDING_OUTLINES: Record<AssetId, Vec2[][]> = {
     [{ x: -4, y: -3 }, { x: -1, y: -3 }, { x: -1, y: 3 }, { x: -4, y: 3 }],
     [{ x: 1, y: -3 }, { x: 4, y: -3 }, { x: 4, y: 3 }, { x: 1, y: 3 }],
   ],
+  'starter:pillar': [octagon(0.8)],
+  'starter:rock-column': [octagon(1.5)],
 };
 
 const round = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
 
 /**
- * The outlines of the buildings placed on visible layers, in map squares, as closed loops (the
+ * The outlines of the buildings and pillars placed on visible layers, in map squares, as closed loops (the
  * first point repeated): scaled, mirrored by flipX, then turned by the rotation about the piece's centre.
  */
 export function objectOutlines(doc: MapDoc): Vec2[][] {

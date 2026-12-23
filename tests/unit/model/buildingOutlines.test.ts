@@ -1,4 +1,7 @@
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { expect, test } from 'vitest';
+import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { BUILDING_OUTLINES, objectOutlines } from '../../../src/model/buildingOutlines';
 import { createMap } from '../../../src/model/mapDoc';
 import type { MapDoc, PlacedObject, Vec2 } from '../../../src/model/types';
@@ -58,4 +61,33 @@ test('objects on hidden layers have no outline', () => {
   place(doc, 'starter:house');
   doc.layers.find((l) => l.id === 'objects')!.hidden = true;
   expect(objectOutlines(doc)).toEqual([]);
+});
+
+test('pillars and rock columns block sight; other dungeon props do not', () => {
+  const doc = createMap({ width: 30, height: 30 });
+  for (const a of ['altar', 'sarcophagus', 'broken-pillar', 'stalagmites', 'stairs-down', 'rubble']) place(doc, `starter:${a}`);
+  expect(objectOutlines(doc)).toEqual([]);
+  place(doc, 'starter:rock-column');
+  expect(objectOutlines(doc)).toHaveLength(1);
+  doc.objects.pop();
+  place(doc, 'starter:pillar', { rotation: 30, scale: 2, flipX: true });
+  const [loop] = objectOutlines(doc);
+  expect(loop).toHaveLength(9);
+  // Twice the size: every point is within 0.9 of the pillar's centre and more than 0.75 away.
+  for (const p of loop) {
+    const d = Math.hypot(p.x - 10, p.y - 10);
+    expect(d).toBeGreaterThan(0.75);
+    expect(d).toBeLessThan(0.9);
+  }
+});
+
+test.each([['pillar', 'pillar-1'], ['pillar', 'pillar-2'], ['rock-column', 'rock-column']])('the outline of %s lies on its paint (%s)', async (kind, file) => {
+  const { w, h } = STARTER_PROPS[kind];
+  const { data, info } = await sharp(join(__dirname, `../../../src/assets/starter/${file}.webp`)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const loops = BUILDING_OUTLINES[`starter:${kind}`] ?? [];
+  expect(loops).toHaveLength(1);
+  for (const p of loops[0]) {
+    const x = Math.round((p.x / w + 0.5) * info.width), y = Math.round((p.y / h + 0.5) * info.height);
+    expect(data[(y * info.width + x) * 4 + 3], `at ${p.x},${p.y}`).toBeGreaterThan(200);
+  }
 });
