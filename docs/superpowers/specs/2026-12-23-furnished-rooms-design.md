@@ -1,6 +1,6 @@
 # Furnished rooms (0.4.0): design
 
-Date: 2026-12-23. Status: waiting for the owner's approval.
+Date: 2026-12-23. Status: approved by the owner 2026-12-23.
 
 ## Intent
 
@@ -28,6 +28,10 @@ tester feedback on 0.3.0 may still change the order of work.
 - Pressing on a thing still selects or drags that thing. A plain click on empty ground still clears the selection.
 - **Dragging a selection moves its lights too.** Today Select can't move lights, so a room's lights would be left
   behind. Clicking a single light is still the Lights tool's job.
+- **A dragged group keeps its arrangement** (added while planning). Today each object snaps to the grid by itself,
+  so chairs set close to a table shift out of line. With two or more things, all move by the same snapped step.
+- **The panel covers the whole selection** (added while planning). With several kinds selected it says how many of
+  each, and its Delete removes all of them; today it removes the objects and leaves the lights and walls.
 
 ### Copy, cut, paste, duplicate
 
@@ -39,7 +43,7 @@ tester feedback on 0.3.0 may still change the order of work.
 | Duplicate | Ctrl+D | Puts a copy one square right and down, without changing what was copied |
 
 - All four are in the **Edit** menu too, greyed out when there is nothing to act on.
-- They work whichever tool is in use, and switch to Select afterwards, so the copy can be dragged at once.
+- They work whichever tool is in use. Paste and Duplicate switch to Select afterwards, so the copy can be dragged at once.
 - The copy is selected, keeps its arrangement, and is one undo step.
 - Every setting comes along: turn, size, flip, picture version, wall style and thickness, doors, windows and
   openings, light colour and radius, path style.
