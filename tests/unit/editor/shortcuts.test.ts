@@ -46,3 +46,14 @@ test('Ctrl+Shift+N is new-project and Ctrl+Shift+S is save-as; Ctrl+N stays new'
   expect(matchShortcut(key('n', { ctrlKey: true }), false)).toBe('new');
   expect(matchShortcut(key('s', { ctrlKey: true }), false)).toBe('save');
 });
+
+test('copy, cut, paste and duplicate need the platform key; the plain letters keep their meaning', () => {
+  for (const [k, action] of [['c', 'copy'], ['x', 'cut'], ['v', 'paste'], ['d', 'duplicate']] as const) {
+    expect(matchShortcut(key(k, { ctrlKey: true }), false)).toBe(action);
+    expect(matchShortcut(key(k, { metaKey: true }), true)).toBe(action);
+    // On a Mac, Ctrl is not the command key.
+    expect(matchShortcut(key(k, { ctrlKey: true }), true)).toBe(null);
+  }
+  expect(['c', 'x', 'd'].map((k) => matchShortcut(key(k), false))).toEqual([null, null, null]);
+  expect(matchShortcut(key('v'), false)).toBe('tool:select');
+});

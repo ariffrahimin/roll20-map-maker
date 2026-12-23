@@ -101,6 +101,7 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     unhook?.();
     unhook = s ? s.onChange(emit) : null;
     session = s;
+    app.clearCopy();
     emit();
   };
 

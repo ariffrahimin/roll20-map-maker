@@ -554,3 +554,56 @@ test('digging a cave on a 100x100 map stays responsive', async ({ page }) => {
   test.info().annotations.push({ type: 'cave stroke', description: `${release.toFixed(1)} ms` });
   if (TIMING_CHECKED) expect(release).toBeLessThan(200);
 });
+
+test('selecting, pasting and dragging 500 objects on a 100x100 map stays responsive', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    const kinds = ['table', 'chair', 'bed', 'chest', 'barrel'];
+    for (let i = 0; i < 500; i++) {
+      app.doc.objects.push({ id: `o${i}`, asset: `starter:${kinds[i % 5]}`, pos: { x: 3 + (i % 25) * 1.6, y: 3 + Math.floor(i / 25) * 1.6 }, rotation: 0, scale: 1, flipX: false, z: i });
+    }
+    app.setTool('select');
+    app.refresh();
+  });
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const r = await page.evaluate(async () => {
+    const app = (window as any).__app, canvas: HTMLCanvasElement = app.renderer.canvas;
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    const ev = (type: string, x: number, y: number) => {
+      const s = app.renderer.viewport.gridToScreen({ x, y }), b = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: b.left + s.x, clientY: b.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+    };
+    const box: number[] = [], paste: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      app.select([]);
+      ev('pointerdown', 1, 1); ev('pointermove', 60, 60);
+      let t = performance.now();
+      ev('pointerup', 60, 60);
+      app.renderer.tick();
+      box.push(performance.now() - t);
+      const picked = app.selected().length;
+      if (picked !== 500) throw new Error(`the box picked ${picked}`);
+      app.copySelection();
+      ev('pointermove', 70, 70);
+      t = performance.now();
+      app.pasteCopy();
+      app.renderer.tick();
+      paste.push(performance.now() - t);
+      if (app.doc.objects.length !== 1000) throw new Error('nothing was pasted');
+      app.undo();
+      await frame();
+    }
+    const median = (xs: number[]) => xs.sort((a, b) => a - b)[2];
+    return { box: median(box), paste: median(paste) };
+  });
+  const move = await measure(page, "app.select(app.doc.objects.map((o) => o.id)); return [3, 3];", 100);
+  console.log(`500 objects on 100x100: box ${r.box.toFixed(1)} ms, paste ${r.paste.toFixed(1)} ms; drag median ${move.median.toFixed(1)} ms, idle frame ${move.idle.toFixed(1)} ms`);
+  test.info().annotations.push({ type: '500 objects', description: `box ${r.box.toFixed(1)} ms, paste ${r.paste.toFixed(1)} ms` });
+  if (TIMING_CHECKED) {
+    expect(r.box, 'selecting 500 objects').toBeLessThan(200);
+    expect(r.paste, 'pasting 500 objects').toBeLessThan(200);
+  }
+  expectMoveAdds(move);
+});

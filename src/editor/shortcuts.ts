@@ -5,13 +5,14 @@ export function isModKey(e: KeyboardEvent, isMac: boolean): boolean {
 
 export type ShortcutAction =
   | 'tool:brush' | 'tool:select' | 'tool:wall' | 'tool:room' | 'tool:light' | 'tool:scatter' | 'tool:path'
-  | 'grid' | 'undo' | 'redo' | 'save' | 'save-as' | 'open' | 'new' | 'new-project' | 'export';
+  | 'grid' | 'undo' | 'redo' | 'save' | 'save-as' | 'open' | 'new' | 'new-project' | 'export'
+  | 'copy' | 'cut' | 'paste' | 'duplicate';
 
 /** The only shortcuts that work while the start screen shows. */
 export const START_SCREEN_SHORTCUTS: readonly ShortcutAction[] = ['new-project', 'open'];
 
 const PLAIN: Record<string, ShortcutAction> = { b: 'tool:brush', v: 'tool:select', w: 'tool:wall', o: 'tool:room', t: 'tool:scatter', l: 'tool:light', p: 'tool:path', g: 'grid' };
-const WITH_MOD: Record<string, ShortcutAction> = { z: 'undo', y: 'redo', s: 'save', o: 'open', n: 'new', e: 'export' };
+const WITH_MOD: Record<string, ShortcutAction> = { z: 'undo', y: 'redo', s: 'save', o: 'open', n: 'new', e: 'export', c: 'copy', x: 'cut', v: 'paste', d: 'duplicate' };
 const WITH_MOD_SHIFT: Record<string, ShortcutAction> = { z: 'redo', n: 'new-project', s: 'save-as' };
 
 /** App-level shortcut for a key press, or null if the active tool should handle it. */

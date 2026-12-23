@@ -94,13 +94,15 @@ function desktop() {
 function setup() {
   const plat = desktop();
   const host = new FakeHost();
+  const cleared = vi.fn();
   const app = Object.assign(host, {
+    clearCopy: cleared,
     platform: plat.p,
     library: { userAssets: () => new Map(), addEmbeddedIfReadable: async () => true },
   }) as unknown as App;
   const ui = { shown: false, showStart() { this.shown = true; }, hideStart() { this.shown = false; } };
   const actions = createProjectActions(app, ui);
-  return { ...plat, host, app, ui, actions };
+  return { ...plat, host, app, ui, actions, cleared };
 }
 
 const named = (name: string) => createMap({ name, width: 4, height: 4 });
@@ -507,4 +509,19 @@ test('New project with a template starts the project on that map', async () => {
   expect(t.host.doc.name).toBe('Greywatch Keep');
   expect(t.host.doc.walls.length).toBeGreaterThan(0);
   expect(t.host.history.canUndo()).toBe(false);
+});
+
+test('the copy is forgotten when the project changes, not when the map does', async () => {
+  const { actions, cleared, pick, disk } = setup();
+  disk.set('/a.mapproject', projectBytes('A', 'One', 'Two'));
+  pick('/a.mapproject');
+  await actions.open();
+  expect(cleared).toHaveBeenCalledTimes(1);
+  await actions.switchMap('map00001');
+  await actions.newMap();
+  expect(cleared).toHaveBeenCalledTimes(1);
+  await actions.closeProject();
+  expect(cleared).toHaveBeenCalledTimes(2);
+  await actions.newProject();
+  expect(cleared).toHaveBeenCalledTimes(3);
 });

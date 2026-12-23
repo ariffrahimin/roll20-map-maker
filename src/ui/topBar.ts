@@ -40,6 +40,10 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
     edit: { label: 'Edit', items: () => [
       { id: 'undo', label: 'Undo', hint: key('z'), action: () => app.undo() },
       { id: 'redo', label: 'Redo', hint: key('z', true), action: () => app.redo() },
+      { id: 'cut', label: 'Cut', hint: key('x'), disabled: !app.canCopy(), action: () => app.cutSelection(), separatorBefore: true },
+      { id: 'copy', label: 'Copy', hint: key('c'), disabled: !app.canCopy(), action: () => app.copySelection() },
+      { id: 'paste', label: 'Paste', hint: key('v'), disabled: !app.canPaste(), action: () => app.pasteCopy() },
+      { id: 'duplicate', label: 'Duplicate', hint: key('d'), disabled: !app.canCopy(), action: () => app.duplicateSelection() },
     ] },
     view: { label: 'View', items: () => [
       { id: 'grid', label: 'Show grid', hint: 'G', checked: app.renderer.gridVisible, action: () => app.setGridVisible(!app.renderer.gridVisible) },

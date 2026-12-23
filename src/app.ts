@@ -1,18 +1,23 @@
 import { decodeImageSize } from './assets/decode';
 import { TEMPLATES } from './templates/templates';
 import { AssetLibrary } from './assets/library';
+import { OnePress, bindClipboardEvents, isField, isForPage } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { matchShortcut, type ShortcutAction } from './editor/shortcuts';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
+import { newId } from './editor/tools/tool';
 import type { PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
+import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste } from './model/clipboard';
+import { deleteItems } from './model/deleteItems';
+import { clampToMap } from './model/geometry';
 import { History } from './model/history';
 import { createMap, type GroundRect } from './model/mapDoc';
 import type { ScatterInstance } from './model/scatterPlace';
@@ -57,6 +62,11 @@ export class App implements ToolContext {
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   private spaceDown = false;
+  /** What Copy or Cut last took. It outlives map switches, not the project. */
+  private clip: Clip | null = null;
+  /** The pointer over the canvas, in canvas pixels; null when it is elsewhere. */
+  private hover: Vec2 | null = null;
+  private onePress = new OnePress();
 
   private constructor(
     readonly platform: Platform,
@@ -246,6 +256,93 @@ export class App implements ToolContext {
     if (this.history.redo()) this.afterHistory();
   }
 
+  /** Whether the selection holds anything that can be copied. */
+  canCopy(): boolean {
+    return this.selection.length > 0 && copyItems(this.doc, this.selection).clip !== null;
+  }
+
+  canPaste(): boolean {
+    return this.clip !== null;
+  }
+
+  /** Forgets the copy (its images may not be in the next project). */
+  clearCopy(): void {
+    this.clip = null;
+  }
+
+  copySelection(): void {
+    this.take('Copied');
+  }
+
+  /** Copies the selection, then deletes what was copied and nothing else. */
+  cutSelection(): void {
+    const clip = this.take('Cut');
+    const del = clip && deleteItems(this.doc, clipIds(clip));
+    if (!del) return;
+    this.history.apply(del);
+    this.afterHistory();
+  }
+
+  /** Remembers what can be copied of the selection, and says so when part of it can't. */
+  private take(done: 'Copied' | 'Cut'): Clip | null {
+    if (!this.selection.length) return null;
+    // A drag that hasn't ended yet ends here, so the copy and the map agree.
+    this.tools.select.commitPending();
+    const { clip, leftOut } = copyItems(this.doc, this.selection);
+    if (clip) this.clip = clip;
+    if (leftOut) this.notify(!clip ? "Scatter areas and roofs can't be copied" : `${done}. Scatter areas and roofs can't be copied${done === 'Cut' ? ', so they stay' : ''}.`);
+    return clip;
+  }
+
+  /** Adds what was copied, under the pointer or in the middle of the view. */
+  pasteCopy(): void {
+    const clip = this.clip;
+    if (!clip) return;
+    this.commitPending();
+    const at = this.pastePoint();
+    const target = this.layerTarget('objects');
+    let p = pasteAt(this.doc, clip, at, target?.id ?? '', newId);
+    if (!('notice' in p) && !target && needsObjectLayer(this.doc, clip)) {
+      // The map has no object layer: one is added, as when placing an object.
+      const added = this.useLayer('objects');
+      if (!added) return;
+      p = pasteAt(this.doc, clip, at, added.id, newId);
+    }
+    this.finishPaste(p);
+  }
+
+  /** Adds a copy of the selection beside it; what Paste adds stays as it was. */
+  duplicateSelection(): void {
+    if (!this.selection.length) return;
+    this.tools.select.commitPending();
+    const { clip, leftOut } = copyItems(this.doc, this.selection);
+    if (!clip) {
+      if (leftOut) this.notify("Scatter areas and roofs can't be copied");
+      return;
+    }
+    this.commitPending();
+    if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify("Duplicated. Scatter areas and roofs can't be copied.");
+  }
+
+  private finishPaste(p: Paste): boolean {
+    if ('notice' in p) {
+      this.notify(p.notice);
+      return false;
+    }
+    this.history.apply(p.command);
+    this.setTool('select');
+    this.select(p.ids);
+    this.refresh();
+    return true;
+  }
+
+  private pastePoint(): Vec2 {
+    const { width, height } = this.renderer.screenSize;
+    const under = this.hover && this.renderer.viewport.screenToGrid(this.hover);
+    if (under && under.x >= 0 && under.y >= 0 && under.x <= this.doc.width && under.y <= this.doc.height) return under;
+    return clampToMap(this.renderer.viewport.screenToGrid({ x: width / 2, y: height / 2 }), this.doc);
+  }
+
   on(event: keyof App['listeners'], cb: Listener): () => void {
     this.listeners[event].add(cb);
     return () => this.listeners[event].delete(cb);
@@ -307,6 +404,10 @@ export class App implements ToolContext {
       case 'grid': return this.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();
       case 'redo': return this.redo();
+      case 'copy': return this.copySelection();
+      case 'cut': return this.cutSelection();
+      case 'paste': return this.pasteCopy();
+      case 'duplicate': return this.duplicateSelection();
       default: this.actions[a]?.();
     }
   }
@@ -324,7 +425,9 @@ export class App implements ToolContext {
       }
       this.activeTool.onPointerDown(this.pointer(e));
     });
+    canvas.addEventListener('pointerleave', () => { this.hover = null; });
     canvas.addEventListener('pointermove', (e) => {
+      this.hover = this.pointer(e).screen;
       if (this.panning) {
         this.renderer.viewport.panBy(e.clientX - this.panning.last.x, e.clientY - this.panning.last.y);
         this.panning.last = { x: e.clientX, y: e.clientY };
@@ -353,8 +456,7 @@ export class App implements ToolContext {
     }, { passive: false });
 
     window.addEventListener('keydown', (e) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (isField(e.target)) return;
       if (e.key === ' ') {
         this.spaceDown = true;
         canvas.style.cursor = 'grab';
@@ -362,12 +464,22 @@ export class App implements ToolContext {
         return;
       }
       const action = matchShortcut(e, this.platform.isMac);
+      if (action === 'copy' || action === 'cut' || action === 'paste' || action === 'duplicate') {
+        if (isForPage(action, e.target)) return;
+        e.preventDefault();
+        // Holding the keys down is still one press, not a pile of copies.
+        if (!e.repeat && (action === 'duplicate' || this.onePress.takes(action, 'key', performance.now()))) this.runAction(action);
+        return;
+      }
       if (action) {
         e.preventDefault();
         this.runAction(action);
         return;
       }
       if (this.activeTool.onKey?.(e)) e.preventDefault();
+    });
+    bindClipboardEvents((a) => (a === 'paste' ? this.canPaste() : this.canCopy()), (a) => {
+      if (this.onePress.takes(a, 'event', performance.now())) this.runAction(a);
     });
     window.addEventListener('keyup', (e) => {
       if (e.key === ' ') {
