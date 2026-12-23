@@ -4,6 +4,7 @@ import { roofGroups } from '../../../src/model/roofs';
 import { baseGround } from '../../../src/model/layers';
 import { getWeight } from '../../../src/model/mapDoc';
 import { segmentsOf } from '../../../src/model/geometry';
+import { maskAt } from '../../../src/model/scatterMask';
 import { MASK_PX_PER_SQUARE } from '../../../src/model/types';
 
 const centre = (s: number) => s * MASK_PX_PER_SQUARE + MASK_PX_PER_SQUARE / 2;
@@ -83,5 +84,16 @@ describe('MapBuilder', () => {
     expect(getWeight(doc, water, px(1), px(2)) + getWeight(doc, sand, px(1), px(2))).toBe(255);
     expect(getWeight(doc, water, px(3), px(2))).toBe(0);
     expect(getWeight(doc, sand, px(3), px(2))).toBe(255);
+  });
+
+  it('cave digs with a floor, rock puts rock back, and a room takes the place of the cave under it', () => {
+    const { doc } = new MapBuilder('T', 16, 12, 'grass').cave([[3, 6], [10, 6]], 4).rock([[5, 6]], 1.5).room(8, 4, 11, 7);
+    const dug = (x: number, y: number) => maskAt(doc, doc.cave!.mask, { x, y });
+    expect([dug(3, 6), dug(5, 6), dug(9, 6)]).toEqual([true, false, false]);
+    expect(doc.cave!.fill).toBeUndefined();
+    const g = baseGround(doc), rock = g.slots.indexOf('starter:cave-rock');
+    expect(getWeight(doc, rock, 3 * MASK_PX_PER_SQUARE, 6 * MASK_PX_PER_SQUARE)).toBe(255);
+    expect(new MapBuilder('T', 16, 12, 'grass').cave([[3, 6]], 4, null).doc.layers[0]).toMatchObject({ ground: { slots: ['starter:grass', null, null, null, null, null, null, null] } });
+    expect(new MapBuilder('T', 16, 12, 'grass').cave([[3, 6]], 4).fillRock().doc.cave!.fill).toBe(true);
   });
 });

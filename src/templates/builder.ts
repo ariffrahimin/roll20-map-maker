@@ -1,12 +1,15 @@
-import { placeOpening, setGroundSlot, setRooms, setSegmentKind } from '../model/commands';
+import { caveFloorPatch } from '../model/caveFloor';
+import { caveShape } from '../model/caveShape';
+import { caveWithout, stampCave } from '../model/caves';
+import { placeOpening, setCave, setGroundSlot, setRooms, setSegmentKind } from '../model/commands';
 import { distToSegment, openingSpan, segmentsOf } from '../model/geometry';
 import { ensureGround } from '../model/layers';
-import { createMap, getWeight, maskSize, setWeights } from '../model/mapDoc';
+import { createMap, getWeight, maskSize, setWeights, writeGroundRect } from '../model/mapDoc';
 import { PATH_STYLES } from '../model/pathStyles';
 import type { RoofMaterial } from '../model/roofs';
 import { planRoomChange } from '../model/rooms';
 import { applyEdgeChanges } from '../model/roomWalls';
-import { CELLS_PER_SQUARE } from '../model/scatterMask';
+import { CELLS_PER_SQUARE, emptyMask } from '../model/scatterMask';
 import { fillSquares, rectSquares, type Square } from '../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type PaintLayer, type PathStyle, type ScatterPreset, type WallKind, type WallStyle, type WallThickness } from '../model/types';
 import { floorSlotFor } from '../editor/tools/roomTool';
@@ -101,6 +104,37 @@ export class MapBuilder {
     const { next, added, removed } = planRoomChange(this.doc, squares, 'add', roof);
     if (floor) this.fill(squares, floor);
     setRooms(next, applyEdgeChanges(this.doc.walls, added, removed, () => this.id('w'), { style, thickness })).do(this.doc);
+    setCave(caveWithout(this.doc, squares)).do(this.doc);
+    return this;
+  }
+
+  private brush(points: Pt[], width: number, value: 0 | 1): void {
+    const doc = this.doc, mask = doc.cave?.mask.slice() ?? emptyMask(doc), pts = vec(points);
+    pts.forEach((p, i) => stampCave(doc, mask, pts[Math.max(0, i - 1)], p, width, value));
+    doc.cave = { ...doc.cave, mask };
+  }
+
+  /** Digs a cave along the points, as the Rooms tool's Cave brush does. */
+  cave(points: Pt[], width: number, floor: string | null = 'cave-rock'): this {
+    const doc = this.doc, before = caveShape(doc);
+    this.brush(points, width, 1);
+    if (!floor) return this;
+    const all = { x: 0, y: 0, w: doc.width * CELLS_PER_SQUARE, h: doc.height * CELLS_PER_SQUARE };
+    const ground = ensureGround(doc, this.base);
+    const p = caveFloorPatch(doc, ground, this.slotFor(floor), before, caveShape(doc), all);
+    if (p) writeGroundRect(doc, p.rect, p.after, ground);
+    return this;
+  }
+
+  /** Fills rock back in along the points, as Alt-dragging the Cave brush does. */
+  rock(points: Pt[], width: number): this {
+    this.brush(points, width, 0);
+    return this;
+  }
+
+  /** Rock over everything outside caves and rooms. */
+  fillRock(): this {
+    this.doc.cave = { mask: this.doc.cave?.mask ?? emptyMask(this.doc), fill: true };
     return this;
   }
 

@@ -3,13 +3,14 @@ import { TEMPLATES, templateById } from '../../../src/templates/templates';
 import { buildUvtt } from '../../../src/export/uvtt';
 import { roofGroups } from '../../../src/model/roofs';
 import { segmentsOf } from '../../../src/model/geometry';
-import { STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
+import { starterVersions, STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
+import { caveShape, distanceAt } from '../../../src/model/caveShape';
 import type { WallSegment } from '../../../src/model/geometry';
 import type { MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 
 const IDS = [
   'millbrook', 'greywatch-keep', 'crossing-inn', 'under-hollow',
-  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt',
+  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt', 'glimmer-cave',
 ];
 
 /** Can someone walk from one point to another over room squares, with the doors in `shut` closed? */
@@ -36,6 +37,35 @@ function reaches(doc: MapDoc, from: Vec2, to: Vec2, shut: WallSegment[]): boolea
     }
   }
   return false;
+}
+
+/** Can someone walk from one point to another through the cave, keeping 0.4 squares off the rock? */
+function caveReaches(doc: MapDoc, from: Vec2, to: Vec2): boolean {
+  const s = caveShape(doc)!, N = 4, w = doc.width * N, at = (p: Vec2) => Math.floor(p.y * N) * w + Math.floor(p.x * N);
+  const open = (i: number) => distanceAt(s, { x: ((i % w) + 0.5) / N, y: (Math.floor(i / w) + 0.5) / N }) > 0.4;
+  const seen = new Set([at(from)]), queue = [at(from)];
+  for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+    if (i === at(to)) return true;
+    const x = i % w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+      if (j < 0 || j >= w * doc.height * N || seen.has(j) || !open(j)) continue;
+      seen.add(j);
+      queue.push(j);
+    }
+  }
+  return false;
+}
+/** The longest run of cave along the map's border, in squares. */
+function mouthWidth(doc: MapDoc): number {
+  const s = caveShape(doc)!, { width: w, height: h } = doc, step = 0.125;
+  let best = 0;
+  for (const [n, p] of [[w, (t: number) => ({ x: t, y: 0.05 })], [w, (t: number) => ({ x: t, y: h - 0.05 })], [h, (t: number) => ({ x: 0.05, y: t })], [h, (t: number) => ({ x: w - 0.05, y: t })]] as [number, (t: number) => Vec2][]) {
+    for (let t = step / 2, run = 0; t < n; t += step) {
+      run = distanceAt(s, p(t)) > 0 ? run + step : 0;
+      best = Math.max(best, run);
+    }
+  }
+  return best;
 }
 
 describe('template list', () => {
@@ -149,5 +179,24 @@ describe('template contents', () => {
     for (let i = 0; i < doc.rooms!.ids.length; i++) {
       if (doc.rooms!.ids[i]) expect(reaches(doc, stairs, { x: (i % doc.width) + 0.5, y: Math.floor(i / doc.width) + 0.5 }, []), `square ${i}`).toBe(true);
     }
+  });
+
+  it('The Glimmer Cave is all cave, and everything in it can be reached', () => {
+    const doc = templateById('glimmer-cave')!.build();
+    expect(doc.walls).toEqual([]);
+    expect(doc.cave?.fill).toBe(true);
+    const s = caveShape(doc)!;
+    const at = (a: string) => doc.objects.filter((o) => o.asset === `starter:${a}`);
+    for (const [a, n] of [['rock-column', 2], ['crystals', 3], ['mushrooms', 3], ['stalagmites', 2], ['campfire', 1]] as const) expect(at(a).length, a).toBeGreaterThanOrEqual(n);
+    expect(doc.paths?.some((p) => p.style === 'stream')).toBe(true);
+    // No prop or light stands in rock, and the crystals are joined to the camp by open floor.
+    for (const o of [...doc.objects, ...doc.lights]) expect(distanceAt(s, o.pos), `${o.id} at ${o.pos.x},${o.pos.y}`).toBeGreaterThan(0.2);
+    for (const o of at('crystals')) expect(caveReaches(doc, at('campfire')[0].pos, o.pos), `${o.pos.x},${o.pos.y}`).toBe(true);
+    // The mouth is open at the map's edge, and one can walk in from it.
+    expect(mouthWidth(doc)).toBeGreaterThanOrEqual(2);
+    // One rock island in the cave: two loops of edge.
+    expect(s.edges).toHaveLength(2);
+    // Every piece with versions says which one it is.
+    for (const o of doc.objects) if (starterVersions(o.asset) > 1) expect(o.variant, o.asset).toBeDefined();
   });
 });
