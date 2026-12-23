@@ -1,6 +1,6 @@
 # Dungeon and cave pack: design
 
-Date: 2026-12-23. Status: draft, waiting for the owner's approval.
+Date: 2026-12-23. Status: approved by the owner 2026-12-23 ("approved, paint the cave").
 
 ## Intent
 
@@ -155,7 +155,7 @@ with crystals and mushrooms, rock columns, and a camp. No straight walls.
 
 ## Approaches for caves
 
-- **A. Paint the cave; the app makes the edge (recommended).** Looks like a real cave, is the quickest to use,
+- **A. Paint the cave; the app makes the edge (picked by the owner).** Looks like a real cave, is the quickest to use,
   and the walls always match the picture. It is the most work: a new kind of map data, its own drawing, and care
   where caves meet rooms.
 - **B. A "Cave" wall style.** Rooms stay on the grid with chipped-looking walls. It is far less work, and doors
