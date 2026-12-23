@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { KEY_CLEAR, KEY_RGB, PX_PER_SQUARE, patchScore, seamScore, type Img, type Key } from '../../../tools/art/clean';
 import { PIECES, stemFor } from '../../../tools/art/pieces';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
+import { FURNITURE } from './furnitureSet';
 
 const DIR = join(__dirname, '../../../src/assets/starter');
 const TEXTURE_PX = 1536;
@@ -32,10 +33,10 @@ const propJobs = props.flatMap((p) => Array.from({ length: p.versions }, (_, i) 
 
 test('every starter piece has its files', () => {
   // 12 ground and 4 roof textures, 23 prop images (tree, bush, rock 3 each; crate, barrel 2 each; 10 props with 1),
-  // 9 building pieces and 30 dungeon images
+  // 9 building pieces, 30 dungeon images and 25 pieces of furniture
   expect(textures).toHaveLength(16);
-  expect(propJobs).toHaveLength(62);
-  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(62);
+  expect(propJobs).toHaveLength(87);
+  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(87);
   for (const f of files()) expect(existsSync(join(DIR, f)), f).toBe(true);
   expect(existsSync(join(DIR, 'manifest.json'))).toBe(true);
   // no extra versions beyond the plan's counts
@@ -107,4 +108,9 @@ test('the dungeon pack adds at most 3 MB', () => {
     .flatMap((p) => Array.from({ length: p.versions }, (_, i) => statSync(join(DIR, `${stemFor(p, i + 1)}.webp`)).size));
   expect(sizes).toHaveLength(32);
   expect(sizes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(3 * 1024 * 1024);
+});
+
+test('the furniture adds at most 3 MB', () => {
+  const total = Object.keys(FURNITURE).reduce((n, name) => n + statSync(join(DIR, `${name}.webp`)).size, 0);
+  expect(total).toBeLessThanOrEqual(3 * 1024 * 1024);
 });

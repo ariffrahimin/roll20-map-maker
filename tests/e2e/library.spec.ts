@@ -91,9 +91,11 @@ test('search and source chips filter the tiles; no match says so', async ({ page
   await expect(page.locator('[data-group-chip=""]')).toHaveClass(/active/);
   await page.locator('[data-group-chip="Starter"]').click();
   // The nine building pieces and the nineteen dungeon props have their own chips.
-  await expect(tiles).toHaveCount(all - 9 - 19);
+  await expect(tiles).toHaveCount(all - 9 - 19 - 30);
   await page.locator('[data-group-chip="Buildings"]').click();
   await expect(tiles).toHaveCount(9);
   await page.locator('[data-group-chip="Dungeon"]').click();
   await expect(tiles).toHaveCount(19);
+  await page.locator('[data-group-chip="Furniture"]').click();
+  await expect(tiles).toHaveCount(30);
 });

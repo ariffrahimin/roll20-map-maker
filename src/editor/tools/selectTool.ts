@@ -1,4 +1,4 @@
-import { STARTER_COMPANIONS } from '../../assets/starterArt';
+import { STARTER_COMPANIONS, STARTER_RUGS } from '../../assets/starterArt';
 import { boxBetween, itemsInBox } from '../../model/boxSelect';
 import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
 import { deleteItems } from '../../model/deleteItems';
@@ -11,6 +11,7 @@ import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } 
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
 import { isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
 import { roofAt } from '../../model/roofs';
+import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
 import { lookOf, wallWidth } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -146,7 +147,7 @@ export class SelectTool implements Tool {
       const pos = e.alt ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
       const layer = this.ctx.useLayer('objects');
       if (!layer) return;
-      const z = this.ctx.doc.objects.reduce((m, o) => Math.max(m, o.z + 1), 0);
+      const z = STARTER_RUGS.has(this.placeAsset) ? rugZ(this.ctx.doc, layer.id) : topZ(this.ctx.doc);
       const o: PlacedObject = { id: newId(), asset: this.placeAsset, pos, rotation: 0, scale: 1, flipX: false, z, layer: layer.id };
       // A piece with a companion (the windmill's sails) brings it along on top, in the same step.
       const companion = STARTER_COMPANIONS[o.asset];

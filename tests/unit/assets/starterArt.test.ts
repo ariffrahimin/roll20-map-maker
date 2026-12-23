@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterImageUrl, starterSize, starterVersions } from '../../../src/assets/starterArt';
+import { STARTER_FLAT, STARTER_PROPS, STARTER_ROOF_TEXTURES, STARTER_RUGS, STARTER_TEXTURES, starterImageUrl, starterSize, starterVersions } from '../../../src/assets/starterArt';
 import { DUNGEON } from '../art/dungeonSet';
+import { FURNITURE, MOVED_TO_FURNITURE } from '../art/furnitureSet';
 
 const manifest = JSON.parse(readFileSync(new URL('../../../src/assets/starter/manifest.json', import.meta.url), 'utf8')) as {
   entries: { file: string; id: string; version: number; width: number; height: number }[];
@@ -31,7 +32,7 @@ test('sizes come from the manifest and version counts from the files', () => {
 });
 
 test('every starter id has a url for each version', () => {
-  expect(ids).toHaveLength(59);
+  expect(ids).toHaveLength(84);
   const urls = new Set<string>();
   let images = 0;
   for (const id of ids) {
@@ -47,7 +48,7 @@ test('every starter id has a url for each version', () => {
     expect(starterImageUrl(id, n)).toBeUndefined();
   }
   expect(urls.size).toBe(images);
-  expect(images).toBe(12 + 4 + 23 + 9 + 30);
+  expect(images).toBe(12 + 4 + 23 + 9 + 30 + 25);
 });
 
 test('the dungeon props are in their own group, at the sizes they were painted for', () => {
@@ -55,4 +56,15 @@ test('the dungeon props are in their own group, at the sizes they were painted f
     expect(STARTER_PROPS[kind], kind).toMatchObject({ w, h, group: 'Dungeon' });
     expect(starterVersions(`starter:${kind}`), kind).toBe(versions);
   }
+});
+
+test('the furniture is in its own group, with the everyday pieces that belong there', () => {
+  for (const [kind, [w, h]] of Object.entries(FURNITURE)) expect(STARTER_PROPS[kind], kind).toMatchObject({ w, h, group: 'Furniture' });
+  const group = Object.keys(STARTER_PROPS).filter((k) => STARTER_PROPS[k].group === 'Furniture');
+  expect(group.sort()).toEqual([...Object.keys(FURNITURE), ...MOVED_TO_FURNITURE].sort());
+});
+
+test('rugs lie flat, so they cast no shadow', () => {
+  expect([...STARTER_RUGS].sort()).toEqual(['starter:carpet-runner', 'starter:large-rug', 'starter:round-rug']);
+  for (const id of STARTER_RUGS) expect(STARTER_FLAT.has(id), id).toBe(true);
 });

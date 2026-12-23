@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { planRun, type Job } from '../../../tools/art/plan';
-import { PIECES, buildPrompt, stemFor } from '../../../tools/art/pieces';
+import { PIECES, aspectFor, buildPrompt, stemFor } from '../../../tools/art/pieces';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
 import { FURNITURE } from './furnitureSet';
@@ -103,4 +103,9 @@ test('red and purple pieces are painted on green', () => {
   for (const p of PIECES.filter((q) => q.kind === 'prop' && /\b(wine red|crimson|purple|pink)\b/.test(q.prompt.replace(/no (pink|purple)/g, '')))) {
     expect(p.key, p.name).toBe('green');
   }
+});
+
+test('a very long piece is painted in the widest picture', () => {
+  const aspect = (name: string) => aspectFor(PIECES.find((p) => p.name === name)!);
+  expect(['long-table', 'bar-counter', 'bed', 'stool'].map(aspect)).toEqual(['21:9', '16:9', '9:16', '1:1']);
 });

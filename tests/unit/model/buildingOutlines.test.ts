@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { BUILDING_OUTLINES, objectOutlines } from '../../../src/model/buildingOutlines';
 import { createMap } from '../../../src/model/mapDoc';
+import { FURNITURE } from '../art/furnitureSet';
 import type { MapDoc, PlacedObject, Vec2 } from '../../../src/model/types';
 
 const place = (doc: MapDoc, asset: string, patch: Partial<PlacedObject> = {}) =>
@@ -90,4 +91,10 @@ test.each([['pillar', 'pillar-1'], ['pillar', 'pillar-2'], ['rock-column', 'rock
     const x = Math.round((p.x / w + 0.5) * info.width), y = Math.round((p.y / h + 0.5) * info.height);
     expect(data[(y * info.width + x) * 4 + 3], `at ${p.x},${p.y}`).toBeGreaterThan(200);
   }
+});
+
+test('furniture never blocks sight', () => {
+  const doc = createMap({ width: 30, height: 30 });
+  for (const kind of Object.keys(FURNITURE)) place(doc, `starter:${kind}`);
+  expect(objectOutlines(doc)).toEqual([]);
 });

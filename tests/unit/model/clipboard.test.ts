@@ -228,3 +228,19 @@ test('undo puts the map back exactly, and a pasted map saves and reopens the sam
   h.redo();
   expect(doc).toEqual(full);
 });
+
+test('a pasted table with its rug: the rug goes under the furniture there, the table on top', () => {
+  const doc = map();
+  const id = layerId(doc);
+  doc.objects.push(
+    crate('rug', 5, 5, { asset: 'starter:large-rug', z: 0, layer: id }), crate('runner', 5, 5, { asset: 'starter:carpet-runner', z: 1, layer: id }),
+    crate('table', 5, 5, { asset: 'starter:table', z: 2, layer: id }), crate('bed', 15, 15, { asset: 'starter:bed', z: 3, layer: id }),
+  );
+  const ids = run(doc, paste(doc, clipOf(doc, ['rug', 'runner', 'table']), { x: 15, y: 15 }));
+  const z = (x: string) => doc.objects.find((o) => o.id === x)!.z;
+  const [rug, runner, table] = ids;
+  expect(z(rug)).toBeGreaterThan(z('runner'));
+  expect(z(runner)).toBeGreaterThan(z(rug));
+  expect(z(runner)).toBeLessThan(z('table'));
+  expect(z(table)).toBeGreaterThan(z('bed'));
+});

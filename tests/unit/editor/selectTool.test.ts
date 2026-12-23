@@ -541,3 +541,12 @@ test('a press on an object, or while placing, never starts a box', async () => {
   expect(ctx.calls.selected).toHaveLength(1);
   expect(ctx.doc.objects).toHaveLength(3);
 });
+
+test('a rug goes under the furniture already on its layer, and a later rug on top of it', async () => {
+  const ctx = await fakeCtx();
+  const t = new SelectTool(ctx);
+  const put = (asset: string, x = 5) => { t.placeAsset = `starter:${asset}`; t.onPointerDown(ptr(x, 5)); t.onPointerUp(ptr(x, 5)); };
+  for (const a of ['table', 'chair', 'large-rug', 'round-rug', 'crate']) put(a);
+  const order = [...ctx.doc.objects].sort((a, b) => a.z - b.z).map((o) => o.asset.slice('starter:'.length));
+  expect(order).toEqual(['large-rug', 'round-rug', 'table', 'chair', 'crate']);
+});

@@ -20,15 +20,15 @@ export const STARTER_ROOF_TEXTURES = ['roof-thatch', 'roof-slate', 'roof-wood', 
 export const STARTER_PROPS: Record<string, { w: number; h: number; label: string; group?: string }> = {
   crate: { w: 1, h: 1, label: 'Crate' },
   barrel: { w: 1, h: 1, label: 'Barrel' },
-  table: { w: 2, h: 1, label: 'Table' },
-  chair: { w: 1, h: 1, label: 'Chair' },
-  bed: { w: 1, h: 2, label: 'Bed' },
+  table: { w: 2, h: 1, label: 'Table', group: 'Furniture' },
+  chair: { w: 1, h: 1, label: 'Chair', group: 'Furniture' },
+  bed: { w: 1, h: 2, label: 'Bed', group: 'Furniture' },
   rock: { w: 1, h: 1, label: 'Rock' },
   tree: { w: 2, h: 2, label: 'Tree' },
   bush: { w: 1, h: 1, label: 'Bush' },
-  chest: { w: 1, h: 1, label: 'Chest' },
+  chest: { w: 1, h: 1, label: 'Chest', group: 'Furniture' },
   'door-frame': { w: 1, h: 1, label: 'Door frame' },
-  bookshelf: { w: 2, h: 1, label: 'Bookshelf' },
+  bookshelf: { w: 2, h: 1, label: 'Bookshelf', group: 'Furniture' },
   'torch-stand': { w: 1, h: 1, label: 'Torch stand' },
   well: { w: 1, h: 1, label: 'Well' },
   campfire: { w: 1, h: 1, label: 'Campfire' },
@@ -61,6 +61,31 @@ export const STARTER_PROPS: Record<string, { w: number; h: number; label: string
   'rock-column': { w: 2, h: 2, label: 'Rock column', group: 'Dungeon' },
   crystals: { w: 1, h: 1, label: 'Crystals', group: 'Dungeon' },
   mushrooms: { w: 1, h: 1, label: 'Mushrooms', group: 'Dungeon' },
+  hearth: { w: 2, h: 1, label: 'Hearth', group: 'Furniture' },
+  stove: { w: 1, h: 1, label: 'Stove', group: 'Furniture' },
+  'kitchen-counter': { w: 2, h: 1, label: 'Kitchen counter', group: 'Furniture' },
+  cauldron: { w: 1, h: 1, label: 'Cauldron', group: 'Furniture' },
+  'larder-shelf': { w: 2, h: 1, label: 'Larder shelf', group: 'Furniture' },
+  'bar-counter': { w: 3, h: 1, label: 'Bar counter', group: 'Furniture' },
+  'keg-rack': { w: 2, h: 1, label: 'Keg rack', group: 'Furniture' },
+  'long-table': { w: 4, h: 1, label: 'Long table', group: 'Furniture' },
+  'round-table': { w: 2, h: 2, label: 'Round table', group: 'Furniture' },
+  bench: { w: 2, h: 1, label: 'Bench', group: 'Furniture' },
+  stool: { w: 1, h: 1, label: 'Stool', group: 'Furniture' },
+  'double-bed': { w: 2, h: 2, label: 'Double bed', group: 'Furniture' },
+  wardrobe: { w: 2, h: 1, label: 'Wardrobe', group: 'Furniture' },
+  desk: { w: 2, h: 1, label: 'Desk', group: 'Furniture' },
+  armchair: { w: 1, h: 1, label: 'Armchair', group: 'Furniture' },
+  throne: { w: 1, h: 1, label: 'Throne', group: 'Furniture' },
+  banner: { w: 1, h: 1, label: 'Banner', group: 'Furniture' },
+  'large-rug': { w: 3, h: 2, label: 'Large rug', group: 'Furniture' },
+  'round-rug': { w: 2, h: 2, label: 'Round rug', group: 'Furniture' },
+  'carpet-runner': { w: 1, h: 3, label: 'Carpet runner', group: 'Furniture' },
+  anvil: { w: 1, h: 1, label: 'Anvil', group: 'Furniture' },
+  forge: { w: 2, h: 2, label: 'Forge', group: 'Furniture' },
+  workbench: { w: 2, h: 1, label: 'Workbench', group: 'Furniture' },
+  'weapon-rack': { w: 2, h: 1, label: 'Weapon rack', group: 'Furniture' },
+  'market-stall': { w: 3, h: 2, label: 'Market stall', group: 'Furniture' },
 };
 
 /** Placing the first piece also places the second on top of it, as one step. */
@@ -69,9 +94,13 @@ export const STARTER_COMPANIONS: Record<AssetId, AssetId> = { 'starter:windmill'
 /** Props a GM usually wants kept from the players: selecting one says that it shows on the exported map. */
 export const STARTER_TRAPS: ReadonlySet<AssetId> = new Set(['starter:spiked-pit', 'starter:pressure-plate', 'starter:trapdoor']);
 
-/** Props set into the floor (or, like a cobweb, too thin to stand on it): they cast no shadow, which would make them look raised. */
+/** Rugs go under the furniture on their layer: see `rugZ`. */
+export const STARTER_RUGS: ReadonlySet<AssetId> = new Set(['starter:large-rug', 'starter:round-rug', 'starter:carpet-runner']);
+
+/** Props set into the floor (or, like a cobweb or a rug, too thin to stand on it): they cast no shadow, which would make them look raised. */
 export const STARTER_FLAT: ReadonlySet<AssetId> = new Set([
   'starter:stairs-down', 'starter:spiral-stairs', 'starter:spiked-pit', 'starter:pressure-plate', 'starter:trapdoor', 'starter:floor-grate', 'starter:cobweb',
+  ...STARTER_RUGS,
 ]);
 
 /** Nominal size of the starter art: textures and props alike are painted at 256 px per square. */

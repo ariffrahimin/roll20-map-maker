@@ -1,8 +1,10 @@
+import { STARTER_RUGS } from '../assets/starterArt';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
 import { movedBy } from './geometry';
 import type { Command } from './history';
 import { blockedReason, itemLayer, layerById, lightsLayer, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
+import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
 import type { Layer, Light, MapDoc, MapPath, PlacedObject, Vec2, Wall } from './types';
 
@@ -85,6 +87,19 @@ function fitStep(want: number, lo: number, hi: number, size: number, unit: numbe
   return a <= b ? Math.min(b, Math.max(a, Math.round(want / unit) * unit)) : Math.min(max, Math.max(min, want));
 }
 
+/** Puts new objects on top of the map in their own order, but its rugs under the furniture that is there. */
+function stack(doc: MapDoc, added: PlacedObject[]): void {
+  const order = [...added].sort((a, b) => a.z - b.z);
+  const rugs = order.filter((o) => STARTER_RUGS.has(o.asset));
+  const all = { layers: doc.layers, objects: [...doc.objects] };
+  for (const o of rugs) {
+    o.z = rugZ(all, o.layer ?? '');
+    all.objects.push(o);
+  }
+  let z = topZ(all);
+  for (const o of order) if (!STARTER_RUGS.has(o.asset)) o.z = z++;
+}
+
 /** Copies of the clip moved by `d`, on top of everything else. */
 function place(doc: MapDoc, clip: Clip, d: Vec2, objectLayer: string, newId: () => string, label: string): Paste {
   const layerFor = (x: { layer?: string }) => ownLayer(doc, clip, x)?.id ?? objectLayer;
@@ -95,9 +110,8 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, objectLayer: string, newId: () 
     const why = l && blockedReason(l);
     if (why) return { notice: why };
   }
-  const top = doc.objects.reduce((m, o) => Math.max(m, o.z + 1), 0);
-  const rank = new Map([...clip.objects].sort((a, b) => a.z - b.z).map((o, i) => [o.id, i]));
-  const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), z: top + rank.get(o.id)!, layer: layerFor(o) }));
+  const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), layer: layerFor(o) }));
+  stack(doc, objects);
   const paths = clip.paths.map((p): MapPath => ({ ...p, id: newId(), points: p.points.map((q) => clampPathPoint(movedBy(q, d), doc.width, doc.height)), layer: layerFor(p) }));
   const walls = clip.walls.map((w): Wall => ({ ...w, id: newId(), points: w.points.map((q) => movedBy(q, d)), kinds: [...w.kinds] }));
   const lights = clip.lights.map((l): Light => ({ ...l, id: newId(), pos: movedBy(l.pos, d) }));
