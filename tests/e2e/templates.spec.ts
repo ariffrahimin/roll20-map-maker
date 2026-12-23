@@ -12,14 +12,14 @@ const doc = (page: Page) => page.evaluate(() => {
   return { name: d.name, width: d.width, height: d.height, walls: d.walls.length, objects: d.objects.length };
 });
 
-test('the New map window offers Blank and the ten templates, each with a picture', async ({ page }) => {
+test('the New map window offers Blank and the eleven templates, each with a picture', async ({ page }) => {
   await openNewMap(page);
   const cards = page.locator('dialog label.template-card');
-  await expect(cards).toHaveCount(11);
+  await expect(cards).toHaveCount(12);
   await expect(cards.first()).toHaveAttribute('data-template', 'blank');
   await expect(cards.first().locator('input')).toBeChecked();
   const imgs = page.locator('dialog label.template-card img');
-  await expect(imgs).toHaveCount(10);
+  await expect(imgs).toHaveCount(11);
   await expect.poll(() => imgs.evaluateAll((els) => els.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
 });
 

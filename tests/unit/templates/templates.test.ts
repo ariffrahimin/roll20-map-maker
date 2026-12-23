@@ -3,14 +3,15 @@ import { TEMPLATES, templateById } from '../../../src/templates/templates';
 import { buildUvtt } from '../../../src/export/uvtt';
 import { roofGroups } from '../../../src/model/roofs';
 import { segmentsOf } from '../../../src/model/geometry';
-import { starterVersions, STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
+import { starterVersions, STARTER_PROPS, STARTER_RUGS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
+import { FURNITURE } from '../art/furnitureSet';
 import { caveShape, distanceAt } from '../../../src/model/caveShape';
 import type { WallSegment } from '../../../src/model/geometry';
 import type { MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 
 const IDS = [
   'millbrook', 'greywatch-keep', 'crossing-inn', 'under-hollow',
-  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt', 'glimmer-cave',
+  'forest-crossroads', 'snowbound-watchtower', 'oasis-ruins', 'bog-hut', 'sunken-crypt', 'glimmer-cave', 'ashdown-manor',
 ];
 
 /** Can someone walk from one point to another over room squares, with the doors in `shut` closed? */
@@ -179,6 +180,32 @@ describe('template contents', () => {
     for (let i = 0; i < doc.rooms!.ids.length; i++) {
       if (doc.rooms!.ids[i]) expect(reaches(doc, stairs, { x: (i % doc.width) + 0.5, y: Math.floor(i / doc.width) + 0.5 }, []), `square ${i}`).toBe(true);
     }
+  });
+
+  it('Ashdown Manor is furnished in every room, and every room can be reached from the throne', () => {
+    const doc = templateById('ashdown-manor')!.build();
+    const count = (a: string) => doc.objects.filter((o) => o.asset === `starter:${a}`).length;
+    expect(Object.keys(FURNITURE).filter((k) => count(k) > 0).length).toBeGreaterThanOrEqual(20);
+    for (const a of ['throne', 'long-table', 'double-bed', 'stove', 'forge']) expect(count(a), a).toBeGreaterThanOrEqual(1);
+    expect(roofGroups(doc)).toEqual([]);
+    const segs = doc.walls.flatMap(segmentsOf);
+    expect(segs.filter((s) => s.kind === 'door').length).toBeGreaterThanOrEqual(7);
+    expect(segs.filter((s) => s.kind === 'window').length).toBeGreaterThanOrEqual(6);
+    expect(doc.lights.length).toBeGreaterThanOrEqual(5);
+    const throne = doc.objects.find((o) => o.asset === 'starter:throne')!.pos;
+    for (let i = 0; i < doc.rooms!.ids.length; i++) {
+      if (doc.rooms!.ids[i]) expect(reaches(doc, throne, { x: (i % doc.width) + 0.5, y: Math.floor(i / doc.width) + 0.5 }, []), `square ${i}`).toBe(true);
+    }
+    // Nothing solid stands in anything else, and nothing stands in a doorway.
+    const solid = doc.objects.filter((o) => !STARTER_RUGS.has(o.asset));
+    solid.forEach((o, i) => solid.slice(i + 1).forEach((q) =>
+      expect(Math.hypot(o.pos.x - q.pos.x, o.pos.y - q.pos.y), `${o.asset} and ${q.asset} at ${q.pos.x},${q.pos.y}`).toBeGreaterThanOrEqual(0.6)));
+    for (const s of segs.filter((x) => x.kind === 'door')) {
+      for (const o of solid) expect(Math.hypot((s.a.x + s.b.x) / 2 - o.pos.x, (s.a.y + s.b.y) / 2 - o.pos.y), `${o.asset} by the door at ${s.a.x},${s.a.y}`).toBeGreaterThanOrEqual(1);
+    }
+    // Rugs lie under the furniture.
+    const top = Math.max(...doc.objects.filter((o) => STARTER_RUGS.has(o.asset)).map((o) => o.z));
+    expect(top).toBeLessThan(Math.min(...solid.map((o) => o.z)));
   });
 
   it('The Glimmer Cave is all cave, and everything in it can be reached', () => {
