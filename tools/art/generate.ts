@@ -179,7 +179,8 @@ async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
     for (let x = 0; x < width; x++) {
       const a = data[(y * width + x) * 4 + 3];
       if (a > 0) visible++;
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+      // The rails of a fence may run off the picture at the sides.
+      if (y === 0 || y === height - 1 || (!piece.edgeToEdge && (x === 0 || x === width - 1))) {
         border++;
         if (a > 0) borderOpaque++;
       }

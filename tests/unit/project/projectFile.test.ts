@@ -191,7 +191,7 @@ test('scatter areas survive save and load', () => {
 
 test('every Scatter preset is kept by save and load', () => {
   const presets = Object.keys(PRESET_LABELS) as ScatterArea['preset'][];
-  expect(presets).toEqual(expect.arrayContaining(['rubble', 'cave']));
+  expect(presets).toEqual(expect.arrayContaining(['pines', 'deadwood', 'rubble', 'cave']));
   const d = createMap({ width: 4, height: 4 });
   d.scatter = presets.map((preset) => area(d, preset, { x: 0, y: 0, w: 8, h: 8 }, { preset }));
   expect(loadProject(saveProject(d, new Map())).doc.scatter!.map((a) => a.preset)).toEqual(presets);

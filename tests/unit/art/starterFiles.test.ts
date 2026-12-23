@@ -7,6 +7,7 @@ import { KEY_CLEAR, KEY_RGB, PX_PER_SQUARE, patchScore, seamScore, type Img, typ
 import { PIECES, stemFor } from '../../../tools/art/pieces';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
 import { FURNITURE } from './furnitureSet';
+import { OUTDOORS } from './outdoorSet';
 
 const DIR = join(__dirname, '../../../src/assets/starter');
 const TEXTURE_PX = 1536;
@@ -33,15 +34,21 @@ const propJobs = props.flatMap((p) => Array.from({ length: p.versions }, (_, i) 
 
 test('every starter piece has its files', () => {
   // 12 ground and 4 roof textures, 23 prop images (tree, bush, rock 3 each; crate, barrel 2 each; 10 props with 1),
-  // 9 building pieces, 30 dungeon images and 25 pieces of furniture
+  // 9 building pieces, 30 dungeon images, 25 pieces of furniture and 22 outdoor images
   expect(textures).toHaveLength(16);
-  expect(propJobs).toHaveLength(87);
-  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(87);
+  expect(propJobs).toHaveLength(109);
+  expect(manifest().filter((e) => e.key !== undefined)).toHaveLength(109);
   for (const f of files()) expect(existsSync(join(DIR, f)), f).toBe(true);
   expect(existsSync(join(DIR, 'manifest.json'))).toBe(true);
   // no extra versions beyond the plan's counts
   const webps = readdirSync(DIR).filter((f) => f.endsWith('.webp')).sort();
   expect(webps).toEqual([...files()].sort());
+});
+
+test('the outdoor pictures add at most 3 MB', () => {
+  const outdoors = propJobs.filter((j) => j.piece.name in OUTDOORS);
+  expect(outdoors).toHaveLength(22);
+  expect(outdoors.reduce((sum, j) => sum + statSync(join(DIR, `${stemFor(j.piece, j.version)}.webp`)).size, 0)).toBeLessThan(3 * 1024 * 1024);
 });
 
 test('manifest sizes match the files', async () => {

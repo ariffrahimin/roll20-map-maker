@@ -167,7 +167,7 @@ export interface ScatterPick {
   more: boolean;
 }
 
-export type ScatterPreset = 'forest' | 'rocky' | 'scrub' | 'rubble' | 'cave' | 'custom';
+export type ScatterPreset = 'forest' | 'pines' | 'deadwood' | 'rocky' | 'scrub' | 'rubble' | 'cave' | 'custom';
 
 export interface ScatterArea {
   id: string;

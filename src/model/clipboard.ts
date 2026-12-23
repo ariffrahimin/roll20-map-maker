@@ -1,4 +1,4 @@
-import { STARTER_RUGS, starterVersions } from '../assets/starterArt';
+import { STARTER_UNDER, starterVersions } from '../assets/starterArt';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
 import { movedBy } from './geometry';
 import type { Command } from './history';
@@ -120,14 +120,14 @@ function fitStep(want: number, lo: number, hi: number, size: number, unit: numbe
 /** Puts new objects on top of the map in their own order, but its rugs under the furniture that is there. */
 function stack(doc: MapDoc, added: PlacedObject[]): void {
   const order = [...added].sort((a, b) => a.z - b.z);
-  const rugs = order.filter((o) => STARTER_RUGS.has(o.asset));
+  const rugs = order.filter((o) => STARTER_UNDER.has(o.asset));
   const all = { layers: doc.layers, objects: [...doc.objects] };
   for (const o of rugs) {
     o.z = rugZ(all, o.layer ?? '');
     all.objects.push(o);
   }
   let z = topZ(all);
-  for (const o of order) if (!STARTER_RUGS.has(o.asset)) o.z = z++;
+  for (const o of order) if (!STARTER_UNDER.has(o.asset)) o.z = z++;
 }
 
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */

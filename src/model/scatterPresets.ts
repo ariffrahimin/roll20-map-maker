@@ -12,6 +12,16 @@ export const PRESETS: Record<Exclude<ScatterPreset, 'custom'>, ScatterPick[]> = 
     { asset: 'starter:bush', more: false },
     { asset: 'starter:rock', more: false },
   ],
+  pines: [
+    { asset: 'starter:pine', more: true },
+    { asset: 'starter:bush', more: false },
+    { asset: 'starter:rock', more: false },
+  ],
+  deadwood: [
+    { asset: 'starter:dead-tree', more: true },
+    { asset: 'starter:stump', more: false },
+    { asset: 'starter:rock', more: false },
+  ],
   rocky: [
     { asset: 'starter:rock', more: true },
     { asset: 'starter:bush', more: false },
@@ -34,6 +44,8 @@ export const PRESETS: Record<Exclude<ScatterPreset, 'custom'>, ScatterPick[]> = 
 
 export const PRESET_LABELS: Record<ScatterPreset, string> = {
   forest: 'Forest',
+  pines: 'Pine woods',
+  deadwood: 'Dead wood',
   rocky: 'Rocky ground',
   scrub: 'Scrub',
   rubble: 'Rubble',

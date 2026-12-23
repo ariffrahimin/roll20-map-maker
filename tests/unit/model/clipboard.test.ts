@@ -258,3 +258,16 @@ test('a pasted table with its rug: the rug goes under the furniture there, the t
   expect(z(runner)).toBeLessThan(z('table'));
   expect(z(table)).toBeGreaterThan(z('bed'));
 });
+
+test('a pasted cart stays on the bridge it was copied with, and the bridge goes under what stands there', () => {
+  const doc = map();
+  const id = layerId(doc);
+  doc.objects.push(
+    crate('bridge', 5, 5, { asset: 'starter:stone-bridge', z: 0, layer: id }), crate('cart', 5, 5, { asset: 'starter:cart', z: 1, layer: id }),
+    crate('barrel', 15, 15, { asset: 'starter:barrel', z: 2, layer: id }),
+  );
+  const [bridge, cart] = run(doc, paste(doc, clipOf(doc, ['bridge', 'cart']), { x: 15, y: 15 }));
+  const z = (x: string) => doc.objects.find((o) => o.id === x)!.z;
+  expect(z(bridge)).toBeLessThan(z('barrel'));
+  expect(z(cart)).toBeGreaterThan(z('barrel'));
+});

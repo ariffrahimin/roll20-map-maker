@@ -110,6 +110,19 @@ test('painting with the Scatter tool makes a forest', async ({ page }) => {
   await expect(page.locator('[data-tool="scatter"]')).toHaveAttribute('title', 'Scatter (T)');
 });
 
+test('Pine woods and Dead wood follow Forest in the list and fill an area with their own props', async ({ page }) => {
+  const id = await paintForest(page);
+  const list = page.locator('select[data-scatter-preset]');
+  expect((await list.locator('option').allTextContents()).slice(0, 3)).toEqual(['Forest', 'Pine woods', 'Dead wood']);
+  for (const [preset, main, others] of [['pines', 'pine', ['bush', 'rock']], ['deadwood', 'dead-tree', ['stump', 'rock']]] as const) {
+    await list.selectOption(preset);
+    await page.evaluate(() => (window as any).__app.renderer.settled());
+    const kinds: string[] = (await instances(page, id)).map((i) => i.asset);
+    expect(kinds, preset).toContain(`starter:${main}`);
+    expect(kinds.every((k) => [main, ...others].some((o) => k === `starter:${o}`)), preset).toBe(true);
+  }
+});
+
 test('the density slider thins the forest in one undo step', async ({ page }) => {
   const id = await paintForest(page);
   const before = await instances(page, id);

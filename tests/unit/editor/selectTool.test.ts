@@ -554,6 +554,14 @@ test('a rug goes under the furniture already on its layer, and a later rug on to
   expect(order).toEqual(['large-rug', 'round-rug', 'table', 'chair', 'crate']);
 });
 
+test('a bridge goes under the cart that already stands there', async () => {
+  const ctx = await fakeCtx();
+  const t = new SelectTool(ctx);
+  for (const a of ['cart', 'stone-bridge', 'jetty']) { t.placeAsset = `starter:${a}`; t.onPointerDown(ptr(5, 5)); t.onPointerUp(ptr(5, 5)); }
+  const order = [...ctx.doc.objects].sort((a, b) => a.z - b.z).map((o) => o.asset.slice('starter:'.length));
+  expect(order).toEqual(['stone-bridge', 'jetty', 'cart']);
+});
+
 test('Delete takes a whole house with its roof, or says that the roof is locked and keeps the selection', async () => {
   const ctx = await fakeCtx(house());
   const t = new SelectTool(ctx), all = ctx.doc.walls.map((w) => w.id), roofs = ctx.doc.layers.find((l) => l.kind === 'roofs')!;

@@ -23,15 +23,15 @@ export const STARTER_PROPS: Record<string, { w: number; h: number; label: string
   table: { w: 2, h: 1, label: 'Table', group: 'Furniture' },
   chair: { w: 1, h: 1, label: 'Chair', group: 'Furniture' },
   bed: { w: 1, h: 2, label: 'Bed', group: 'Furniture' },
-  rock: { w: 1, h: 1, label: 'Rock' },
-  tree: { w: 2, h: 2, label: 'Tree' },
-  bush: { w: 1, h: 1, label: 'Bush' },
+  rock: { w: 1, h: 1, label: 'Rock', group: 'Outdoors' },
+  tree: { w: 2, h: 2, label: 'Tree', group: 'Outdoors' },
+  bush: { w: 1, h: 1, label: 'Bush', group: 'Outdoors' },
   chest: { w: 1, h: 1, label: 'Chest', group: 'Furniture' },
   'door-frame': { w: 1, h: 1, label: 'Door frame' },
   bookshelf: { w: 2, h: 1, label: 'Bookshelf', group: 'Furniture' },
   'torch-stand': { w: 1, h: 1, label: 'Torch stand' },
-  well: { w: 1, h: 1, label: 'Well' },
-  campfire: { w: 1, h: 1, label: 'Campfire' },
+  well: { w: 1, h: 1, label: 'Well', group: 'Outdoors' },
+  campfire: { w: 1, h: 1, label: 'Campfire', group: 'Outdoors' },
   statue: { w: 1, h: 1, label: 'Statue' },
   cottage: { w: 4, h: 6, label: 'Cottage', group: 'Buildings' },
   house: { w: 6, h: 8, label: 'House', group: 'Buildings' },
@@ -86,6 +86,27 @@ export const STARTER_PROPS: Record<string, { w: number; h: number; label: string
   workbench: { w: 2, h: 1, label: 'Workbench', group: 'Furniture' },
   'weapon-rack': { w: 2, h: 1, label: 'Weapon rack', group: 'Furniture' },
   'market-stall': { w: 3, h: 2, label: 'Market stall', group: 'Furniture' },
+  'wooden-bridge': { w: 5, h: 2, label: 'Wooden bridge', group: 'Outdoors' },
+  'stone-bridge': { w: 5, h: 3, label: 'Stone bridge', group: 'Outdoors' },
+  jetty: { w: 3, h: 1, label: 'Jetty', group: 'Outdoors' },
+  rowboat: { w: 1, h: 3, label: 'Rowboat', group: 'Outdoors' },
+  fence: { w: 2, h: 1, label: 'Fence', group: 'Outdoors' },
+  gate: { w: 2, h: 1, label: 'Gate', group: 'Outdoors' },
+  signpost: { w: 1, h: 1, label: 'Signpost', group: 'Outdoors' },
+  tent: { w: 2, h: 2, label: 'Tent', group: 'Outdoors' },
+  'large-tent': { w: 4, h: 3, label: 'Large tent', group: 'Outdoors' },
+  bedroll: { w: 1, h: 2, label: 'Bedroll', group: 'Outdoors' },
+  cart: { w: 2, h: 3, label: 'Cart', group: 'Outdoors' },
+  'covered-wagon': { w: 2, h: 4, label: 'Covered wagon', group: 'Outdoors' },
+  'hay-bale': { w: 1, h: 1, label: 'Hay bale', group: 'Outdoors' },
+  woodpile: { w: 2, h: 1, label: 'Woodpile', group: 'Outdoors' },
+  pine: { w: 2, h: 2, label: 'Pine', group: 'Outdoors' },
+  'dead-tree': { w: 2, h: 2, label: 'Dead tree', group: 'Outdoors' },
+  'fallen-log': { w: 3, h: 1, label: 'Fallen log', group: 'Outdoors' },
+  stump: { w: 1, h: 1, label: 'Stump', group: 'Outdoors' },
+  reeds: { w: 1, h: 1, label: 'Reeds', group: 'Outdoors' },
+  'standing-stone': { w: 1, h: 1, label: 'Standing stone', group: 'Outdoors' },
+  gravestone: { w: 1, h: 1, label: 'Gravestone', group: 'Outdoors' },
 };
 
 /** Placing the first piece also places the second on top of it, as one step. */
@@ -94,8 +115,11 @@ export const STARTER_COMPANIONS: Record<AssetId, AssetId> = { 'starter:windmill'
 /** Props a GM usually wants kept from the players: selecting one says that it shows on the exported map. */
 export const STARTER_TRAPS: ReadonlySet<AssetId> = new Set(['starter:spiked-pit', 'starter:pressure-plate', 'starter:trapdoor']);
 
-/** Rugs go under the furniture on their layer: see `rugZ`. */
+/** Rugs, which lie flat on the floor. */
 export const STARTER_RUGS: ReadonlySet<AssetId> = new Set(['starter:large-rug', 'starter:round-rug', 'starter:carpet-runner']);
+
+/** What other things stand on: rugs, bridges and jetties go under everything else on their layer, see `rugZ`. */
+export const STARTER_UNDER: ReadonlySet<AssetId> = new Set([...STARTER_RUGS, 'starter:wooden-bridge', 'starter:stone-bridge', 'starter:jetty']);
 
 /** Props set into the floor (or, like a cobweb or a rug, too thin to stand on it): they cast no shadow, which would make them look raised. */
 export const STARTER_FLAT: ReadonlySet<AssetId> = new Set([

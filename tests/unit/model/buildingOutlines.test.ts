@@ -5,6 +5,7 @@ import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { BUILDING_OUTLINES, objectOutlines } from '../../../src/model/buildingOutlines';
 import { createMap } from '../../../src/model/mapDoc';
 import { FURNITURE } from '../art/furnitureSet';
+import { OUTDOORS } from '../art/outdoorSet';
 import type { MapDoc, PlacedObject, Vec2 } from '../../../src/model/types';
 
 const place = (doc: MapDoc, asset: string, patch: Partial<PlacedObject> = {}) =>
@@ -93,8 +94,8 @@ test.each([['pillar', 'pillar-1'], ['pillar', 'pillar-2'], ['rock-column', 'rock
   }
 });
 
-test('furniture never blocks sight', () => {
+test('furniture and outdoor pieces never block sight', () => {
   const doc = createMap({ width: 30, height: 30 });
-  for (const kind of Object.keys(FURNITURE)) place(doc, `starter:${kind}`);
+  for (const kind of [...Object.keys(FURNITURE), ...Object.keys(OUTDOORS)]) place(doc, `starter:${kind}`);
   expect(objectOutlines(doc)).toEqual([]);
 });

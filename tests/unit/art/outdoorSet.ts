@@ -4,3 +4,6 @@ export const OUTDOORS: Record<string, [w: number, h: number]> = {
   tent: [2, 2], 'large-tent': [4, 3], bedroll: [1, 2], cart: [2, 3], 'covered-wagon': [2, 4], 'hay-bale': [1, 1], woodpile: [2, 1],
   pine: [2, 2], 'dead-tree': [2, 2], 'fallen-log': [3, 1], stump: [1, 1], reeds: [1, 1], 'standing-stone': [1, 1], gravestone: [1, 1],
 };
+
+/** Pieces that moved into the Outdoors group from Starter. */
+export const MOVED_TO_OUTDOORS = ['tree', 'bush', 'rock', 'well', 'campfire'];

@@ -27,6 +27,16 @@ test('a rug goes under everything on its layer but the rugs already there', () =
   expect(z).toBeLessThan(3);
 });
 
+test('a bridge goes under what stands there, and a rug laid on it goes over it', () => {
+  const doc = map(['cart', 3]);
+  const z = rugZ(doc, lower(doc));
+  expect(z).toBeLessThan(3);
+  const bridge = map(['stone-bridge', z], ['cart', 3]);
+  const rug = rugZ(bridge, lower(bridge));
+  expect(rug).toBeGreaterThan(z);
+  expect(rug).toBeLessThan(3);
+});
+
 test('objects without a layer count for the lowest object layer', () => {
   const doc = map(['table', 3]);
   delete doc.objects[0].layer;
