@@ -21,7 +21,9 @@ import { layerById, layerOfItem } from './model/layers';
 import { pruneSelection } from './model/selection';
 import { roofGroupById, roofGroups } from './model/roofs';
 import { planRoomChange } from './model/rooms';
-import { setRooms } from './model/commands';
+import { setCave, setRooms } from './model/commands';
+import { stampCave } from './model/caves';
+import { caveShape, distanceAt } from './model/caveShape';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
@@ -80,7 +82,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES } });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES } });
     }
     app.ready = true;
     return app;

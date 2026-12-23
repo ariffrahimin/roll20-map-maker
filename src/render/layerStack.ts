@@ -4,6 +4,7 @@ import { isBase, itemLayer, layerContents } from '../model/layers';
 import type { GroundRect } from '../model/mapDoc';
 import type { ScatterInstance } from '../model/scatterPlace';
 import type { Layer, MapDoc, MapPath, PaintLayer, Vec2, WallKind } from '../model/types';
+import { CaveLayer } from './caveLayer';
 import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
 import { ObjectLayer } from './objectLayer';
@@ -31,6 +32,8 @@ export class LayerStack extends Container {
   /** The one wall and light drawing, moved into whichever holder the map's walls and lights layers have. */
   readonly walls: WallLayer;
   readonly lights = new LightLayer();
+  /** The one cave drawing: its lip and rock, under the walls in the same holder. */
+  readonly cave: CaveLayer;
   /** The one roof drawing, in the roofs layer's holder. */
   readonly roofs: RoofLayer;
   private views = new Map<string, View>();
@@ -42,6 +45,7 @@ export class LayerStack extends Container {
     super();
     this.lodBias = opts.lodBias ?? 0;
     this.walls = new WallLayer(textures, opts.onWallsLoaded);
+    this.cave = new CaveLayer(lib, textures, { lodBias: this.lodBias });
     this.roofs = new RoofLayer(textures);
   }
 
@@ -120,7 +124,7 @@ export class LayerStack extends Container {
   }
 
   async settled(): Promise<void> {
-    const waits: Promise<unknown>[] = [this.walls.settled(), this.roofs.settled()];
+    const waits: Promise<unknown>[] = [this.walls.settled(), this.cave.settled(), this.roofs.settled()];
     for (const v of this.views.values()) {
       if (v.kind === 'paint' && v.ground) waits.push(v.ground.settled());
       if (v.kind === 'objects') waits.push(v.paths.settled(), v.scatter.settled(), v.objects.settled());
@@ -131,6 +135,7 @@ export class LayerStack extends Container {
   override destroy(options?: Parameters<Container['destroy']>[0]): void {
     this.clearViews();
     this.walls.destroy();
+    this.cave.destroy();
     this.lights.destroy({ children: true });
     this.roofs.destroy();
     super.destroy(options);
@@ -149,7 +154,7 @@ export class LayerStack extends Container {
         return { kind: 'objects', holder, paths, scatter, objects };
       }
       case 'walls':
-        holder.addChild(this.walls);
+        holder.addChild(this.cave, this.walls);
         return { kind: 'walls', holder };
       case 'lights':
         holder.addChild(this.lights);
@@ -170,7 +175,8 @@ export class LayerStack extends Container {
       v.scatter.sync(doc, c.areas);
       v.objects.sync(doc, c.objects);
     } else if (v.kind === 'walls') {
-      if (this.walls.parent !== v.holder) v.holder.addChild(this.walls);
+      if (this.walls.parent !== v.holder) v.holder.addChild(this.cave, this.walls);
+      this.cave.sync(doc);
       this.walls.draw(doc, this.wallPreview, { editor: this.opts.editor });
     } else if (v.kind === 'lights' && this.opts.editor) {
       if (this.lights.parent !== v.holder) v.holder.addChild(this.lights);
@@ -200,7 +206,8 @@ export class LayerStack extends Container {
     const v = this.views.get(id);
     if (!v) return;
     this.views.delete(id);
-    // The shared wall and light drawings outlive their holder.
+    // The shared wall, cave and light drawings outlive their holder.
+    v.holder.removeChild(this.cave);
     v.holder.removeChild(this.walls);
     v.holder.removeChild(this.lights);
     v.holder.removeChild(this.roofs);
