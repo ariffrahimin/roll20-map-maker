@@ -53,6 +53,8 @@ export function showDialog<T extends string>(opts: {
       }
       e.stopPropagation();
     });
+    // A message about what was typed goes as soon as it changes.
+    dlg.addEventListener('input', () => { error.textContent = ''; });
     document.body.append(dlg);
     dlg.showModal();
     (dlg.querySelector('input') as HTMLInputElement | null)?.select();
@@ -67,8 +69,14 @@ export async function messageDialog(title: string, message: Node | string): Prom
   await showDialog({ title, body: message, buttons: [{ label: 'OK', value: 'ok', primary: true }] });
 }
 
-function numberField(label: string, name: string, value: number, min: number, max: number, step = 1): HTMLLabelElement {
+export function numberField(label: string, name: string, value: number, min: number, max: number, step = 1): HTMLLabelElement {
   return h('label.field', {}, h('span', {}, label), h('input', { type: 'number', name, value: String(value), min, max, step }));
+}
+
+/** What is wrong with a map size someone typed, or null. */
+export function sizeProblem(width: number, height: number): string | null {
+  const ok = (n: number) => Number.isInteger(n) && n >= MIN_MAP_SIDE && n <= MAX_MAP_SIDE;
+  return ok(width) && ok(height) ? null : `Width and height must be whole numbers from ${MIN_MAP_SIDE} to ${MAX_MAP_SIDE}.`;
 }
 
 export type { NewMapChoice } from '../templates/templates';
@@ -128,8 +136,7 @@ export async function showNewMapDialog(): Promise<NewMapChoice | null> {
       if (v !== 'ok') return null;
       const r = read();
       if (r.template) return null;
-      const ok = (n: number) => Number.isInteger(n) && n >= MIN_MAP_SIDE && n <= MAX_MAP_SIDE;
-      return ok(r.width) && ok(r.height) ? null : `Width and height must be whole numbers from ${MIN_MAP_SIDE} to ${MAX_MAP_SIDE}.`;
+      return sizeProblem(r.width, r.height);
     },
   });
   return res === 'ok' ? read() : null;

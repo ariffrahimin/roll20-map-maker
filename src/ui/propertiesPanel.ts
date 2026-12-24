@@ -17,6 +17,7 @@ import type { GroundState, Light, MapPath, PathSettings, PathStyle, PlacedObject
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import type { ActionId } from '../editor/keymap';
 import { h } from './dom';
+import { showMapSizeWindow } from './mapSizeWindow';
 import { thumbnailUrl } from './thumbnails';
 import { baseLayer, layerOfItem, objectLayers } from '../model/layers';
 import { moveToLayer } from '../model/layerCommands';
@@ -544,7 +545,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       if (to !== from) apply({ label: 'Rename map', do: (d) => void (d.name = to), undo: (d) => void (d.name = from) });
     });
     return h('section', {}, h('h2', {}, 'Map'), h('label.field', {}, h('span', {}, 'Name'), name),
-      h('p', {}, `${app.doc.width} × ${app.doc.height} squares`));
+      h('div.map-size', {}, h('span', {}, `${app.doc.width} × ${app.doc.height} squares`),
+        h('button', { type: 'button', dataset: { action: 'map-size' }, onclick: () => void showMapSizeWindow(app) }, 'Map size…')));
   }
 
   /** "Layer": the object layer the selected objects, areas and paths sit on; changing it moves them there (one step). */

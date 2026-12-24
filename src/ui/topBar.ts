@@ -3,6 +3,7 @@ import type { ActionId } from '../editor/keymap';
 import { h } from './dom';
 import { icon } from './icons';
 import { keyTitle } from './keyTitle';
+import { showMapSizeWindow } from './mapSizeWindow';
 import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
 import type { ThemeChoice } from './theme';
 
@@ -49,6 +50,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'copy', label: 'Copy', hint: key('copy'), disabled: !app.canCopy(), action: () => app.copySelection() },
       { id: 'paste', label: 'Paste', hint: key('paste'), disabled: !app.canPaste(), action: () => app.pasteCopy() },
       { id: 'duplicate', label: 'Duplicate', hint: key('duplicate'), disabled: !app.canCopy(), action: () => app.duplicateSelection() },
+      { id: 'map-size', label: 'Map size…', action: () => void showMapSizeWindow(app), separatorBefore: true },
     ] },
     view: { label: 'View', items: () => [
       { id: 'grid', label: 'Show grid', hint: key('grid'), checked: app.renderer.gridVisible, action: () => app.setGridVisible(!app.renderer.gridVisible) },

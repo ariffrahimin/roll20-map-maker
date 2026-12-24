@@ -147,7 +147,7 @@ export async function pushPath(page: Page, path: unknown): Promise<void> {
 
 const MENU_OF: Record<string, string> = {
   'new-project': 'file', open: 'file', save: 'file', 'save-as': 'file', export: 'file', projects: 'file', settings: 'file', shortcuts: 'file', 'check-updates': 'file',
-  undo: 'edit', redo: 'edit', cut: 'edit', copy: 'edit', paste: 'edit', duplicate: 'edit',
+  undo: 'edit', redo: 'edit', cut: 'edit', copy: 'edit', paste: 'edit', duplicate: 'edit', 'map-size': 'edit',
   grid: 'view', 'theme-system': 'view', 'theme-light': 'view', 'theme-dark': 'view',
 };
 
