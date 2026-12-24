@@ -336,6 +336,47 @@ test('a Shift-click line does not start from a square painted before the size ch
   expect(painted).toEqual([5, 7]);
 });
 
+test('a size change during a drag or a stroke ends it where it was: nothing lands in the wrong place', async ({ page }) => {
+  await blank(page, 14, 10);
+  /** A press at `from`, a move to `to`, 6 squares added on the left, and then the rest of the drag as the pointer goes on. */
+  const during = (tool: 'select' | 'light' | 'scatter') => page.evaluate((tool) => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 14, height: 10, baseTexture: 'user:grass' }));
+    app.doc.objects.push({ id: 'o', asset: 'starter:crate', pos: { x: 2.5, y: 2.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.doc.lights.push({ id: 'l', pos: { x: 2.5, y: 6.5 }, radius: 2, color: '#ffffff', intensity: 1 });
+    app.refresh();
+    app.setTool(tool);
+    const y = tool === 'select' ? 2.5 : 6.5;
+    const e = (x: number) => ({ grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0, shift: false, alt: false, mod: false });
+    const t = app.activeTool, d = app.doc;
+    /** Where everything is; for a Scatter area, the first and last column of its cells. */
+    const places = () => {
+      const cols = d.width * 8, cells = (d.scatter ?? []).map((a: any) => {
+        const xs = [...a.mask].flatMap((v: number, i: number) => (v ? [i % cols] : []));
+        return [Math.min(...xs) / 8, (Math.max(...xs) + 1) / 8];
+      });
+      return JSON.stringify({ width: d.width, object: d.objects[0].pos.x, light: d.lights[0].pos.x, cells });
+    };
+    const out = [places()];
+    t.onPointerDown(e(2.5)); t.onPointerMove(e(3.5)); t.onPointerMove(e(5.5));
+    app.changeMapSize({ width: 20, height: 10, keepX: 2, keepY: 0 });
+    out.push(places());
+    t.onPointerMove(e(9.5)); t.onPointerUp(e(9.5));
+    out.push(places());
+    app.undo();
+    out.push(places());
+    app.undo();
+    out.push(places());
+    return { places: out.map((p) => JSON.parse(p)), canUndo: app.history.canUndo() };
+  }, tool);
+  const start = { width: 14, object: 2.5, light: 2.5, cells: [] };
+  for (const [tool, moved] of [['select', { object: 5.5 }], ['light', { light: 5.5 }], ['scatter', { cells: [[1.5, 6.5]] }]] as const) {
+    const before = { ...start, ...moved };
+    const after = { width: 20, object: before.object + 6, light: before.light + 6, cells: before.cells.map(([a, b]) => [a + 6, b + 6]) };
+    expect.soft(await during(tool), tool).toEqual({ places: [start, after, after, before, start], canUndo: false });
+  }
+});
+
 test('the same size changes nothing', async ({ page }) => {
   await blank(page, 14, 10);
   expect(await resize(page, { width: 14, height: 10, keepX: RIGHT, keepY: RIGHT })).toBe(false);

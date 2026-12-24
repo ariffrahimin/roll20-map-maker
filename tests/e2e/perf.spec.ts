@@ -672,7 +672,7 @@ test('copying and setting down a 40x40 house on a 100x100 map feels immediate', 
 
 test('changing the size of a full 100x100 map, and Undo, take under a second', async ({ page }) => {
   await openApp(page);
-  await page.evaluate(() => {
+  await page.evaluate(([paths, cave]) => {
     const app = (window as any).__app;
     app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
     const doc = app.doc, W = 1600, H = 1600;
@@ -687,21 +687,39 @@ test('changing the size of a full 100x100 map, and Undo, take under a second', a
     for (let i = 0; i < 500; i++) {
       doc.objects.push({ id: `o${i}`, asset: `starter:${kinds[i % 5]}`, pos: { x: 2 + (i % 25) * 4, y: 2 + Math.floor(i / 25) * 5 }, rotation: 0, scale: 1, flipX: false, z: i });
     }
-  });
+    // Nine roofed rooms with walls; the cut goes through those on the left and at the top.
+    const t = app.tools.room, e = (x: number, y: number) => ({ grid: { x: x + 0.5, y: y + 0.5 }, screen: { x: 0, y: 0 }, button: 0 });
+    Object.assign(t, { shape: 'box', roof: 'slate' });
+    for (let i = 0; i < 9; i++) {
+      const x = 6 + (i % 3) * 30, y = 6 + Math.floor(i / 3) * 30;
+      t.onPointerDown(e(x, y)); t.onPointerMove(e(x + 9, y + 7)); t.onPointerUp(e(x + 9, y + 7));
+    }
+    for (const add of [paths, cave]) new Function('app', add)(app);
+    if (new Set(app.doc.rooms.ids).size !== 10 || app.doc.paths.length !== 30) throw new Error('the map is not as full as it should be');
+  }, [THIRTY_PATHS, WINDING_CAVE]);
   await pushForest(page, 'wood', 0, 0, 100, 100);
   const r = await page.evaluate(async () => {
     const app = (window as any).__app, gl = app.renderer.pixi.gl, px = new Uint8Array(4);
     const frame = () => new Promise((res) => requestAnimationFrame(res));
     const draw = () => { app.renderer.tick(); app.renderer.app.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
     const change: number[] = [], undo: number[] = [], idle: number[] = [];
-    const time = (into: number[], f: () => void) => { const t = performance.now(); f(); into.push(performance.now() - t); };
+    /** Times `f` and the frame after it. The ground's textures, already loaded, reach its new drawing a moment later: without them the frame is blank. */
+    const time = async (into: number[], f: () => void) => {
+      const t = performance.now();
+      f();
+      await null;
+      draw();
+      into.push(performance.now() - t);
+      const views = [...app.renderer.stack.views.values()].filter((v: any) => v.ground);
+      if (views.length !== 8 || views.some((v: any) => v.ground.shader.resources.uTex0 === app.renderer.textures.blank)) throw new Error('the ground has no textures yet');
+    };
     for (let i = 0; i < 3; i++) {
       for (let k = 0; k < 5; k++) await frame();
-      time(idle, draw);
-      time(change, () => { app.changeMapSize({ width: 90, height: 90, keepX: 2, keepY: 2 }); draw(); });
+      await time(idle, () => {});
+      await time(change, () => app.changeMapSize({ width: 90, height: 90, keepX: 2, keepY: 2 }));
       if (app.doc.width !== 90 || app.doc.layers[7].ground.weights[0].length !== 1440 * 1440 * 4) throw new Error('the size did not change');
       for (let k = 0; k < 5; k++) await frame();
-      time(undo, () => { app.undo(); draw(); });
+      await time(undo, () => app.undo());
       if (app.doc.width !== 100) throw new Error('Undo did not bring the size back');
     }
     const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[1];
