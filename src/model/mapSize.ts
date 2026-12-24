@@ -170,7 +170,10 @@ function outlineLooks(doc: MapDoc, ids: Uint16Array): Map<number, WallEdge['look
   return new Map([...tally].map(([id, looks]) => [id, [...looks.values()].reduce((a, b) => (b.n > a.n ? b : a)).look]));
 }
 
-/** The rooms and walls on the old grid without the room squares that go, each cut room closed by a wall in its own look where no room wall stands yet. */
+/**
+ * The rooms and walls on the old grid without the room squares that go. Each cut room is closed by a wall in its own
+ * look; where a room wall already stands on the cut, that one stays.
+ */
 function withoutSquares(doc: MapDoc, squares: Square[], newId: () => string): { rooms?: RoomState; walls: Wall[] } {
   if (!doc.rooms || !squares.length) return { rooms: doc.rooms, walls: doc.walls };
   const { next, added, removed } = planRoomChange(doc, squares, 'erase');
