@@ -1,5 +1,6 @@
 import { paintCoverage, paintGround, paintWeights } from '../../model/commands';
 import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
+import { gridKey } from '../../model/origin';
 import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
 import type { Tool, ToolContext, ToolPointer } from './tool';
@@ -30,8 +31,8 @@ export class BrushTool implements Tool {
   private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2 } | null = null;
   /** Start square of a rectangle being dragged. */
   private rectStart: Square | null = null;
-  /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on. */
-  private lastSquare: { doc: MapDoc; square: Square } | null = null;
+  /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on, at its size then. */
+  private lastSquare: { doc: MapDoc; grid: string; square: Square } | null = null;
 
   constructor(private ctx: ToolContext) {}
 
@@ -51,7 +52,7 @@ export class BrushTool implements Tool {
     const sq = squareAt(e.grid);
     if (this.shape === 'pencil') {
       // A click outside the map paints nothing, even when a bigger pencil block would reach into it.
-      const last = this.lastSquare?.doc === this.ctx.doc ? this.lastSquare.square : null;
+      const last = this.lastSquare?.doc === doc && this.lastSquare.grid === gridKey(doc) ? this.lastSquare.square : null;
       if (inMap(this.ctx.doc, sq)) this.pencilLine(e.shift && last ? last : sq, sq);
     } else if (this.shape === 'rect') {
       this.rectStart = sq;
@@ -128,7 +129,7 @@ export class BrushTool implements Tool {
   private pencilLine(a: Square, b: Square): void {
     const squares = lineSquares(a, b).flatMap((s) => blockSquares(s, this.squareSize));
     this.paintSquares(squares);
-    if (inMap(this.ctx.doc, b)) this.lastSquare = { doc: this.ctx.doc, square: b };
+    if (inMap(this.ctx.doc, b)) this.lastSquare = { doc: this.ctx.doc, grid: gridKey(this.ctx.doc), square: b };
   }
 
   private paintSquares(squares: Square[]): void {

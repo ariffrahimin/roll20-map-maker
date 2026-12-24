@@ -225,7 +225,8 @@ export class PathTool implements Tool {
     this.ctx.setPreviewPath({ ...this.settings, id: PREVIEW_ID, points: [...this.draft, { x: tail.x, y: tail.y }] });
   }
 
-  private dropDraft(): void {
+  /** Forgets the unfinished path; nothing is added to the map. */
+  dropDraft(): void {
     this.draft = [];
     this.hover = null;
     this.press = null;

@@ -101,7 +101,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       }
       res[`uTex${i}`] = this.textures.blank;
       const p = this.textures.get(id).then((t) => {
-        if (this.slotIds[i] !== id) return;
+        if (this.destroyed || this.slotIds[i] !== id) return;
         if (!this.textures.isMissing(t)) t.source.style.addressMode = 'repeat';
         res[`uTex${i}`] = t.source as TextureSource;
       });
@@ -114,6 +114,15 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
     (this.uniforms.uniforms.uUseB as Float32Array).set(use.subarray(4, 8));
     this.uniforms.uniforms.uBorders = bordersOn(this.doc) ? 1 : 0;
     this.uniforms.update();
+  }
+
+  /** Frees the textures made here too: each holds a whole layer's weights, on the graphics card and in memory. */
+  override destroy(options?: Parameters<Mesh['destroy']>[0]): void {
+    const { geometry, shader } = this, own = [...this.splats, this.solidSource];
+    super.destroy(options);
+    geometry.destroy(true);
+    shader!.destroy();
+    for (const s of own) s.destroy();
   }
 
   /** Resolves once every slot texture requested so far has loaded. */

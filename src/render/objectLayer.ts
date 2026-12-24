@@ -89,7 +89,7 @@ export class ObjectLayer extends Container {
     this.waiting.add(loading);
     const p = loading.then(() => {
       this.waiting.delete(loading);
-      this.sync(this.doc!, this.objects);
+      if (!this.destroyed) this.sync(this.doc!, this.objects);
     });
     this.pending.add(p);
     void p.finally(() => this.pending.delete(p));

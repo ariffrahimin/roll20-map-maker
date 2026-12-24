@@ -2,6 +2,7 @@ import { Container, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { isBase, itemLayer, layerContents } from '../model/layers';
 import type { GroundRect } from '../model/mapDoc';
+import { gridKey } from '../model/origin';
 import type { ScatterInstance } from '../model/scatterPlace';
 import type { Layer, MapDoc, MapPath, PaintLayer, Vec2, WallKind } from '../model/types';
 import { CaveLayer } from './caveLayer';
@@ -38,6 +39,8 @@ export class LayerStack extends Container {
   readonly roofs: RoofLayer;
   private views = new Map<string, View>();
   private doc: MapDoc | null = null;
+  /** The map's size and first corner when the views were made. */
+  private grid = '';
   private wallPreview: WallPreview = null;
   private lodBias: number;
 
@@ -51,8 +54,10 @@ export class LayerStack extends Container {
 
   /** Re-read the layers and everything on them; `preview` is an unfinished path or wall drawn as a real one. */
   sync(doc: MapDoc, preview: { path?: MapPath | null; wall?: WallPreview } = {}): void {
-    if (this.doc !== doc) this.clearViews();
+    const grid = gridKey(doc);
+    if (this.doc !== doc || this.grid !== grid) this.clearViews();
     this.doc = doc;
+    this.grid = grid;
     this.wallPreview = preview.wall ?? null;
     const live = new Set<string>();
     doc.layers.forEach((layer, i) => {

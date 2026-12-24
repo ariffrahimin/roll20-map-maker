@@ -23,9 +23,11 @@ import { clampToMap } from './model/geometry';
 import { History } from './model/history';
 import { wheelFactor } from './editor/wheel';
 import { createMap, type GroundRect } from './model/mapDoc';
+import { resizeMap, type SizeChange } from './model/mapSize';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem, roofsLayer } from './model/layers';
+import { gridKey } from './model/origin';
 import type { RoomOutline } from './model/roomClip';
 import { pruneSelection } from './model/selection';
 import { roofGroupById, roofGroups } from './model/roofs';
@@ -63,6 +65,8 @@ export class App implements ToolContext {
   private layersBefore: readonly Layer[];
   /** Ids, hidden and locked of every layer, to tell when the selection needs pruning. */
   private layerState = '';
+  /** The size and first corner of the map as it was last shown. */
+  private shownGrid = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>() };
   private unsubHistory: () => void = () => {};
@@ -97,6 +101,7 @@ export class App implements ToolContext {
     this.mem = initialMemory(doc);
     this.layersBefore = doc.layers;
     this.layerState = layerStateOf(doc);
+    this.shownGrid = gridKey(doc);
     this.watchHistory();
     this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this) };
     this.activeTool = this.tools.select;
@@ -246,17 +251,48 @@ export class App implements ToolContext {
     this.mem = initialMemory(doc);
     this.layersBefore = doc.layers;
     this.layerState = layerStateOf(doc);
+    this.shownGrid = gridKey(doc);
     this.watchHistory();
     this.select([]);
     this.emit('layer');
     this.renderer.setDoc(doc);
     if (view) this.renderer.viewport.setView(view);
-    else {
-      const { width, height } = this.renderer.screenSize;
-      this.renderer.viewport.fit(doc, width, height);
-    }
+    else this.fitMap();
     this.emit('doc');
     this.emit('view');
+  }
+
+  /** Gives the open map another size, as one undo step; an unfinished road is finished first. False when the size stays as it is. */
+  changeMapSize(c: SizeChange): boolean {
+    this.commitPending();
+    const change = resizeMap(this.doc, c, newId);
+    if (!change) return false;
+    this.history.apply(change);
+    this.afterHistory();
+    return true;
+  }
+
+  private fitMap(): void {
+    const { width, height } = this.renderer.screenSize;
+    this.renderer.viewport.fit(this.doc, width, height);
+  }
+
+  /** After a step that changed the map's size, done, undone or redone: shows the map anew. False when the size is as it was. */
+  private followSize(): boolean {
+    const grid = gridKey(this.doc);
+    if (grid === this.shownGrid) return false;
+    this.shownGrid = grid;
+    // Everything a tool holds is about the squares as they were. Cancelling alone would add an unfinished road to the map.
+    this.tools.path.dropDraft();
+    this.tools.select.stopPlacing();
+    this.activeTool.cancel();
+    // A roof's id is a square's number, which may be another roof's.
+    this.setSelection(pruneSelection(this.doc, this.selection.filter((id) => !id.startsWith('roof:'))));
+    this.renderer.refresh();
+    this.fitMap();
+    this.emit('doc');
+    this.emit('view');
+    return true;
   }
 
   currentView(): MapView {
@@ -436,6 +472,7 @@ export class App implements ToolContext {
   }
 
   private afterHistory(): void {
+    if (this.followSize()) return;
     const kept = pruneSelection(this.doc, this.selection);
     if (kept.length !== this.selection.length) this.setSelection(kept);
     this.activeTool.sync?.();

@@ -96,7 +96,6 @@ export class MapRenderer {
     this.doc = doc;
     this.previewPath = null;
     this.setPathHandles(null);
-    this.grid.draw(doc);
     this.refresh();
   }
 
@@ -116,6 +115,7 @@ export class MapRenderer {
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
     this.stack.sync(this.doc, { path: this.previewPath, wall: this.preview });
+    this.grid.draw(this.doc);
     this.drawSelection();
   }
 

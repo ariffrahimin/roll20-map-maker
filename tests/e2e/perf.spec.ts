@@ -664,3 +664,48 @@ test('copying and setting down a 40x40 house on a 100x100 map feels immediate', 
   }
   expectMoveAdds(r);
 });
+
+test('changing the size of a full 100x100 map, and Undo, take under a second', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    const doc = app.doc, W = 1600, H = 1600;
+    // Seven paint layers over the base, each painted in a band of its own.
+    const textures = ['dirt', 'sand', 'mud', 'cobblestone', 'water', 'snow', 'flagstone'];
+    textures.forEach((t, k) => {
+      const weights = [new Uint8ClampedArray(W * H * 4), new Uint8ClampedArray(W * H * 4)];
+      for (let i = k * 200 * W; i < (k * 200 + 400) * W; i++) weights[0][i * 4] = 255;
+      doc.layers.splice(1 + k, 0, { id: `p${k}`, kind: 'paint', name: `Paint ${k}`, ground: { slots: [`starter:${t}`, null, null, null, null, null, null, null], weights } });
+    });
+    const kinds = ['table', 'chair', 'bed', 'chest', 'barrel'];
+    for (let i = 0; i < 500; i++) {
+      doc.objects.push({ id: `o${i}`, asset: `starter:${kinds[i % 5]}`, pos: { x: 2 + (i % 25) * 4, y: 2 + Math.floor(i / 25) * 5 }, rotation: 0, scale: 1, flipX: false, z: i });
+    }
+  });
+  await pushForest(page, 'wood', 0, 0, 100, 100);
+  const r = await page.evaluate(async () => {
+    const app = (window as any).__app, gl = app.renderer.pixi.gl, px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    const draw = () => { app.renderer.tick(); app.renderer.app.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    const change: number[] = [], undo: number[] = [], idle: number[] = [];
+    const time = (into: number[], f: () => void) => { const t = performance.now(); f(); into.push(performance.now() - t); };
+    for (let i = 0; i < 3; i++) {
+      for (let k = 0; k < 5; k++) await frame();
+      time(idle, draw);
+      time(change, () => { app.changeMapSize({ width: 90, height: 90, keepX: 2, keepY: 2 }); draw(); });
+      if (app.doc.width !== 90 || app.doc.layers[7].ground.weights[0].length !== 1440 * 1440 * 4) throw new Error('the size did not change');
+      for (let k = 0; k < 5; k++) await frame();
+      time(undo, () => { app.undo(); draw(); });
+      if (app.doc.width !== 100) throw new Error('Undo did not bring the size back');
+    }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[1];
+    return { change: median(change), undo: median(undo), idle: median(idle), all: [...change, ...undo].map(Math.round) };
+  });
+  console.log(`100x100 to 90x90: ${r.change.toFixed(1)} ms, Undo ${r.undo.toFixed(1)} ms (each: ${r.all.join(', ')}), idle frame ${r.idle.toFixed(1)} ms`);
+  test.info().annotations.push({ type: 'size change', description: `change ${r.change.toFixed(1)} ms, undo ${r.undo.toFixed(1)} ms` });
+  if (TIMING_CHECKED) {
+    expect(r.change, 'changing the size').toBeLessThan(1000);
+    expect(r.undo, 'undoing it').toBeLessThan(1000);
+  }
+});

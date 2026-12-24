@@ -215,10 +215,11 @@ export class PathLayer extends Container {
   override destroy(options?: Parameters<Container['destroy']>[0]): void {
     for (const e of this.entries.values()) this.dropEntry(e);
     this.entries.clear();
-    for (const g of this.groups.values()) this.destroyGroup(g);
-    this.groups.clear();
+    // The passes first: they are bound to the groups' coverage.
     for (const p of this.passes) this.destroyPass(p);
     this.passes = [];
+    for (const g of this.groups.values()) this.destroyGroup(g);
+    this.groups.clear();
     this.ribbonShader.destroy();
     super.destroy(options);
   }
