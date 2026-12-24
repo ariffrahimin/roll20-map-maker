@@ -94,19 +94,28 @@ export function openSettingsWindow(app: App, tab: SettingsTab = 'general'): void
 
   const dlg = h('dialog.modal.settings', { 'aria-label': 'Settings' },
     h('h2', {}, 'Settings'), list, h('div.settings-pages', {}, ...panels),
-    h('div.settings-foot', {}, note, h('button.primary', { type: 'button', onclick: () => dlg.close() }, 'Done')));
+    h('div.settings-foot', {}, note, h('button.primary', { type: 'button', onclick: () => close() }, 'Done')));
   const sync = () => syncs.forEach((f) => f());
   const stop = settings.onChange(sync);
-  dlg.addEventListener('close', () => {
+  const self = { show };
+  // All at once: the browser's `close` event can come after the next key, which the hidden window would swallow.
+  const close = () => {
+    if (open !== self) return;
+    open = null;
     stop();
     shortcuts.stop();
+    dlg.close();
     dlg.remove();
-    open = null;
+  };
+  dlg.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    close();
   });
+  dlg.addEventListener('close', close);
   dlg.addEventListener('keydown', (e) => e.stopPropagation());
   sync();
   document.body.append(dlg);
   dlg.showModal();
-  open = { show };
+  open = self;
   show(tab);
 }

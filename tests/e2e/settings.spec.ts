@@ -318,3 +318,42 @@ test('opening the window in the middle of a drag does not leave the crate, or th
     expect(await state(), button).toBe(after);
   }
 });
+
+/**
+ * Closes the window and presses a key at once. On a slow computer the browser gets round to the
+ * window's `close` event, and to moving the keyboard off the hidden button, only after that key.
+ */
+const closeThenPress = (page: Page, how: 'Done' | 'Esc', key: string) => page.evaluate(([how, key]) => {
+  const dlg = document.querySelector<HTMLDialogElement>('dialog.settings')!;
+  const button = dlg.querySelector<HTMLButtonElement>('.settings-foot button')!;
+  if (how === 'Done') button.click();
+  // What the browser does for Esc.
+  else if (dlg.dispatchEvent(new Event('cancel', { cancelable: true }))) dlg.close();
+  const target = button.isConnected ? button : document.body;
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}, [how, key]);
+
+for (const how of ['Done', 'Esc'] as const) {
+  test(`a key pressed right after ${how} reaches the map`, async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press('Control+,');
+    await closeThenPress(page, how, 'b');
+    expect(await page.evaluate(() => (window as any).__app.activeTool.id)).toBe('brush');
+    await expect(win(page)).toHaveCount(0);
+  });
+
+  test(`the window opens again right after ${how}`, async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press('Control+,');
+    await closeThenPress(page, how, '?');
+    await expect(win(page)).toHaveCount(1);
+    expect(await tab(page)).toBe('shortcuts');
+    // The first window's own `close` event comes later and must leave the new one alone.
+    await page.waitForTimeout(200);
+    await expect(win(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(win(page)).toHaveCount(0);
+    await page.keyboard.press('?');
+    await expect(win(page)).toBeVisible();
+  });
+}
