@@ -1,6 +1,6 @@
 # Change your mind (0.7.0): design
 
-Date: 2026-12-24. Status: waiting for the owner's approval.
+Date: 2026-12-24. Status: approved by the owner on 2026-12-24.
 
 ## Intent
 
