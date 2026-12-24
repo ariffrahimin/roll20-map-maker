@@ -4,6 +4,7 @@ import type { History } from '../../model/history';
 import { roofsLayer } from '../../model/layers';
 import type { GroundRect } from '../../model/mapDoc';
 import type { Placed } from '../../model/placeItems';
+import type { Placement } from '../../model/placement';
 import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
@@ -26,8 +27,8 @@ export interface ToolContext {
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
   /** Outline of the cells brushed so far, 8 per square (or null to clear it). */
   setPreviewCells(mask: Uint8Array | null): void;
-  /** Outline of rooms about to be set down, where they come from (or null to clear it). With `marks`, the marks of what is selected move with it. */
-  setPreviewCopy(o: RoomOutline | null, marks?: boolean): void;
+  /** Outline of rooms about to be set down, where they come from (or null to clear it). With `marks`, the marks of what is selected are shown turned as it says, and move with it. */
+  setPreviewCopy(o: RoomOutline | null, marks?: Placement): void;
   /** Shows that outline moved by `d` squares. */
   movePreviewCopy(d: Vec2): void;
   /** A tool's setting changed from the keyboard: the panel shows it. */

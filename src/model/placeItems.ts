@@ -57,7 +57,7 @@ export function placeLoose(doc: MapDoc, has: Set<string>, to: (q: Vec2) => Vec2,
 const putWall = (p: Placement, w: Wall): Wall => ({ ...w, points: w.points.map((q) => putPoint(p, q)), kinds: [...w.kinds] });
 
 /** A wall moved by itself is no longer tied to a room. */
-function movedWall(w: Wall, p: Placement): Wall {
+export function movedWall(w: Wall, p: Placement): Wall {
   const { room: _room, ...rest } = putWall(p, w);
   return rest;
 }

@@ -28,6 +28,7 @@ import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem } from './model/layers';
 import { gridKey } from './model/origin';
+import type { Placement } from './model/placement';
 import type { RoomOutline } from './model/roomClip';
 import { pruneSelection } from './model/selection';
 import type { Placed } from './model/placeItems';
@@ -145,7 +146,7 @@ export class App implements ToolContext {
   setPreviewCells(mask: Uint8Array | null): void {
     this.renderer.setPreviewCells(mask);
   }
-  setPreviewCopy(o: RoomOutline | null, marks?: boolean): void {
+  setPreviewCopy(o: RoomOutline | null, marks?: Placement): void {
     this.renderer.setPreviewCopy(o, marks);
   }
   movePreviewCopy(d: Vec2): void {
@@ -386,7 +387,7 @@ export class App implements ToolContext {
       return false;
     }
     this.setTool('select');
-    this.tools.select.startSetDown(clip, at, (to) => this.paste(clip, to));
+    this.tools.select.startSetDown(clip, at, (turned, to) => this.paste(turned, to));
     return true;
   }
 
@@ -420,6 +421,7 @@ export class App implements ToolContext {
   }
 
   private finishPaste(p: Paste): boolean {
+    if (!('notice' in p)) this.setTool('select');
     return this.applyPlaced('notice' in p ? p : { ...p, ground: p.ground ? [p.ground] : [] });
   }
 
@@ -430,7 +432,6 @@ export class App implements ToolContext {
     }
     this.history.apply(p.command);
     for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
-    this.setTool('select');
     this.select(p.ids);
     this.refresh();
     const says = placedNotice(this.doc, p);

@@ -1,3 +1,4 @@
+import type { Box } from './boxSelect';
 import { batch, updateObject } from './commands';
 import type { Command } from './history';
 import { placeItems, placeLoose, type Placed } from './placeItems';
@@ -10,7 +11,7 @@ import { wholeRooms } from './wholeRooms';
 
 /** Degrees a turn takes things that needn't stay on the grid. */
 const STEP = 15;
-const NO_ROOM = { notice: 'There is no room to turn this on the map' };
+export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
 
 /**
  * Turns or mirrors everything among `ids` as one block, except on hidden or locked layers. With walls it turns
@@ -23,8 +24,6 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   const of = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => has.has(x.id));
   const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []);
   const middles = [...objects, ...lights].map((x) => x.pos);
-  // What was off the map already doesn't hold the rest back.
-  const kept = middles.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= doc.width && q.y <= doc.height);
   const place = (p: Placement): Placed | null => {
     const placed = placeItems(doc, ids, p, newId);
     return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]) } : placed;
@@ -32,9 +31,8 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   const turned = (commands: Command[]): Placed => ({ command: batch(label, commands), ids: picked, ground: [] });
 
   if (walls.length) {
-    const box = squaresAround(wallPoints(doc, ids, walls)), p = turnBox(box, way), { x, y, w, h } = putBox(p, box);
-    const d = pushBack(doc, [{ x, y }, { x: x + w, y: y + h }, ...kept.map((q) => putPoint(p, q))], true);
-    return d ? place(andThen(p, moveBy(d))) : NO_ROOM;
+    const p = turnOnMap(doc, blockBox(doc, ids, walls), middles, way);
+    return p ? place(p) : NO_ROOM;
   }
 
   const angle = way === 'right' ? STEP : -STEP;
@@ -43,7 +41,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
     return objects.length ? turned(objects.map((o) => updateObject(o.id, way === 'mirror' ? { flipX: !o.flipX } : turnOne(o)))) : null;
   }
 
-  const mean = meanOf([...middles, ...paths.flatMap((x) => x.points)]);
+  const kept = onMap(doc, middles), mean = meanOf([...middles, ...paths.flatMap((x) => x.points)]);
   if (way === 'mirror') {
     const p: Placement = { mirror: true, quarters: 0, d: { x: 2 * mean.x, y: 0 } };
     const d = pushBack(doc, kept.map((q) => putPoint(p, q)), false);
@@ -57,6 +55,22 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   const fine = (v: number) => Math.round(v * 1e12) / 1e12 + 0;
   const to = (q: Vec2): Vec2 => { const { x, y } = about(q); return { x: fine(x + d.x), y: fine(y + d.y) }; };
   return turned(placeLoose(doc, has, to, (o) => ({ pos: to(o.pos), ...turnOne(o) })));
+}
+
+/** What was off the map already doesn't hold the rest back. */
+const onMap = (doc: MapDoc, points: Vec2[]): Vec2[] => points.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= doc.width && q.y <= doc.height);
+
+/** The whole squares that a block with the picked `walls` among `ids` turns about the middle of. */
+export const blockBox = (doc: MapDoc, ids: string[], walls: Wall[]): Box => squaresAround(wallPoints(doc, ids, walls));
+
+/**
+ * The quarter turn or mirror of a block about its `box`, pushed back onto the map with the `middles` of its
+ * objects and lights that are on it now. Null when it doesn't fit.
+ */
+export function turnOnMap(doc: MapDoc, box: Box, middles: Vec2[], way: TurnWay): Placement | null {
+  const p = turnBox(box, way), { x, y, w, h } = putBox(p, box);
+  const d = pushBack(doc, [{ x, y }, { x: x + w, y: y + h }, ...onMap(doc, middles).map((q) => putPoint(p, q))], true);
+  return d && andThen(p, moveBy(d));
 }
 
 /** The corners of the squares of the rooms held whole, and the points of the picked walls, without what stays with another room. */

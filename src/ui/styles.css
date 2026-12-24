@@ -148,6 +148,8 @@ button.danger { color: var(--danger); }
 .field input[type=color] { width: 48px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: none; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .row { display: flex; gap: 4px; flex-wrap: wrap; }
+.turn-row { display: grid; grid-template-columns: repeat(3, auto); gap: 4px; }
+.turn-row button { padding: 5px 6px; white-space: nowrap; }
 .segmented { display: flex; gap: 0; padding: 2px; flex-wrap: wrap; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
 .segmented button { flex: 1; background: none; border-color: transparent; color: var(--muted); padding: 4px 6px; }
 .segmented button:hover { color: var(--text); }

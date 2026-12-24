@@ -6,11 +6,11 @@ const rows = [...ACTIONS.map((a) => ({ label: a.label, keys: a.keys.map((c) => c
 const found = (q: string) => rows.filter((r) => matchesSearch(r, q)).map((r) => r.label);
 
 test('search finds names and keys, in any case', () => {
-  expect(found('rotate')).toEqual(['Rotate', 'Rotate back']);
-  expect(found('back rot')).toEqual(['Rotate back']);
+  expect(found('turn')).toEqual(['Turn right', 'Turn left']);
+  expect(found('left tu')).toEqual(['Turn left']);
   expect(found('ctrl+d')).toEqual(['Duplicate']);
   expect(found('CTRL D')).toEqual(['Duplicate']);
-  expect(found('shift r')).toEqual(['Rotate back', 'Redo']);
+  expect(found('shift r')).toEqual(['Turn left', 'Redo']);
   expect(found('backspace')).toEqual(['Delete']);
   expect(found('teleport')).toEqual([]);
 });

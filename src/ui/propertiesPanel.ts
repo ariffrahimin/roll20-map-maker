@@ -14,6 +14,7 @@ import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } fro
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { versionOf } from '../model/variants';
 import type { GroundState, Light, MapPath, PathSettings, PathStyle, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, WallKind, WallStyle, WallThickness } from '../model/types';
+import type { TurnWay } from '../model/placement';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, lookOf, type WallLook } from '../model/wallLook';
 import type { ActionId } from '../editor/keymap';
 import { h } from './dom';
@@ -100,6 +101,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       h('div.field.stacked', {}, h('span', {}, 'Style'), styleRow),
       h('div.field.stacked', {}, h('span', {}, 'Thickness'), sizeRow),
     ];
+  }
+
+  /** Turn left, Turn right and Mirror, which do what their keys do. */
+  function turnRow(): HTMLElement {
+    const ways: [TurnWay, string, ActionId][] = [['left', 'Turn left', 'rotate-back'], ['right', 'Turn right', 'rotate'], ['mirror', 'Mirror', 'flip']];
+    return h('div.turn-row', {}, ...ways.map(([way, label, key]) => h('button', {
+      type: 'button', dataset: { turn: way }, title: app.keys.title(label, key), onclick: () => app.tools.select.turn(way),
+    }, label)));
   }
 
   /** Where scatter controls read from and write to: a selected area (with history) or the tool's settings for the next one. */
@@ -425,13 +434,13 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         noSlot);
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move.' + hints('delete').map((k) => ` ${k} removes it.`).join('')));
-    if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set the room down. Esc cancels.'));
-    const keys = ([['rotate', ' / ', 'rotate', 'rotate-back'], ['scale', ' ', 'smaller', 'bigger'], ['flip', '', 'flip'], ['removes', '', 'delete']] as const).flatMap(([what, between, ...ids]) => {
+    if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set the room down. Esc cancels.'), turnRow());
+    const keys = ([['turn', ' / ', 'rotate', 'rotate-back'], ['scale', ' ', 'smaller', 'bigger'], ['mirror', '', 'flip'], ['removes', '', 'delete']] as const).flatMap(([what, between, ...ids]) => {
       const by = hints(...ids);
       return by.length ? [`${by.join(between)} ${what}`] : [];
     });
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move; drag a wall corner to reshape, or a door or window to slide it.' + (keys.length ? ` ${keys.join(', ')}.` : '')));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move, also a whole house once a box has picked it; drag a wall corner to reshape, or a door or window to slide it.' + (keys.length ? ` ${keys.join(', ')}.` : '')));
   }
 
   function selectionSection(): HTMLElement | null {
@@ -459,8 +468,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         trapNote(objs),
         numberInput('Rotation (°)', o.rotation, -360, 360, 15, (v) => apply(batch('Rotate', objs.map((x) => updateObject(x.id, { rotation: ((v % 360) + 360) % 360 }))))),
         numberInput('Scale', o.scale, 0.1, 20, 0.1, (v) => apply(batch('Scale', objs.map((x) => updateObject(x.id, { scale: v }))))),
+        turnRow(),
         h('div.row', {},
-          h('button', { type: 'button', onclick: () => apply(batch('Flip', objs.map((x) => updateObject(x.id, { flipX: !x.flipX })))) }, 'Flip'),
           h('button', { type: 'button', onclick: () => apply(batch('Raise', objs.map((x) => reorderObject(x.id, 'top')))) }, 'To front'),
           h('button', { type: 'button', onclick: () => apply(batch('Lower', objs.map((x) => reorderObject(x.id, 'bottom')))) }, 'To back')),
         h('button.danger', { type: 'button', onclick: () => { apply(deleteObjects(objs.map((x) => x.id))); app.select([]); } }, 'Delete'));
@@ -479,6 +488,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       return h('section', {}, h('h2', {}, walls.length > 1 ? `${walls.length} walls` : 'Wall'),
         walls.length === 1 ? h('p', {}, `${walls[0].points.length - 1} segment(s)`) : null,
         ...wallLookRows(lookOf(walls[0]), (patch) => apply(setWallLook(ids, patch))),
+        turnRow(),
         h('button.danger', { type: 'button', onclick: () => remove(walls.map((w) => w.id)) }, 'Delete'));
     }
     const roofs = ids.map((id) => roofGroupById(app.doc, id)).filter((g) => g !== null);
@@ -508,10 +518,13 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     ];
     const kinds = counts.filter(([n]) => n);
     if (kinds.length < 2) return null;
+    // One light or road alone has nothing to turn about.
+    const turns = among(doc.objects) + among(doc.walls) > 0 || among(doc.lights) + among(doc.paths ?? []) > 1;
     const total = kinds.reduce((sum, [n]) => sum + n, 0);
     return h('section', {}, h('h2', {}, `${total} things selected`),
       h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', ')),
       trapNote(doc.objects.filter((o) => ids.includes(o.id))),
+      turns ? turnRow() : null,
       h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => remove(ids) }, 'Delete'));
   }
 

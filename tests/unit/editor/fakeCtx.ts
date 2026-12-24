@@ -5,6 +5,7 @@ import { placedNotice, type ToolContext } from '../../../src/editor/tools/tool';
 import { layerById } from '../../../src/model/layers';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import type { Placement } from '../../../src/model/placement';
 import { placeArea } from '../../../src/model/scatterPlace';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
@@ -15,7 +16,7 @@ const keys = new Keymap(FIRST_KEYS, false);
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { snap: true, groundDirty: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
+  const calls = { snap: true, groundDirty: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
   const history = new History(doc);
   // The selected and last-used layers, kept as the App keeps them.
   let mem = initialMemory(doc);
@@ -35,7 +36,7 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     setPreviewRect: (r, look) => { calls.previewRect = r; calls.previewLook = r ? look ?? 'paint' : null; },
     setPreviewCircle: (c) => void (calls.previewCircle = c),
     setPreviewCells: (m) => void (calls.previewCells = m),
-    setPreviewCopy: (o, marks) => { calls.previewCopy = o; calls.copyAt = null; calls.marksMove = !!marks; },
+    setPreviewCopy: (o, marks) => { calls.previewCopy = o; calls.copyAt = null; calls.marksMove = !!marks; calls.marks = marks ?? null; },
     movePreviewCopy: (d) => void (calls.copyAt = d),
     settingsChanged: () => void calls.settings++,
     setPreviewPath: (p) => void (calls.previewPath = p),

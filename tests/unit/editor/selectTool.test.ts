@@ -9,7 +9,9 @@ import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { house, snapshot } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
-import { copyItems, landing, outlineOf } from '../../../src/model/clipboard';
+import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
+import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
+import { turnItems } from '../../../src/model/turnItems';
 import { roomOutline, roomShape } from '../../../src/model/roomClip';
 import type { MapDoc, Vec2 } from '../../../src/model/types';
 import { wholeRooms } from '../../../src/model/wholeRooms';
@@ -266,8 +268,7 @@ test('Delete removes selected paths and objects', async () => {
   ctx.doc.objects.push(crate('o', 2.5, 2.5));
   ctx.select(['o', 'p']);
   const t = new SelectTool(ctx);
-  // Rotate, scale and flip only touch objects.
-  t.onKey(key('r'));
+  // The size keys only touch objects.
   t.onKey(key(']'));
   expect(ctx.doc.paths.map((p) => p.points)).toEqual([[{ x: 1, y: 5 }, { x: 5, y: 5 }], [{ x: 1, y: 8 }, { x: 5, y: 8 }]]);
   expect(t.onKey(key('Delete'))).toBe(true);
@@ -585,12 +586,12 @@ test('Delete takes a whole house with its roof, or says that the roof is locked 
 
 /** A Select tool with a copy of the whole house waiting to be set down at (12, 10). */
 async function setting(lands = true) {
-  const ctx = await fakeCtx(house()), t = new SelectTool(ctx), at: Vec2[] = [];
+  const ctx = await fakeCtx(house()), t = new SelectTool(ctx), at: Vec2[] = [], landed: Clip[] = [];
   const clip = copyItems(ctx.doc, ctx.doc.walls.map((w) => w.id)).clip!;
   let changes = 0;
   t.onPlacingChange = () => void changes++;
-  t.startSetDown(clip, { x: 12, y: 10 }, (p) => { at.push(p); return lands; });
-  return { ctx, t, at, clip, changes: () => changes };
+  t.startSetDown(clip, { x: 12, y: 10 }, (c, p) => { landed.push(c); at.push(p); return lands; });
+  return { ctx, t, at, landed, clip, changes: () => changes };
 }
 
 test('a copied room shows its outline and follows the pointer in whole squares, inside the map', async () => {
@@ -892,7 +893,7 @@ test('a dragged house says which locked or hidden layers kept their things', asy
 test('a save ends a carried house where it is, another tool puts it back, and keys change nothing meanwhile', async () => {
   const { ctx, t, doc, before } = await picked();
   t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));
-  for (const k of ['Delete', 'r', ']']) expect(t.onKey(key(k))).toBe(false);
+  for (const k of ['Delete', '[', ']']) expect(t.onKey(key(k))).toBe(false);
   t.cancel();
   expect([t.carry, ctx.calls.previewCopy]).toEqual([null, null]);
   t.onPointerUp(ptr(6, 6.5));
@@ -955,4 +956,212 @@ test('what is said after a placement: a hidden roof, and what stayed on closed l
   expect(placedNotice(doc, { ...done, stayed: ['Lights', 'Upstairs'] })).toBe('What is on Lights and Upstairs stayed where it was');
   expect(placedNotice(doc, { ...done, stayed: ['Lights', 'Upstairs', 'Yard'] })).toBe('What is on Lights, Upstairs and Yard stayed where it was');
   expect(placedNotice(doc, { ...done, roofsHidden: true, stayed: ['Lights'] })).toBe('Roofs is hidden. What is on Lights stayed where it was.');
+});
+
+const TURN_KEYS: Record<TurnWay, KeyboardEvent> = { right: key('r'), left: key('R', { shiftKey: true }), mirror: key('f') };
+/** The map as text with a number for each id: walls made on the way get random ones. */
+function named(doc: MapDoc): unknown {
+  const names = new Map<string, string>();
+  return JSON.parse(JSON.stringify(snapshot({ ...doc, walls: doc.walls.map((w) => ({ ...w, id: '' })) })).replace(/[0-9a-f-]{36}/g, (id) => names.get(id) ?? (names.set(id, `#${names.size}`), `#${names.size - 1}`)));
+}
+
+test('R, Shift+R and F turn and mirror a whole house, one step each, and it stays picked', async () => {
+  for (const way of ['right', 'left', 'mirror'] as const) {
+    const { ctx, t, doc, ids, before } = await picked(), twin = structuredClone(doc);
+    expect(t.onKey(TURN_KEYS[way])).toBe(true);
+    const plan = turnItems(twin, ids, way, () => crypto.randomUUID())!;
+    if ('notice' in plan) throw new Error(plan.notice);
+    plan.command.do(twin);
+    expect(named(doc), way).toEqual(named(twin));
+    expect(snapshot(doc), way).not.toEqual(before);
+    expect(ctx.calls.selected.length, way).toBe(plan.ids.length);
+    expect(wholeRooms(doc, ctx.calls.selected)?.rooms, way).toEqual(wholeRooms(twin, plan.ids)!.rooms);
+    expect(ctx.calls.selected, way).toEqual(expect.arrayContaining(['c', 'l']));
+    expect(ctx.calls.groundDirty, way).toBeGreaterThan(0);
+    ctx.history.undo();
+    expect(ctx.history.canUndo(), way).toBe(false);
+    expect(snapshot(doc), way).toEqual(before);
+  }
+});
+
+test('R four times, or F twice, brings a house back exactly', async () => {
+  for (const [way, times] of [['right', 4], ['left', 4], ['mirror', 2]] as const) {
+    const { ctx, t, doc, ids } = await picked(), before = named(doc);
+    for (let i = 0; i < times; i++) t.onKey(TURN_KEYS[way]);
+    expect(named(doc), way).toEqual(before);
+    expect([...ctx.calls.selected]).toHaveLength(ids.length);
+  }
+});
+
+test('several objects turn as one block, 15 degrees at a time; one light alone has nothing to turn', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 4, 5), crate('b', 6, 5));
+  ctx.doc.lights.push(lamp('l', 5, 2));
+  const t = new SelectTool(ctx);
+  ctx.select(['a', 'b']);
+  expect(t.onKey(key('r'))).toBe(true);
+  expect(ctx.doc.objects.map((o) => o.rotation)).toEqual([15, 15]);
+  expect(ctx.doc.objects[0].pos.x).toBeCloseTo(5 - Math.cos(Math.PI / 12));
+  expect(ctx.doc.objects[0].pos.y).toBeCloseTo(5 - Math.sin(Math.PI / 12));
+  expect(ctx.calls.selected).toEqual(['a', 'b']);
+  ctx.history.undo();
+  ctx.select(['l']);
+  expect(t.onKey(key('r'))).toBe(false);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('while a copied house is set down, R, Shift+R and F turn its outline under the pointer, and it lands turned', async () => {
+  for (const way of ['right', 'left', 'mirror'] as const) {
+    const { ctx, t, at, landed, clip } = await setting(), before = structuredClone(ctx.doc), copy = structuredClone(clip);
+    ctx.select(ctx.doc.walls.map((w) => w.id));
+    t.onPointerMove(ptr(14, 11));
+    expect(t.onKey(TURN_KEYS[way])).toBe(true);
+    const turned = turnClip(clip, way);
+    expect(ctx.calls.previewCopy, way).toEqual(outlineOf(turned));
+    expect(ctx.calls.copyAt, way).toEqual(landing(ctx.doc, turned, { x: 14, y: 11 }));
+    expect(ctx.doc).toEqual(before);
+    t.onPointerMove(ptr(12, 9));
+    expect(ctx.calls.copyAt, way).toEqual(landing(ctx.doc, turned, { x: 12, y: 9 }));
+    t.onPointerDown(ptr(12, 9));
+    expect([at, landed], way).toEqual([[{ x: 12, y: 9 }], [turned]]);
+    // What Paste remembers is this very clip: the next paste starts unturned.
+    expect(clip).toEqual(copy);
+  }
+});
+
+test('four turns while setting down bring the outline back to where it was', async () => {
+  const { ctx, t, clip } = await setting(), at = ctx.calls.copyAt!, first = outlineOf(clip)!;
+  for (let i = 0; i < 4; i++) t.turn('right');
+  const place = (o: object, d: Vec2) => putOutline(moveBy(d), o as typeof first);
+  const texts = (o: typeof first) => [...o.boxes, ...o.lines].map((x) => JSON.stringify(x)).sort();
+  expect(texts(place(ctx.calls.previewCopy!, ctx.calls.copyAt!))).toEqual(texts(place(first, at)));
+});
+
+test('turning while a house is dragged, then letting go, is moving it and turning it, in one step', async () => {
+  const L = 'left', R = 'right', M = 'mirror';
+  const series: TurnWay[][] = [[R], [L], [M], [R, R], [R, M], [M, L], [R, R, R], [R, R, R, R]];
+  // The house alone, with an uneven side, with a wall that leaves the map, and pushed back from the edge once turned.
+  const odd = (d: MapDoc) => void d.walls.push({ id: 'bench', points: [{ x: 9, y: 9 }, { x: 14, y: 9 }], kinds: ['wall'] });
+  const off = (d: MapDoc) => void d.walls.push({ id: 'bench', points: [{ x: -1, y: 5 }, { x: 5, y: 5 }], kinds: ['wall'] });
+  const cases: [string, [number, number], (d: MapDoc) => void][] = [['alone', [5, 4], () => {}], ['odd', [4, 5], odd], ['off the map', [3, 5], off], ['by the edge', [3, 13], () => {}]];
+  for (const [what, [dx, dy], change] of cases) for (const ways of series) {
+    const name = `${what}: ${ways.join(', ')}`;
+    const one = await picked(change), two = await picked(change), pick = [...new Set([...one.ids, 'bench'])];
+    one.ctx.select(pick); two.ctx.select(pick);
+    one.t.onPointerDown(ptr(2, 3.5)); one.t.onPointerMove(ptr(2 + dx, 3.5 + dy));
+    for (const way of ways) expect(one.t.onKey(TURN_KEYS[way]), name).toBe(true);
+    expect(snapshot(one.doc), name).toEqual(one.before);
+    // A hand that shakes a little when it lets go changes nothing.
+    one.t.onPointerMove(ptr(2.1 + dx, 3.4 + dy));
+    one.t.onPointerUp(ptr(2.1 + dx, 3.4 + dy));
+    drag(two.t, [2, 3.5], [2 + dx, 3.5 + dy]);
+    for (const way of ways) two.t.onKey(TURN_KEYS[way]);
+    expect(named(one.doc), name).toEqual(named(two.doc));
+    one.ctx.history.undo();
+    expect(one.ctx.history.canUndo(), name).toBe(false);
+    expect(snapshot(one.doc), name).toEqual(one.before);
+  }
+});
+
+test('a house turned while it is dragged follows the pointer on, up to the edge, with its marks turned too', async () => {
+  const { ctx, t, doc, outline } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(7, 7.5));
+  expect(ctx.calls.marks).toEqual(moveBy({ x: 0, y: 0 }));
+  t.onKey(key('r'));
+  // 9 wide and 5 tall at (2, 2), so 5 wide and 9 tall at (4, 0).
+  const turn = turnBox({ x: 2, y: 2, w: 9, h: 5 }, 'right');
+  expect(ctx.calls.previewCopy).toEqual(putOutline(turn, outline));
+  expect([ctx.calls.marks, ctx.calls.copyAt]).toEqual([turn, { x: 5, y: 4 }]);
+  t.onPointerMove(ptr(8, 6.5));
+  expect(ctx.calls.copyAt).toEqual({ x: 6, y: 3 });
+  t.onPointerMove(ptr(-40, 60));
+  expect(ctx.calls.copyAt).toEqual({ x: -4, y: 11 });
+  t.onPointerUp(ptr(-40, 60));
+  expect(corner(doc)).toEqual([0, 11]);
+  expect(ctx.calls.marks).toBeNull();
+  const xs = doc.walls.flatMap((w) => w.points.map((p) => p.x)), ys = doc.walls.flatMap((w) => w.points.map((p) => p.y));
+  expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([0, 5, 11, 20]);
+});
+
+test('Escape puts a house turned while it was dragged back as it was', async () => {
+  const { ctx, t, doc, before } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(7, 7.5));
+  t.onKey(key('r'));
+  t.onKey(key('Escape'));
+  t.onPointerUp(ptr(7, 7.5));
+  expect(snapshot(doc)).toEqual(before);
+  expect([t.carry, ctx.calls.previewCopy, ctx.history.canUndo()]).toEqual([null, null, false]);
+});
+
+test('Delete and the size keys still do nothing while an outline waits or a house is dragged, turned or not', async () => {
+  const waiting = await setting(), carried = await picked();
+  waiting.ctx.select(waiting.ctx.doc.walls.map((w) => w.id));
+  carried.t.onPointerDown(ptr(2, 3.5)); carried.t.onPointerMove(ptr(7, 7.5));
+  for (const { ctx, t } of [waiting, carried]) {
+    t.onKey(key('r'));
+    const before = structuredClone(ctx.doc), shown = ctx.calls.previewCopy;
+    for (const k of ['Delete', ']', '[']) expect(t.onKey(key(k))).toBe(false);
+    expect(ctx.doc).toEqual(before);
+    expect(ctx.calls.previewCopy).toBe(shown);
+  }
+});
+
+test('a house wider than the map is tall cannot turn: a notice says so and nothing changes', async () => {
+  const wide = async () => {
+    const doc = new MapBuilder('W', 14, 10, 'grass').room(1, 2, 12, 5, { floor: 'wood-planks' }).doc, ctx = await fakeCtx(doc);
+    const ids = doc.walls.map((w) => w.id);
+    ctx.select(ids);
+    return { ctx, doc, ids, t: new SelectTool(ctx), before: snapshot(doc) };
+  };
+  const NOTICE = 'There is no room to turn this on the map';
+  const still = await wide();
+  expect(still.t.onKey(key('r'))).toBe(true);
+  expect([still.ctx.calls.notices, still.ctx.calls.selected, still.ctx.history.canUndo()]).toEqual([[NOTICE], still.ids, false]);
+  expect(snapshot(still.doc)).toEqual(still.before);
+
+  const pasted = await wide(), clip = copyItems(pasted.doc, pasted.ids).clip!, landed: Clip[] = [];
+  pasted.t.startSetDown(clip, { x: 7, y: 5 }, (c) => { landed.push(c); return true; });
+  const at = pasted.ctx.calls.copyAt;
+  expect(pasted.t.onKey(key('r'))).toBe(true);
+  expect([pasted.ctx.calls.notices, pasted.ctx.calls.copyAt]).toEqual([[NOTICE], at]);
+  expect(pasted.ctx.calls.previewCopy).toEqual(outlineOf(clip));
+  pasted.t.onPointerDown(ptr(7, 5));
+  expect(landed).toEqual([clip]);
+
+  const carried = await wide();
+  carried.t.onPointerDown(ptr(1, 4.5)); carried.t.onPointerMove(ptr(2, 6.5));
+  const outline = carried.ctx.calls.previewCopy;
+  expect(carried.t.onKey(key('R', { shiftKey: true }))).toBe(true);
+  expect([carried.ctx.calls.notices, carried.ctx.calls.copyAt]).toEqual([[NOTICE], { x: 1, y: 2 }]);
+  expect(carried.ctx.calls.previewCopy).toBe(outline);
+  carried.t.onKey(key('f'));
+  expect(carried.ctx.calls.previewCopy).not.toBe(outline);
+  carried.t.onPointerUp(ptr(2, 6.5));
+  expect(corner(carried.doc)).toEqual([2, 4]);
+});
+
+test('R while objects are dragged ends the drag as its own step, then turns them', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx);
+  ctx.doc.objects.push(crate('a', 3, 3), crate('b', 5, 3));
+  ctx.select(['a', 'b']);
+  t.onPointerDown(ptr(3, 3)); t.onPointerMove(ptr(4, 5));
+  expect(t.onKey(key('r'))).toBe(true);
+  t.onPointerMove(ptr(8, 8)); t.onPointerUp(ptr(8, 8));
+  expect(ctx.doc.objects.map((o) => o.rotation)).toEqual([15, 15]);
+  expect((ctx.doc.objects[0].pos.x + ctx.doc.objects[1].pos.x) / 2).toBeCloseTo(5);
+  ctx.history.undo();
+  expect(ctx.doc.objects.map((o) => [o.pos.x, o.pos.y, o.rotation])).toEqual([[4, 5, 0], [6, 5, 0]]);
+  ctx.history.undo();
+  expect(ctx.doc.objects.map((o) => [o.pos.x, o.pos.y])).toEqual([[3, 3], [5, 3]]);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('a house that cannot turn for a locked roof stays, picked as it was, with the reason', async () => {
+  const ctx = await fakeCtx(house()), t = new SelectTool(ctx), ids = ctx.doc.walls.map((w) => w.id);
+  ctx.select(ids);
+  ctx.doc.layers.find((l) => l.kind === 'roofs')!.locked = true;
+  const before = snapshot(ctx.doc);
+  expect(t.onKey(key('r'))).toBe(true);
+  expect([ctx.calls.notices, ctx.calls.selected]).toEqual([['Roofs is locked'], ids]);
+  expect(snapshot(ctx.doc)).toEqual(before);
 });
