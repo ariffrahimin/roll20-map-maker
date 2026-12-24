@@ -50,7 +50,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'copy', label: 'Copy', hint: key('copy'), disabled: !app.canCopy(), action: () => app.copySelection() },
       { id: 'paste', label: 'Paste', hint: key('paste'), disabled: !app.canPaste(), action: () => app.pasteCopy() },
       { id: 'duplicate', label: 'Duplicate', hint: key('duplicate'), disabled: !app.canCopy(), action: () => app.duplicateSelection() },
-      { id: 'map-size', label: 'Map size…', action: () => void showMapSizeWindow(app), separatorBefore: true },
+      { id: 'map-size', label: 'Map size…', action: () => void showMapSizeWindow(app, menuButtons.find((b) => b.dataset.menu === 'edit')), separatorBefore: true },
     ] },
     view: { label: 'View', items: () => [
       { id: 'grid', label: 'Show grid', hint: key('grid'), checked: app.renderer.gridVisible, action: () => app.setGridVisible(!app.renderer.gridVisible) },

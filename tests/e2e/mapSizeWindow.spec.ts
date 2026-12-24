@@ -325,6 +325,83 @@ test('the picture shows plain squares at once, then the map, and keeps its place
   await page.keyboard.press('Escape');
 });
 
+test('focus goes back to where the window was opened from', async ({ page }) => {
+  await openApp(page);
+  const edit = page.locator('[data-menu="edit"]');
+  const closings: [string, () => Promise<void>][] = [
+    ['Esc', () => page.keyboard.press('Escape')],
+    ['Cancel', () => win(page).getByRole('button', { name: 'Cancel' }).click()],
+    ['Change size', async () => {
+      await field(page, 'width').fill(String((await size(page))[0] + 1));
+      await field(page, 'width').press('Enter');
+    }],
+  ];
+  for (const [how, close] of closings) {
+    await inPanel(page).click();
+    await close();
+    await expect(win(page)).toHaveCount(0);
+    await expect(inPanel(page), `the panel's button after ${how}`).toBeFocused();
+    await menuAction(page, 'map-size');
+    await close();
+    await expect(win(page)).toHaveCount(0);
+    await expect(edit, `the Edit menu's button after ${how}`).toBeFocused();
+  }
+  expect(await size(page)).toEqual([32, 20]);
+});
+
+test('the window closes when another map is opened, and changes neither map', async ({ page }) => {
+  await openApp(page);
+  await inPanel(page).click();
+  await field(page, 'width').fill('12');
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__first = w.__app.doc;
+    w.__app.setDoc(w.__mapDoc.createMap({ width: 7, height: 6 }));
+  });
+  await expect(win(page)).toHaveCount(0);
+  await expect(inPanel(page)).toBeFocused();
+  expect(await size(page)).toEqual([7, 6]);
+  expect(await page.evaluate(() => (window as any).__first.width)).toBe(30);
+});
+
+test('a screen reader hears what changes, the export note too, once typing has paused', async ({ page }) => {
+  await openApp(page);
+  await inPanel(page).click();
+  const spoken = win(page).locator('[aria-live="polite"]');
+  await expect(spoken).toHaveText('The size stays as it is.');
+  await page.evaluate(() => {
+    const live = document.querySelector('dialog [aria-live="polite"]')!, heard: string[] = [];
+    (window as any).__heard = heard;
+    new MutationObserver(() => heard.push(live.textContent!)).observe(live, { childList: true, characterData: true, subtree: true });
+  });
+  // Three numbers in one breath: each shows at once, and none is spoken yet.
+  const shown = await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('dialog input[name=width]')!;
+    return ['1', '10', '100'].map((v) => {
+      input.value = v;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return document.querySelector('dialog [data-size-change]')!.textContent;
+    });
+  });
+  expect(shown).toEqual(['29 squares cut from the right.', '20 squares cut from the right.', '70 squares added on the right.']);
+  await expect(spoken).toHaveText('70 squares added on the right. At 175 pixels per square this map is too large to export, and at 140 Roll20 would shrink it. 70 is fine.');
+  expect(await page.evaluate(() => (window as any).__heard.length)).toBe(1);
+  // The same words are not found twice, and the spoken copy takes no room.
+  await expect(win(page).locator('.size-says')).toHaveAttribute('aria-hidden', 'true');
+  expect((await spoken.boundingBox())!.height).toBeLessThanOrEqual(1);
+});
+
+test('a picture that cannot be drawn is logged, and the plain squares stay', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'warning') warnings.push(m.text()); });
+  await openApp(page);
+  await page.evaluate(() => { (window as any).__app.renderer.pixi.extract.canvas = () => { throw new Error('no picture today'); }; });
+  await inPanel(page).click();
+  await expect.poll(() => warnings.filter((w) => w.includes('no picture today')).length).toBe(1);
+  await field(page, 'width').fill('31');
+  await expect(sides(page)).toHaveText('1 square added on the right.');
+});
+
 test('an unfinished road is finished first, so the window counts it', async ({ page }) => {
   await openApp(page);
   await page.locator('[data-tool="path"]').click();

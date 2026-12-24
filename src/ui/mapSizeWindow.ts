@@ -19,9 +19,14 @@ const PICTURE_PAD = 12;
 const PART_PX = 10;
 /** The map is drawn once for the picture, at most this many pixels a side. */
 const MAP_IMAGE_PX = 320;
+/** Milliseconds without typing after which a screen reader is told what the change does. */
+const SPEAK_AFTER = 500;
 
-/** The Map size window: asks for a size and which side stays put, shows what that does, and changes the open map. */
-export async function showMapSizeWindow(app: App): Promise<void> {
+/**
+ * The Map size window: asks for a size and which side stays put, shows what that does, and changes the open map.
+ * Focus then goes to `from`, or to the panel's Map size button.
+ */
+export async function showMapSizeWindow(app: App, from?: HTMLElement): Promise<void> {
   // An unfinished road or stroke is part of what the window counts and shows.
   app.commitPending();
   const doc = app.doc;
@@ -30,10 +35,12 @@ export async function showMapSizeWindow(app: App): Promise<void> {
   const keep = keepPicker();
   const canvas = h('canvas.size-picture', { dataset: { sizePicture: '' }, 'aria-hidden': 'true' });
   const change = h('p', { dataset: { sizeChange: '' } }), loss = h('p', { dataset: { sizeLoss: '' } }), note = h('p', { dataset: { sizeNote: '' } });
+  // The same words for screen readers, apart from the lines so that those can change with every key.
+  const spoken = h('div.size-spoken', { 'aria-live': 'polite' });
   const body = h('div.size-window', {},
     h('div.size-choices', {}, ...fields, h('div.keep', {}, h('span', { 'aria-hidden': 'true' }, 'Keep the map at'), keep.el)),
     canvas,
-    h('div.size-says', {}, h('div', { 'aria-live': 'polite' }, change, loss), note));
+    h('div.size-says', { 'aria-hidden': 'true' }, change, loss, note), spoken);
 
   const read = (): SizeChange => ({ width: Number(width.value), height: Number(height.value), ...keep.value() });
   let image: HTMLCanvasElement | null = null;
@@ -41,12 +48,20 @@ export async function showMapSizeWindow(app: App): Promise<void> {
     const c = read();
     drawPicture(canvas, THEMES[app.theme.mode()], doc, sizeProblem(c.width, c.height) ? null : c, image);
   };
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  const speak = () => {
+    const words = [change, loss, note].map((line) => line.textContent).filter(Boolean).join(' ');
+    // Only when it differs, so that nothing is heard twice.
+    if (spoken.textContent !== words) spoken.textContent = words;
+  };
   const update = () => {
     const c = read(), wrong = sizeProblem(c.width, c.height) !== null;
-    say(change, wrong ? '' : sidesText(sidesOf(doc, c)));
-    say(loss, wrong ? '' : lossText(lossesOf(doc, c)));
-    say(note, wrong ? '' : sizeNote(c.width, c.height));
+    change.textContent = wrong ? '' : sidesText(sidesOf(doc, c));
+    loss.textContent = wrong ? '' : lossText(lossesOf(doc, c));
+    note.textContent = wrong ? '' : sizeNote(c.width, c.height);
     draw();
+    clearTimeout(pause);
+    pause = setTimeout(speak, SPEAK_AFTER);
   };
   body.addEventListener('input', update);
 
@@ -62,6 +77,8 @@ export async function showMapSizeWindow(app: App): Promise<void> {
     draw();
   };
   const stopTheme = app.theme.onChange(draw);
+  // The numbers were for this map: when another one is opened, the window closes as with Esc.
+  const stopDoc = app.on('doc', () => { if (app.doc !== doc) body.closest('dialog')?.dispatchEvent(new Event('cancel')); });
   const answer = showDialog({
     title: 'Map size',
     className: 'size-modal',
@@ -70,17 +87,16 @@ export async function showMapSizeWindow(app: App): Promise<void> {
     validate: (v) => (v === 'ok' ? sizeProblem(read().width, read().height) : null),
   });
   update();
-  showMap().catch(() => { /* The plain squares stay. */ });
+  // Without the picture, the plain squares stay.
+  showMap().catch((e) => console.warn('The map could not be drawn for the Map size window.', e));
   const chosen = await answer;
   open = false;
+  clearTimeout(pause);
   stopTheme();
-  // A project that finished opening meanwhile is not the map the numbers were for.
-  if (chosen === 'ok' && app.doc === doc) app.changeMapSize(read());
-}
-
-/** Sets a line's text only when it differs, so a screen reader hears each line once. */
-function say(line: HTMLElement, text: string): void {
-  if (line.textContent !== text) line.textContent = text;
+  stopDoc();
+  if (chosen === 'ok') app.changeMapSize(read());
+  // Looked up only here: the panel makes its buttons anew when the size changes.
+  (from ?? document.querySelector<HTMLElement>('aside.properties [data-action="map-size"]'))?.focus();
 }
 
 /** Nine squares, one for each side or corner that can stay put. The arrow keys go the way they point. */
