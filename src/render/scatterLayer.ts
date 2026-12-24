@@ -20,7 +20,8 @@ import type { TextureCache } from './textures';
  */
 const STRIP_ROWS = 48;
 
-const stripOf = (zIndex: number) => Math.floor(Math.floor(zIndex / 65536) / STRIP_ROWS);
+/** The strip of a prop with this draw order (`drawZ`): its row is the nearest one, as columns left of the first corner are negative. */
+export const stripOf = (zIndex: number) => Math.floor(Math.round(zIndex / 65536) / STRIP_ROWS);
 
 type Strip = {
   /** The strip's shadows, then its props. */

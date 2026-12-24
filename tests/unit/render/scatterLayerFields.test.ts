@@ -4,11 +4,11 @@ import { AssetLibrary } from '../../../src/assets/library';
 import { createMap } from '../../../src/model/mapDoc';
 import { putOrigin } from '../../../src/model/origin';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
-import { fieldBuilds } from '../../../src/model/scatterPlace';
+import { drawZ, fieldBuilds } from '../../../src/model/scatterPlace';
 import { PRESETS } from '../../../src/model/scatterPresets';
 import type { ScatterArea } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
-import { ScatterLayer } from '../../../src/render/scatterLayer';
+import { ScatterLayer, stripOf } from '../../../src/render/scatterLayer';
 
 let lib: AssetLibrary;
 beforeAll(async () => {
@@ -43,6 +43,18 @@ test('re-placing many areas after a wall change rebuilds no stacking field', () 
   console.log(`re-placing 10 areas after a wall change: ${ms.toFixed(1)} ms`);
   expect(fieldBuilds()).toBe(built);
   layer.destroy();
+});
+
+test('a strip holds whole rows, also left of and above the first corner', () => {
+  // `+ 0`: strips are found in a Map, where -0 is 0.
+  const strip = (key: string) => stripOf(drawZ(key)) + 0;
+  for (const row of [-49, -48, -1, 0, 47, 48, 96]) {
+    expect(strip(`-1,${row}`), `row ${row}`).toBe(strip(`0,${row}`));
+    expect(strip(`-200,${row}`), `row ${row}`).toBe(strip(`200,${row}`));
+  }
+  expect(strip('0,48')).toBe(strip('0,47') + 1);
+  expect(strip('0,0')).toBe(strip('0,-1') + 1);
+  expect(strip('0,0')).toBe(strip('0,47'));
 });
 
 test('shadows stay beneath every prop left of and above the first corner', () => {
