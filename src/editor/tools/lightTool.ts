@@ -65,6 +65,10 @@ export class LightTool implements Tool {
   }
 
   onKey(k: KeyboardEvent): boolean {
+    if (k.key === 'Escape' && this.drag) {
+      this.cancel();
+      return true;
+    }
     if (this.ctx.keyAction(k) !== 'delete') return false;
     const ids = pruneSelection(this.ctx.doc, this.ctx.selected()).filter((id) => this.ctx.doc.lights.some((l) => l.id === id));
     if (!ids.length) return false;
