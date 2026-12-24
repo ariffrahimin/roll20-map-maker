@@ -11,6 +11,8 @@ import { house, snapshot } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
 import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
+import { createMap } from '../../../src/model/mapDoc';
+import { placeItems } from '../../../src/model/placeItems';
 import { turnItems } from '../../../src/model/turnItems';
 import { roomOutline, roomShape } from '../../../src/model/roomClip';
 import type { MapDoc, Vec2 } from '../../../src/model/types';
@@ -1140,20 +1142,207 @@ test('a house wider than the map is tall cannot turn: a notice says so and nothi
   expect(corner(carried.doc)).toEqual([2, 4]);
 });
 
-test('R while objects are dragged ends the drag as its own step, then turns them', async () => {
+test('R after dragging a house past the edge: it lands where it shows, and else goes on under the pointer', async () => {
+  // Past the left edge first, then turned.
+  const { ctx, t } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(-8, 3.5));
+  expect(ctx.calls.copyAt).toEqual({ x: -2, y: 0 });
+  t.onKey(key('r'));
+  const shown = ctx.calls.copyAt;
+  t.onPointerMove(ptr(-8.1, 3.6));
+  expect(ctx.calls.copyAt).toEqual(shown);
+  t.onPointerMove(ptr(2, 3.5));
+  expect(ctx.calls.copyAt).toEqual({ x: 0, y: 0 });
+  t.onPointerMove(ptr(6, 5.5));
+  expect(ctx.calls.copyAt).toEqual({ x: 4, y: 2 });
+
+  // Turned first, then past the bottom edge and back; and pushed back from it by the turn.
+  const more = await picked();
+  more.t.onPointerDown(ptr(2, 3.5)); more.t.onPointerMove(ptr(3, 3.5));
+  more.t.onKey(key('r'));
+  more.t.onPointerMove(ptr(3, 60));
+  expect(more.ctx.calls.copyAt).toEqual({ x: 1, y: 11 });
+  more.t.onKey(key('r')); more.t.onKey(key('r'));
+  more.t.onPointerMove(ptr(3, 3.5));
+  expect(more.ctx.calls.copyAt).toEqual({ x: 1, y: 0 });
+
+  // Let go right after R: moved as far as it goes and then turned.
+  const one = await picked(), two = await picked();
+  one.t.onPointerDown(ptr(2, 3.5)); one.t.onPointerMove(ptr(-8, 3.5));
+  one.t.onKey(key('r'));
+  one.t.onPointerUp(ptr(-8, 3.5));
+  drag(two.t, [2, 3.5], [-8, 3.5]);
+  two.t.onKey(key('r'));
+  expect(named(one.doc)).toEqual(named(two.doc));
+});
+
+test('R, Shift+R and F while an object is dragged turn it, and the drag goes on, in one step', async () => {
+  for (const [way, rotation, flipX] of [['right', 15, false], ['left', 345, false], ['mirror', 0, true]] as const) {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.objects.push(crate('a', 3, 3));
+    t.onPointerDown(ptr(3.2, 3.2)); t.onPointerMove(ptr(4.4, 4.4));
+    expect(ctx.doc.objects[0].pos).toEqual({ x: 4, y: 4 });
+    expect(t.onKey(TURN_KEYS[way])).toBe(true);
+    expect(ctx.doc.objects[0], way).toMatchObject({ pos: { x: 4, y: 4 }, rotation, flipX });
+    t.onPointerMove(ptr(7.2, 7.2)); t.onPointerUp(ptr(7.2, 7.2));
+    expect(ctx.doc.objects[0], way).toMatchObject({ pos: { x: 7, y: 7 }, rotation, flipX });
+    ctx.history.undo();
+    expect(ctx.doc.objects[0], way).toMatchObject({ pos: { x: 3, y: 3 }, rotation: 0, flipX: false });
+    expect(ctx.history.canUndo()).toBe(false);
+    ctx.history.redo();
+    expect(ctx.doc.objects[0], way).toMatchObject({ pos: { x: 7, y: 7 }, rotation, flipX });
+  }
+});
+
+test('a dragged group, with a road and a lamp or with a wall, turns as one block and goes on under the pointer', async () => {
+  const things = (d: MapDoc) => { d.objects.push(crate('a', 6, 6), crate('b', 9, 7)); d.lights.push(lamp('l', 8, 9)); d.paths = [road('p', [{ x: 5, y: 8 }, { x: 9, y: 10 }])]; };
+  const withWall = (d: MapDoc) => { d.objects.push(crate('a', 6, 6)); d.walls.push({ id: 'w', points: [{ x: 5, y: 8 }, { x: 10, y: 8 }], kinds: ['wall'] }); };
+  const wall = (d: MapDoc) => void d.walls.push({ id: 'w', points: [{ x: 5, y: 8 }, { x: 10, y: 8 }], kinds: ['wall'] });
+  const cases: [string, (d: MapDoc) => void, string[], [number, number]][] = [['things', things, ['a', 'b', 'l', 'p'], [6, 6]], ['with a wall', withWall, ['a', 'w'], [6, 6]], ['one wall', wall, ['w'], [6.5, 8]]];
+  const where = (d: MapDoc) => [...d.objects.map((o) => [o.pos.x, o.pos.y, o.rotation, Number(o.flipX)]), ...d.lights.map((l) => [l.pos.x, l.pos.y]), ...[...d.walls, ...(d.paths ?? [])].flatMap((x) => x.points.map((p) => [p.x, p.y]))].flat().map((v) => Math.round(v * 1e6) / 1e6 + 0);
+  for (const [name, add, ids, [x, y]] of cases) for (const ways of [['right'], ['left'], ['mirror'], ['right', 'mirror', 'right']] as TurnWay[][]) {
+    const make = async () => {
+      const doc = createMap({ width: 24, height: 20 });
+      add(doc);
+      const ctx = await fakeCtx(doc);
+      ctx.select(ids);
+      return { ctx, doc, t: new SelectTool(ctx), before: snapshot(doc) };
+    };
+    const one = await make(), two = await make();
+    one.t.onPointerDown(ptr(x, y)); one.t.onPointerMove(ptr(x + 2.2, y + 1.1));
+    for (const way of ways) one.t.onKey(TURN_KEYS[way]);
+    one.t.onPointerMove(ptr(x + 5.1, y + 2.9)); one.t.onPointerUp(ptr(x + 5.1, y + 2.9));
+    for (const way of ways) two.t.onKey(TURN_KEYS[way]);
+    // Turned where it was, then moved by the whole way of the pointer.
+    const by = { x: 5, y: 3 }, twin = placeItems(two.doc, ids, moveBy(by), () => 'new');
+    if (!twin || 'notice' in twin) throw new Error('no move');
+    two.ctx.applyPlaced(twin);
+    expect(where(one.doc), `${name}: ${ways.join(', ')}`).toEqual(where(two.doc));
+    one.ctx.history.undo();
+    expect(one.ctx.history.canUndo(), name).toBe(false);
+    expect(snapshot(one.doc), name).toEqual(one.before);
+  }
+});
+
+test('a group that R pushes back from the edge stays there when let go, and goes on under the pointer', async () => {
+  for (const goOn of [false, true]) {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    // Mirrored about its mean at 2.5, the crate at 9 would be at -4.
+    ctx.doc.objects.push(crate('a', 0, 2), crate('b', 0, 4), crate('c', 1, 5), crate('d', 9, 6));
+    ctx.select(['a', 'b', 'c', 'd']);
+    t.onPointerDown(ptr(0, 2)); t.onPointerMove(ptr(0, 3));
+    t.onKey(key('f'));
+    const xs = () => ctx.doc.objects.map((o) => o.pos.x);
+    expect(xs()).toEqual([9, 9, 8, 0]);
+    t.onPointerMove(ptr(0.1, 3.1));
+    expect(xs()).toEqual([9, 9, 8, 0]);
+    if (goOn) {
+      t.onPointerMove(ptr(4, 3));
+      expect(xs()).toEqual([9, 9, 8, 0]);
+      t.onPointerMove(ptr(3, 3));
+      expect(xs()).toEqual([8, 8, 7, -1]);
+    }
+    t.onPointerUp(ptr(3, 3));
+    expect(ctx.doc.objects[0].pos.y).toBe(3);
+  }
+});
+
+test('Escape puts back what was turned while it was dragged', async () => {
   const ctx = await fakeCtx(), t = new SelectTool(ctx);
   ctx.doc.objects.push(crate('a', 3, 3), crate('b', 5, 3));
-  ctx.select(['a', 'b']);
-  t.onPointerDown(ptr(3, 3)); t.onPointerMove(ptr(4, 5));
-  expect(t.onKey(key('r'))).toBe(true);
-  t.onPointerMove(ptr(8, 8)); t.onPointerUp(ptr(8, 8));
-  expect(ctx.doc.objects.map((o) => o.rotation)).toEqual([15, 15]);
-  expect((ctx.doc.objects[0].pos.x + ctx.doc.objects[1].pos.x) / 2).toBeCloseTo(5);
+  ctx.doc.walls.push({ id: 'w', points: [{ x: 2, y: 5 }, { x: 6, y: 5 }], kinds: ['wall'] });
+  const before = snapshot(ctx.doc);
+  for (const ids of [['a'], ['a', 'b'], ['a', 'w']]) {
+    ctx.select(ids);
+    t.onPointerDown(ptr(3, 3)); t.onPointerMove(ptr(4, 4));
+    t.onKey(key('r')); t.onKey(key('f'));
+    t.onPointerMove(ptr(5, 4));
+    expect(t.onKey(key('Escape'))).toBe(true);
+    t.onPointerUp(ptr(5, 4));
+    expect(snapshot(ctx.doc)).toEqual(before);
+    expect(ctx.history.canUndo()).toBe(false);
+  }
+});
+
+test('a turn key with nothing to turn, or no room, leaves a drag and a selection box alone', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx);
+  ctx.doc.lights.push(lamp('l', 3, 3));
+  ctx.doc.paths = [road('p', [{ x: 1, y: 8 }, { x: 5, y: 8 }])];
+  ctx.select(['p']);
+  t.onPointerDown(ptr(3, 8)); t.onPointerMove(ptr(3, 7));
+  expect(t.onKey(key('r'))).toBe(false);
+  t.onPointerMove(ptr(4, 6)); t.onPointerUp(ptr(4, 6));
+  expect(ctx.doc.paths[0].points).toEqual([{ x: 2, y: 6 }, { x: 6, y: 6 }]);
   ctx.history.undo();
-  expect(ctx.doc.objects.map((o) => [o.pos.x, o.pos.y, o.rotation])).toEqual([[4, 5, 0], [6, 5, 0]]);
-  ctx.history.undo();
-  expect(ctx.doc.objects.map((o) => [o.pos.x, o.pos.y])).toEqual([[3, 3], [5, 3]]);
   expect(ctx.history.canUndo()).toBe(false);
+
+  ctx.doc.objects.push(crate('a', 3, 5));
+  ctx.select([]);
+  t.onPointerDown(ptr(1, 4)); t.onPointerMove(ptr(3, 5.2));
+  expect(t.onKey(key('r'))).toBe(false);
+  t.onPointerMove(ptr(4, 6)); t.onPointerUp(ptr(4, 6));
+  expect(ctx.calls.selected).toEqual(['a']);
+  // With Shift the box adds to what is picked: that turns, and the box goes on.
+  ctx.doc.objects.push(crate('b', 8, 5));
+  t.onPointerDown(ptr(7, 4, { shift: true })); t.onPointerMove(ptr(8, 5.2, { shift: true }));
+  expect(t.onKey(key('r'))).toBe(true);
+  expect(ctx.calls.previewRect).not.toBeNull();
+  t.onPointerMove(ptr(9, 6)); t.onPointerUp(ptr(9, 6));
+  expect(ctx.calls.selected).toEqual(['a', 'b']);
+  expect(ctx.doc.objects.map((o) => o.rotation)).toEqual([15, 0]);
+
+  const tall = await fakeCtx(createMap({ width: 12, height: 5 })), s = new SelectTool(tall);
+  tall.doc.walls.push({ id: 'w', points: [{ x: 1, y: 2 }, { x: 9, y: 2 }], kinds: ['wall'] });
+  s.onPointerDown(ptr(4, 2)); s.onPointerMove(ptr(5, 2));
+  expect(s.onKey(key('r'))).toBe(true);
+  expect(tall.calls.notices).toEqual(['There is no room to turn this on the map']);
+  s.onPointerMove(ptr(6, 3)); s.onPointerUp(ptr(6, 3));
+  expect(tall.doc.walls[0].points).toEqual([{ x: 3, y: 3 }, { x: 11, y: 3 }]);
+  tall.history.undo();
+  expect(tall.history.canUndo()).toBe(false);
+});
+
+test('a light dragged alone goes on through a turn key', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx);
+  ctx.doc.lights.push(lamp('l', 3, 3));
+  ctx.doc.objects.push(crate('a', 3, 5));
+  ctx.select(['a', 'l']);
+  // Held with a crate whose layer is then hidden, so that only the light is left to turn.
+  t.onPointerDown(ptr(3, 5)); t.onPointerMove(ptr(4, 5));
+  ctx.doc.layers.find((l) => l.kind === 'objects')!.hidden = true;
+  expect(t.onKey(key('r'))).toBe(false);
+  t.onPointerMove(ptr(5, 6)); t.onPointerUp(ptr(5, 6));
+  expect(ctx.doc.lights[0].pos).toEqual({ x: 5, y: 4 });
+});
+
+test('R while a press is held on a picked house, or on an object, keeps the hold: moving on drags it', async () => {
+  const { ctx, t, doc, ids, before } = await picked();
+  t.onPointerDown(ptr(5.5, 5.5));
+  expect(t.onKey(key('r'))).toBe(true);
+  expect(corner(doc)).toEqual([4, 0]);
+  const turned = named(doc);
+  t.onPointerMove(ptr(9.5, 7.5));
+  expect(t.carry).not.toBeNull();
+  t.onPointerUp(ptr(9.5, 7.5));
+  expect(corner(doc)).toEqual([8, 2]);
+  expect(ctx.calls.selected).toHaveLength(ids.length);
+  ctx.history.undo();
+  expect(named(doc)).toEqual(turned);
+  ctx.history.undo();
+  expect(snapshot(doc)).toEqual(before);
+
+  // Letting go without moving is no click on what lies there after the turn.
+  ctx.select(ids);
+  t.onPointerDown(ptr(5.5, 5.5)); t.onKey(key('r'));
+  t.onPointerMove(ptr(5.51, 5.5)); t.onPointerUp(ptr(5.51, 5.5));
+  expect(ctx.calls.selected).toHaveLength(ids.length);
+  expect(corner(doc)).toEqual([4, 0]);
+
+  const alone = await fakeCtx(), s = new SelectTool(alone);
+  alone.doc.objects.push(crate('a', 3, 3));
+  s.onPointerDown(ptr(3, 3)); s.onKey(key('r'));
+  s.onPointerMove(ptr(6, 5)); s.onPointerUp(ptr(6, 5));
+  expect(alone.doc.objects[0]).toMatchObject({ pos: { x: 6, y: 5 }, rotation: 15 });
 });
 
 test('a house that cannot turn for a locked roof stays, picked as it was, with the reason', async () => {

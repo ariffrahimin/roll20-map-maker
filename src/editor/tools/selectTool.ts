@@ -8,7 +8,7 @@ import type { Command } from '../../model/history';
 import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
 import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
+import type { AssetId, Light, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
 import { blockedReason, isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
 import { movedWall, placeItems } from '../../model/placeItems';
@@ -17,7 +17,7 @@ import { roofAt, ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
-import { blockBox, NO_ROOM, turnItems, turnOnMap } from '../../model/turnItems';
+import { blockBox, NO_ROOM, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { lookOf, wallWidth } from '../../model/wallLook';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import type { ActionId } from '../keymap';
@@ -95,7 +95,13 @@ export function hitSegment(ctx: ToolContext, p: Vec2): { wall: Wall; index: numb
   return best;
 }
 
+/** The dragged things as they were at some moment, by id. */
+interface Held { objects: Map<string, PlacedObject>; lights: Map<string, Light>; paths: Map<string, MapPath>; walls: Map<string, Wall> }
+
 const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
+
+/** How an object lies on the map: all that a drag changes. */
+const lying = ({ pos, rotation, flipX }: PlacedObject) => ({ pos, rotation, flipX });
 
 const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
 
@@ -120,22 +126,24 @@ export class SelectTool implements Tool {
     box: Box;
     /** What a turn goes by, not turned: the squares it turns about, and the middles of the picked objects and lights. */
     block: { box: Box; middles: Vec2[] };
-    /** Where the pointer is, and where it would be for a step of 0, 0. */
+    /** Where the pointer is, and where it went down. */
     at: Vec2;
     start: Vec2;
   } | null = null;
   /** Called when place mode ends on its own (after placing, or Escape), and when setting rooms down starts or ends. */
   onPlacingChange: () => void = () => {};
   private drag: {
+    ids: string[];
+    /** Where the pointer is, and where it would be for a step of 0, 0. */
+    at: Vec2;
     start: Vec2;
-    /** Where the selected objects and lights were when the drag began. */
-    origin: Map<string, Vec2>;
-    lights: Map<string, Vec2>;
-    /** Selected paths and walls as stored when the drag began. */
-    paths: Map<string, MapPath>;
-    walls: Map<string, Wall>;
-    /** The step the paths and walls were last moved by. */
+    /** The things as they were when the drag began, and as they are, turned meanwhile, for a step of 0, 0. */
+    before: Held;
+    from: Held;
+    /** The step they were last moved by. */
     delta: Vec2;
+    /** After a turn: they stay as the turn left them until the pointer asks for another step than this one. */
+    rest?: Vec2;
     alt: boolean;
     moved: boolean;
     /** A press on rooms picked whole: without a drag it is an ordinary click. */
@@ -286,15 +294,21 @@ export class SelectTool implements Tool {
   /** Selects `ids` and starts dragging the objects, lights, paths and walls among them. */
   private grab(ids: string[], e: ToolPointer): void {
     this.ctx.select(ids);
-    const origin = new Map<string, Vec2>();
-    for (const o of this.ctx.doc.objects) if (ids.includes(o.id)) origin.set(o.id, { ...o.pos });
-    const lights = new Map<string, Vec2>();
-    for (const l of this.ctx.doc.lights) if (ids.includes(l.id)) lights.set(l.id, { ...l.pos });
-    const paths = new Map<string, MapPath>();
-    for (const p of this.ctx.doc.paths ?? []) if (ids.includes(p.id)) paths.set(p.id, p);
-    const walls = new Map<string, Wall>();
-    for (const w of this.ctx.doc.walls) if (ids.includes(w.id)) walls.set(w.id, w);
-    this.drag = { start: e.grid, origin, lights, paths, walls, delta: { x: 0, y: 0 }, alt: e.alt, moved: false };
+    this.hold(ids, e.grid, e.alt);
+  }
+
+  /** Starts dragging what `ids` name, by a press at `at`. */
+  private hold(ids: string[], at: Vec2, alt: boolean): void {
+    const now = this.held(ids);
+    this.drag = { ids, at, start: at, before: now, from: now, delta: { x: 0, y: 0 }, alt, moved: false };
+  }
+
+  /** The things `ids` name as they are now. Paths and walls change as new objects; the others need a copy. */
+  private held(ids: string[]): Held {
+    const has = new Set(ids), { doc } = this.ctx;
+    const take = <T extends { id: string }>(list: T[], f: (x: T) => T): Map<string, T> => new Map(list.filter((x) => has.has(x.id)).map((x) => [x.id, f(x)]));
+    const copy = <T extends { pos: Vec2 }>(x: T): T => ({ ...x, pos: { ...x.pos } });
+    return { objects: take(doc.objects, copy), lights: take(doc.lights, copy), paths: take(doc.paths ?? [], (x) => x), walls: take(doc.walls, (x) => x) };
   }
 
   onPointerMove(e: ToolPointer): void {
@@ -303,6 +317,7 @@ export class SelectTool implements Tool {
     if (this.edit) return this.moveEdit(e);
     if (this.box) return this.moveBox(e);
     if (!this.drag) return;
+    this.drag.at = e.grid;
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
     if (!this.drag.moved) {
       const { click } = this.drag;
@@ -312,21 +327,24 @@ export class SelectTool implements Tool {
     }
     this.drag.moved = true;
     const d = this.dragStep({ x: dx, y: dy }, this.ctx.free(this.drag.alt || e.alt));
+    const { rest, from } = this.drag;
+    if (rest && d.x === rest.x && d.y === rest.y) return;
+    this.drag.rest = undefined;
     const by = (p: Vec2): Vec2 => movedBy(p, d);
     for (const o of this.ctx.doc.objects) {
-      const from = this.drag.origin.get(o.id);
-      if (from) o.pos = by(from);
+      const was = from.objects.get(o.id);
+      if (was) o.pos = by(was.pos);
     }
     for (const l of this.ctx.doc.lights) {
-      const from = this.drag.lights.get(l.id);
-      if (from) l.pos = by(from);
+      const was = from.lights.get(l.id);
+      if (was) l.pos = by(was.pos);
     }
     // Paths and walls change as new objects: layers and the path index see the change by reference.
     if (d.x !== this.drag.delta.x || d.y !== this.drag.delta.y) {
       this.drag.delta = d;
       const still = d.x === 0 && d.y === 0;
-      this.putPaths((orig) => (still ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint(by(q), this.ctx.doc.width, this.ctx.doc.height)) }));
-      this.putWalls(this.drag.walls, (orig) => (still ? orig : movedWall(orig, moveBy(d))));
+      this.putPaths(from.paths, (orig) => (still ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint(by(q), this.ctx.doc.width, this.ctx.doc.height)) }));
+      this.putWalls(from.walls, (orig) => (still ? orig : movedWall(orig, moveBy(d))));
     }
     this.ctx.refresh();
   }
@@ -352,10 +370,14 @@ export class SelectTool implements Tool {
 
   /** Whole squares, also when other things don't snap, and never over the edge of the map. */
   private moveCarry(at: Vec2): void {
-    const c = this.carry!, { box: b, start } = c, { doc } = this.ctx;
+    const c = this.carry!, b = c.box, { doc } = this.ctx;
+    const step = (p: Vec2): Vec2 => ({ x: Math.round(p.x - c.start.x), y: Math.round(p.y - c.start.y) });
+    const want = step(at), last = step(c.at);
     c.at = at;
+    // A hand that shakes doesn't undo the push that a turn at the edge gave.
+    if (want.x === last.x && want.y === last.y) return;
     const corners = [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }];
-    const d = clampDelta(corners, { x: Math.round(at.x - start.x), y: Math.round(at.y - start.y) }, doc.width, doc.height);
+    const d = clampDelta(corners, want, doc.width, doc.height);
     if (d.x === c.d.x && d.y === c.d.y) return;
     c.d = d;
     this.ctx.movePreviewCopy(d);
@@ -371,8 +393,6 @@ export class SelectTool implements Tool {
     c.outline = putOutline(here, c.outline);
     c.box = putBox(c.turn, block.box);
     c.d = { x: to.d.x - c.turn.d.x, y: to.d.y - c.turn.d.y };
-    // Pushed back from the edge, it goes on from where it is, without a jump at the next movement.
-    if (Math.round(c.at.x - c.start.x) !== c.d.x || Math.round(c.at.y - c.start.y) !== c.d.y) c.start = { x: c.at.x - c.d.x, y: c.at.y - c.d.y };
     this.ctx.setPreviewCopy(c.outline, c.turn);
     this.ctx.movePreviewCopy(c.d);
   }
@@ -406,14 +426,14 @@ export class SelectTool implements Tool {
    * squares, except that one object alone lands on the half-square grid. `free` doesn't snap.
    */
   private dragStep(d: Vec2, free: boolean): Vec2 {
-    const { origin, lights, paths, walls } = this.drag!;
+    const { objects, lights, paths, walls } = this.drag!.from;
     if (walls.size) {
       const raw = free ? d : { x: Math.round(d.x), y: Math.round(d.y) };
       return clampDelta([...walls.values()].flatMap((w) => w.points), raw, this.ctx.doc.width, this.ctx.doc.height);
     }
     if (free) return d;
-    if (origin.size === 1 && !lights.size && !paths.size) {
-      const [from] = origin.values();
+    if (objects.size === 1 && !lights.size && !paths.size) {
+      const [{ pos: from }] = objects.values();
       return { x: snapHalf(from.x + d.x) - from.x, y: snapHalf(from.y + d.y) - from.y };
     }
     return { x: snapHalf(d.x), y: snapHalf(d.y) };
@@ -465,11 +485,11 @@ export class SelectTool implements Tool {
     return cmds;
   }
 
-  /** Replaces each dragged path in the map with `f` of its stored version. */
-  private putPaths(f: (orig: MapPath) => MapPath): void {
+  /** Replaces each path in `stored` with `f` of its stored version. */
+  private putPaths(stored: Map<string, MapPath>, f: (orig: MapPath) => MapPath): void {
     const paths = this.ctx.doc.paths ?? [];
     for (let i = 0; i < paths.length; i++) {
-      const orig = this.drag!.paths.get(paths[i].id);
+      const orig = stored.get(paths[i].id);
       if (orig) paths[i] = f(orig);
     }
   }
@@ -509,30 +529,31 @@ export class SelectTool implements Tool {
     if (!d || !d.moved) return false;
     const cmds: Command[] = [];
     for (const o of this.ctx.doc.objects) {
-      const from = d.origin.get(o.id);
-      if (!from) continue;
-      const to = o.pos;
-      o.pos = from;
-      if (to.x !== from.x || to.y !== from.y) cmds.push(updateObject(o.id, { pos: to }));
+      const was = d.before.objects.get(o.id);
+      if (!was) continue;
+      const { pos, rotation, flipX } = o;
+      Object.assign(o, lying(was));
+      const turned = rotation !== was.rotation || flipX !== was.flipX;
+      if (turned || pos.x !== was.pos.x || pos.y !== was.pos.y) cmds.push(updateObject(o.id, turned ? { pos, rotation, flipX } : { pos }));
     }
     for (const l of this.ctx.doc.lights) {
-      const from = d.lights.get(l.id);
-      if (!from) continue;
+      const was = d.before.lights.get(l.id);
+      if (!was) continue;
       const to = l.pos;
-      l.pos = from;
-      if (to.x !== from.x || to.y !== from.y) cmds.push(updateLight(l.id, { pos: to }));
+      l.pos = was.pos;
+      if (to.x !== was.pos.x || to.y !== was.pos.y) cmds.push(updateLight(l.id, { pos: to }));
     }
     const paths = this.ctx.doc.paths ?? [];
     for (let i = 0; i < paths.length; i++) {
-      const orig = d.paths.get(paths[i].id);
+      const orig = d.before.paths.get(paths[i].id);
       if (!orig) continue;
       const to = paths[i].points;
       paths[i] = orig;
-      if (to !== orig.points) cmds.push(setPathPoints(orig.id, orig.points, to));
+      if (!samePoints(to, orig.points)) cmds.push(setPathPoints(orig.id, orig.points, to));
     }
-    cmds.push(...this.restoreWalls(d.walls, 'Move wall'));
+    cmds.push(...this.restoreWalls(d.before.walls, 'Move wall'));
     // A drag that ends where it began (after snapping) records nothing.
-    if (cmds.length) this.ctx.history.apply(batch(d.paths.size || d.walls.size || d.lights.size ? 'Move' : 'Move objects', cmds));
+    if (cmds.length) this.ctx.history.apply(batch(d.before.paths.size || d.before.walls.size || d.before.lights.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
     return false;
   }
@@ -549,16 +570,17 @@ export class SelectTool implements Tool {
     if (this.endCarry()) return true;
     if (!this.drag && !this.edit) return false;
     if (this.drag) {
+      const { before } = this.drag;
       for (const o of this.ctx.doc.objects) {
-        const from = this.drag.origin.get(o.id);
-        if (from) o.pos = from;
+        const was = before.objects.get(o.id);
+        if (was) Object.assign(o, lying(was));
       }
       for (const l of this.ctx.doc.lights) {
-        const from = this.drag.lights.get(l.id);
-        if (from) l.pos = from;
+        const was = before.lights.get(l.id);
+        if (was) l.pos = was.pos;
       }
-      this.putPaths((orig) => orig);
-      this.putWalls(this.drag.walls, (orig) => orig);
+      this.putPaths(before.paths, (orig) => orig);
+      this.putWalls(before.walls, (orig) => orig);
     }
     if (this.edit) this.putWalls(this.edit.orig, (orig) => orig);
     this.drag = this.edit = null;
@@ -617,20 +639,45 @@ export class SelectTool implements Tool {
   }
 
   /**
-   * Turns or mirrors the outline that is being set down or dragged, or else what is selected, in one step.
-   * False when there is nothing to turn.
+   * Turns or mirrors the outline that is being set down or dragged, or else what is selected. A drag goes on
+   * afterwards. False when there is nothing to turn.
    */
   turn(way: TurnWay): boolean {
     if (this.setDown) this.turnSetDown(way);
     else if (this.carry) this.turnCarry(way);
     else {
-      // Any other drag ends here, as its own step.
-      this.commitPending();
-      const placed = turnItems(this.ctx.doc, this.ctx.selected(), way, newId);
-      if (!placed) return false;
-      this.ctx.applyPlaced(placed);
+      const plan = () => turnItems(this.ctx.doc, this.ctx.selected(), way, newId), { drag, box } = this;
+      let turned = plan();
+      if (!turned) return false;
+      if (!('notice' in turned)) {
+        if (drag?.moved) {
+          this.turnDrag(turned);
+          return true;
+        }
+        // A corner or a door being moved ends here, as its own step.
+        if (this.edit) {
+          this.commitPending();
+          turned = plan() ?? turned;
+        }
+      }
+      if (!this.ctx.applyPlaced(turned)) return true;
+      const ids = this.ctx.selected();
+      if (drag) this.hold(ids, drag.start, drag.alt);
+      if (box) box.before = box.base = ids;
     }
     return true;
+  }
+
+  /** Turns what is being dragged where it is now. It is one step with the drag, recorded when that ends. */
+  private turnDrag(turned: Exclude<Turned, { notice: string }>): void {
+    const d = this.drag!, { pushed } = turned;
+    turned.command.do(this.ctx.doc);
+    d.from = this.held(d.ids);
+    // Back under the pointer at its next step, also when the edge of the map had stopped it or pushed it back.
+    d.start = { x: d.start.x + d.delta.x + pushed.x, y: d.start.y + d.delta.y + pushed.y };
+    d.delta = { x: 0, y: 0 };
+    d.rest = this.dragStep({ x: d.at.x - d.start.x, y: d.at.y - d.start.y }, this.ctx.free(d.alt));
+    this.ctx.refresh();
   }
 
   /** Ends place mode and tells the app, so the art panel and hint update. */

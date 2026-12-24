@@ -11,6 +11,9 @@ import { wholeRooms } from './wholeRooms';
 
 /** Degrees a turn takes things that needn't stay on the grid. */
 const STEP = 15;
+
+/** A turn ready to apply, or the reason there is none. `pushed` is the step that brought it back onto the map, 0, 0 when it fitted. */
+export type Turned = (Extract<Placed, { command: Command }> & { pushed: Vec2 }) | Extract<Placed, { notice: string }>;
 export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
 
 /**
@@ -19,33 +22,33 @@ export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
  * 15 degrees about the mean of their points. What would leave the map is pushed back onto it, or a notice says
  * that it can't be. One object alone turns or flips where it is. Null for anything else alone.
  */
-export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () => string): Placed | null {
+export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () => string): Turned | null {
   const picked = pruneSelection(doc, ids), has = new Set(picked), label = way === 'mirror' ? 'Mirror' : 'Turn';
   const of = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => has.has(x.id));
   const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []);
   const middles = [...objects, ...lights].map((x) => x.pos);
-  const place = (p: Placement): Placed | null => {
+  const place = (p: Placement, pushed: Vec2): Turned | null => {
     const placed = placeItems(doc, ids, p, newId);
-    return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]) } : placed;
+    return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]), pushed } : placed;
   };
-  const turned = (commands: Command[]): Placed => ({ command: batch(label, commands), ids: picked, ground: [] });
+  const turned = (commands: Command[], pushed: Vec2): Turned => ({ command: batch(label, commands), ids: picked, ground: [], pushed });
 
   if (walls.length) {
-    const p = turnOnMap(doc, blockBox(doc, ids, walls), middles, way);
-    return p ? place(p) : NO_ROOM;
+    const box = blockBox(doc, ids, walls), p = turnOnMap(doc, box, middles, way), { d } = turnBox(box, way);
+    return p ? place(p, { x: p.d.x - d.x, y: p.d.y - d.y }) : NO_ROOM;
   }
 
   const angle = way === 'right' ? STEP : -STEP;
   const turnOne = (o: PlacedObject) => ({ rotation: tidyAngle(o.rotation + angle) });
   if (objects.length + lights.length + paths.length < 2) {
-    return objects.length ? turned(objects.map((o) => updateObject(o.id, way === 'mirror' ? { flipX: !o.flipX } : turnOne(o)))) : null;
+    return objects.length ? turned(objects.map((o) => updateObject(o.id, way === 'mirror' ? { flipX: !o.flipX } : turnOne(o))), { x: 0, y: 0 }) : null;
   }
 
   const kept = onMap(doc, middles), mean = meanOf([...middles, ...paths.flatMap((x) => x.points)]);
   if (way === 'mirror') {
     const p: Placement = { mirror: true, quarters: 0, d: { x: 2 * mean.x, y: 0 } };
     const d = pushBack(doc, kept.map((q) => putPoint(p, q)), false);
-    return d ? place(andThen(p, moveBy(d))) : NO_ROOM;
+    return d ? place(andThen(p, moveBy(d)), d) : NO_ROOM;
   }
   const cos = Math.cos((angle * Math.PI) / 180), sin = Math.sin((angle * Math.PI) / 180);
   const about = (q: Vec2): Vec2 => ({ x: mean.x + (q.x - mean.x) * cos - (q.y - mean.y) * sin, y: mean.y + (q.x - mean.x) * sin + (q.y - mean.y) * cos });
@@ -54,7 +57,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   // Finer than places are rounded elsewhere, so that 24 turns come out where they began.
   const fine = (v: number) => Math.round(v * 1e12) / 1e12 + 0;
   const to = (q: Vec2): Vec2 => { const { x, y } = about(q); return { x: fine(x + d.x), y: fine(y + d.y) }; };
-  return turned(placeLoose(doc, has, to, (o) => ({ pos: to(o.pos), ...turnOne(o) })));
+  return turned(placeLoose(doc, has, to, (o) => ({ pos: to(o.pos), ...turnOne(o) })), d);
 }
 
 /** What was off the map already doesn't hold the rest back. */

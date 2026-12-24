@@ -103,8 +103,10 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     ];
   }
 
-  /** Turn left, Turn right and Mirror, which do what their keys do. */
-  function turnRow(): HTMLElement {
+  /** Turn left, Turn right and Mirror, which do what their keys do, or null when that is nothing: one light or road alone has nothing to turn about. */
+  function turnRow(): HTMLElement | null {
+    const ids = new Set(app.selected()), among = (list: { id: string }[]) => list.filter((x) => ids.has(x.id)).length, { doc } = app;
+    if (!app.tools.select.setDown && !among(doc.objects) && !among(doc.walls) && among(doc.lights) + among(doc.paths ?? []) < 2) return null;
     const ways: [TurnWay, string, ActionId][] = [['left', 'Turn left', 'rotate-back'], ['right', 'Turn right', 'rotate'], ['mirror', 'Mirror', 'flip']];
     return h('div.turn-row', {}, ...ways.map(([way, label, key]) => h('button', {
       type: 'button', dataset: { turn: way }, title: app.keys.title(label, key), onclick: () => app.tools.select.turn(way),
@@ -481,6 +483,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         numberInput('Radius (squares)', light.radius, 0.5, 100, 0.5, (v) => apply(updateLight(light.id, { radius: v }))),
         h('label.field', {}, h('span', {}, 'Colour'), color),
         intensitySlider(light),
+        turnRow(),
         h('button.danger', { type: 'button', onclick: () => { apply(deleteLight(light.id)); app.select([]); } }, 'Delete'));
     }
     if (walls.length) {
@@ -509,7 +512,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     app.select([]);
   }
 
-  /** A selection of two or more kinds of thing: how many of each, and one Delete for all of it. */
+  /** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */
   function mixedSection(ids: string[]): HTMLElement | null {
     const doc = app.doc, among = (list: { id: string }[]) => list.filter((x) => ids.includes(x.id)).length;
     const counts: [number, string][] = [
@@ -517,14 +520,12 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       [among(doc.scatter ?? []), 'scatter area'], [ids.filter((id) => roofGroupById(doc, id)).length, 'roof'],
     ];
     const kinds = counts.filter(([n]) => n);
-    if (kinds.length < 2) return null;
-    // One light or road alone has nothing to turn about.
-    const turns = among(doc.objects) + among(doc.walls) > 0 || among(doc.lights) + among(doc.paths ?? []) > 1;
+    if (kinds.length < 2 && among(doc.paths ?? []) < 2) return null;
     const total = kinds.reduce((sum, [n]) => sum + n, 0);
     return h('section', {}, h('h2', {}, `${total} things selected`),
       h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', ')),
       trapNote(doc.objects.filter((o) => ids.includes(o.id))),
-      turns ? turnRow() : null,
+      turnRow(),
       h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => remove(ids) }, 'Delete'));
   }
 

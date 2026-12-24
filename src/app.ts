@@ -165,11 +165,14 @@ export class App implements ToolContext {
     return this.renderer.viewport.pxPerSquare;
   }
   select(ids: string[]): void {
-    // Selecting something on the map selects its layer.
-    const layer = ids.length ? layerOfItem(this.doc, ids[0]) : undefined;
-    if (layer) this.setMemory(remember(this.mem, layer));
+    this.selectLayerOf(ids);
     // Things on hidden or locked layers can't be selected.
     this.setSelection(pruneSelection(this.doc, ids));
+  }
+  /** Selecting something on the map selects its layer. */
+  private selectLayerOf(ids: string[]): void {
+    const layer = ids.length ? layerOfItem(this.doc, ids[0]) : undefined;
+    if (layer) this.setMemory(remember(this.mem, layer));
   }
   private setSelection(ids: string[]): void {
     this.selection = ids;
@@ -422,8 +425,11 @@ export class App implements ToolContext {
   }
 
   private finishPaste(p: Paste): boolean {
-    if (!('notice' in p)) this.setTool('select');
-    return this.applyPlaced('notice' in p ? p : { ...p, ground: p.ground ? [p.ground] : [] });
+    if ('notice' in p) return this.applyPlaced(p);
+    this.setTool('select');
+    this.applyPlaced({ ...p, ground: p.ground ? [p.ground] : [] });
+    this.selectLayerOf(p.ids);
+    return true;
   }
 
   applyPlaced(p: Placed): boolean {
@@ -433,7 +439,8 @@ export class App implements ToolContext {
     }
     this.history.apply(p.command);
     for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
-    this.select(p.ids);
+    // What was there already stays picked, whatever layer was clicked since.
+    this.setSelection(pruneSelection(this.doc, p.ids));
     this.refresh();
     const says = placedNotice(this.doc, p);
     if (says) this.notify(says);

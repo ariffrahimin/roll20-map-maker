@@ -159,6 +159,46 @@ test('turning an object with the button leaves the tool alone', async ({ page })
   expect(await page.evaluate(() => { const app = (window as any).__app, [o] = app.doc.objects; return [app.activeTool.id, o.rotation, o.flipX, app.selected()]; })).toEqual(['scatter', 345, true, ['chest']]);
 });
 
+test('turning what is picked keeps the layer that was clicked since', async ({ page }) => {
+  await hall(page);
+  const layer = () => page.evaluate(() => { const app = (window as any).__app; return app.doc.layers.find((l: any) => l.id === app.layerId).kind; });
+  const pick = (what: string) => page.evaluate((what) => {
+    const app = (window as any).__app;
+    app.select(what === 'chest' ? ['chest'] : [...app.doc.walls.map((w: any) => w.id), 'chest']);
+    app.selectLayer(app.doc.layers.find((l: any) => l.kind === 'paint').id);
+  }, what);
+  for (const what of ['chest', 'house']) {
+    await pick(what);
+    expect(await layer()).toBe('paint');
+    for (const way of ['left', 'right', 'mirror'] as const) {
+      await button(page, way).click();
+      expect(await layer(), `${what} ${way}`).toBe('paint');
+    }
+  }
+});
+
+test('several lights or several roads alone have the buttons too; one has nothing to turn', async ({ page }) => {
+  await hall(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app, light = (id: string, x: number, y: number) => ({ id, pos: { x, y }, radius: 4, color: '#ffcc88', intensity: 1 });
+    app.doc.lights.push(light('l1', 14, 5), light('l2', 18, 5));
+    const road = (id: string, y: number) => ({ id, points: [{ x: 14, y }, { x: 20, y }], ...(window as any).__pathDefaults() });
+    app.doc.paths = [road('p1', 10), road('p2', 14)];
+    app.refresh();
+  });
+  const pick = (...ids: string[]) => page.evaluate((ids) => (window as any).__app.select(ids), ids);
+  for (const ids of [['l1'], ['p1']]) { await pick(...ids); await expect(page.locator('aside.properties [data-turn]')).toHaveCount(0); }
+  await pick('l1', 'l2');
+  await button(page, 'right').click();
+  const lights = await page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => l.pos.y));
+  expect(lights[0]).toBeLessThan(5);
+  expect(lights[1]).toBeGreaterThan(5);
+  await pick('p1', 'p2');
+  await expect(page.locator('aside.properties [data-selection-summary]')).toHaveText('2 paths');
+  await button(page, 'mirror').click();
+  expect(await page.evaluate(() => (window as any).__app.doc.paths.map((p: any) => p.points.map((q: any) => q.x)))).toEqual([[20, 14], [20, 14]]);
+});
+
 test('the buttons name the keys there are, also after one is changed', async ({ page }) => {
   await hall(page);
   await page.evaluate(() => (window as any).__app.select(['chest']));
