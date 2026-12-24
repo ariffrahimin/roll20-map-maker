@@ -121,9 +121,9 @@ bigger than a free Roll20 account can upload (20 MB). If that happens it offers 
 WebP or 70 pixels per square. Very large maps at high detail are blocked, and the window offers a
 size that fits.
 
-> **Still being checked:** Roll20's Universal VTT upload has not yet been tested on a free
-> Roll20 account. `samples/README.md` has the test steps and two test files. Until that's
-> confirmed, the image-only export always works on any account.
+A map loaded into Roll20 this way lines up with its grid (checked by the owner on 2026-12-24). If your account
+doesn't offer the Universal VTT upload, the image-only export works on any account. `samples/README.md` has two small
+test files and what to look for.
 
 ## Adding your own art
 

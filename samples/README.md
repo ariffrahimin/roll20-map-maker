@@ -34,4 +34,5 @@ Regenerate it with the test build running (`npx vite build --mode test && npx vi
 
 ## Results
 
-_Not tested yet._
+2026-12-24: the owner reports that a map from Map Maker was loaded into Roll20 and everything lined up perfectly.
+Not written down: the app's version, the kind of Roll20 account, and how doors, windows and lights came in one by one.
