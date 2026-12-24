@@ -303,7 +303,8 @@ export function setBorders(on: boolean): Command {
   };
 }
 
-const roomBytes = (r: RoomState | undefined) => (r ? r.ids.byteLength + r.h.byteLength + r.v.byteLength + (r.roofs?.byteLength ?? 0) : 0);
+/** Memory a room state holds. */
+export const roomBytes = (r: RoomState | undefined) => (r ? r.ids.byteLength + r.h.byteLength + r.v.byteLength + (r.roofs?.byteLength ?? 0) : 0);
 
 /** One undo step for a room change: the new room state and the reconciled wall list. */
 export function setRooms(next: RoomState | undefined, walls: Wall[]): Command {

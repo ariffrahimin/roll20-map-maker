@@ -16,7 +16,8 @@ export interface CreateMapOptions {
   baseTexture?: AssetId;
 }
 
-function checkSide(label: string, v: number): void {
+/** Throws unless `v` is a size a map's side may have. */
+export function checkSide(label: string, v: number): void {
   if (!Number.isInteger(v) || v < MIN_MAP_SIDE || v > MAX_MAP_SIDE) {
     throw new RangeError(`Map ${label} must be a whole number from ${MIN_MAP_SIDE} to ${MAX_MAP_SIDE}, got ${v}`);
   }
