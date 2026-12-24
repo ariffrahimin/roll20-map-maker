@@ -6,7 +6,7 @@ import type { WallLook } from './wallLook';
 type Look = Pick<Wall, 'style' | 'thickness'>;
 /** One unit edge of a wall, with what the wall is there. */
 export type WallEdge = Edge & { kind: WallKind; look: Look };
-const sameLook = (a: Look, b: Look) => a.style === b.style && a.thickness === b.thickness;
+export const sameLook = (a: Look, b: Look) => a.style === b.style && a.thickness === b.thickness;
 
 const EPS = 1e-6;
 const key = (dir: 'h' | 'v', x: number, y: number) => `${dir}:${x},${y}`;

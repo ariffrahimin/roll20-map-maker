@@ -2,6 +2,10 @@ import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { MapBuilder } from '../../../src/templates/builder';
 import type { Light, MapDoc, MapPath, PlacedObject, Wall } from '../../../src/model/types';
 
+/** A copy of a map to compare with `toEqual`, its masks as text: comparing them number by number takes seconds. */
+export const snapshot = (doc: MapDoc): unknown =>
+  JSON.parse(JSON.stringify(doc, (_key, v) => (ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64') : v)));
+
 type P = [number, number];
 const pts = (ps: P[]) => ps.map(([x, y]) => ({ x, y }));
 

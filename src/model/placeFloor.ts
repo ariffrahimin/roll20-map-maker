@@ -1,0 +1,138 @@
+import { paintGround } from './commands';
+import { movedBy } from './geometry';
+import type { Command } from './history';
+import { paintLayers } from './layers';
+import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
+import { dominantSlot, type Square } from './squares';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from './types';
+
+const PX = MASK_PX_PER_SQUARE;
+/** No texture: an upper paint layer that shows what is below. */
+const EMPTY = -1;
+
+/** A visible paint layer, with the slot (or EMPTY) that lies around the squares. */
+type Around = { layer: PaintLayer; look: number };
+
+/** Index of the first weight of row `y` (0 to PX) of mask pixels of a square, in a mask this wide. */
+const rowAt = (maskWidth: number, s: Square, y: number): number => ((s.y * PX + y) * maskWidth + s.x * PX) * 4;
+
+/**
+ * Moves the paint of `squares` (each once, on the map before and after) by `d`, on every visible layer
+ * that shows in them or has a floor of its own there. Each layer keeps its own paint, so no texture needs
+ * a free place. The squares left behind get what lies around them. `ground` is what is painted.
+ */
+export function placeFloor(doc: MapDoc, squares: Square[], d: Vec2): { commands: Command[]; ground: { rect: GroundRect; layer: string }[] } | { notice: string } {
+  const to = squares.map((s): Square => movedBy(s, d));
+  const beside = outside(doc, squares);
+  const layers = paintLayers(doc).filter((l) => !l.hidden).map((layer): Around => ({ layer, look: lookAround(doc, layer, beside) }));
+  const from = Math.min(lowestFloor(doc, layers, squares), lowestShown(doc, layers, squares));
+
+  const old = rectOf(squares), next = rectOf(to);
+  const rects = overlap(old, next) ? [rectOf([...squares, ...to])] : [old, next];
+  const commands: Command[] = [], ground: { rect: GroundRect; layer: string }[] = [];
+  for (const { layer, look } of layers.slice(from)) {
+    if (!layer.ground) continue;
+    const patches = rects.map((rect) => ({ rect, before: readGroundRect(doc, rect, layer.ground), after: patchOf(doc, layer.ground!, rect, squares, to, look) }))
+      .filter((p) => p.before.some((map, m) => !sameBytes(map, p.after[m])));
+    // A locked layer that would stay as it is isn't in the way.
+    if (patches.length && layer.locked) return { notice: `${layer.name} is locked` };
+    for (const p of patches) {
+      commands.push(paintGround(p.rect, p.before, p.after, layer.id));
+      ground.push({ rect: p.rect, layer: layer.id });
+    }
+  }
+  return { commands, ground };
+}
+
+/** The squares that touch the outside of `squares`, once for each side. Squares of rooms only when there are no others. */
+function outside(doc: MapDoc, squares: Square[]): Square[] {
+  const { width: w, height: h } = doc, inside = new Uint8Array(w * h), rooms: Square[] = [], open: Square[] = [];
+  for (const s of squares) inside[s.y * w + s.x] = 1;
+  for (const { x, y } of squares) {
+    for (const n of [{ x, y: y - 1 }, { x: x + 1, y }, { x, y: y + 1 }, { x: x - 1, y }]) {
+      if (n.x < 0 || n.y < 0 || n.x >= w || n.y >= h || inside[n.y * w + n.x]) continue;
+      (doc.rooms?.ids[n.y * w + n.x] ? rooms : open).push(n);
+    }
+  }
+  return open.length ? open : rooms;
+}
+
+/** What the layer has in most of `beside` (ties: empty, then the lowest slot). */
+function lookAround(doc: MapDoc, layer: PaintLayer, beside: Square[]): number {
+  const g = layer.ground;
+  if (!g) return EMPTY;
+  if (!beside.length) return layer === doc.layers[0] ? g.slots.findIndex((s) => s !== null) : EMPTY;
+  const count = new Array<number>(GROUND_SLOTS + 1).fill(0);
+  for (const s of beside) count[dominantSlot(doc, s, g) + 1]++;
+  return count.indexOf(Math.max(...count)) - 1;
+}
+
+/** Index of the lowest layer where a square is anything but its look around; past the end when there is none. */
+function lowestFloor(doc: MapDoc, layers: Around[], squares: Square[]): number {
+  const mw = maskSize(doc).w;
+  const i = layers.findIndex(({ layer: { ground: g }, look }) => g && squares.some((s) => {
+    for (let y = 0; y < PX; y++) {
+      for (let i = rowAt(mw, s, y), end = i + PX * 4; i < end; i++) {
+        const ch = i & 3;
+        if (g.weights[0][i] !== (ch === look ? 255 : 0) || g.weights[1][i] !== (ch + 4 === look ? 255 : 0)) return true;
+      }
+    }
+    return false;
+  }));
+  return i < 0 ? layers.length : i;
+}
+
+/** Index of the highest layer that, with those above it, covers the squares fully: nothing below it shows. 0 when none does. */
+function lowestShown(doc: MapDoc, layers: Around[], squares: Square[]): number {
+  const mw = maskSize(doc).w;
+  /** Mask pixels, by the index of their first weight, where what is below still shows. */
+  let open: number[] = [];
+  for (const s of squares) for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) open.push(rowAt(mw, s, y) + x * 4);
+  for (let i = layers.length - 1; i > 0; i--) {
+    const g = layers[i].layer.ground;
+    if (!g) continue;
+    const [a, b] = g.weights;
+    open = open.filter((p) => a[p] + a[p + 1] + a[p + 2] + a[p + 3] + b[p] + b[p + 1] + b[p + 2] + b[p + 3] < 255);
+    if (!open.length) return i;
+  }
+  return 0;
+}
+
+/** The area with `look` on the old squares and what those had on the new ones. */
+function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[], to: Square[], look: number): GroundPatch {
+  const mw = maskSize(doc).w, out = readGroundRect(doc, rect, g);
+  const has = (s: Square) => s.x * PX >= rect.mx && s.y * PX >= rect.my && s.x * PX < rect.mx + rect.w && s.y * PX < rect.my + rect.h;
+  const inRect = (s: Square): Square => ({ x: s.x - rect.mx / PX, y: s.y - rect.my / PX });
+  out.forEach((map, m) => {
+    for (const s of squares) {
+      if (!has(s)) continue;
+      for (let y = 0; y < PX; y++) {
+        const at = rowAt(rect.w, inRect(s), y);
+        map.fill(0, at, at + PX * 4);
+        if (look >> 2 === m) for (let i = at + (look & 3); i < at + PX * 4; i += 4) map[i] = 255;
+      }
+    }
+    squares.forEach((s, k) => {
+      if (!has(to[k])) return;
+      for (let y = 0; y < PX; y++) {
+        const row = rowAt(mw, s, y);
+        map.set(g.weights[m].subarray(row, row + PX * 4), rowAt(rect.w, inRect(to[k]), y));
+      }
+    });
+  });
+  return out;
+}
+
+/** The mask area around the squares. */
+function rectOf(squares: Square[]): GroundRect {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of squares) { x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y); x1 = Math.max(x1, s.x + 1); y1 = Math.max(y1, s.y + 1); }
+  return { mx: x0 * PX, my: y0 * PX, w: (x1 - x0) * PX, h: (y1 - y0) * PX };
+}
+
+const overlap = (a: GroundRect, b: GroundRect): boolean => a.mx < b.mx + b.w && b.mx < a.mx + a.w && a.my < b.my + b.h && b.my < a.my + a.h;
+
+function sameBytes(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
