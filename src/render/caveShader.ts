@@ -26,6 +26,7 @@ uniform sampler2D uRooms;  // r: 1 in a room square
 uniform sampler2D uStone;  // the lip
 uniform sampler2D uRock;   // solid rock
 uniform vec4 uShapeXform;  // uShape coordinate = squares * xy + zw
+uniform vec2 uOrigin;      // the map's first corner, in squares: stone and rock are laid out from there
 uniform vec2 uTiles;       // squares per tile: stone, rock
 uniform vec2 uReady;       // 1 once the texture has loaded: stone, rock
 uniform float uFill;       // 1: rock covers everything outside caves and rooms
@@ -41,6 +42,7 @@ float edgeDistance(vec2 p) { return textureLod(uShape, p * uShapeXform.xy + uSha
 void main() {
   vec2 dx = dFdx(vMap), dy = dFdy(vMap);
   float px = max(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)));  // squares per pixel
+  vec2 at = vMap - uOrigin;
   finalColor = vec4(0.0);
   // Rooms keep their own floor and walls.
   ivec2 square = clamp(ivec2(floor(vMap)), ivec2(0), textureSize(uRooms, 0) - 1);
@@ -61,12 +63,12 @@ void main() {
 
   vec4 around = vec4(0.0, 0.0, 0.0, 0.35 * smoothstep(-0.95, -0.45, d));
   if (uFill > 0.5) {
-    vec3 rock = uReady.y > 0.5 ? textureLod(uRock, vMap / uTiles.y, mipLevel(uRock, dx / uTiles.y, dy / uTiles.y)).rgb : vec3(0.15);
+    vec3 rock = uReady.y > 0.5 ? textureLod(uRock, at / uTiles.y, mipLevel(uRock, dx / uTiles.y, dy / uTiles.y)).rgb : vec3(0.15);
     around = vec4(rock * (1.0 - around.a), 1.0);
   }
   if (d < -0.95) { finalColor = around; return; }
 
-  vec3 stone = uReady.x > 0.5 ? textureLod(uStone, vMap / uTiles.x, mipLevel(uStone, dx / uTiles.x, dy / uTiles.x)).rgb * vec3(0.77, 0.74, 0.69) : vec3(0.33, 0.31, 0.28);
+  vec3 stone = uReady.x > 0.5 ? textureLod(uStone, at / uTiles.x, mipLevel(uStone, dx / uTiles.x, dy / uTiles.x)).rgb * vec3(0.77, 0.74, 0.69) : vec3(0.33, 0.31, 0.28);
   // Brighter stones reach further out, so the outer edge is broken rather than a clean line.
   float width = 0.5 + 0.35 * (dot(stone, vec3(1.0 / 3.0)) - 0.4);
   float lip = 1.0 - smoothstep(-0.5 * px, 0.5 * px, -d - width);

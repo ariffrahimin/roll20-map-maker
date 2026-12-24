@@ -1,5 +1,6 @@
 import type { AssetLibrary } from '../assets/library';
 import { distToSegment, segmentsOf, type WallSegment } from './geometry';
+import { originOf } from './origin';
 import { pathIndexFor } from './pathGeometry';
 import { isEmpty, maskAt } from './scatterMask';
 import { MORE_WEIGHT } from './scatterPresets';
@@ -7,7 +8,7 @@ import type { AssetId, MapDoc, ScatterArea, Vec2 } from './types';
 
 /** One prop worked out from a scatter area. */
 export type ScatterInstance = {
-  /** `"i,j"` of the candidate spot it came from. */
+  /** `"i,j"` of the candidate spot it came from, counted from the map's first corner (see MapDoc.origin). */
   key: string;
   asset: AssetId;
   pos: Vec2;
@@ -20,7 +21,8 @@ export type ScatterInstance = {
 
 /**
  * Draw order of a prop by its candidate key `"i,j"`: rows top to bottom, then columns left to
- * right, so a lower prop overlaps the one above it. Higher draws on top.
+ * right, so a lower prop overlaps the one above it. Higher draws on top; it is negative above and left of
+ * the map's first corner.
  */
 export function drawZ(key: string): number {
   const comma = key.indexOf(',');
@@ -63,11 +65,14 @@ type Prop = { asset: AssetId; weight: number; size: number };
 
 /**
  * Every candidate spot of a whole map (position, size, prop, indexed j * ni + i) and which of
- * them survive stacking. Depends only on seed, props, size range and map size.
+ * them survive stacking. Depends only on seed, props, size range, map size and where the map's first corner is.
  */
 type Field = {
   /** Candidates per row. */
   ni: number;
+  /** The candidate column and row that start at the map's first corner: hashes and keys count from there. */
+  i0: number;
+  j0: number;
   /** Survivor candidate indices (j * ni + i), ascending. */
   survivors: Int32Array;
   px: Float64Array;
@@ -123,14 +128,18 @@ export function placeAreaUnpathed(doc: MapDoc, area: ScatterArea, lib: AssetLibr
   }
   if (!props.length || isEmpty(area.mask)) return [];
 
-  const f = field(doc.width, doc.height, area.seed, area.sizeMin, area.sizeMax, props, hold);
+  const f = field(doc.width, doc.height, originOf(doc), area.seed, area.sizeMin, area.sizeMax, props, hold);
   const segs: WallSegment[] = [];
   for (const w of doc.walls) segs.push(...segmentsOf(w));
 
   const { seed, density } = area;
-  const instance = (c: number): ScatterInstance => {
+  /** A candidate's column and row, counted from the map's first corner. */
+  const spot = (c: number): [number, number] => {
     const i = c % f.ni;
-    const j = (c - i) / f.ni;
+    return [i - f.i0, (c - i) / f.ni - f.j0];
+  };
+  const instance = (c: number): ScatterInstance => {
+    const [i, j] = spot(c);
     return {
       key: `${i},${j}`,
       asset: props[f.prop[c]].asset,
@@ -148,8 +157,7 @@ export function placeAreaUnpathed(doc: MapDoc, area: ScatterArea, lib: AssetLibr
   for (const c of f.survivors) {
     const pos = { x: f.px[c], y: f.py[c] };
     if (!maskAt(doc, area.mask, pos)) continue;
-    const i = c % f.ni;
-    if (!(hash01(seed, i, (c - i) / f.ni, 7) < density * (0.2 + 0.8 * edgeFactor(doc, area.mask, pos)))) continue;
+    if (!(hash01(seed, ...spot(c), 7) < density * (0.2 + 0.8 * edgeFactor(doc, area.mask, pos)))) continue;
     wouldShow++;
     if (blocked(c)) continue;
     out.push(instance(c));
@@ -163,8 +171,7 @@ export function placeAreaUnpathed(doc: MapDoc, area: ScatterArea, lib: AssetLibr
     let bestHash = Infinity;
     for (let c = 0; c < f.px.length; c++) {
       if (!maskAt(doc, area.mask, { x: f.px[c], y: f.py[c] })) continue;
-      const i = c % f.ni;
-      const h = hash01(seed, i, (c - i) / f.ni, 7);
+      const h = hash01(seed, ...spot(c), 7);
       if (h < bestHash) {
         best = c;
         bestHash = h;
@@ -182,8 +189,8 @@ function edgeFactor(doc: MapDoc, mask: Uint8Array, pos: Vec2): number {
   return inside / RING.length;
 }
 
-function field(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[], hold?: FieldHold): Field {
-  const key = [width, height, seed, sizeMin, sizeMax, ...props.map((p) => `${p.asset}*${p.weight}@${p.size}`)].join('|');
+function field(width: number, height: number, origin: Vec2, seed: number, sizeMin: number, sizeMax: number, props: Prop[], hold?: FieldHold): Field {
+  const key = [width, height, origin.x, origin.y, seed, sizeMin, sizeMax, ...props.map((p) => `${p.asset}*${p.weight}@${p.size}`)].join('|');
   if (hold?.field && hold.key === key) return hold.field;
   let f = cache.get(key);
   if (f) {
@@ -191,7 +198,7 @@ function field(width: number, height: number, seed: number, sizeMin: number, siz
     cache.set(key, f);
   } else {
     builds++;
-    f = stack(width, height, seed, sizeMin, sizeMax, props);
+    f = stack(width, height, origin, seed, sizeMin, sizeMax, props);
     cache.set(key, f);
     if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
   }
@@ -204,12 +211,14 @@ function field(width: number, height: number, seed: number, sizeMin: number, siz
 
 /**
  * Greedy stacking over every candidate of the map, in rank order (ties by key): a candidate
- * survives unless an earlier survivor lies closer than STACK_FACTOR * (ra + rb).
+ * survives unless an earlier survivor lies closer than STACK_FACTOR * (ra + rb). Positions are measured from the
+ * map's first corner until the end, so moving that corner can't change which props stack.
  */
-function stack(width: number, height: number, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
+function stack(width: number, height: number, origin: Vec2, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
   const S = CANDIDATE_SPACING;
   const ni = Math.floor(width / S);
   const nj = Math.floor(height / S);
+  const i0 = origin.x / S, j0 = origin.y / S;
   const n = ni * nj;
   const totalWeight = props.reduce((t, p) => t + p.weight, 0);
   const maxRadius = (Math.max(...props.map((p) => p.size)) * Math.max(sizeMin, sizeMax)) / 2;
@@ -220,9 +229,8 @@ function stack(width: number, height: number, seed: number, sizeMin: number, siz
   const rad = new Float64Array(n);
   const scale = new Float64Array(n);
   const prop = new Int32Array(n);
-  for (let j = 0; j < nj; j++) {
-    for (let i = 0; i < ni; i++) {
-      const c = j * ni + i;
+  for (let c = 0, j = -j0; j < nj - j0; j++) {
+    for (let i = -i0; i < ni - i0; i++, c++) {
       rank[c] = hash01(seed, i, j, 0);
       px[c] = (i + 0.1 + 0.8 * hash01(seed, i, j, 1)) * S;
       py[c] = (j + 0.1 + 0.8 * hash01(seed, i, j, 2)) * S;
@@ -238,7 +246,7 @@ function stack(width: number, height: number, seed: number, sizeMin: number, siz
 
   const order = new Int32Array(n);
   for (let c = 0; c < n; c++) order[c] = c;
-  const keyOf = (c: number) => `${c % ni},${Math.floor(c / ni)}`;
+  const keyOf = (c: number) => `${(c % ni) - i0},${Math.floor(c / ni) - j0}`;
   order.sort((a, b) => rank[a] - rank[b] || (keyOf(a) < keyOf(b) ? -1 : 1));
 
   // Each candidate owns one grid cell, so the candidate grid doubles as the spatial grid.
@@ -269,5 +277,9 @@ function stack(width: number, height: number, seed: number, sizeMin: number, siz
     }
   }
   survivors.sort((a, b) => a - b);
-  return { ni, survivors: Int32Array.from(survivors), px, py, rad, scale, prop };
+  for (let c = 0; c < n; c++) {
+    px[c] += origin.x;
+    py[c] += origin.y;
+  }
+  return { ni, i0, j0, survivors: Int32Array.from(survivors), px, py, rad, scale, prop };
 }

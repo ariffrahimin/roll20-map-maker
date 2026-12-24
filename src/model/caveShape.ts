@@ -1,3 +1,4 @@
+import { originOf } from './origin';
 import { CELLS_PER_SQUARE as CELLS, isEmpty } from './scatterMask';
 import type { MapDoc, RoomState, Vec2 } from './types';
 
@@ -22,7 +23,7 @@ const PAD = CAVE_PAD * CELLS;
 /** Closed loops smaller than this many square squares are left out. */
 const MIN_AREA = 0.15;
 
-// The roughness depends only on the place on the map. Changing any of this would redraw the edge of every
+// The roughness depends only on the place, measured from the map's first corner (see MapDoc.origin). Changing any of this would redraw the edge of every
 // saved cave, and move its sight lines, so it has to stay as it is.
 const hash = (x: number, y: number, s: number) => {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1274126177);
@@ -91,7 +92,7 @@ function extend(values: Float32Array, known: Uint8Array, w: number, h: number, s
 
 /** How much cave there is at each cell: above 0.5 is cave. Rough, and running on into rooms and past the map's border. */
 function field(doc: MapDoc, mask: Uint8Array, w: number, h: number): Float32Array {
-  const mapCols = doc.width * CELLS, ids = doc.rooms?.ids;
+  const mapCols = doc.width * CELLS, ids = doc.rooms?.ids, origin = originOf(doc);
   const known = new Uint8Array(w * h), dug = new Int32Array(w * h), open = new Int32Array(w * h);
   for (let y = 0; y < doc.height * CELLS; y++) {
     const row = Math.floor(y / CELLS) * doc.width;
@@ -117,7 +118,7 @@ function field(doc: MapDoc, mask: Uint8Array, w: number, h: number): Float32Arra
     const c = smooth[i];
     if ((c === 0 || c === 1) && around.every((d) => smooth[i + d] === c)) { out[i] = c; continue; }
     // Moving the place to look at keeps a cave in one piece; adding noise to the value would leave crumbs.
-    const px = (x - PAD + 0.5) / CELLS, py = (y - PAD + 0.5) / CELLS;
+    const px = (x - PAD + 0.5) / CELLS - origin.x, py = (y - PAD + 0.5) / CELLS - origin.y;
     const sx = x + warp(px, py, 1) * CELLS, sy = y + warp(px, py, 2) * CELLS;
     const x0 = Math.floor(sx), y0 = Math.floor(sy), u = sx - x0, v = sy - y0, j = y0 * w + x0;
     out[i] = (smooth[j] * (1 - u) + smooth[j + 1] * u) * (1 - v) + (smooth[j + w] * (1 - u) + smooth[j + w + 1] * u) * v;
@@ -228,17 +229,18 @@ function build(doc: MapDoc, mask: Uint8Array): CaveShape {
  * The last few shapes worked out, newest first. Not a WeakMap by mask: undo history can hold 200 masks, and a
  * shape is about 3 MB on a big map.
  */
-let recent: { mask: Uint8Array; ids: RoomState['ids'] | undefined; shape: CaveShape }[] = [];
+let recent: { mask: Uint8Array; ids: RoomState['ids'] | undefined; width: number; height: number; origin: Vec2; shape: CaveShape }[] = [];
 const KEEP = 3;
 
-/** The edge of the map's cave; null when nothing is dug. The same object comes back until the cave's cells or the rooms change. */
+/** The edge of the map's cave; null when nothing is dug. The same object comes back until the cave's cells, the rooms, or the map's size or first corner change. */
 export function caveShape(doc: MapDoc): CaveShape | null {
   const mask = doc.cave?.mask, ids = doc.rooms?.ids;
   if (!mask) return null;
-  let hit = recent.find((r) => r.mask === mask && r.ids === ids);
+  const { width, height } = doc, origin = originOf(doc);
+  let hit = recent.find((r) => r.mask === mask && r.ids === ids && r.width === width && r.height === height && r.origin.x === origin.x && r.origin.y === origin.y);
   if (!hit) {
     if (isEmpty(mask)) return null;
-    hit = { mask, ids, shape: build(doc, mask) };
+    hit = { mask, ids, width, height, origin, shape: build(doc, mask) };
   }
   recent = [hit, ...recent.filter((r) => r !== hit)].slice(0, KEEP);
   return hit.shape;

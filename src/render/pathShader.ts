@@ -9,7 +9,7 @@
  *    MAX combines overlapping paths as one shape: a crossing is never darker, shows no seam, and the bank
  *    follows the combined edge (inside another path, G or B is 1, so there is no bank).
  * 2. Composite: one pass over the part of the map the groups reach draws up to four groups, bottom to top:
- *    each group's texture is sampled in map space (as the ground does), weighted by the group's coverage
+ *    each group's texture is laid out from the map's first corner (as the ground's are), weighted by the group's coverage
  *    at the same screen pixel. One pass for several groups costs far less than a pass each in software
  *    rendering, where every pass over the screen has a large fixed cost per pixel.
  *
@@ -20,19 +20,20 @@ const header = /* glsl */ `#version 300 es
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
+uniform vec2 uOrigin;  // the map's first corner, in squares
 `;
 
 export const ribbonVertex = /* glsl */ `${header}
 in vec2 aPosition;  // squares
 in vec2 aLocal;     // offset whose length is the distance to the centre line, in squares
 in vec4 aParams;    // half width, ragged amplitude, soft edge, bank width (0 = no bank)
-out vec2 vMap;
+out vec2 vMap;      // squares from the map's first corner
 out vec2 vLocal;
 flat out vec4 vParams;
 void main() {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
-  vMap = aPosition;
+  vMap = aPosition - uOrigin;
   vLocal = aLocal;
   vParams = aParams;
 }`;
@@ -62,7 +63,7 @@ void main() {
   float amp = vParams.y;
   float soft = vParams.z;
   float bankW = vParams.w;
-  // The wander is a function of the map position only; its features scale with the width.
+  // The wander is a function of the place, measured from the map's first corner, only; its features scale with the width.
   vec2 q = vMap / max(halfW, 0.25);
   float n = 0.65 * vnoise(q) + 0.35 * vnoise(q * 2.3 + vec2(17.1, 5.3));
   float inside = halfW - length(vLocal) + amp * (2.0 * n - 1.0);
@@ -77,13 +78,13 @@ export const GROUPS_PER_PASS = 4;
 
 export const compositeVertex = /* glsl */ `${header}
 in vec2 aPosition;   // squares
-out vec2 vMap;
+out vec2 vMap;       // squares from the map's first corner
 out vec2 vCov;
 uniform vec4 uCovXform;  // coverage texture pixel = position * xy + zw (the same for every group)
 void main() {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
-  vMap = aPosition;
+  vMap = aPosition - uOrigin;
   vCov = aPosition * uCovXform.xy + uCovXform.zw;
 }`;
 

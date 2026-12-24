@@ -1,5 +1,6 @@
 import { Container, Sprite } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
+import { originOf } from '../model/origin';
 import { drawZ, placeAreaUnpathed, type FieldHold, type ScatterInstance } from '../model/scatterPlace';
 import { pathBounds, pathIndexFor, type PathBounds } from '../model/pathGeometry';
 import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
@@ -58,9 +59,10 @@ function sameLook(a: ScatterInstance, b: ScatterInstance): boolean {
   return a.asset === b.asset && a.pos.x === b.pos.x && a.pos.y === b.pos.y && a.rotation === b.rotation && a.scale === b.scale && a.flipX === b.flipX;
 }
 
-/** What placement reads besides the area itself: library revision, map size and wall segments. */
+/** What placement reads besides the area itself: library revision, map size, first corner and wall segments. */
 function wallSignature(doc: MapDoc): string {
-  const parts: number[] = [doc.width, doc.height];
+  const origin = originOf(doc);
+  const parts: number[] = [doc.width, doc.height, origin.x, origin.y];
   for (const w of doc.walls) {
     parts.push(w.points.length);
     for (const p of w.points) parts.push(p.x, p.y);
@@ -309,8 +311,8 @@ export class ScatterLayer extends Container {
     if (!st) {
       st = { container: new Container({ sortableChildren: true }), shadows: new Container(), cachedAt: 0 };
       st.container.zIndex = k;
-      // Below every prop: draw orders (drawZ) are never negative.
-      st.shadows.zIndex = -1;
+      // Below every prop, whose draw orders (drawZ) can be negative.
+      st.shadows.zIndex = -Infinity;
       st.container.addChild(st.shadows);
       p.strips.set(k, st);
       p.container.addChild(st.container);

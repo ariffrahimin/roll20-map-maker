@@ -40,6 +40,7 @@ uniform sampler2D uSolid;  // per square: R = solid slot + 1 (0 = mixed); G = 1 
 uniform sampler2D uTex0; uniform sampler2D uTex1; uniform sampler2D uTex2; uniform sampler2D uTex3;
 uniform sampler2D uTex4; uniform sampler2D uTex5; uniform sampler2D uTex6; uniform sampler2D uTex7;
 uniform vec2 uMapSize;   // squares
+uniform vec2 uOrigin;    // the map's first corner, in squares: textures and ragged edges are laid out from there
 uniform vec4 uTileA;     // squares per texture tile, slots 0-3
 uniform vec4 uTileB;     // slots 4-7
 uniform vec4 uUseA;      // 1 = the slot holds a texture, slots 0-3; an empty slot reads as white (the blank texture) without a sample
@@ -104,6 +105,7 @@ void main() {
   vec4 a = texture(uSplat0, vUV);
   vec4 b = texture(uSplat1, vUV);
   vec2 sq = vUV * uMapSize;
+  vec2 at = sq - uOrigin;
   // Starter textures are mipmapped. Each slot's mip level comes from the derivatives taken here, before
   // any branch, so it is well defined wherever the samples are used (see mipLevel).
   vec2 dx = dFdx(sq), dy = dFdy(sq);
@@ -117,14 +119,14 @@ void main() {
   // Only slots holding a texture are sampled: in software rendering each sample costs a full-map pass.
   vec3 col[8];
   for (int i = 0; i < 8; i++) col[i] = vec3(1.0);
-  if (uUseA.x > 0.5) col[0] = textureLod(uTex0, sq / uTileA.x, mipLevel(uTex0, dx / uTileA.x, dy / uTileA.x)).rgb;
-  if (uUseA.y > 0.5) col[1] = textureLod(uTex1, sq / uTileA.y, mipLevel(uTex1, dx / uTileA.y, dy / uTileA.y)).rgb;
-  if (uUseA.z > 0.5) col[2] = textureLod(uTex2, sq / uTileA.z, mipLevel(uTex2, dx / uTileA.z, dy / uTileA.z)).rgb;
-  if (uUseA.w > 0.5) col[3] = textureLod(uTex3, sq / uTileA.w, mipLevel(uTex3, dx / uTileA.w, dy / uTileA.w)).rgb;
-  if (uUseB.x > 0.5) col[4] = textureLod(uTex4, sq / uTileB.x, mipLevel(uTex4, dx / uTileB.x, dy / uTileB.x)).rgb;
-  if (uUseB.y > 0.5) col[5] = textureLod(uTex5, sq / uTileB.y, mipLevel(uTex5, dx / uTileB.y, dy / uTileB.y)).rgb;
-  if (uUseB.z > 0.5) col[6] = textureLod(uTex6, sq / uTileB.z, mipLevel(uTex6, dx / uTileB.z, dy / uTileB.z)).rgb;
-  if (uUseB.w > 0.5) col[7] = textureLod(uTex7, sq / uTileB.w, mipLevel(uTex7, dx / uTileB.w, dy / uTileB.w)).rgb;
+  if (uUseA.x > 0.5) col[0] = textureLod(uTex0, at / uTileA.x, mipLevel(uTex0, dx / uTileA.x, dy / uTileA.x)).rgb;
+  if (uUseA.y > 0.5) col[1] = textureLod(uTex1, at / uTileA.y, mipLevel(uTex1, dx / uTileA.y, dy / uTileA.y)).rgb;
+  if (uUseA.z > 0.5) col[2] = textureLod(uTex2, at / uTileA.z, mipLevel(uTex2, dx / uTileA.z, dy / uTileA.z)).rgb;
+  if (uUseA.w > 0.5) col[3] = textureLod(uTex3, at / uTileA.w, mipLevel(uTex3, dx / uTileA.w, dy / uTileA.w)).rgb;
+  if (uUseB.x > 0.5) col[4] = textureLod(uTex4, at / uTileB.x, mipLevel(uTex4, dx / uTileB.x, dy / uTileB.x)).rgb;
+  if (uUseB.y > 0.5) col[5] = textureLod(uTex5, at / uTileB.y, mipLevel(uTex5, dx / uTileB.y, dy / uTileB.y)).rgb;
+  if (uUseB.z > 0.5) col[6] = textureLod(uTex6, at / uTileB.z, mipLevel(uTex6, dx / uTileB.z, dy / uTileB.z)).rgb;
+  if (uUseB.w > 0.5) col[7] = textureLod(uTex7, at / uTileB.w, mipLevel(uTex7, dx / uTileB.w, dy / uTileB.w)).rgb;
   vec3 c = col[0] * a.r + col[1] * a.g + col[2] * a.b + col[3] * a.a
          + col[4] * b.r + col[5] * b.g + col[6] * b.b + col[7] * b.a;
   vec3 color = c / max(total, 0.0001);
@@ -170,7 +172,7 @@ void main() {
     for (int i = 0; i < 4; i++) if (nb[i] == t) d = smin(d, boxDist(f, off[i]));
     for (int i = 4; i < 8; i++) if (nb[i] == t) d = min(d, boxDist(f, off[i]));
     if (d > 100.0) continue;
-    float r = taper * (REACH + WOBBLE * (2.0 * edgeNoise(sq + float(t) * vec2(17.3, 9.1)) - 1.0));
+    float r = taper * (REACH + WOBBLE * (2.0 * edgeNoise(at + float(t) * vec2(17.3, 9.1)) - 1.0));
     float shadow = taper * (1.0 - smoothstep(0.0, SHADOW_W, d - r));
     color *= 1.0 - SHADOW_DARK * shadow;
     float alpha = 1.0 - smoothstep(-aa, aa, d - r);

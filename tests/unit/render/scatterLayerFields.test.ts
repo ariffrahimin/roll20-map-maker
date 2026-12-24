@@ -1,7 +1,8 @@
-import { Texture } from 'pixi.js';
+import { Sprite, Texture } from 'pixi.js';
 import { beforeAll, expect, test } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
 import { createMap } from '../../../src/model/mapDoc';
+import { putOrigin } from '../../../src/model/origin';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { fieldBuilds } from '../../../src/model/scatterPlace';
 import { PRESETS } from '../../../src/model/scatterPresets';
@@ -41,5 +42,21 @@ test('re-placing many areas after a wall change rebuilds no stacking field', () 
   layer.sync(doc);
   console.log(`re-placing 10 areas after a wall change: ${ms.toFixed(1)} ms`);
   expect(fieldBuilds()).toBe(built);
+  layer.destroy();
+});
+
+test('shadows stay beneath every prop left of and above the first corner', () => {
+  const doc = createMap({ width: 12, height: 10 });
+  putOrigin(doc, { x: 6, y: 5 });
+  doc.scatter = [{ id: 'a', preset: 'forest', picks: [...PRESETS.forest], density: 1, sizeMin: 0.8, sizeMax: 1.2, seed: 1, mask: emptyMask(doc).fill(1) }];
+  const layer = new ScatterLayer(lib, textures);
+  layer.sync(doc);
+  const strips = layer.children[0].children;
+  expect(strips.length).toBeGreaterThan(1);
+  for (const strip of strips) {
+    strip.sortChildren();
+    expect(strip.children[0]).not.toBeInstanceOf(Sprite);
+    expect(strip.children.slice(1).every((c) => c instanceof Sprite)).toBe(true);
+  }
   layer.destroy();
 });

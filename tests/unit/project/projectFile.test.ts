@@ -3,6 +3,7 @@ import { PRESET_LABELS } from '../../../src/model/scatterPresets';
 import { expect, test } from 'vitest';
 import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
+import { putOrigin } from '../../../src/model/origin';
 import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
 import { packCells, stampCave } from '../../../src/model/caves';
@@ -531,4 +532,21 @@ test.each([[{ cells: 'AAAA' }], [{ cells: 5 }], [{}], ['x'], [null]])('a damaged
   const files = unzipSync(saveProject(caveMap(), new Map()));
   files['map.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files['map.json'])), cave }));
   expect(() => loadProject(zipSync(files))).toThrow(new ProjectFormatError('The cave in this file is damaged.'));
+});
+
+test('where the first corner lies is kept, and left out while it is at 0, 0', () => {
+  const d = createMap({ width: 3, height: 2 });
+  const json = () => JSON.parse(strFromU8(unzipSync(saveProject(d, new Map()))['map.json']));
+  expect('origin' in json()).toBe(false);
+  putOrigin(d, { x: 3, y: -2 });
+  expect(json().origin).toEqual({ x: 3, y: -2 });
+  expect(loadProject(saveProject(d, new Map())).doc).toEqual(d);
+  putOrigin(d, { x: 0, y: 0 });
+  expect('origin' in json()).toBe(false);
+});
+
+test.each([[{ x: 1.5, y: 0 }], [{ x: 'a' }], [null], [{ x: 1e9, y: 0 }], [{ x: 0, y: 0 }], [{ x: 0, y: -10001 }], ['left'], [[3, 2]]])('a first corner of %j opens as none', (origin) => {
+  const files = unzipSync(saveProject(createMap({ width: 1, height: 1 }), new Map()));
+  files['map.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files['map.json'])), origin }));
+  expect('origin' in loadProject(zipSync(files)).doc).toBe(false);
 });

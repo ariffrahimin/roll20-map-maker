@@ -2,6 +2,7 @@ import { BufferImageSource, DOMAdapter, Geometry, RenderTexture, Texture } from 
 import { afterEach, expect, test, vi } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
 import { createMap } from '../../../src/model/mapDoc';
+import { putOrigin } from '../../../src/model/origin';
 import type { MapDoc, MapPath } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
 import { PathLayer, type PathView } from '../../../src/render/pathLayer';
@@ -144,4 +145,23 @@ test('changing one path of a group redraws only around it, unless the view moved
   layer.sync(doc);
   layer.prepare(renderer, { ...view, x: 3 });
   expect(calls[3]).toEqual({ clear: true, visible: ['a', 'b', 'c'], erase: false });
+});
+
+test('a first corner that moved draws every group again in full', async () => {
+  const { doc, layer } = setup([path('a', 'starter:dirt', 2), path('c', 'starter:water', 8)]);
+  const clears: boolean[] = [];
+  const renderer = { render: (o: { clear: boolean }) => void clears.push(o.clear) } as never;
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, view);
+  expect(clears).toEqual([true, true]);
+  // A path that changes along with it must not leave the rest of its group as it was.
+  putOrigin(doc, { x: 3, y: 2 });
+  doc.paths = [{ ...doc.paths![0], width: 3 }, doc.paths![1]];
+  layer.sync(doc);
+  layer.prepare(renderer, view);
+  expect(clears).toEqual([true, true, true, true]);
+  layer.sync(doc);
+  layer.prepare(renderer, view);
+  expect(clears, 'nothing changed: nothing redrawn').toHaveLength(4);
 });

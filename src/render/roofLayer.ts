@@ -1,4 +1,5 @@
 import { BufferImageSource, Container, Graphics, MeshSimple, Sprite, Texture } from 'pixi.js';
+import { originOf } from '../model/origin';
 import { roofTriangles, type Down, type RoofEdge } from '../model/roofGeometry';
 import { ROOF_MATERIALS, ROOF_OVERHANG, roofGroups, type RoofGroup, type RoofMaterial } from '../model/roofs';
 import type { MapDoc, Vec2 } from '../model/types';
@@ -36,7 +37,7 @@ const multiply = (a: number, b: number): number =>
 /**
  * The map's roofs, in grid units: hip roofs over each group of same-material roofed squares, a
  * parapet with merlons round flat ones, and a soft shadow down-right under them all. A group is
- * rebuilt only when its squares or material change (or its texture arrives).
+ * rebuilt only when its squares or material, or the map's width or first corner, change (or its texture arrives).
  */
 export class RoofLayer extends Container {
   private shadows = new Container();
@@ -66,14 +67,14 @@ export class RoofLayer extends Container {
 
   sync(doc: MapDoc): void {
     this.doc = doc;
-    const live = new Set<string>();
+    const live = new Set<string>(), origin = originOf(doc);
     for (const g of roofGroups(doc)) {
       live.add(g.id);
-      const key = `${g.material}|${this.tex.has(g.material) ? 1 : 0}|${g.squares.join(',')}`;
+      const key = `${g.material}|${this.tex.has(g.material) ? 1 : 0}|${doc.width}|${origin.x},${origin.y}|${g.squares.join(',')}`;
       const old = this.drawn.get(g.id);
       if (old?.key === key) continue;
       if (old) this.drop(old);
-      const d = { key, shadow: this.shadowOf(g, doc.width), body: this.bodyOf(g, doc.width) };
+      const d = { key, shadow: this.shadowOf(g, doc.width), body: this.bodyOf(g, doc.width, origin) };
       this.drawn.set(g.id, d);
     }
     for (const [id, d] of [...this.drawn]) if (!live.has(id)) { this.drop(d); this.drawn.delete(id); }
@@ -98,19 +99,19 @@ export class RoofLayer extends Container {
     d.body.destroy({ children: true });
   }
 
-  private bodyOf(g: RoofGroup, width: number): Container {
+  private bodyOf(g: RoofGroup, width: number, origin: Vec2): Container {
     const { edges, triangles, lines } = roofTriangles(g, width);
     const body = new Container();
     const tex = this.tex.get(g.material);
     const base = tex ? 0xffffff : FALLBACK[g.material];
     if (g.material === 'flat') {
-      body.addChild(mesh(triangles.map((t) => t.pts), tex, base, false));
+      body.addChild(mesh(triangles.map((t) => t.pts), tex, base, false, origin));
       body.addChild(parapet(edges));
       return body;
     }
     for (const down of ['n', 'w', 'e', 's'] as Down[]) {
       const tris = triangles.filter((t) => edges[t.edge].down === down).map((t) => t.pts);
-      if (tris.length) body.addChild(mesh(tris, tex, multiply(base, SLOPE_TINT[down]), down === 'e' || down === 'w'));
+      if (tris.length) body.addChild(mesh(tris, tex, multiply(base, SLOPE_TINT[down]), down === 'e' || down === 'w', origin));
     }
     const gfx = new Graphics();
     for (const [a, b] of lines) gfx.moveTo(a.x, a.y).lineTo(b.x, b.y);
@@ -144,13 +145,14 @@ export class RoofLayer extends Container {
   }
 }
 
-/** Triangles as one textured mesh; `across` lays the texture's grain along x instead of y. */
-function mesh(tris: [Vec2, Vec2, Vec2][], tex: Texture | undefined, tint: number, across: boolean): MeshSimple {
+/** Triangles as one textured mesh, the texture laid out from `origin`; `across` lays its grain along x instead of y. */
+function mesh(tris: [Vec2, Vec2, Vec2][], tex: Texture | undefined, tint: number, across: boolean, origin: Vec2): MeshSimple {
   const vertices = new Float32Array(tris.length * 6), uvs = new Float32Array(tris.length * 6);
   let k = 0;
   for (const t of tris) for (const p of t) {
     vertices[k] = p.x; vertices[k + 1] = p.y;
-    uvs[k] = (across ? p.y : p.x) / TEXTURE_SQUARES; uvs[k + 1] = (across ? p.x : p.y) / TEXTURE_SQUARES;
+    const u = (p.x - origin.x) / TEXTURE_SQUARES, v = (p.y - origin.y) / TEXTURE_SQUARES;
+    uvs[k] = across ? v : u; uvs[k + 1] = across ? u : v;
     k += 2;
   }
   const indices = new Uint32Array(tris.length * 3).map((_, i) => i);

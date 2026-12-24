@@ -1,5 +1,6 @@
 import { Container, Geometry, Matrix, Mesh, RenderTexture, Shader, Sprite, Texture, UniformGroup, type Renderer, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
+import { originOf } from '../model/origin';
 import { PATH_LOOK } from '../model/pathStyles';
 import type { AssetId, MapDoc, MapPath } from '../model/types';
 import { textureSideLimit } from './cacheLimit';
@@ -74,7 +75,9 @@ export class PathLayer extends Container {
   /** The groups, bottom to top, whose texture has loaded and whose coverage has been drawn. */
   private shown: Group[] = [];
   private layoutDirty = true;
-  private ribbonShader = Shader.from({ gl: { vertex: ribbonVertex, fragment: ribbonFragment }, resources: {} });
+  /** What the ribbons and every pass share: the map's first corner. */
+  private mapUniforms = new UniformGroup({ uOrigin: { value: new Float32Array(2), type: 'vec2<f32>' } });
+  private ribbonShader = Shader.from({ gl: { vertex: ribbonVertex, fragment: ribbonFragment }, resources: { mapUniforms: this.mapUniforms } });
   private pending = new Set<Promise<unknown>>();
   private mapW = 0;
   private mapH = 0;
@@ -96,6 +99,13 @@ export class PathLayer extends Container {
     if (doc.width !== this.mapW || doc.height !== this.mapH) this.layoutDirty = true;
     this.mapW = doc.width;
     this.mapH = doc.height;
+    const origin = originOf(doc), at = this.mapUniforms.uniforms.uOrigin as Float32Array;
+    if (at[0] !== origin.x || at[1] !== origin.y) {
+      at.set([origin.x, origin.y]);
+      this.mapUniforms.update();
+      // Every edge wanders differently, so no coverage can be kept.
+      for (const g of this.groups.values()) g.drawnFor = '';
+    }
     const live = new Set<string>();
     const tops = new Map<Group, number>();
     list.forEach(([key, p], i) => {
@@ -327,7 +337,7 @@ export class PathLayer extends Container {
       uBankDark: { value: PATH_LOOK.bankDarken, type: 'f32' },
       uLodBias: { value: this.lodBias, type: 'f32' },
     });
-    const resources: Record<string, unknown> = { pathUniforms: uniforms };
+    const resources: Record<string, unknown> = { pathUniforms: uniforms, mapUniforms: this.mapUniforms };
     for (let k = 0; k < GROUPS_PER_PASS; k++) resources[`uTex${k}`] = resources[`uCov${k}`] = this.textures.blank;
     const shader = Shader.from({ gl: { vertex: compositeVertex, fragment: compositeFragment }, resources });
     const geometry = new Geometry({ attributes: { aPosition: new Float32Array(8) }, indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]) });

@@ -1,6 +1,7 @@
 import { BufferImageSource, Mesh, MeshGeometry, Shader, UniformGroup, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { bordersOn, maskSize, type GroundRect } from '../model/mapDoc';
+import { originOf } from '../model/origin';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc } from '../model/types';
 import { groundFragment, groundVertex } from './groundShader';
 import { updateSolidMap, wallEdges, type SquareSpan, type WallEdges } from './solidMap';
@@ -43,10 +44,11 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
    * `coverage`: an upper paint layer, see-through where its weights sum to less than full; the base layer is opaque.
    */
   constructor(private doc: MapDoc, readonly ground: GroundState, private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0, coverage = false } = {}) {
-    const { w, h } = maskSize(doc);
+    const { w, h } = maskSize(doc), origin = originOf(doc);
     const splats: [BufferImageSource, BufferImageSource] = [splatSource(ground.weights[0], w, h), splatSource(ground.weights[1], w, h)];
     const uniforms = new UniformGroup({
       uMapSize: { value: new Float32Array([doc.width, doc.height]), type: 'vec2<f32>' },
+      uOrigin: { value: new Float32Array([origin.x, origin.y]), type: 'vec2<f32>' },
       uTileA: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uTileB: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uBorders: { value: 1, type: 'f32' },

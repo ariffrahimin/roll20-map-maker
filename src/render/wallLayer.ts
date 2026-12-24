@@ -1,6 +1,7 @@
 import { Graphics, Matrix, type Texture } from 'pixi.js';
 import { segmentsOf, type WallSegment } from '../model/geometry';
 import type { AssetId, MapDoc, Vec2, Wall, WallKind, WallStyle } from '../model/types';
+import { originOf } from '../model/origin';
 import { lookOf, wallWidth } from '../model/wallLook';
 import type { TextureCache } from './textures';
 import { joinRuns, type Chain } from './wallChains';
@@ -78,7 +79,7 @@ export class WallLayer extends Graphics {
     const chains = this.chains(textured);
     for (const w of textured) this.shadow(w);
     for (const c of chains) this.outline(c);
-    for (const c of chains) if (c.style !== 'wood') this.body(c);
+    for (const c of chains) if (c.style !== 'wood') this.body(c, originOf(doc));
     for (const w of textured) if (w.style === 'wood') this.planks(w);
     // Posts go under doors and windows, which then run between them.
     for (const w of textured) if (w.style === 'wood') this.posts(w);
@@ -183,12 +184,13 @@ export class WallLayer extends Graphics {
     this.chainPath(c).stroke({ width: W + Math.max(0.04, W * 0.16), color: STYLE[c.style].outline, cap: 'butt', join: 'miter' });
   }
 
-  private body(c: Chain & { style: Textured; width: number }): void {
+  /** The wall itself, its stones laid out from `origin`, the map's first corner. */
+  private body(c: Chain & { style: Textured; width: number }, origin: Vec2): void {
     const W = c.width;
     const s = STYLE[c.style];
     const t = this.tex.get(s.texture);
     if (!t) { this.chainPath(c).stroke({ width: W, color: s.fallback, cap: 'butt', join: 'miter' }); return; }
-    const matrix = new Matrix().scale(s.tile / t.source.width, s.tile / t.source.height);
+    const matrix = new Matrix().scale(s.tile / t.source.width, s.tile / t.source.height).translate(origin.x, origin.y);
     this.chainPath(c).stroke({ width: W, texture: t, color: s.tint, matrix, textureSpace: 'global', cap: 'butt', join: 'miter' });
     // A little light on the upper-left edge.
     this.chainPath(c, { x: -W * 0.12, y: -W * 0.12 }).stroke({ width: W * 0.35, color: 0xffffff, alpha: 0.08, cap: 'butt', join: 'miter' });

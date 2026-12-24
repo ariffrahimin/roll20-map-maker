@@ -3,6 +3,7 @@ import type { AssetMeta, StoredAsset } from '../assets/types';
 import { packCells, tidyCave, unpackCells } from '../model/caves';
 import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
+import { putOrigin } from '../model/origin';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
@@ -143,6 +144,15 @@ function loadArea(doc: MapDoc, raw: any, bin: Uint8Array | undefined): ScatterAr
   };
 }
 
+/** How far from the map its first corner may lie, in squares: more than any run of size changes needs. */
+const MAX_ORIGIN = 10_000;
+
+/** Keeps a saved first corner only when it is a whole number of squares, not too far away; anything else counts as none. */
+function loadOrigin(doc: MapDoc, raw: any): void {
+  const ok = [raw?.x, raw?.y].every((v) => Number.isInteger(v) && Math.abs(v) <= MAX_ORIGIN);
+  putOrigin(doc, ok ? raw : { x: 0, y: 0 });
+}
+
 const PATH_STYLES_KNOWN: PathStyle[] = ['dirt-road', 'cobblestone-road', 'trail', 'river', 'stream', 'custom'];
 
 function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
@@ -238,6 +248,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   // Same key order as createMap, so a saved and reopened map reads the same.
   const doc = { version: 2, name: rest.name, width: rest.width, height: rest.height, layers: [] as Layer[], ...rest } as MapDoc;
   doc.version = 2;
+  loadOrigin(doc, raw.origin);
   const { w, h } = maskSize(doc);
   const expected = w * h * 4;
   /** A paint layer's ground from its saved slots and weight files; null if its files are missing or the wrong size. */

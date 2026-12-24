@@ -1,8 +1,9 @@
 import { BufferImageSource, Container, Mesh, MeshGeometry, Shader, UniformGroup, type TextureSource } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import { CAVE_PAD, caveShape, type CaveShape } from '../model/caveShape';
+import { originOf } from '../model/origin';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
-import type { AssetId, MapDoc } from '../model/types';
+import type { AssetId, MapDoc, Vec2 } from '../model/types';
 import { caveFragment, caveVertex } from './caveShader';
 import type { TextureCache } from './textures';
 
@@ -42,7 +43,7 @@ function roomSource(doc: MapDoc): BufferImageSource {
 export class CaveLayer extends Container {
   private mesh: Mesh<MeshGeometry, Shader> | null = null;
   private uniforms: UniformGroup;
-  private drawn: { shape: CaveShape | null; ids: Uint16Array | undefined; fill: boolean; width: number; height: number } | null = null;
+  private drawn: { shape: CaveShape | null; ids: Uint16Array | undefined; fill: boolean; width: number; height: number; origin: Vec2 } | null = null;
   private loading: Promise<void> | null = null;
 
   /** `lodBias`: see GroundLayer. */
@@ -50,6 +51,7 @@ export class CaveLayer extends Container {
     super();
     this.uniforms = new UniformGroup({
       uShapeXform: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uOrigin: { value: new Float32Array(2), type: 'vec2<f32>' },
       uTiles: { value: new Float32Array([STONE_TILE, 2]), type: 'vec2<f32>' },
       uReady: { value: new Float32Array(2), type: 'vec2<f32>' },
       uFill: { value: 0, type: 'f32' },
@@ -59,7 +61,7 @@ export class CaveLayer extends Container {
 
   /** Re-reads the cave; cheap when neither it nor the rooms changed. */
   sync(doc: MapDoc): void {
-    const shape = caveShape(doc), fill = !!doc.cave?.fill, ids = doc.rooms?.ids;
+    const shape = caveShape(doc), fill = !!doc.cave?.fill, ids = doc.rooms?.ids, origin = originOf(doc);
     this.visible = !!shape || fill;
     if (!this.visible) {
       this.drop();
@@ -67,7 +69,8 @@ export class CaveLayer extends Container {
     }
     const was = this.drawn;
     const resized = !was || was.width !== doc.width || was.height !== doc.height;
-    if (was && !resized && was.shape === shape && was.ids === ids && was.fill === fill) return;
+    const moved = !was || was.origin.x !== origin.x || was.origin.y !== origin.y;
+    if (was && !resized && !moved && was.shape === shape && was.ids === ids && was.fill === fill) return;
     this.load();
     const mesh = (this.mesh ??= this.makeMesh());
     const res = mesh.shader!.resources;
@@ -78,10 +81,11 @@ export class CaveLayer extends Container {
       (this.uniforms.uniforms.uShapeXform as Float32Array).set([1 / size[0], 1 / size[1], CAVE_PAD / size[0], CAVE_PAD / size[1]]);
     }
     this.uniforms.uniforms.uFill = fill ? 1 : 0;
+    (this.uniforms.uniforms.uOrigin as Float32Array).set([origin.x, origin.y]);
     this.uniforms.update();
     const [x0, y0, x1, y1] = fill ? [0, 0, doc.width, doc.height] : reach(shape!, doc);
     mesh.geometry.positions = new Float32Array([x0, y0, x1, y0, x1, y1, x0, y1]);
-    this.drawn = { shape, ids, fill, width: doc.width, height: doc.height };
+    this.drawn = { shape, ids, fill, width: doc.width, height: doc.height, origin };
   }
 
   /** Resolves once the stone and rock textures have loaded, if the map needs them. */

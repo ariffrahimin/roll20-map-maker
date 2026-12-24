@@ -131,7 +131,7 @@ export interface MapDoc {
   height: number;
   /**
    * Where the corner the map was made with lies now, in squares; missing means 0, 0. What gets its look from its
-   * place on the map (scatter, cave edges, ground, paths, walls) reads its place minus this, so that adding or
+   * place on the map (scatter, cave edges, ground, paths, walls, roofs) reads its place minus this, so that adding or
    * cutting squares on the left or top changes nothing else.
    */
   origin?: Vec2;
