@@ -129,6 +129,12 @@ export interface MapDoc {
   /** Squares. */
   width: number;
   height: number;
+  /**
+   * Where the corner the map was made with lies now, in squares; missing means 0, 0. What gets its look from its
+   * place on the map (scatter, cave edges, ground, paths, walls) reads its place minus this, so that adding or
+   * cutting squares on the left or top changes nothing else.
+   */
+  origin?: Vec2;
   /** Bottom to top. layers[0] is the base paint layer; exactly one walls, one lights and one roofs layer. */
   layers: Layer[];
   objects: PlacedObject[];
