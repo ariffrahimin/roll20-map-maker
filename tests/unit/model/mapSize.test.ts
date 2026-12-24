@@ -181,6 +181,38 @@ describe('cutting', () => {
     expect(doc.rooms!.roofs!.every((r, i) => !r === !doc.rooms!.ids[i])).toBe(true);
   });
 
+  test.each([
+    ['at the top', to(20, 10, 0, 2), ['h2,0', 'h9,0']],
+    ['at the bottom', to(20, 10), ['h2,10', 'h5,10']],
+    ['at a corner', to(16, 10, 2, 2), ['h0,0', 'h5,0', 'v0,0', 'v0,2', 'v0,5', 'v0,7']],
+  ])('rooms cut %s have a wall wherever their squares end', (_side, c, onCut) => {
+    const doc = rooms();
+    resizeMap(doc, c, newId)!.do(doc);
+    const { flags, walls } = edges(doc);
+    expect(walls).toEqual(flags);
+    expect(walls).toEqual(expect.arrayContaining(onCut));
+    // Every side of a room square without the same room beyond it.
+    const { width: w, height: h, rooms: r } = doc, id = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : r!.ids[y * w + x]);
+    const ends: string[] = [];
+    for (let y = 0; y <= h; y++) for (let x = 0; x <= w; x++) {
+      if (id(x, y) !== id(x, y - 1)) ends.push(`h${x},${y}`);
+      if (id(x, y) !== id(x - 1, y)) ends.push(`v${x},${y}`);
+    }
+    expect(walls).toEqual(ends.sort());
+  });
+
+  test('a room wall standing on the cut line keeps its door and its look', () => {
+    const doc = rooms();
+    doc.walls.push({ ...wall('inner', [5, 2], [5, 4], [5, 5], [5, 7]), kinds: ['wall', 'door', 'wall'], room: true, style: 'rough', thickness: 'thin' });
+    resizeMap(doc, to(5, 14), newId)!.do(doc);
+    const cut = doc.walls.filter((w) => w.points.every((p) => p.x === 5) && w.points[0].y < 8);
+    expect(cut.map((w) => [w.kinds, w.points.map((p) => p.y), w.style, w.thickness])).toEqual([
+      [['wall'], [2, 4], 'rough', 'thin'], [['door'], [4, 5], 'rough', 'thin'], [['wall'], [5, 7], 'rough', 'thin'],
+    ]);
+    const { flags, walls } = edges(doc);
+    expect(walls).toEqual(flags);
+  });
+
   test('a room with hand-drawn walls around it is closed in their look', () => {
     const doc = rooms();
     doc.walls = [{ ...wall('ring', [2, 2], [10, 2], [10, 7], [2, 7], [2, 2]), style: 'battlement' }];

@@ -53,7 +53,10 @@ function frameOf(doc: Size, c: SizeChange): Frame {
   return { by, was, now, cut: cut.filter((s) => s.x0 < s.x1 && s.y0 < s.y1) };
 }
 
-/** What a size change does to one thing. Only what was on the map can be lost: the rest just moves along. */
+/**
+ * What a size change does to one thing. It is whole unless it loses something that was on the map; what lies off
+ * the map altogether just moves along. A wall that is cut also loses what it had past the other sides.
+ */
 type Fate = 'whole' | 'cut' | 'gone';
 
 const moved = <T extends { pos: Vec2 }>(item: T, f: Frame): T => ({ ...item, pos: movedBy(item.pos, f.by) });
@@ -167,12 +170,14 @@ function outlineLooks(doc: MapDoc, ids: Uint16Array): Map<number, WallEdge['look
   return new Map([...tally].map(([id, looks]) => [id, [...looks.values()].reduce((a, b) => (b.n > a.n ? b : a)).look]));
 }
 
-/** The rooms and walls on the old grid without the room squares that go, each cut room closed by a wall in its own look. */
+/** The rooms and walls on the old grid without the room squares that go, each cut room closed by a wall in its own look where no room wall stands yet. */
 function withoutSquares(doc: MapDoc, squares: Square[], newId: () => string): { rooms?: RoomState; walls: Wall[] } {
   if (!doc.rooms || !squares.length) return { rooms: doc.rooms, walls: doc.walls };
   const { next, added, removed } = planRoomChange(doc, squares, 'erase');
   const looks = outlineLooks(doc, doc.rooms.ids);
-  const closing = added.map((e): WallEdge => {
+  const name = (e: Pick<WallEdge, 'dir' | 'x' | 'y'>) => `${e.dir}${e.x},${e.y}`;
+  const standing = new Set(doc.walls.filter((w) => w.room).flatMap((w) => unitEdges(w) ?? []).map(name));
+  const closing = added.filter((e) => !standing.has(name(e))).map((e): WallEdge => {
     const [a, b] = roomsBeside(doc, next.ids, e);
     return { ...e, kind: 'wall', look: looks.get(a || b) ?? { ...DEFAULT_WALL_LOOK } };
   });
