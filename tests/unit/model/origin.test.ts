@@ -4,6 +4,7 @@ import { AssetLibrary } from '../../../src/assets/library';
 import { caveShape } from '../../../src/model/caveShape';
 import { stampCave } from '../../../src/model/caves';
 import { createMap } from '../../../src/model/mapDoc';
+import { resizeMap } from '../../../src/model/mapSize';
 import { originOf, putOrigin } from '../../../src/model/origin';
 import { emptyMask } from '../../../src/model/scatterMask';
 import { drawZ, placeArea, type ScatterInstance } from '../../../src/model/scatterPlace';
@@ -52,6 +53,19 @@ test('a cave keeps its edge', () => {
   expect(shifted(caveShape(movedTwin(doc, 3, 2, 23, 18))!.edges, 0, 0)).toEqual(shifted(edges, 3, 2));
 });
 
+/** Without its 2 left columns and its top row. */
+function cutTwin(doc: MapDoc): MapDoc {
+  const twin = structuredClone(doc);
+  resizeMap(twin, { width: doc.width - 2, height: doc.height - 1, keepX: 2, keepY: 2 }, () => 'new')!.do(twin);
+  expect(twin.origin).toEqual({ x: -2, y: -1 });
+  return twin;
+}
+
+test('a cave keeps its edge when squares are cut on the left and at the top', () => {
+  const doc = small();
+  expect(shifted(caveShape(cutTwin(doc))!.edges, 2, 1)).toEqual(shifted(caveShape(doc)!.edges, 0, 0));
+});
+
 test('a cave is worked out again when only the first corner moved', () => {
   const doc = small();
   const was = caveShape(doc)!.edges;
@@ -69,6 +83,17 @@ test('scatter more than 3 squares from the old edge keeps every prop', () => {
     const after = placeArea(big, big.scatter![0], lib).filter((i) => inside({ x: i.pos.x - 3, y: i.pos.y - 2 }));
     expect(before.length, `seed ${seed}`).toBeGreaterThan(20);
     expect(after, `seed ${seed}`).toEqual(before.map((i) => ({ ...i, pos: { x: i.pos.x + 3, y: i.pos.y + 2 } })));
+  }
+});
+
+test('scatter more than 3 squares from the cut keeps every prop', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const doc = small(seed), cut = cutTwin(doc);
+    const inside = (p: Vec2) => p.x > 5 && p.y > 4 && p.x < 17 && p.y < 13;
+    const before = placeArea(doc, doc.scatter![0], lib).filter((i) => inside(i.pos));
+    const after = placeArea(cut, cut.scatter![0], lib).filter((i) => inside({ x: i.pos.x + 2, y: i.pos.y + 1 }));
+    expect(before.length, `seed ${seed}`).toBeGreaterThan(20);
+    expect(after, `seed ${seed}`).toEqual(before.map((i) => ({ ...i, pos: { x: i.pos.x - 2, y: i.pos.y - 1 } })));
   }
 });
 
