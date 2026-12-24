@@ -4,11 +4,16 @@ import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { PRESETS } from '../../../src/model/scatterPresets';
 import { LightTool } from '../../../src/editor/tools/lightTool';
+import { placedNotice } from '../../../src/editor/tools/tool';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
-import { house } from '../model/items';
+import { house, snapshot } from '../model/items';
+import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf } from '../../../src/model/clipboard';
-import type { Vec2 } from '../../../src/model/types';
+import { roomOutline, roomShape } from '../../../src/model/roomClip';
+import type { MapDoc, Vec2 } from '../../../src/model/types';
+import { wholeRooms } from '../../../src/model/wholeRooms';
+import { MapBuilder } from '../../../src/templates/builder';
 
 test('place mode adds an object centred on a half-square', async () => {
   const ctx = await fakeCtx();
@@ -650,24 +655,197 @@ test('a save leaves the outline up, and keys change nothing while it is', async 
   expect(ctx.doc).toEqual(before);
 });
 
-test('dragging a whole room says once that its floor stays behind', async () => {
-  const ctx = await fakeCtx(house()), t = new SelectTool(ctx), all = () => ctx.doc.walls.map((w) => w.id);
-  ctx.doc.rooms!.roofs = undefined;
-  const says = 'The floor stays behind. To move a whole room, cut and paste it.';
-  ctx.select(all());
-  drag(t, [2, 3.5], [2.2, 3.6]); // ends where it began
-  ctx.select([ctx.doc.walls[0].id]);
-  const one = ctx.doc.walls[0].points;
-  drag(t, [(one[0].x + one[1].x) / 2, (one[0].y + one[1].y) / 2], [15, 15]);
+/** A Select tool on the two-room house at (2, 2) to (10, 6), without a roof, with a crate and a lamp in it; everything in it is picked. */
+async function picked(change: (doc: MapDoc) => void = () => {}) {
+  const doc = house();
+  doc.rooms!.roofs = undefined;
+  doc.objects.push(crate('c', 3.5, 3.5), crate('far', 20.5, 15.5));
+  doc.lights.push(lamp('l', 8.5, 4));
+  change(doc);
+  const ctx = await fakeCtx(doc), t = new SelectTool(ctx), ids = itemsInBox(doc, { x: 1.5, y: 1.5, w: 13, h: 6 });
+  ctx.select(ids);
+  return { ctx, t, ids, doc, before: snapshot(doc), outline: roomOutline(roomShape(doc, wholeRooms(doc, ids)!).clip) };
+}
+/** The top-left square that has a room. */
+const corner = (doc: MapDoc) => { const i = doc.rooms!.ids.findIndex((n) => n > 0); return [i % doc.width, Math.floor(i / doc.width)]; };
+
+test('dragging a whole room moves it whole, without a word', async () => {
+  const labels: string[] = [];
+  const { ctx, t, ids, doc, before, outline } = await picked();
+  const apply = ctx.history.apply.bind(ctx.history);
+  ctx.history.apply = (c) => { labels.push(c.label); apply(c); };
+  t.onPointerDown(ptr(2, 3.5));
+  expect(t.carry).toBeNull();
+  t.onPointerMove(ptr(5.2, 5.4));
+  expect(snapshot(doc)).toEqual(before);
+  expect(ctx.calls.previewCopy).toEqual(outline);
+  expect([ctx.calls.copyAt, ctx.calls.marksMove]).toEqual([{ x: 3, y: 2 }, true]);
+  expect(t.carry).toMatchObject({ ids, outline, d: { x: 3, y: 2 } });
+  t.onPointerUp(ptr(5.2, 5.4));
+  expect([t.carry, ctx.calls.previewCopy, ctx.calls.marksMove]).toEqual([null, null, false]);
+  expect(corner(doc)).toEqual([5, 4]);
+  expect(doc.objects.map((o) => o.pos)).toEqual([{ x: 6.5, y: 5.5 }, { x: 20.5, y: 15.5 }]);
+  expect(doc.lights[0].pos).toEqual({ x: 11.5, y: 6 });
+  expect(ctx.calls.groundDirty).toBeGreaterThan(0);
   expect(ctx.calls.notices).toEqual([]);
-  ctx.history.undo();
-  ctx.select(all());
-  drag(t, [2, 3.5], [5, 5.5]);
-  expect(ctx.calls.notices).toEqual([says]);
-  ctx.history.undo();
-  ctx.select(all());
-  drag(t, [2, 3.5], [5, 5.5]);
-  expect(ctx.calls.notices).toEqual([says]);
+  expect([...ctx.calls.selected].sort()).toEqual([...ids].sort());
+  expect(labels).toEqual(['Move']);
+
+  // Again at once, without picking anything anew.
+  drag(t, [5, 5.5], [9, 5.5]);
+  expect(corner(doc)).toEqual([9, 4]);
+  ctx.history.undo(); ctx.history.undo();
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(snapshot(doc)).toEqual(before);
+});
+
+test('a house goes by whole squares also with Alt and with snapping off', async () => {
+  for (const [snap, alt] of [[true, true], [false, false], [false, true]] as const) {
+    const { ctx, t, doc } = await picked();
+    ctx.calls.snap = snap;
+    drag(t, [2, 3.5], [4.8, 4.3], { alt });
+    expect(corner(doc)).toEqual([5, 3]);
+    expect(doc.objects[0].pos).toEqual({ x: 6.5, y: 4.5 });
+  }
+});
+
+test('a house can be held anywhere: floor, roof, eaves, door, corner or furniture', async () => {
+  const holds: [string, number, number, boolean][] = [['floor', 5.5, 5.5, false], ['roof', 5.5, 5.5, true], ['eaves', 1.8, 4, true], ['door', 4.5, 7, false], ['corner', 2, 2, false], ['crate', 3.5, 3.5, false]];
+  for (const [what, x, y, roofed] of holds) {
+    const { ctx, t, ids, doc } = await picked((d) => { if (roofed) d.rooms!.roofs = house().rooms!.roofs; });
+    drag(t, [x, y], [x + 4, y + 3]);
+    expect(corner(doc), what).toEqual([6, 5]);
+    expect([...ctx.calls.selected].sort(), what).toEqual([...ids].sort());
+  }
+});
+
+test('a click on a picked house picks what is under it', async () => {
+  const { ctx, t, ids, doc, before } = await picked();
+  const click = (x: number, y: number) => { ctx.select(ids); t.onPointerDown(ptr(x, y)); t.onPointerMove(ptr(x + 0.02, y)); t.onPointerUp(ptr(x + 0.02, y)); return ctx.calls.selected; };
+  expect(click(5.5, 5.5)).toEqual([]);
+  expect(click(3.5, 3.5)).toEqual(ids);
+  const door = doc.walls.find((w) => w.points.some((p) => p.y === 7) && w.kinds.includes('door'))!;
+  expect(click(4.5, 7)).toEqual([door.id]);
+  doc.rooms!.roofs = house().rooms!.roofs;
+  expect(click(5.5, 5.5)).toEqual([expect.stringMatching(/^roof:/)]);
+  doc.rooms!.roofs = undefined;
+  expect(snapshot(doc)).toEqual(before);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('an object or a wall in a picked house that is not picked itself still drags alone', async () => {
+  const { ctx, t, ids, doc } = await picked((d) => void d.walls.push({ id: 'bench', points: [{ x: 3, y: 5.5 }, { x: 5, y: 5.5 }], kinds: ['wall'] }));
+  const some = ids.filter((id) => id !== 'c' && id !== 'bench');
+  ctx.select(some);
+  drag(t, [3.5, 3.5], [5.5, 4.5]);
+  expect(doc.objects[0].pos).toEqual({ x: 5.5, y: 4.5 });
+  ctx.select(some);
+  drag(t, [4.5, 5.5], [5.5, 5.5]);
+  expect(doc.walls.find((w) => w.id === 'bench')!.points).toEqual([{ x: 4, y: 5.5 }, { x: 6, y: 5.5 }]);
+  expect(corner(doc)).toEqual([2, 2]);
+});
+
+test('a house that ends where it began adds no step', async () => {
+  const { ctx, t, doc, before } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6)); t.onPointerMove(ptr(2.2, 3.3)); t.onPointerUp(ptr(2.2, 3.3));
+  expect(ctx.calls.previewCopy).toBeNull();
+  expect(snapshot(doc)).toEqual(before);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('Escape puts back a house, objects or one wall, and keeps the selection', async () => {
+  const drags: [string, [number, number], (doc: MapDoc) => string[] | null][] = [
+    ['house', [2, 3.5], () => null], ['objects', [3.5, 3.5], () => ['c', 'l']], ['wall', [2, 3.5], (d) => [d.walls.find((w) => w.points.every((p) => p.x === 2))!.id]],
+  ];
+  for (const [what, at, pick] of drags) {
+    const { ctx, t, doc, ids, before } = await picked(), chosen = pick(doc) ?? ids;
+    ctx.select(chosen);
+    t.onPointerDown(ptr(...at)); t.onPointerMove(ptr(at[0] + 4, at[1] + 2));
+    expect(t.onKey(key('Escape')), what).toBe(true);
+    t.onPointerMove(ptr(at[0] + 5, at[1] + 2)); t.onPointerUp(ptr(at[0] + 5, at[1] + 2));
+    expect(snapshot(doc), what).toEqual(before);
+    expect(ctx.calls.selected, what).toEqual(chosen);
+    expect([t.carry, ctx.calls.previewCopy, ctx.history.canUndo()], what).toEqual([null, null, false]);
+  }
+});
+
+test('Escape puts back a reshaped corner and a slid door', async () => {
+  for (const at of [[2, 2], [4.5, 7]] as [number, number][]) {
+    const { ctx, t, doc, before } = await picked();
+    ctx.select([]);
+    t.onPointerDown(ptr(...at)); t.onPointerMove(ptr(at[0] - 1, at[1]));
+    expect(snapshot(doc)).not.toEqual(before);
+    t.onKey(key('Escape'));
+    t.onPointerUp(ptr(at[0] - 1, at[1]));
+    expect(snapshot(doc)).toEqual(before);
+    expect(ctx.calls.selected).toHaveLength(1);
+    expect(ctx.history.canUndo()).toBe(false);
+  }
+});
+
+test('one wall of a room, or all but one, still drag alone', async () => {
+  const doc = new MapBuilder('R', 24, 20, 'grass').room(2, 2, 6, 6, { floor: 'wood-planks' }).doc;
+  expect(doc.walls).toHaveLength(4);
+  for (const n of [1, 3]) {
+    const ctx = await fakeCtx(structuredClone(doc)), t = new SelectTool(ctx), left = ctx.doc.walls.findIndex((w) => w.points.every((p) => p.x === 2));
+    const ids = [left, ...[0, 1, 2, 3].filter((i) => i !== left)].slice(0, n).map((i) => ctx.doc.walls[i].id);
+    ctx.select(ids);
+    t.onPointerDown(ptr(2, 4.5)); t.onPointerMove(ptr(5, 5.5));
+    expect([t.carry, ctx.calls.previewCopy]).toEqual([null, null]);
+    t.onPointerUp(ptr(5, 5.5));
+    const moved = ctx.doc.walls.filter((w, i) => JSON.stringify(w.points) !== JSON.stringify(doc.walls[i].points));
+    expect(moved.map((w) => w.id).sort()).toEqual([...ids].sort());
+    expect(ctx.doc.rooms).toEqual(doc.rooms);
+    expect(ctx.doc.layers).toEqual(doc.layers);
+  }
+});
+
+test('a house stops at the edge of the map, and so does a wall that goes along', async () => {
+  const { ctx, t, doc } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(-30, 500));
+  expect(ctx.calls.copyAt).toEqual({ x: -2, y: 13 });
+  t.onPointerUp(ptr(-30, 500));
+  expect(corner(doc)).toEqual([0, 15]);
+
+  const more = await picked((d) => void d.walls.push({ id: 'loose', points: [{ x: 12, y: 3 }, { x: 13.5, y: 3 }], kinds: ['wall'] }));
+  drag(more.t, [2, 3.5], [40, 3.5]);
+  expect(corner(more.doc)).toEqual([12, 2]);
+  expect(more.doc.walls.find((w) => w.id === 'loose')!.points).toEqual([{ x: 22, y: 3 }, { x: 23.5, y: 3 }]);
+});
+
+test('a locked paint layer stops the house, says so, and leaves the map and the selection alone', async () => {
+  const { ctx, t, ids, doc, before } = await picked((d) => { d.layers[0].locked = true; });
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));
+  // Undo right now must drop the house only, not take back the step before it as well.
+  expect(t.commitPending()).toBe(true);
+  expect(ctx.calls.notices).toEqual([`${doc.layers[0].name} is locked`]);
+  expect(ctx.calls.previewCopy).toBeNull();
+  expect(snapshot(doc)).toEqual(before);
+  expect(ctx.calls.selected).toEqual(ids);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('a dragged house says which locked or hidden layers kept their things', async () => {
+  const { ctx, t, doc } = await picked((d) => { d.layers.find((l) => l.kind === 'lights')!.locked = true; });
+  drag(t, [2, 3.5], [6, 6.5]);
+  expect(corner(doc)).toEqual([6, 5]);
+  expect(doc.lights[0].pos).toEqual({ x: 8.5, y: 4 });
+  expect(ctx.calls.notices).toEqual(['What is on Lights stayed where it was']);
+});
+
+test('a save ends a carried house where it is, another tool puts it back, and keys change nothing meanwhile', async () => {
+  const { ctx, t, doc, before } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));
+  for (const k of ['Delete', 'r', ']']) expect(t.onKey(key(k))).toBe(false);
+  t.cancel();
+  expect([t.carry, ctx.calls.previewCopy]).toEqual([null, null]);
+  t.onPointerUp(ptr(6, 6.5));
+  expect(snapshot(doc)).toEqual(before);
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));
+  expect(t.commitPending()).toBe(false);
+  expect(corner(doc)).toEqual([6, 5]);
+  t.onPointerMove(ptr(9, 9)); t.onPointerUp(ptr(9, 9));
+  expect(corner(doc)).toEqual([6, 5]);
 });
 
 test('with snapping off a placed object lands where it was clicked, and Alt snaps it', async () => {
@@ -710,4 +888,15 @@ test('with snapping off a wall corner and a door move freely, and Alt snaps them
   expect(at(1).x).toBeCloseTo(4.3, 9);
   drag(t, [4.8, 2], [6.7, 2], { alt: true });
   expect(at(1).x).toBeCloseTo(6.3, 9);
+});
+
+test('what is said after a placement: a hidden roof, and what stayed on closed layers', () => {
+  const doc = house(), done = { command: { label: 'Move', do: () => {}, undo: () => {} }, ids: [], ground: [] };
+  expect(placedNotice(doc, done)).toBeNull();
+  expect(placedNotice(doc, { ...done, stayed: [] })).toBeNull();
+  expect(placedNotice(doc, { ...done, roofsHidden: true })).toBe('Roofs is hidden');
+  expect(placedNotice(doc, { ...done, stayed: ['Lights'] })).toBe('What is on Lights stayed where it was');
+  expect(placedNotice(doc, { ...done, stayed: ['Lights', 'Upstairs'] })).toBe('What is on Lights and Upstairs stayed where it was');
+  expect(placedNotice(doc, { ...done, stayed: ['Lights', 'Upstairs', 'Yard'] })).toBe('What is on Lights, Upstairs and Yard stayed where it was');
+  expect(placedNotice(doc, { ...done, roofsHidden: true, stayed: ['Lights'] })).toBe('Roofs is hidden. What is on Lights stayed where it was.');
 });

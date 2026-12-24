@@ -9,7 +9,7 @@ import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
-import { newId } from './editor/tools/tool';
+import { newId, placedNotice } from './editor/tools/tool';
 import type { PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
@@ -26,10 +26,11 @@ import { createMap, type GroundRect } from './model/mapDoc';
 import { resizeMap, type SizeChange } from './model/mapSize';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
-import { layerById, layerOfItem, roofsLayer } from './model/layers';
+import { layerById, layerOfItem } from './model/layers';
 import { gridKey } from './model/origin';
 import type { RoomOutline } from './model/roomClip';
 import { pruneSelection } from './model/selection';
+import type { Placed } from './model/placeItems';
 import { roofGroupById, roofGroups } from './model/roofs';
 import { planRoomChange } from './model/rooms';
 import { setCave, setRooms } from './model/commands';
@@ -144,8 +145,8 @@ export class App implements ToolContext {
   setPreviewCells(mask: Uint8Array | null): void {
     this.renderer.setPreviewCells(mask);
   }
-  setPreviewCopy(o: RoomOutline | null): void {
-    this.renderer.setPreviewCopy(o);
+  setPreviewCopy(o: RoomOutline | null, marks?: boolean): void {
+    this.renderer.setPreviewCopy(o, marks);
   }
   movePreviewCopy(d: Vec2): void {
     this.renderer.movePreviewCopy(d);
@@ -419,16 +420,21 @@ export class App implements ToolContext {
   }
 
   private finishPaste(p: Paste): boolean {
+    return this.applyPlaced('notice' in p ? p : { ...p, ground: p.ground ? [p.ground] : [] });
+  }
+
+  applyPlaced(p: Placed): boolean {
     if ('notice' in p) {
       this.notify(p.notice);
       return false;
     }
     this.history.apply(p.command);
-    if (p.ground) this.markGroundDirty(p.ground.rect, p.ground.layer);
+    for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
     this.setTool('select');
     this.select(p.ids);
     this.refresh();
-    if (p.roofsHidden) this.notify(`${roofsLayer(this.doc).name} is hidden`);
+    const says = placedNotice(this.doc, p);
+    if (says) this.notify(says);
     return true;
   }
 

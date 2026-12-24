@@ -30,6 +30,8 @@ export class MapRenderer {
   private previewCells = new Graphics();
   private previewCopy = new Graphics();
   private copyOutline: RoomOutline | null = null;
+  /** The marks of what is selected move with the copy's outline. */
+  private marksMove = false;
   /** Zoom the copy's outline was last drawn at; its lines are sized in screen pixels. */
   private copyZoom = 0;
   private handles = new Graphics();
@@ -191,16 +193,21 @@ export class MapRenderer {
     if (runs.length) this.previewCells.stroke({ width: 2 / this.viewport.pxPerSquare, color: this.accent, cap: 'square' });
   }
 
-  /** Show where copied rooms would go, at the place they were copied from, or null to clear it. */
-  setPreviewCopy(o: RoomOutline | null): void {
+  /** Show where rooms would go, at the place they come from, or null to clear it. With `marks`, the marks of the selection move with it. */
+  setPreviewCopy(o: RoomOutline | null, marks = false): void {
     this.copyOutline = o;
     this.previewCopy.position.set(0, 0);
+    this.selection.position.set(0, 0);
     this.drawCopy();
+    if (marks === this.marksMove) return;
+    this.marksMove = marks;
+    this.drawSelection();
   }
 
   /** Move that outline by `d` squares. It isn't drawn again, so it keeps up with the pointer. */
   movePreviewCopy(d: Vec2): void {
     this.previewCopy.position.set(d.x, d.y);
+    if (this.marksMove) this.selection.position.set(d.x, d.y);
   }
 
   private drawCopy(): void {
@@ -237,6 +244,8 @@ export class MapRenderer {
       }
       const area = this.doc.scatter?.find((x) => x.id === id);
       if (area) {
+        // Scatter areas stay where they are.
+        if (this.marksMove) continue;
         const runs = outlineRuns(this.doc, area);
         for (let i = 0; i < runs.length; i += 4) this.selection.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
         // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.

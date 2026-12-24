@@ -608,7 +608,8 @@ test('selecting, pasting and dragging 500 objects on a 100x100 map stays respons
   expectMoveAdds(move);
 });
 
-test('copying and setting down a 40x40 house on a 100x100 map feels immediate', async ({ page }) => {
+/** A 100x100 map with a house of 16 rooms, 40x40 squares, at (2, 2). */
+async function bigHouse(page: import('@playwright/test').Page) {
   await openApp(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
@@ -624,6 +625,10 @@ test('copying and setting down a 40x40 house on a 100x100 map feels immediate', 
     app.setTool('select');
   });
   await page.evaluate(() => (window as any).__app.renderer.settled());
+}
+
+test('copying and setting down a 40x40 house on a 100x100 map feels immediate', async ({ page }) => {
+  await bigHouse(page);
   const r = await page.evaluate(async () => {
     const app = (window as any).__app, canvas: HTMLCanvasElement = app.renderer.canvas, gl = app.renderer.pixi.gl, px = new Uint8Array(4);
     const frame = () => new Promise((res) => requestAnimationFrame(res));
@@ -708,4 +713,43 @@ test('changing the size of a full 100x100 map, and Undo, take under a second', a
     expect(r.change, 'changing the size').toBeLessThan(1000);
     expect(r.undo, 'undoing it').toBeLessThan(1000);
   }
+});
+
+test('dragging a 40x40 house on a 100x100 map feels immediate', async ({ page }) => {
+  await bigHouse(page);
+  const r = await page.evaluate(async () => {
+    const app = (window as any).__app, canvas: HTMLCanvasElement = app.renderer.canvas, gl = app.renderer.pixi.gl, px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res));
+    const ev = (type: string, x: number, y: number) => {
+      const s = app.renderer.viewport.gridToScreen({ x, y }), b = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: b.left + s.x, clientY: b.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+    };
+    const draw = () => { app.renderer.tick(); app.renderer.app.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    const start: number[] = [], land: number[] = [], moves: number[] = [], idle: number[] = [];
+    const time = (into: number[], f: () => void) => { const t = performance.now(); f(); into.push(performance.now() - t); };
+    app.select(app.doc.walls.map((w: { id: string }) => w.id));
+    for (let i = 0; i < 5; i++) {
+      time(start, () => { ev('pointerdown', 22.5, 22.5); ev('pointermove', 24.5, 23.5); });
+      if (!app.tools.select.carry) throw new Error('no outline');
+      await frame();
+      app.renderer.app.ticker.stop();
+      for (let k = 0; k < 12; k++) { time(moves, () => { ev('pointermove', 30 + k * 1.5, 30 + k); draw(); }); await frame(); }
+      for (let k = 0; k < 12; k++) { time(idle, draw); await frame(); }
+      app.renderer.app.ticker.start();
+      ev('pointermove', 72.5, 72.5);
+      time(land, () => { ev('pointerup', 72.5, 72.5); app.renderer.tick(); });
+      if (app.doc.rooms.ids.findIndex((n: number) => n) !== 5252) throw new Error('the house did not land');
+      app.undo();
+      await frame();
+    }
+    return { start: median(start), land: median(land), median: median(moves), idle: median(idle) };
+  });
+  console.log(`40x40 house on 100x100: drag starts ${r.start.toFixed(1)} ms, landing ${r.land.toFixed(1)} ms; move ${r.median.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  test.info().annotations.push({ type: '40x40 house dragged', description: `start ${r.start.toFixed(1)} ms, landing ${r.land.toFixed(1)} ms` });
+  if (TIMING_CHECKED) {
+    expect(r.start, 'starting the drag').toBeLessThan(250);
+    expect(r.land, 'letting the house go').toBeLessThan(250);
+  }
+  expectMoveAdds(r);
 });

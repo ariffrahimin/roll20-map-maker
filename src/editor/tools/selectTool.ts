@@ -1,5 +1,5 @@
 import { STARTER_COMPANIONS, STARTER_UNDER } from '../../assets/starterArt';
-import { boxBetween, itemsInBox } from '../../model/boxSelect';
+import { boxBetween, itemsInBox, type Box } from '../../model/boxSelect';
 import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
 import { landing, outlineOf, type Clip } from '../../model/clipboard';
 import { deleteItems } from '../../model/deleteItems';
@@ -11,17 +11,19 @@ import type { ScatterInstance } from '../../model/scatterPlace';
 import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
 import { isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
-import { roofAt } from '../../model/roofs';
+import { placeItems } from '../../model/placeItems';
+import { roofAt, ROOF_OVERHANG } from '../../model/roofs';
+import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
 import { lookOf, wallWidth } from '../../model/wallLook';
-import { wholeRooms } from '../../model/wholeRooms';
+import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { SEGMENT_HIT, distToSegment } from './wallTool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
-/** Pointer travel, in screen pixels, below which a press on empty ground is a click and not a box. */
-const BOX_MIN = 4;
+/** Pointer travel, in screen pixels, below which a press on empty ground or on picked rooms is a click. */
+const DRAG_MIN = 4;
 const norm360 = (a: number) => ((a % 360) + 360) % 360;
 
 /** Size in squares of an object, from its asset metadata (1 square if unknown). */
@@ -106,8 +108,17 @@ export class SelectTool implements Tool {
   placeAsset: AssetId | null = null;
   /** Copied rooms waiting for a click that says where they go. `land` puts them there, or returns false. */
   setDown: { clip: Clip; land: (at: Vec2) => boolean } | null = null;
-  /** Dragging whole rooms has been explained in this session. */
-  private toldFloorStays = false;
+  /** Whole rooms being dragged, with everything picked along with them. The map stays as it is until they land. */
+  carry: {
+    ids: string[];
+    /** The rooms' outline, and the whole squares around the rooms and the picked walls, where they are on the map. */
+    outline: RoomOutline;
+    box: Box;
+    /** Where the pointer went down. */
+    start: Vec2;
+    /** The step they would land at, in whole squares. */
+    d: Vec2;
+  } | null = null;
   /** Called when place mode ends on its own (after placing, or Escape), and when setting rooms down starts or ends. */
   onPlacingChange: () => void = () => {};
   private drag: {
@@ -122,6 +133,8 @@ export class SelectTool implements Tool {
     delta: Vec2;
     alt: boolean;
     moved: boolean;
+    /** A press on rooms picked whole: without a drag it is an ordinary click. */
+    click?: ToolPointer;
   } | null = null;
   /** Reshaping walls at a corner, or sliding a door or window. Walls as stored when it began. */
   private edit: {
@@ -147,7 +160,7 @@ export class SelectTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
-    if (this.drag || this.edit || this.box) this.commitPending();
+    if (this.carry || this.drag || this.edit || this.box) this.commitPending();
     if (e.button !== 0) return;
     if (this.setDown) {
       this.moveSetDown(e.grid);
@@ -169,6 +182,31 @@ export class SelectTool implements Tool {
       this.ctx.refresh();
       return;
     }
+    if (!e.shift && this.onPickedRooms(e.grid)) {
+      this.grab(this.ctx.selected(), e);
+      this.drag!.click = e;
+      return;
+    }
+    this.press(e);
+  }
+
+  /** Whether `p` is on rooms that the selection holds whole: their floor, their roof or a picked wall, but not on something that isn't picked. */
+  private onPickedRooms(p: Vec2): boolean {
+    const doc = this.ctx.doc, cur = this.ctx.selected(), whole = wholeRooms(doc, cur);
+    if (!whole) return false;
+    const roofs = isOpen(roofsLayer(doc)) ? doc.rooms!.roofs : undefined;
+    const hit = roofs && roofAt(doc, p) ? undefined : hitObject(this.ctx, p)?.id ?? hitSegment(this.ctx, p)?.wall.id;
+    if (hit) return cur.includes(hit);
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    const under = x < 0 || y < 0 || x >= doc.width || y >= doc.height ? 0 : doc.rooms!.ids[y * doc.width + x];
+    if (under) return whole.rooms.includes(under);
+    // The roof reaches past the walls.
+    const near = (v: number, from: number) => v >= from - ROOF_OVERHANG && v <= from + 1 + ROOF_OVERHANG;
+    return !!roofs && whole.squares.some((s) => roofs[s.y * doc.width + s.x] && near(p.x, s.x) && near(p.y, s.y));
+  }
+
+  /** Selects what is under a press, and starts what a drag from there does. */
+  private press(e: ToolPointer): void {
     const cur = this.ctx.selected();
     // Roofs cover everything under them, so they are hit first. Roofs never move.
     const roof = isOpen(roofsLayer(this.ctx.doc)) ? roofAt(this.ctx.doc, e.grid) : null;
@@ -218,7 +256,7 @@ export class SelectTool implements Tool {
 
   private moveBox(e: ToolPointer): void {
     const b = this.box!;
-    if (!b.moved && Math.hypot(e.screen.x - b.screen.x, e.screen.y - b.screen.y) < BOX_MIN) return;
+    if (!b.moved && Math.hypot(e.screen.x - b.screen.x, e.screen.y - b.screen.y) < DRAG_MIN) return;
     b.moved = true;
     b.to = e.grid;
     this.ctx.setPreviewRect(boxBetween(b.start, b.to), 'select');
@@ -246,11 +284,17 @@ export class SelectTool implements Tool {
 
   onPointerMove(e: ToolPointer): void {
     if (this.setDown) return this.moveSetDown(e.grid);
+    if (this.carry) return this.moveCarry(e.grid);
     if (this.edit) return this.moveEdit(e);
     if (this.box) return this.moveBox(e);
     if (!this.drag) return;
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
-    if (!this.drag.moved && Math.hypot(dx, dy) < 0.05) return;
+    if (!this.drag.moved) {
+      const { click } = this.drag;
+      if (click ? Math.hypot(e.screen.x - click.screen.x, e.screen.y - click.screen.y) < DRAG_MIN : Math.hypot(dx, dy) < 0.05) return;
+      const whole = wholeRooms(this.ctx.doc, this.ctx.selected());
+      if (whole) return this.startCarry(whole, this.drag.start, e.grid);
+    }
     this.drag.moved = true;
     const d = this.dragStep({ x: dx, y: dy }, this.ctx.free(this.drag.alt || e.alt));
     const by = (p: Vec2): Vec2 => movedBy(p, d);
@@ -270,6 +314,38 @@ export class SelectTool implements Tool {
       this.putWalls(this.drag.walls, (orig) => (still ? orig : movedWall(orig, d)));
     }
     this.ctx.refresh();
+  }
+
+  /** The drag turns out to hold rooms whole: from here on their outline moves, and the map is left alone. */
+  private startCarry(whole: WholeRooms, start: Vec2, at: Vec2): void {
+    const { doc } = this.ctx, ids = this.ctx.selected(), { clip } = roomShape(doc, whole), has = new Set(pruneSelection(doc, ids));
+    let x0 = clip.x, y0 = clip.y, x1 = clip.x + clip.w, y1 = clip.y + clip.h;
+    for (const p of doc.walls.filter((w) => has.has(w.id)).flatMap((w) => w.points)) {
+      x0 = Math.min(x0, Math.floor(p.x)); y0 = Math.min(y0, Math.floor(p.y)); x1 = Math.max(x1, Math.ceil(p.x)); y1 = Math.max(y1, Math.ceil(p.y));
+    }
+    this.drag = null;
+    this.carry = { ids, outline: roomOutline(clip), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, start, d: { x: 0, y: 0 } };
+    this.ctx.setPreviewCopy(this.carry.outline, true);
+    this.moveCarry(at);
+  }
+
+  /** Whole squares, also when other things don't snap, and never over the edge of the map. */
+  private moveCarry(at: Vec2): void {
+    const c = this.carry!, { box: b, start } = c, { doc } = this.ctx;
+    const corners = [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }];
+    const d = clampDelta(corners, { x: Math.round(at.x - start.x), y: Math.round(at.y - start.y) }, doc.width, doc.height);
+    if (d.x === c.d.x && d.y === c.d.y) return;
+    c.d = d;
+    this.ctx.movePreviewCopy(d);
+  }
+
+  /** Takes the outline away; what it stood for, or null when nothing was being carried. */
+  private endCarry(): SelectTool['carry'] {
+    const c = this.carry;
+    if (!c) return null;
+    this.carry = null;
+    this.ctx.setPreviewCopy(null);
+    return c;
   }
 
   /**
@@ -353,11 +429,22 @@ export class SelectTool implements Tool {
       if (b.moved) this.ctx.select([...new Set([...b.base, ...itemsInBox(this.ctx.doc, boxBetween(b.start, b.to))])]);
       return;
     }
+    const click = this.drag?.click;
+    if (click) {
+      this.drag = null;
+      this.press(click);
+      this.dropBox();
+    }
     this.commitPending();
   }
 
   commitPending(): boolean {
     this.dropBox();
+    const carried = this.endCarry();
+    if (carried) {
+      const placed = placeItems(this.ctx.doc, carried.ids, carried.d, newId);
+      return placed !== null && !this.ctx.applyPlaced(placed);
+    }
     const ed = this.edit;
     this.edit = null;
     if (ed) {
@@ -395,10 +482,6 @@ export class SelectTool implements Tool {
       if (to !== orig.points) cmds.push(setPathPoints(orig.id, orig.points, to));
     }
     cmds.push(...this.restoreWalls(d.walls, 'Move wall'));
-    if (cmds.length && !this.toldFloorStays && wholeRooms(this.ctx.doc, [...d.walls.keys()])) {
-      this.toldFloorStays = true;
-      this.ctx.notify('The floor stays behind. To move a whole room, cut and paste it.');
-    }
     // A drag that ends where it began (after snapping) records nothing.
     if (cmds.length) this.ctx.history.apply(batch(d.paths.size || d.walls.size || d.lights.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
@@ -407,6 +490,15 @@ export class SelectTool implements Tool {
 
   cancel(): void {
     this.dropBox();
+    this.putBack();
+    this.placeAsset = null;
+    this.stopSetDown();
+  }
+
+  /** Puts everything being dragged or reshaped back where it was; false when there was nothing. */
+  private putBack(): boolean {
+    if (this.endCarry()) return true;
+    if (!this.drag && !this.edit) return false;
     if (this.drag) {
       for (const o of this.ctx.doc.objects) {
         const from = this.drag.origin.get(o.id);
@@ -418,16 +510,11 @@ export class SelectTool implements Tool {
       }
       this.putPaths((orig) => orig);
       this.putWalls(this.drag.walls, (orig) => orig);
-      this.drag = null;
-      this.ctx.refresh();
     }
-    if (this.edit) {
-      this.putWalls(this.edit.orig, (orig) => orig);
-      this.edit = null;
-      this.ctx.refresh();
-    }
-    this.placeAsset = null;
-    this.stopSetDown();
+    if (this.edit) this.putWalls(this.edit.orig, (orig) => orig);
+    this.drag = this.edit = null;
+    this.ctx.refresh();
+    return true;
   }
 
   onKey(k: KeyboardEvent): boolean {
@@ -438,11 +525,11 @@ export class SelectTool implements Tool {
         const { before } = this.box;
         this.dropBox();
         this.ctx.select(before);
-      } else this.ctx.select([]);
+      } else if (!this.putBack()) this.ctx.select([]);
       return true;
     }
-    // The panel is about the rooms being set down, not about what is still selected.
-    if (this.setDown) return false;
+    // The panel is about the rooms being set down, not about what is still selected. What is being carried stays as it is.
+    if (this.setDown || this.carry) return false;
     // Items on hidden or locked layers are never changed, even if still selected.
     const ids = pruneSelection(this.ctx.doc, this.ctx.selected());
     if (ids.length === 0) return false;

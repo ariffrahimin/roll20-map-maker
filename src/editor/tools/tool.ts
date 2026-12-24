@@ -1,7 +1,9 @@
 import type { AssetLibrary } from '../../assets/library';
 import type { ActionId } from '../keymap';
 import type { History } from '../../model/history';
+import { roofsLayer } from '../../model/layers';
 import type { GroundRect } from '../../model/mapDoc';
+import type { Placed } from '../../model/placeItems';
 import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
@@ -24,8 +26,8 @@ export interface ToolContext {
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
   /** Outline of the cells brushed so far, 8 per square (or null to clear it). */
   setPreviewCells(mask: Uint8Array | null): void;
-  /** Outline of rooms about to be set down, where they were copied from (or null to clear it). */
-  setPreviewCopy(o: RoomOutline | null): void;
+  /** Outline of rooms about to be set down, where they come from (or null to clear it). With `marks`, the marks of what is selected move with it. */
+  setPreviewCopy(o: RoomOutline | null, marks?: boolean): void;
   /** Shows that outline moved by `d` squares. */
   movePreviewCopy(d: Vec2): void;
   /** A tool's setting changed from the keyboard: the panel shows it. */
@@ -38,6 +40,8 @@ export interface ToolContext {
   pxPerSquare(): number;
   select(ids: string[]): void;
   selected(): string[];
+  /** Applies a placement and selects what was placed; false, after a notice, when it can't be done. */
+  applyPlaced(p: Placed): boolean;
   /**
    * The layer new things of this kind go on: selected unless `select` is false; an "Objects" layer is
    * added (its own undo step) when there is none. Null, after a notice, when it is hidden or locked.
@@ -79,6 +83,13 @@ export interface Tool {
   /** Called before undo/redo/save: finish (brush) or drop (wall) any in-progress action. */
   /** Finish or drop in-progress work before undo/save/tool switch. Returns true if it dropped unfinished work. `forRedo`: the paths tool then leaves an unfinished path alone, as finishing it would clear the redo history. */
   commitPending(forRedo?: boolean): boolean;
+}
+
+/** What to say once `p` is applied, or null: a hidden roof that changed, and layers whose things didn't come along. */
+export function placedNotice(doc: MapDoc, p: Exclude<Placed, { notice: string }>): string | null {
+  const says: string[] = p.roofsHidden ? [`${roofsLayer(doc).name} is hidden`] : [], stayed = p.stayed ?? [];
+  if (stayed.length) says.push(`What is on ${[stayed.slice(0, -1).join(', '), ...stayed.slice(-1)].filter(Boolean).join(' and ')} stayed where it was`);
+  return says.length > 1 ? `${says.join('. ')}.` : says[0] ?? null;
 }
 
 export const newId = (): string => crypto.randomUUID();
