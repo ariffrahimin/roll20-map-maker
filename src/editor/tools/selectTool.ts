@@ -3,14 +3,14 @@ import { boxBetween, itemsInBox, type Box } from '../../model/boxSelect';
 import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
 import { landing, outlineOf, type Clip } from '../../model/clipboard';
 import { deleteItems } from '../../model/deleteItems';
-import { clampToMap, movedBy, segmentsOf, snapPoint } from '../../model/geometry';
+import { clampToMap, movedBy, partOnMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
 import { clampPathPoint } from '../../model/pathStyles';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
-import { isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
+import { blockedReason, isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
 import { placeItems } from '../../model/placeItems';
 import { roofAt, ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
@@ -111,7 +111,9 @@ export class SelectTool implements Tool {
   /** Whole rooms being dragged, with everything picked along with them. The map stays as it is until they land. */
   carry: {
     ids: string[];
-    /** The rooms' outline, and the whole squares around the rooms and the picked walls, where they are on the map. */
+    /** Room ids of the rooms that `ids` hold whole. */
+    rooms: number[];
+    /** The rooms' outline, and the whole squares around the rooms and what the map shows of the picked walls. */
     outline: RoomOutline;
     box: Box;
     /** Where the pointer went down. */
@@ -195,14 +197,24 @@ export class SelectTool implements Tool {
     const doc = this.ctx.doc, cur = this.ctx.selected(), whole = wholeRooms(doc, cur);
     if (!whole) return false;
     const roofs = isOpen(roofsLayer(doc)) ? doc.rooms!.roofs : undefined;
-    const hit = roofs && roofAt(doc, p) ? undefined : hitObject(this.ctx, p)?.id ?? hitSegment(this.ctx, p)?.wall.id;
-    if (hit) return cur.includes(hit);
+    if (!roofs || !roofAt(doc, p)) {
+      const o = hitObject(this.ctx, p);
+      if (o) return cur.includes(o.id);
+      if (this.cornerUnder(p)?.refs.every((r) => cur.includes(r.wallId))) return true;
+      const seg = hitSegment(this.ctx, p);
+      if (seg) return cur.includes(seg.wall.id);
+    }
     const x = Math.floor(p.x), y = Math.floor(p.y);
     const under = x < 0 || y < 0 || x >= doc.width || y >= doc.height ? 0 : doc.rooms!.ids[y * doc.width + x];
     if (under) return whole.rooms.includes(under);
     // The roof reaches past the walls.
     const near = (v: number, from: number) => v >= from - ROOF_OVERHANG && v <= from + 1 + ROOF_OVERHANG;
     return !!roofs && whole.squares.some((s) => roofs[s.y * doc.width + s.x] && near(p.x, s.x) && near(p.y, s.y));
+  }
+
+  /** The wall corner a press at `p` takes hold of, or null. */
+  private cornerUnder(p: Vec2): ReturnType<typeof cornerAt> {
+    return isOpen(wallsLayer(this.ctx.doc)) ? cornerAt(this.ctx.doc.walls, p, Math.max(0.12, 8 / this.ctx.pxPerSquare())) : null;
   }
 
   /** Selects what is under a press, and starts what a drag from there does. */
@@ -220,7 +232,7 @@ export class SelectTool implements Tool {
       return;
     }
     const walls = this.ctx.doc.walls;
-    const corner = isOpen(wallsLayer(this.ctx.doc)) && cornerAt(walls, e.grid, Math.max(0.12, 8 / this.ctx.pxPerSquare()));
+    const corner = this.cornerUnder(e.grid);
     if (corner) {
       this.ctx.select([corner.refs[0].wallId]);
       const orig = new Map<string, Wall>();
@@ -320,11 +332,13 @@ export class SelectTool implements Tool {
   private startCarry(whole: WholeRooms, start: Vec2, at: Vec2): void {
     const { doc } = this.ctx, ids = this.ctx.selected(), { clip } = roomShape(doc, whole), has = new Set(pruneSelection(doc, ids));
     let x0 = clip.x, y0 = clip.y, x1 = clip.x + clip.w, y1 = clip.y + clip.h;
-    for (const p of doc.walls.filter((w) => has.has(w.id)).flatMap((w) => w.points)) {
+    const segments = doc.walls.filter((w) => has.has(w.id)).flatMap(segmentsOf);
+    // What lies off the map already must not push the rooms around.
+    for (const p of segments.flatMap(({ a, b }) => partOnMap(a, b, doc) ?? [])) {
       x0 = Math.min(x0, Math.floor(p.x)); y0 = Math.min(y0, Math.floor(p.y)); x1 = Math.max(x1, Math.ceil(p.x)); y1 = Math.max(y1, Math.ceil(p.y));
     }
     this.drag = null;
-    this.carry = { ids, outline: roomOutline(clip), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, start, d: { x: 0, y: 0 } };
+    this.carry = { ids, rooms: whole.rooms, outline: roomOutline(clip), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, start, d: { x: 0, y: 0 } };
     this.ctx.setPreviewCopy(this.carry.outline, true);
     this.moveCarry(at);
   }
@@ -337,6 +351,19 @@ export class SelectTool implements Tool {
     if (d.x === c.d.x && d.y === c.d.y) return;
     c.d = d;
     this.ctx.movePreviewCopy(d);
+  }
+
+  /** Moves what was carried; false, after a notice, when it can't land and everything stays as it was. */
+  private landCarry({ ids, rooms, d }: NonNullable<SelectTool['carry']>): boolean {
+    if (!d.x && !d.y) return true;
+    const { doc } = this.ctx, whole = wholeRooms(doc, ids);
+    // The map can change meanwhile, say by locking a layer. Without its rooms only the furniture would move.
+    if (whole?.rooms.join() !== rooms.join()) {
+      this.ctx.notify(blockedReason(wallsLayer(doc)) ?? 'The rooms changed while you dragged them, so nothing moved');
+      return false;
+    }
+    const placed = placeItems(doc, ids, d, newId);
+    return !placed || this.ctx.applyPlaced(placed);
   }
 
   /** Takes the outline away; what it stood for, or null when nothing was being carried. */
@@ -441,10 +468,7 @@ export class SelectTool implements Tool {
   commitPending(): boolean {
     this.dropBox();
     const carried = this.endCarry();
-    if (carried) {
-      const placed = placeItems(this.ctx.doc, carried.ids, carried.d, newId);
-      return placed !== null && !this.ctx.applyPlaced(placed);
-    }
+    if (carried) return !this.landCarry(carried);
     const ed = this.edit;
     this.edit = null;
     if (ed) {

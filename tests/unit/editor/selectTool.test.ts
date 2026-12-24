@@ -813,6 +813,62 @@ test('a house stops at the edge of the map, and so does a wall that goes along',
   expect(more.doc.walls.find((w) => w.id === 'loose')!.points).toEqual([{ x: 22, y: 3 }, { x: 23.5, y: 3 }]);
 });
 
+test('a picked wall that lies partly off the map counts only as far as the map goes', async () => {
+  const loose = (...ps: [number, number][]) => (d: MapDoc) => void d.walls.push({ id: 'loose', points: ps.map(([x, y]) => ({ x, y })), kinds: ps.slice(1).map(() => 'wall' as const) });
+  const carry = async (change: (d: MapDoc) => void, to: [number, number]) => {
+    const { ctx, t, ids, doc } = await picked(change);
+    ctx.select([...new Set([...ids, 'loose'])]);
+    t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(2.1, 3.5));
+    expect(t.carry!.d).toEqual({ x: 0, y: 0 });
+    t.onPointerMove(ptr(...to)); t.onPointerUp(ptr(...to));
+    expect([...doc.rooms!.ids].filter((n) => n)).toHaveLength(45);
+    return corner(doc);
+  };
+  expect(await carry(loose([-1, 9], [3, 9]), [5, 3.5])).toEqual([5, 2]);
+  expect(await carry(loose([-1, 9], [3, 9]), [-9, 3.5])).toEqual([2, 2]);
+  expect(await carry(loose([5, 9], [40, 9]), [1, 3.5])).toEqual([1, 2]);
+  expect(await carry(loose([5, 9], [40, 9]), [30, 3.5])).toEqual([2, 2]);
+  // Wholly outside, or leaving over a corner's side: only what is on the map stops the house.
+  expect(await carry(loose([26, 9], [40, 9]), [50, 3.5])).toEqual([15, 2]);
+  expect(await carry(loose([14, 4], [30, -12]), [50, 3.5])).toEqual([8, 2]);
+});
+
+test.each(['locked', 'hidden'] as const)('Walls %s while a house is carried puts it back and says why', async (how) => {
+  const { ctx, t, doc } = await picked(), walls = doc.layers.find((l) => l.kind === 'walls')!;
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));
+  walls[how] = true;
+  const before = snapshot(doc);
+  expect(t.commitPending()).toBe(true);
+  expect(snapshot(doc)).toEqual(before);
+  expect(ctx.calls.notices).toEqual([`Walls is ${how}`]);
+  expect([t.carry, ctx.calls.previewCopy, ctx.calls.marksMove, ctx.history.canUndo()]).toEqual([null, null, false, false]);
+});
+
+test('a house whose rooms changed while it was carried is put back, with a word', async () => {
+  const { ctx, t, doc } = await picked();
+  t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));
+  doc.walls = doc.walls.filter((w) => !w.room);
+  const before = snapshot(doc);
+  expect(t.commitPending()).toBe(true);
+  expect(snapshot(doc)).toEqual(before);
+  expect(ctx.calls.notices).toEqual(['The rooms changed while you dragged them, so nothing moved']);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('zoomed out, a press just outside a corner carries a picked house and reshapes one that is not picked', async () => {
+  for (const whole of [true, false]) {
+    const { ctx, t, doc } = await picked();
+    ctx.pxPerSquare = () => 15;
+    if (!whole) ctx.select([]);
+    t.onPointerDown(ptr(1.6, 1.8)); t.onPointerMove(ptr(5, 5));
+    expect(!!t.carry).toBe(whole);
+    t.onPointerUp(ptr(5, 5));
+    expect(corner(doc)).toEqual(whole ? [5, 5] : [2, 2]);
+    expect(doc.walls.some((w) => w.points.some((p) => p.x === 5 && p.y === 5))).toBe(true);
+    expect(ctx.history.canUndo()).toBe(true);
+  }
+});
+
 test('a locked paint layer stops the house, says so, and leaves the map and the selection alone', async () => {
   const { ctx, t, ids, doc, before } = await picked((d) => { d.layers[0].locked = true; });
   t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(6, 6.5));

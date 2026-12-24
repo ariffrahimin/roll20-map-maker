@@ -24,6 +24,23 @@ export function clampToMap(p: Vec2, doc: MapDoc): Vec2 {
   };
 }
 
+/** The ends of the part of a-b that lies on the map, or null when none of it does (touching the edge doesn't count). */
+export function partOnMap(a: Vec2, b: Vec2, doc: Pick<MapDoc, 'width' | 'height'>): [Vec2, Vec2] | null {
+  let t0 = 0, t1 = 1;
+  for (const [from, by, size] of [[a.x, b.x - a.x, doc.width], [a.y, b.y - a.y, doc.height]]) {
+    if (by === 0) {
+      if (from < 0 || from > size) return null;
+      continue;
+    }
+    const s = -from / by, t = (size - from) / by;
+    t0 = Math.max(t0, Math.min(s, t));
+    t1 = Math.min(t1, Math.max(s, t));
+  }
+  if (t0 >= t1) return null;
+  const at = (t: number) => movedBy(a, { x: (b.x - a.x) * t, y: (b.y - a.y) * t });
+  return [at(t0), at(t1)];
+}
+
 /** `p` moved by `d`, without the last-digit noise that would leave a snapped position just off the grid. */
 export function movedBy(p: Vec2, d: Vec2): Vec2 {
   const add = (v: number, by: number) => (by === 0 ? v : Math.round((v + by) * 1e9) / 1e9);
