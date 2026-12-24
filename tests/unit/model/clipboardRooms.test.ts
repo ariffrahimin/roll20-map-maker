@@ -1,21 +1,23 @@
 import { describe, expect, test } from 'vitest';
 import { itemsInBox } from '../../../src/model/boxSelect';
-import { clipIds, copyItems, landing, outlineOf, pasteAt, type Clip, type Paste, type Targets } from '../../../src/model/clipboard';
+import { clipIds, copyItems, landing, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from '../../../src/model/clipboard';
 import { deleteItems } from '../../../src/model/deleteItems';
 import { copyFloor } from '../../../src/model/floorClip';
 import { History, type Command } from '../../../src/model/history';
 import { baseGround, objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
+import type { TurnWay } from '../../../src/model/placement';
 import { roofGroups } from '../../../src/model/roofs';
 import { planRoomChange } from '../../../src/model/rooms';
 import { unitEdges } from '../../../src/model/roomWalls';
 import { CELLS_PER_SQUARE } from '../../../src/model/scatterMask';
 import { rectSquares } from '../../../src/model/squares';
 import type { Layer, MapDoc, Vec2 } from '../../../src/model/types';
+import { turnItems } from '../../../src/model/turnItems';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, house as bare, light, wall } from './items';
+import { crate, house as bare, light, path, snapshot, wall } from './items';
 
 let n = 0;
 const nextId = () => `new-${n++}`;
@@ -321,5 +323,69 @@ describe('layers', () => {
     expect(p.ground!.layer).toBe('up');
     expect(look(other, 10, 12, 9, 5)).toEqual(look(doc, 2, 2, 9, 5));
     expect(baseGround(other).slots.filter((s) => s)).toEqual(['starter:grass']);
+  });
+});
+
+describe('a copy that is turned before it is set down', () => {
+  /** One room, w by h, with a door, a half-painted floor and things in and beside it. */
+  function hut(w: number, h: number): MapDoc {
+    const doc = new MapBuilder('H', 30, 30, 'grass').room(4, 5, 3 + w, 4 + h, { floor: 'wood-planks', roof: 'slate' }).opening('door', 4.5, 5).doc;
+    const [a] = baseGround(doc).weights;
+    for (let i = 0; i < 9; i++) for (let j = 0; j <= i; j++) a.set([255, 0, 0, 0], ((5 * 16 + i) * 480 + 4 * 16 + j) * 4);
+    doc.objects.push(crate('chair', 4.5, 5.5, { rotation: 22.3 }), crate('barrel', 5.25 + w, 5.5));
+    doc.lights.push(light('lamp', 4.25, 5.75));
+    doc.walls.push(wall('bench', [4.5, 6], [4.5, 5.5]));
+    doc.paths = [path('trail', [4.5, 4], [4.5, 6])];
+    return doc;
+  }
+  const all = (doc: MapDoc) => [...everything(doc), ...doc.paths!.map((p) => p.id)];
+  /** The map without the names things have, each list in an order of its own; room walls edge by edge. */
+  function nameless(doc: MapDoc): unknown {
+    const { walls, objects, lights, paths, ...rest } = snapshot(doc) as MapDoc;
+    const list = (xs: { id: string }[]) => xs.map(({ id: _id, ...x }) => JSON.stringify(x)).sort();
+    return { ...rest, walls: list(walls.filter((w) => !w.room)), edges: roomEdges(doc).map((e) => JSON.stringify(e)).sort(), objects: list(objects), lights: list(lights), paths: list(paths ?? []) };
+  }
+
+  test.each(['right', 'left', 'mirror'] as const)('turnClip %s and pasteAt equal pasteAt and turnItems', (way) => {
+    for (const [w, h] of [[4, 3], [3, 4], [5, 2], [2, 5], [4, 2], [3, 3]]) {
+      const src = hut(w, h), clip = clipOf(src, all(src));
+      for (const [x, y] of [[14.3, 15.6], [15.8, 14.2], [15.5, 15]]) {
+        const one = createMap({ width: 30, height: 30 }), two = createMap({ width: 30, height: 30 });
+        run(one, paste(one, turnClip(clip, way), x, y));
+        const p = run(two, paste(two, clip, x, y)), turned = turnItems(two, p.ids, way, nextId);
+        if (!turned || 'notice' in turned) throw new Error('not turned');
+        new History(two).apply(turned.command);
+        expect(nameless(one)).toEqual(nameless(two));
+        checkFlags(one); noDoubles(one);
+      }
+    }
+  });
+  test('turning leaves what was copied alone, and turns that cancel give it back', () => {
+    const src = hut(4, 3), clip = clipOf(src, all(src)), kept = structuredClone({ ...clip, from: null }), at = { x: 15.3, y: 14.8 };
+    const where = landing(src, clip, at), outline = outlineOf(clip);
+    for (const ways of [['right', 'right', 'right', 'right'], ['left', 'left', 'left', 'left'], ['mirror', 'mirror'], ['left', 'right'], ['mirror', 'right', 'mirror', 'right']] as TurnWay[][]) {
+      const back = ways.reduce(turnClip, clip);
+      expect(landing(src, back, at)).toEqual(where);
+      expect(outlineOf(back)).toEqual(outline);
+      const { middle: _middle, ...rest } = back;
+      expect({ ...rest, from: null }).toEqual(kept);
+    }
+    expect({ ...clip, from: null }).toEqual(kept);
+    expect(turnClip(clip, 'right').from).toBe(src);
+    expect(clipIds(turnClip(clip, 'right'))).toEqual(clipIds(clip));
+  });
+  test('its outline turns with it, and at the edge or on a small map it lands or is refused as any other', () => {
+    const src = new MapBuilder('H', 30, 30, 'grass').room(4, 5, 15, 7).doc, clip = turnClip(clipOf(src), 'right');
+    expect(outlineOf(clip)!.boxes).toEqual(rectSquares({ x: 8, y: 1 }, { x: 8, y: 12 }).map((s) => ({ ...s, w: 3, h: 1 })));
+    const doc = createMap({ width: 30, height: 30 });
+    run(doc, paste(doc, clip, 30, 30));
+    expect(doc.rooms!.ids[30 * 30 - 1]).toBe(1);
+    expect(notice(paste(createMap({ width: 30, height: 11 }), clip, 5, 5))).toBe('The copy is bigger than this map');
+  });
+  test('a copy without rooms or walls turns by quarters about the squares it covers', () => {
+    const src = createMap({ width: 30, height: 30 });
+    src.objects.push(crate('a', 4.5, 4.5), crate('b', 7.5, 5.5, { rotation: 15 }));
+    const clip = turnClip(clipOf(src), 'right');
+    expect(clip.objects.map((o) => [o.pos, o.rotation])).toEqual([[{ x: 6.5, y: 3.5 }, 90], [{ x: 5.5, y: 6.5 }, 105]]);
   });
 });

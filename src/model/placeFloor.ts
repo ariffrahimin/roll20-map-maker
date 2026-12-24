@@ -1,10 +1,10 @@
 import { paintGround } from './commands';
-import { movedBy } from './geometry';
 import type { Command } from './history';
 import { paintLayers } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
+import { gridSteps, putSquare, type Placement } from './placement';
 import { dominantSlot, type Square } from './squares';
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from './types';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer } from './types';
 
 const PX = MASK_PX_PER_SQUARE;
 /** No texture: an upper paint layer that shows what is below. */
@@ -17,12 +17,13 @@ type Around = { layer: PaintLayer; slots: number[]; look: number };
 const rowAt = (maskWidth: number, s: Square, y: number): number => ((s.y * PX + y) * maskWidth + s.x * PX) * 4;
 
 /**
- * Moves the paint of `squares` (each once, on the map before and after) by `d`, on every visible layer
- * that shows in them, and those from a floor hidden under it up. Each layer keeps its own paint, so no texture needs
- * a free place. The squares left behind get what lies around them. `ground` is what is painted.
+ * Moves the paint of `squares` (each once, on the map before and after) as `p` says, on every visible layer
+ * that shows in them, and those from a floor hidden under it up. The paint in a square turns with it, but
+ * textures run as they do everywhere on the map. Each layer keeps its own paint, so no texture needs a free
+ * place. The squares left behind get what lies around them. `ground` is what is painted.
  */
-export function placeFloor(doc: MapDoc, squares: Square[], d: Vec2): { commands: Command[]; ground: { rect: GroundRect; layer: string }[] } | { notice: string } {
-  const to = squares.map((s): Square => movedBy(s, d));
+export function placeFloor(doc: MapDoc, squares: Square[], p: Placement): { commands: Command[]; ground: { rect: GroundRect; layer: string }[] } | { notice: string } {
+  const to = squares.map((s) => putSquare(p, s));
   const beside = outside(doc, squares);
   const layers = paintLayers(doc).filter((l) => !l.hidden).map((layer) => around(doc, layer, beside));
   const from = lowestFloor(doc, layers, squares, lowestShown(doc, layers, squares));
@@ -32,13 +33,13 @@ export function placeFloor(doc: MapDoc, squares: Square[], d: Vec2): { commands:
   const commands: Command[] = [], ground: { rect: GroundRect; layer: string }[] = [];
   for (const { layer, look } of layers.slice(from)) {
     if (!layer.ground) continue;
-    const patches = rects.map((rect) => ({ rect, before: readGroundRect(doc, rect, layer.ground), after: patchOf(doc, layer.ground!, rect, squares, to, look) }))
-      .filter((p) => p.before.some((map, m) => !sameBytes(map, p.after[m])));
+    const patches = rects.map((rect) => ({ rect, before: readGroundRect(doc, rect, layer.ground), after: patchOf(doc, layer.ground!, rect, squares, to, p, look) }))
+      .filter((x) => x.before.some((map, m) => !sameBytes(map, x.after[m])));
     // A locked layer that would stay as it is isn't in the way.
     if (patches.length && layer.locked) return { notice: `${layer.name} is locked` };
-    for (const p of patches) {
-      commands.push(paintGround(p.rect, p.before, p.after, layer.id));
-      ground.push({ rect: p.rect, layer: layer.id });
+    for (const x of patches) {
+      commands.push(paintGround(x.rect, x.before, x.after, layer.id));
+      ground.push({ rect: x.rect, layer: layer.id });
     }
   }
   return { commands, ground };
@@ -94,9 +95,10 @@ function lowestShown(doc: MapDoc, layers: Around[], squares: Square[]): number {
 }
 
 /** The area with `look` on the old squares and what those had on the new ones. */
-function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[], to: Square[], look: number): GroundPatch {
+function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[], to: Square[], p: Placement, look: number): GroundPatch {
   const mw = maskSize(doc).w, out = readGroundRect(doc, rect, g);
   const has = (s: Square) => s.x * PX >= rect.mx && s.y * PX >= rect.my && s.x * PX < rect.mx + rect.w && s.y * PX < rect.my + rect.h;
+  const turns = p.mirror || p.quarters > 0, { first, right, down } = gridSteps(p, PX, PX, rect.w);
   const inRect = (s: Square): Square => ({ x: s.x - rect.mx / PX, y: s.y - rect.my / PX });
   out.forEach((map, m) => {
     for (const s of squares) {
@@ -109,9 +111,14 @@ function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[
     }
     squares.forEach((s, k) => {
       if (!has(to[k])) return;
+      const from = g.weights[m], corner = rowAt(rect.w, inRect(to[k]), 0);
       for (let y = 0; y < PX; y++) {
-        const row = rowAt(mw, s, y);
-        map.set(g.weights[m].subarray(row, row + PX * 4), rowAt(rect.w, inRect(to[k]), y));
+        let i = rowAt(mw, s, y);
+        // Whole rows at a time where nothing turns: much quicker.
+        if (!turns) { map.set(from.subarray(i, i + PX * 4), corner + y * rect.w * 4); continue; }
+        for (let x = 0, at = corner + (first + y * down) * 4; x < PX; x++, i += 4, at += right * 4) {
+          map[at] = from[i]; map[at + 1] = from[i + 1]; map[at + 2] = from[i + 2]; map[at + 3] = from[i + 3];
+        }
       }
     });
   });

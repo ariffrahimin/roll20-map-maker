@@ -12,6 +12,7 @@ import type { AssetId, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } 
 import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
 import { blockedReason, isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
 import { placeItems } from '../../model/placeItems';
+import { moveBy } from '../../model/placement';
 import { roofAt, ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { rugZ, topZ } from '../../model/rugs';
@@ -362,7 +363,7 @@ export class SelectTool implements Tool {
       this.ctx.notify(blockedReason(wallsLayer(doc)) ?? 'The rooms changed while you dragged them, so nothing moved');
       return false;
     }
-    const placed = placeItems(doc, ids, d, newId);
+    const placed = placeItems(doc, ids, moveBy(d), newId);
     return !placed || this.ctx.applyPlaced(placed);
   }
 

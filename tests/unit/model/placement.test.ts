@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Box } from '../../../src/model/boxSelect';
-import { moveBy, putEdge, putObject, putOutline, putPoint, putSquare, andThen, turnBox, type Placement, type TurnWay } from '../../../src/model/placement';
+import { moveBy, putEdge, putGrid, putObject, putOutline, putPoint, putSquare, andThen, tidyAngle, turnBox, type Placement, type TurnWay } from '../../../src/model/placement';
 import type { RoomOutline } from '../../../src/model/roomClip';
 import type { Edge } from '../../../src/model/rooms';
 import type { WallEdge } from '../../../src/model/roomWalls';
@@ -116,6 +116,39 @@ describe('placement', () => {
         });
       }
     }
+  });
+
+  test('four turns, two mirrors, and turns by 15 degrees give an angle and a place back exactly', () => {
+    for (const rotation of [0, 22.3, 0.1, 359.999, 137.123456, 89.7, 45]) {
+      const o = object({ x: 3.3, y: 0.1 }, rotation, false);
+      for (const ways of [['right', 'right', 'right', 'right'], ['left', 'left', 'left', 'left'], ['mirror', 'mirror']] as TurnWay[][]) {
+        let got = o, box: Box = { x: 1, y: 1, w: 4, h: 3 };
+        for (const way of ways) {
+          const p = turnBox(box, way);
+          got = { ...got, ...putObject(p, got) };
+          box = placedBox(p, box);
+        }
+        expect(got).toEqual(o);
+      }
+      let a = rotation;
+      for (let i = 0; i < 24; i++) { a = tidyAngle(a + 15); expect(a).toBeLessThan(360); }
+      expect(a).toBe(rotation);
+      // Moving doesn't touch the angle, whatever it is.
+      expect(putObject(moveBy({ x: 1, y: 0 }), object({ x: 0, y: 0 }, rotation / 7, true)).rotation).toBe(rotation / 7);
+    }
+  });
+
+  test('a grid turns with its squares', () => {
+    // 3 by 2: 1 2 3 / 4 5 6
+    const grid = Uint8Array.of(1, 2, 3, 4, 5, 6), d = { x: 5, y: -4 };
+    const put = (mirror: boolean, quarters: Placement['quarters']) => [...putGrid({ mirror, quarters, d }, grid, 3, 2)];
+    expect(put(false, 0)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(put(false, 1)).toEqual([4, 1, 5, 2, 6, 3]);
+    expect(put(false, 2)).toEqual([6, 5, 4, 3, 2, 1]);
+    expect(put(false, 3)).toEqual([3, 6, 2, 5, 1, 4]);
+    expect(put(true, 0)).toEqual([3, 2, 1, 6, 5, 4]);
+    expect(put(true, 1)).toEqual([6, 3, 5, 2, 4, 1]);
+    expect([...putGrid({ mirror: false, quarters: 1, d }, Uint8Array.of(1, 2, 3), 1, 3)]).toEqual([3, 2, 1]);
   });
 
   test('an outline is placed point by point', () => {

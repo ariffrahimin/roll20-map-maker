@@ -6,6 +6,7 @@ import { movedBy } from './geometry';
 import type { Command } from './history';
 import { baseLayer, blockedReason, layerById, roofsLayer, wallsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
+import { putBox, putEdge, putGrid, type Placement } from './placement';
 import { planRoomChange, roomsOf, type Edge } from './rooms';
 import { applyEdgeChanges, unitEdges, type WallEdge } from './roomWalls';
 import type { Square } from './squares';
@@ -66,6 +67,11 @@ export function roomShape(doc: MapDoc, whole: WholeRooms): { clip: RoomShape; re
   return { clip: { x, y, w, h, ids, roofs, walls, wallIds: whole.walls }, rest };
 }
 
+/** The clip's rooms placed by `p`, still on the grid of the map they were copied from. */
+export function putShape(p: Placement, { x, y, w, h, ids, roofs, walls, wallIds }: RoomShape): RoomShape {
+  return { ...putBox(p, { x, y, w, h }), ids: putGrid(p, ids, w, h), roofs: putGrid(p, roofs, w, h), walls: walls.map((e) => putEdge(p, e)), wallIds };
+}
+
 /** What setting rooms down does, or why it can't be done. */
 type Landed = { commands: Command[]; ids: string[]; ground: { rect: GroundRect; layer: string }; roofsHidden: boolean } | { notice: string };
 
@@ -73,7 +79,7 @@ type Landed = { commands: Command[]; ids: string[]; ground: { rect: GroundRect; 
 const landedAt = (clip: RoomShape, d: Vec2): Square => movedBy({ x: clip.x, y: clip.y }, d);
 
 /** The clip's edge `e` once the clip is moved by `d`. */
-export const landedEdge = <E extends Edge>(e: E, d: Vec2): E => ({ ...e, ...movedBy({ x: e.x, y: e.y }, d) });
+const landedEdge = <E extends Edge>(e: E, d: Vec2): E => ({ ...e, ...movedBy({ x: e.x, y: e.y }, d) });
 
 /** The squares the clip's rooms cover once it is moved by `d`. */
 function landedSquares(clip: RoomShape, d: Vec2): Square[] {

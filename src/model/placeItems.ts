@@ -1,17 +1,17 @@
 import { batch, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
-import { movedBy } from './geometry';
 import type { Command } from './history';
 import { isOpen, itemLayer, lightsLayer, roofsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { clampPathPoint } from './pathStyles';
 import { placeFloor } from './placeFloor';
+import { putEdge, putObject, putPoint, putSquare, type Placement } from './placement';
 import { roofGroupById, roofGroups } from './roofs';
-import { edgeKey, landedEdge, landShape, roomShape } from './roomClip';
+import { edgeKey, landShape, putShape, roomShape } from './roomClip';
 import { planRoomChange, type Edge } from './rooms';
 import { applyEdgeChanges, sameLook, underHandDrawn, unitEdges, type WallEdge } from './roomWalls';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
-import type { Layer, MapDoc, RoomState, Vec2, Wall } from './types';
+import type { Layer, MapDoc, PlacedObject, RoomState, Vec2, Wall } from './types';
 import { wholeRooms, type WholeRooms } from './wholeRooms';
 
 /**
@@ -24,48 +24,48 @@ export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRe
 type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Command }>, 'command'> | { notice: string };
 
 /**
- * Moves everything among `ids` by `d`, except on hidden or locked layers. Rooms that `ids` hold whole go
- * with their floor and roof (then `d` is whole squares, and keeps them on the map); where they land,
+ * Moves everything among `ids` as `p` says, except on hidden or locked layers. Rooms that `ids` hold whole go
+ * with their floor and roof (then `p` keeps them on whole squares, and on the map); where they land,
  * rooms and caves give way. Everything keeps its id, layer and draw order. Null when nothing would change.
  */
-export function placeItems(doc: MapDoc, ids: string[], d: Vec2, newId: () => string): Placed | null {
-  if (!d.x && !d.y) return null;
+export function placeItems(doc: MapDoc, ids: string[], p: Placement, newId: () => string): Placed | null {
+  if (!p.mirror && !p.quarters && !p.d.x && !p.d.y) return null;
   const picked = pruneSelection(doc, ids), has = new Set(picked), whole = wholeRooms(doc, ids);
-  const loose = moveLoose(doc, has, d);
+  const loose = placeLoose(doc, has, (q) => putPoint(p, q), (o) => putObject(p, o));
   if (whole) {
-    const rooms = moveRooms(doc, whole, picked, d, newId);
+    const rooms = moveRooms(doc, whole, picked, p, newId);
     if ('notice' in rooms) return rooms;
     return { ...rooms, command: batch('Move', [...rooms.commands, ...loose]) };
   }
-  const walls = doc.walls.filter((w) => has.has(w.id)).map((w) => replaceWall(movedWall(w, d), 'Move wall'));
+  const walls = doc.walls.filter((w) => has.has(w.id)).map((w) => replaceWall(movedWall(w, p), 'Move wall'));
   const commands = [...loose, ...walls];
   if (!commands.length) return null;
   const onlyObjects = commands.length === doc.objects.filter((o) => has.has(o.id)).length;
   return { command: batch(onlyObjects ? 'Move objects' : 'Move', commands), ids: picked, ground: [] };
 }
 
-/** Moves the picked objects, lights and paths. */
-function moveLoose(doc: MapDoc, has: Set<string>, d: Vec2): Command[] {
-  const onMap = (p: Vec2) => clampPathPoint(movedBy(p, d), doc.width, doc.height);
+/** Changes the picked objects as `object` says, and puts the picked lights and the points of picked paths where `to` says. */
+export function placeLoose(doc: MapDoc, has: Set<string>, to: (q: Vec2) => Vec2, object: (o: PlacedObject) => Partial<PlacedObject>): Command[] {
+  const inReach = (q: Vec2) => clampPathPoint(to(q), doc.width, doc.height);
   return [
-    ...doc.objects.filter((o) => has.has(o.id)).map((o) => updateObject(o.id, { pos: movedBy(o.pos, d) })),
-    ...doc.lights.filter((l) => has.has(l.id)).map((l) => updateLight(l.id, { pos: movedBy(l.pos, d) })),
-    ...(doc.paths ?? []).filter((p) => has.has(p.id)).map((p) => setPathPoints(p.id, p.points, p.points.map(onMap))),
+    ...doc.objects.filter((o) => has.has(o.id)).map((o) => updateObject(o.id, object(o))),
+    ...doc.lights.filter((l) => has.has(l.id)).map((l) => updateLight(l.id, { pos: to(l.pos) })),
+    ...(doc.paths ?? []).filter((p) => has.has(p.id)).map((p) => setPathPoints(p.id, p.points, p.points.map(inReach))),
   ];
 }
 
-const shifted = (w: Wall, d: Vec2): Wall => ({ ...w, points: w.points.map((p) => movedBy(p, d)), kinds: [...w.kinds] });
+const putWall = (p: Placement, w: Wall): Wall => ({ ...w, points: w.points.map((q) => putPoint(p, q)), kinds: [...w.kinds] });
 
 /** A wall moved by itself is no longer tied to a room. */
-function movedWall(w: Wall, d: Vec2): Wall {
-  const { room: _room, ...rest } = shifted(w, d);
+function movedWall(w: Wall, p: Placement): Wall {
+  const { room: _room, ...rest } = putWall(p, w);
   return rest;
 }
 
 /** Moves whole rooms with their floor and roof, and every picked wall. */
-function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], d: Vec2, newId: () => string): PlacedRooms {
+function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placement, newId: () => string): PlacedRooms {
   const has = new Set(picked), w = doc.width, noId = () => '';
-  const { clip, rest } = roomShape(doc, whole), landed = whole.squares.map((s): Square => movedBy(s, d));
+  const { clip, rest } = roomShape(doc, whole), landed = whole.squares.map((s) => putSquare(p, s));
 
   // The map without the rooms. An edge that still borders a room that stays keeps its wall.
   const { next, added } = planRoomChange(doc, whole.squares, 'erase'), around = new Set(whole.walls);
@@ -74,7 +74,7 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], d: Vec2, ne
   const walls = doc.walls.map((x) => {
     if (!has.has(x.id)) return x;
     const edges = x.room && unitEdges(x);
-    if (!edges || (!around.has(x.id) && edges.some(stays))) return movedWall(x, d);
+    if (!edges || (!around.has(x.id) && edges.some(stays))) return movedWall(x, p);
     if (!around.has(x.id)) along.push(...edges);
     gone.push(...edges.filter((e) => !stays(e)));
     return x;
@@ -86,14 +86,17 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], d: Vec2, ne
 
   const roofs = roofsLayer(doc), givesWay = landed.some((s) => next.roofs?.[s.y * w + s.x]);
   if (roofs.locked && (givesWay || clip.roofs.some((c) => c))) return { notice: `${roofs.name} is locked` };
-  const floor = placeFloor(doc, whole.squares, d);
+  const floor = placeFloor(doc, whole.squares, p);
   if ('notice' in floor) return floor;
 
-  const land = landShape(without, { ...clip, walls: [...along, ...sides] }, d, noId);
-  const rooms = asBefore(doc, land.rooms, whole.squares, landed, d);
-  const mine = new Set([...along.map((e) => edgeKey(landedEdge(e, d))), ...outlineOf(rooms, landed, doc).map(edgeKey)]);
+  const land = landShape(without, putShape(p, { ...clip, walls: [...along, ...sides] }), { x: 0, y: 0 }, noId);
+  // A wall gives way to hand-drawn walls where it lands, but not to those that go along: it lay under them before.
+  const goes = (x: Wall) => !x.room && has.has(x.id), placed = [...along, ...clip.walls].map((e) => putEdge(p, e));
+  const built = [...land.walls.filter(goes), ...applyEdgeChanges(land.walls.filter((x) => !goes(x)), placed, [], noId)];
+  const rooms = asBefore(doc, land.rooms, whole.squares, landed, p);
+  const mine = new Set([...along.map((e) => edgeKey(putEdge(p, e))), ...outlineOf(rooms, landed, doc).map(edgeKey)]);
   const onMine = (e: Edge) => mine.has(edgeKey(e));
-  const after = withOldIds(land.walls, doc.walls, doc.walls.filter((x) => has.has(x.id)).map((x) => shifted(x, d)), onMine, newId);
+  const after = withOldIds(built, doc.walls, doc.walls.filter((x) => has.has(x.id)).map((x) => putWall(p, x)), onMine, newId);
 
   const moved = new Set(after.filter((x) => (x.room ? unitEdges(x)!.every(onMine) : has.has(x.id))).map((x) => x.id));
   const stayed = leftBehind(doc, whole.squares), isWall = new Set(doc.walls.map((x) => x.id));
@@ -121,14 +124,18 @@ function leftBehind(doc: MapDoc, squares: Square[]): string[] {
  * rooms' ids, which no other room has, and the edges inside them. Rooms that were joined can still have a
  * wall between them.
  */
-function asBefore(doc: MapDoc, rooms: RoomState, from: Square[], to: Square[], d: Vec2): RoomState {
+function asBefore(doc: MapDoc, rooms: RoomState, from: Square[], to: Square[], p: Placement): RoomState {
   const w = doc.width, old = doc.rooms!, ids = rooms.ids.slice(), h = rooms.h.slice(), v = rooms.v.slice();
   const inside = new Set(from.map((s) => s.y * w + s.x));
+  const keep = (e: Edge) => {
+    const to = putEdge(p, e), was = e.dir === 'h' ? old.h[e.y * w + e.x] : old.v[e.y * (w + 1) + e.x];
+    if (to.dir === 'h') h[to.y * w + to.x] = was;
+    else v[to.y * (w + 1) + to.x] = was;
+  };
   from.forEach(({ x, y }, i) => {
     ids[to[i].y * w + to[i].x] = old.ids[y * w + x];
-    const up = landedEdge({ dir: 'h', x, y }, d), left = landedEdge({ dir: 'v', x, y }, d);
-    if (inside.has((y - 1) * w + x)) h[up.y * w + up.x] = old.h[y * w + x];
-    if (x > 0 && inside.has(y * w + x - 1)) v[left.y * (w + 1) + left.x] = old.v[y * (w + 1) + x];
+    if (inside.has((y - 1) * w + x)) keep({ dir: 'h', x, y });
+    if (x > 0 && inside.has(y * w + x - 1)) keep({ dir: 'v', x, y });
   });
   return { ...rooms, ids, h, v };
 }

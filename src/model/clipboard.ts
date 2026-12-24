@@ -1,11 +1,13 @@
 import { STARTER_UNDER, starterVersions } from '../assets/starterArt';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
+import { putFloor } from './floorClip';
 import { movedBy } from './geometry';
 import type { Command } from './history';
 import { blockedReason, itemLayer, layerById, lightsLayer, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
-import { copyRooms, landRooms, roomOutline, type RoomClip, type RoomOutline } from './roomClip';
+import { putObject, putPoint, squaresAround, turnBox, type TurnWay } from './placement';
+import { copyRooms, landRooms, putShape, roomOutline, type RoomClip, type RoomOutline } from './roomClip';
 import { roofGroupById } from './roofs';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
@@ -24,6 +26,11 @@ export interface Clip {
   lights: Light[];
   /** The rooms that were picked whole, with the walls around them, their roofs and their floor. */
   rooms?: RoomClip;
+  /**
+   * The point that goes where it is pasted, when that isn't the middle of what is in it. A turned clip keeps the
+   * one it had: its own middle can lie half a square away, and then it would land a square beside itself.
+   */
+  middle?: Vec2;
 }
 
 /** The layers a paste may use: for things whose own layer is not there, and for floors. */
@@ -94,6 +101,8 @@ function boundsOf(points: Vec2[]): Bounds {
   return b;
 }
 
+const middleOf = (b: Bounds): Vec2 => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+
 /** What has to stay on the map. Paths don't count: rivers and roads run off it on purpose. */
 function anchors(clip: Clip): Vec2[] {
   const r = clip.rooms;
@@ -101,6 +110,12 @@ function anchors(clip: Clip): Vec2[] {
     ...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.walls.flatMap((w) => w.points),
     ...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []),
   ];
+}
+
+/** The bounds of what has to stay on the map, or of the paths when there is nothing else. */
+function clipBounds(clip: Clip): Bounds {
+  const pts = anchors(clip);
+  return boundsOf(pts.length ? pts : clip.paths.flatMap((p) => p.points));
 }
 
 /** Walls and rooms stay on whole squares, anything else on half ones, so nothing changes its place within a square. */
@@ -161,8 +176,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
  */
 export function landing(doc: MapDoc, clip: Clip, at: Vec2): Vec2 | { notice: string } {
   const pts = anchors(clip), unit = stepOf(clip);
-  const b = boundsOf(pts.length ? pts : clip.paths.flatMap((p) => p.points));
-  const want = { x: at.x - (b.x0 + b.x1) / 2, y: at.y - (b.y0 + b.y1) / 2 };
+  const b = clipBounds(clip), middle = clip.middle ?? middleOf(b), want = { x: at.x - middle.x, y: at.y - middle.y };
   if (!pts.length) return { x: Math.round(want.x / unit) * unit, y: Math.round(want.y / unit) * unit };
   const x = fitStep(want.x, b.x0, b.x1, doc.width, unit), y = fitStep(want.y, b.y0, b.y1, doc.height, unit);
   // Rooms can't lie between squares, not even to make a tight fit.
@@ -177,6 +191,26 @@ export function landing(doc: MapDoc, clip: Clip, at: Vec2): Vec2 | { notice: str
 export function pasteAt(doc: MapDoc, clip: Clip, at: Vec2, to: Targets, newId: () => string): Paste {
   const d = landing(doc, clip, at);
   return 'notice' in d ? d : place(doc, clip, d, to, newId, 'Paste');
+}
+
+/**
+ * The clip a quarter turn round, or mirrored, for pasting: with rooms or walls, that is the same as pasting it
+ * and turning what was pasted with `turnItems`. Without them it turns about the squares around its points.
+ */
+export function turnClip(clip: Clip, way: TurnWay): Clip {
+  const r = clip.rooms;
+  const walls = [...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []), ...clip.walls.flatMap((w) => w.points)];
+  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.paths.flatMap((p) => p.points)];
+  const p = turnBox(squaresAround(walls.length ? walls : loose), way), put = (q: Vec2) => putPoint(p, q);
+  return {
+    from: clip.from,
+    objects: clip.objects.map((o) => ({ ...o, ...putObject(p, o) })),
+    walls: clip.walls.map((w) => ({ ...w, points: w.points.map(put), kinds: [...w.kinds] })),
+    paths: clip.paths.map((x) => ({ ...x, points: x.points.map(put) })),
+    lights: clip.lights.map((l) => ({ ...l, pos: put(l.pos) })),
+    ...(r && { rooms: { ...putShape(p, r), floor: putFloor(p, r.floor) } }),
+    middle: clip.middle ?? middleOf(clipBounds(clip)),
+  };
 }
 
 /** Where Duplicate tries to put the copy, best first. */

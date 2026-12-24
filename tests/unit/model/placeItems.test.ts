@@ -5,15 +5,14 @@ import { copyFloor } from '../../../src/model/floorClip';
 import { History } from '../../../src/model/history';
 import { baseGround, ensureGround, paintLayers } from '../../../src/model/layers';
 import { placeItems, type Placed } from '../../../src/model/placeItems';
+import { moveBy } from '../../../src/model/placement';
 import { roofGroups } from '../../../src/model/roofs';
-import { unitEdges } from '../../../src/model/roomWalls';
 import { CELLS_PER_SQUARE } from '../../../src/model/scatterMask';
 import { dominantSlot, fillSquares, rectSquares } from '../../../src/model/squares';
 import type { Layer, MapDoc, PaintLayer, Vec2, WallKind } from '../../../src/model/types';
 import { wholeRooms } from '../../../src/model/wholeRooms';
-import { saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, house as bare, light, path, snapshot, wall } from './items';
+import { bytes, checkRooms, crate, edgeName as key, house as bare, light, path, roomEdges, snapshot, wall } from './items';
 
 let n = 0;
 const nextId = () => `new-${n++}`;
@@ -32,11 +31,10 @@ const inHouse = (doc: MapDoc) => itemsInBox(doc, { x: 1.5, y: 1.5, w: 10, h: 6 }
 const inLeft = (doc: MapDoc) => itemsInBox(doc, { x: 1.5, y: 1.5, w: 6, h: 6 });
 const layer = (doc: MapDoc, kind: Layer['kind']) => doc.layers.find((l) => l.kind === kind)!;
 const allIds = (doc: MapDoc) => [...doc.objects, ...doc.walls, ...doc.lights, ...(doc.paths ?? [])].map((x) => x.id).sort();
-const bytes = (doc: MapDoc) => saveProject(doc, new Map());
 
 /** Moves `ids`, checks that the plan leaves the map alone and that Undo and Redo work, and leaves them moved. */
 function move(doc: MapDoc, ids: string[], d: Vec2) {
-  const before = snapshot(doc), p = placeItems(doc, ids, d, nextId);
+  const before = snapshot(doc), p = placeItems(doc, ids, moveBy(d), nextId);
   if (!p || 'notice' in p) throw new Error(`can't move: ${JSON.stringify(p)}`);
   expect(snapshot(doc)).toEqual(before);
   const h = new History(doc);
@@ -51,9 +49,6 @@ function move(doc: MapDoc, ids: string[], d: Vec2) {
 }
 const notice = (p: Placed | null) => (p && 'notice' in p ? p.notice : null);
 
-type E = { dir: 'h' | 'v'; x: number; y: number };
-const key = (e: E) => `${e.dir}${e.x},${e.y}`;
-const roomEdges = (doc: MapDoc) => doc.walls.filter((w) => w.room).flatMap((w) => unitEdges(w)!);
 /** A piece of a map with its top-left at (x0, y0): rooms numbered as met, roofs, room wall edges with kind and look, and the floor. */
 function look(doc: MapDoc, x0: number, y0: number, w: number, h: number) {
   const seen = new Map<number, number>(), squares = rectSquares({ x: x0, y: y0 }, { x: x0 + w - 1, y: y0 + h - 1 });
@@ -65,19 +60,6 @@ function look(doc: MapDoc, x0: number, y0: number, w: number, h: number) {
   const f = copyFloor(doc, squares, { x: x0, y: y0 }, { w, h });
   const floor = f.textures.map((t, i) => [t, f.weights[i]] as const).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return { rooms, roofs: at.map((i) => doc.rooms?.roofs?.[i] ?? 0), edges, floor };
-}
-/** Room edges are stored as the rooms say, each has a wall, and none has two. */
-function checkRooms(doc: MapDoc): void {
-  const { width: w, height: h } = doc, at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : doc.rooms!.ids[y * w + x]);
-  const walls = doc.walls.flatMap((x) => unitEdges(x) ?? []).map(key), have = new Set(walls), rooms = roomEdges(doc).map(key);
-  expect(new Set(rooms).size).toBe(rooms.length);
-  for (let y = 0; y <= h; y++) for (let x = 0; x <= w; x++) {
-    const across = at(x, y) !== at(x, y - 1), down = at(x, y) !== at(x - 1, y);
-    if (x < w) expect(doc.rooms!.h[y * w + x], `h ${x},${y}`).toBe(across ? 1 : 0);
-    if (y < h) expect(doc.rooms!.v[y * (w + 1) + x], `v ${x},${y}`).toBe(down ? 1 : 0);
-    if (across) expect(have.has(`h${x},${y}`), `wall h ${x},${y}`).toBe(true);
-    if (down) expect(have.has(`v${x},${y}`), `wall v ${x},${y}`).toBe(true);
-  }
 }
 /** The squares are solid grass, without rooms, roofs or room walls. */
 function expectGrass(doc: MapDoc, squares: { x: number; y: number }[]): void {
@@ -93,7 +75,7 @@ function expectGrass(doc: MapDoc, squares: { x: number; y: number }[]): void {
 test('a house moves with floor, walls, doors, furniture, lights and roof, and grass is left', () => {
   const doc = house(), want = look(doc, 2, 2, 9, 5), saved = bytes(doc), d = { x: 8, y: 9 };
   expect(want.edges.filter((e) => e.includes('door'))).toHaveLength(2);
-  const p = placeItems(doc, inHouse(doc), d, nextId) as Exclude<Placed, { notice: string }>, h = new History(doc);
+  const p = placeItems(doc, inHouse(doc), moveBy(d), nextId) as Exclude<Placed, { notice: string }>, h = new History(doc);
   h.apply(p.command);
   expect(p.command.label).toBe('Move');
   expect(look(doc, 10, 11, 9, 5)).toEqual(want);
@@ -313,13 +295,13 @@ describe('layers', () => {
     fillSquares(doc, S, 0, g);
     doc.layers.find((l) => l.name === name)!.locked = true;
     const before = snapshot(doc);
-    expect(notice(placeItems(doc, inHouse(doc), { x: 8, y: 9 }, nextId))).toBe(`${name} is locked`);
+    expect(notice(placeItems(doc, inHouse(doc), moveBy({ x: 8, y: 9 }), nextId))).toBe(`${name} is locked`);
     expect(snapshot(doc)).toEqual(before);
   });
   test('locked Roofs stop landing on a roof too, but not a house without one on free ground', () => {
     const doc = new MapBuilder('B', 40, 30, 'grass').room(2, 2, 6, 6).room(20, 10, 30, 20, { roof: 'slate' }).doc, ids = inHouse(doc);
     layer(doc, 'roofs').locked = true;
-    expect(notice(placeItems(doc, ids, { x: 18, y: 10 }, nextId))).toBe('Roofs is locked');
+    expect(notice(placeItems(doc, ids, moveBy({ x: 18, y: 10 }), nextId))).toBe('Roofs is locked');
     move(doc, ids, { x: 5, y: 2 });
   });
   test('with Walls locked nothing is a whole room: the furniture goes alone', () => {
@@ -405,15 +387,15 @@ test('without whole rooms: walls, objects, lights and paths move as they are pic
 
 test('null when nothing would change', () => {
   const doc = house();
-  expect(placeItems(doc, inHouse(doc), { x: 0, y: 0 }, nextId)).toBeNull();
-  expect(placeItems(doc, [], { x: 1, y: 1 }, nextId)).toBeNull();
-  expect(placeItems(doc, ['gone', roofGroups(doc)[0].id], { x: 1, y: 1 }, nextId)).toBeNull();
+  expect(placeItems(doc, inHouse(doc), moveBy({ x: 0, y: 0 }), nextId)).toBeNull();
+  expect(placeItems(doc, [], moveBy({ x: 1, y: 1 }), nextId)).toBeNull();
+  expect(placeItems(doc, ['gone', roofGroups(doc)[0].id], moveBy({ x: 1, y: 1 }), nextId)).toBeNull();
   layer(doc, 'lights').locked = true;
-  expect(placeItems(doc, ['lamp'], { x: 1, y: 1 }, nextId)).toBeNull();
+  expect(placeItems(doc, ['lamp'], moveBy({ x: 1, y: 1 }), nextId)).toBeNull();
 });
 
 test('a change to a moved wall can be undone past the move', () => {
-  const doc = house(), h = new History(doc), before = snapshot(doc), p = placeItems(doc, inHouse(doc), { x: 8, y: 9 }, nextId);
+  const doc = house(), h = new History(doc), before = snapshot(doc), p = placeItems(doc, inHouse(doc), moveBy({ x: 8, y: 9 }), nextId);
   h.apply((p as { command: Parameters<History['apply']>[0] }).command);
   for (const w of doc.walls) h.apply(setSegmentKind(w.id, 0, 'window'));
   while (h.undo());

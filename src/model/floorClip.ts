@@ -3,6 +3,7 @@ import { floorSlotFor } from './floorSlot';
 import type { Command } from './history';
 import { baseLayer, paintLayers } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
+import { putGrid, type Placement } from './placement';
 import type { Square } from './squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type AssetId, type MapDoc, type PaintLayer } from './types';
 
@@ -76,6 +77,12 @@ export function copyFloor(doc: MapDoc, squares: Square[], at: Square, size: { w:
   });
   const kept = found.filter((f) => f.used);
   return { ...size, textures: kept.map((f) => f.asset), weights: kept.map((f) => f.out) };
+}
+
+/** The floor turned as `p` says: its shape turns, its textures stay the ones they are. */
+export function putFloor(p: Placement, f: FloorClip): FloorClip {
+  const [w, h] = p.quarters % 2 ? [f.h, f.w] : [f.w, f.h];
+  return { w, h, textures: [...f.textures], weights: f.weights.map((g) => putGrid(p, g, f.w * PX, f.h * PX)) };
 }
 
 /**

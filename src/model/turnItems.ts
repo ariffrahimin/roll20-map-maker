@@ -1,0 +1,95 @@
+import { batch, updateObject } from './commands';
+import type { Command } from './history';
+import { placeItems, placeLoose, type Placed } from './placeItems';
+import { andThen, moveBy, putBox, putPoint, squaresAround, tidyAngle, turnBox, type Placement, type TurnWay } from './placement';
+import { unitEdges } from './roomWalls';
+import type { Edge } from './rooms';
+import { pruneSelection } from './selection';
+import type { MapDoc, PlacedObject, Vec2, Wall } from './types';
+import { wholeRooms } from './wholeRooms';
+
+/** Degrees a turn takes things that needn't stay on the grid. */
+const STEP = 15;
+const NO_ROOM = { notice: 'There is no room to turn this on the map' };
+
+/**
+ * Turns or mirrors everything among `ids` as one block, except on hidden or locked layers. With walls it turns
+ * a quarter, about the box of the rooms and walls, and stays on whole squares; several things without walls turn
+ * 15 degrees about the mean of their points. What would leave the map is pushed back onto it, or a notice says
+ * that it can't be. One object alone turns or flips where it is. Null for anything else alone.
+ */
+export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () => string): Placed | null {
+  const picked = pruneSelection(doc, ids), has = new Set(picked), label = way === 'mirror' ? 'Mirror' : 'Turn';
+  const of = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => has.has(x.id));
+  const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []);
+  const middles = [...objects, ...lights].map((x) => x.pos);
+  // What was off the map already doesn't hold the rest back.
+  const kept = middles.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= doc.width && q.y <= doc.height);
+  const place = (p: Placement): Placed | null => {
+    const placed = placeItems(doc, ids, p, newId);
+    return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]) } : placed;
+  };
+  const turned = (commands: Command[]): Placed => ({ command: batch(label, commands), ids: picked, ground: [] });
+
+  if (walls.length) {
+    const box = squaresAround(wallPoints(doc, ids, walls)), p = turnBox(box, way), { x, y, w, h } = putBox(p, box);
+    const d = pushBack(doc, [{ x, y }, { x: x + w, y: y + h }, ...kept.map((q) => putPoint(p, q))], true);
+    return d ? place(andThen(p, moveBy(d))) : NO_ROOM;
+  }
+
+  const angle = way === 'right' ? STEP : -STEP;
+  const turnOne = (o: PlacedObject) => ({ rotation: tidyAngle(o.rotation + angle) });
+  if (objects.length + lights.length + paths.length < 2) {
+    return objects.length ? turned(objects.map((o) => updateObject(o.id, way === 'mirror' ? { flipX: !o.flipX } : turnOne(o)))) : null;
+  }
+
+  const mean = meanOf([...middles, ...paths.flatMap((x) => x.points)]);
+  if (way === 'mirror') {
+    const p: Placement = { mirror: true, quarters: 0, d: { x: 2 * mean.x, y: 0 } };
+    const d = pushBack(doc, kept.map((q) => putPoint(p, q)), false);
+    return d ? place(andThen(p, moveBy(d))) : NO_ROOM;
+  }
+  const cos = Math.cos((angle * Math.PI) / 180), sin = Math.sin((angle * Math.PI) / 180);
+  const about = (q: Vec2): Vec2 => ({ x: mean.x + (q.x - mean.x) * cos - (q.y - mean.y) * sin, y: mean.y + (q.x - mean.x) * sin + (q.y - mean.y) * cos });
+  const d = pushBack(doc, kept.map(about), false);
+  if (!d) return NO_ROOM;
+  // Finer than places are rounded elsewhere, so that 24 turns come out where they began.
+  const fine = (v: number) => Math.round(v * 1e12) / 1e12 + 0;
+  const to = (q: Vec2): Vec2 => { const { x, y } = about(q); return { x: fine(x + d.x), y: fine(y + d.y) }; };
+  return turned(placeLoose(doc, has, to, (o) => ({ pos: to(o.pos), ...turnOne(o) })));
+}
+
+/** The corners of the squares of the rooms held whole, and the points of the picked walls, without what stays with another room. */
+function wallPoints(doc: MapDoc, ids: string[], walls: Wall[]): Vec2[] {
+  const whole = wholeRooms(doc, ids);
+  if (!whole) return walls.flatMap((x) => x.points);
+  const { width: w, height: h } = doc, around = new Set(whole.walls), rooms = new Set(whole.rooms);
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : doc.rooms!.ids[y * w + x]);
+  const stays = (e: Edge) => {
+    const a = at(e.x, e.y), b = e.dir === 'h' ? at(e.x, e.y - 1) : at(e.x - 1, e.y);
+    return a !== b && [a, b].some((id) => id && !rooms.has(id));
+  };
+  const ends = (e: Edge): Vec2[] => [{ x: e.x, y: e.y }, e.dir === 'h' ? { x: e.x + 1, y: e.y } : { x: e.x, y: e.y + 1 }];
+  return [
+    ...whole.squares.flatMap((s) => [s, { x: s.x + 1, y: s.y + 1 }]),
+    ...walls.flatMap((x) => (around.has(x.id) ? unitEdges(x)!.filter((e) => !stays(e)).flatMap(ends) : x.points)),
+  ];
+}
+
+function meanOf(points: Vec2[]): Vec2 {
+  const sum = points.reduce((a, q) => ({ x: a.x + q.x, y: a.y + q.y }), { x: 0, y: 0 });
+  return { x: sum.x / points.length, y: sum.y / points.length };
+}
+
+/** The smallest step that brings all the points onto the map, in whole squares if `whole`, or null when there is none. */
+function pushBack(doc: MapDoc, points: Vec2[], whole: boolean): Vec2 | null {
+  const step = (at: number[], size: number): number | null => {
+    if (!at.length) return 0;
+    const least = -at.reduce((a, b) => Math.min(a, b)), most = size - at.reduce((a, b) => Math.max(a, b));
+    const lo = whole ? Math.ceil(least) : least, hi = whole ? Math.floor(most) : most;
+    // The hair is for things exactly as far apart as the map is wide.
+    return lo > hi + 1e-9 ? null : Math.max(lo, Math.min(hi, 0));
+  };
+  const x = step(points.map((q) => q.x), doc.width), y = step(points.map((q) => q.y), doc.height);
+  return x === null || y === null ? null : { x, y };
+}

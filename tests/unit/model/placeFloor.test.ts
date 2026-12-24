@@ -4,6 +4,7 @@ import { History } from '../../../src/model/history';
 import { baseGround, baseLayer, ensureGround } from '../../../src/model/layers';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
 import { placeFloor } from '../../../src/model/placeFloor';
+import { moveBy } from '../../../src/model/placement';
 import { fillSquares, rectSquares, type Square } from '../../../src/model/squares';
 import type { MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
@@ -38,7 +39,7 @@ function expectAll(doc: MapDoc, layer: PaintLayer, squares: Square[], want: Reco
 }
 /** Moves the floor, checks that Undo and Redo give the same maps, and leaves it moved. */
 function move(doc: MapDoc, squares: Square[], d: Vec2) {
-  const before = snapshot(doc), p = placeFloor(doc, squares, d);
+  const before = snapshot(doc), p = placeFloor(doc, squares, moveBy(d));
   if ('notice' in p) throw new Error(p.notice);
   expect(snapshot(doc)).toEqual(before);
   const h = new History(doc);
@@ -210,7 +211,7 @@ describe('what is left behind', () => {
     const doc = createMap({ width: 6, height: 4, baseTexture: 'grass' });
     fill(doc, baseLayer(doc), 'wood', [0, 0, 5, 3]);
     fill(doc, addPaint(doc, 'two'), 'rug', [0, 0, 0, 0]);
-    expect(placeFloor(doc, box([0, 0, 5, 3]), { x: 0, y: 0 })).toEqual({ commands: [], ground: [] });
+    expect(placeFloor(doc, box([0, 0, 5, 3]), moveBy({ x: 0, y: 0 }))).toEqual({ commands: [], ground: [] });
   });
 });
 
@@ -232,9 +233,9 @@ describe('layers', () => {
     base.locked = true; three.locked = true;
     move(structuredClone(doc), box(HOUSE), FAR);
     // Landing on the river would lie under it.
-    expect(placeFloor(doc, box(HOUSE), { x: 0, y: 10 })).toEqual({ notice: 'three is locked' });
+    expect(placeFloor(doc, box(HOUSE), moveBy({ x: 0, y: 10 }))).toEqual({ notice: 'three is locked' });
     two.locked = true;
-    expect(placeFloor(doc, box(HOUSE), FAR)).toEqual({ notice: 'two is locked' });
+    expect(placeFloor(doc, box(HOUSE), moveBy(FAR))).toEqual({ notice: 'two is locked' });
   });
   test('places that overlap share one patch, and what lies between them stays', () => {
     const doc = map(), base = baseLayer(doc);
