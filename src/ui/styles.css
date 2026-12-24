@@ -231,7 +231,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .new-map .size-fields { display: flex; gap: 20px; }
 /* The Map size window: the fields beside a picture, and what the change does in words below, with room kept for them. */
 .map-size { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.modal:has(.size-window) { max-width: none; }
+.size-modal { max-width: none; }
 .size-window { width: calc(344px + 280px * var(--text-scale)); max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px 24px; margin-top: 14px; }
 .size-window .size-choices { display: flex; flex-direction: column; gap: 10px; }
 .size-window .keep { display: flex; align-items: flex-start; justify-content: space-between; margin-top: 6px; color: var(--muted); }

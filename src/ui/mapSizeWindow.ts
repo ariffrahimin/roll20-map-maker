@@ -15,6 +15,8 @@ const KEEP_NAMES = ['Top left', 'Top', 'Top right', 'Left', 'Middle', 'Right', '
 const PICTURE_W = 320;
 const PICTURE_H = 260;
 const PICTURE_PAD = 12;
+/** Kept, added and cut parts are each drawn at least this wide, so that the frame never hides one. */
+const PART_PX = 10;
 /** The map is drawn once for the picture, at most this many pixels a side. */
 const MAP_IMAGE_PX = 320;
 
@@ -62,6 +64,7 @@ export async function showMapSizeWindow(app: App): Promise<void> {
   const stopTheme = app.theme.onChange(draw);
   const answer = showDialog({
     title: 'Map size',
+    className: 'size-modal',
     body,
     buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Change size', value: 'ok', primary: true }],
     validate: (v) => (v === 'ok' ? sizeProblem(read().width, read().height) : null),
@@ -104,6 +107,44 @@ function keepPicker(): { el: HTMLElement; value(): Pick<SizeChange, 'keepX' | 'k
   };
 }
 
+/** One direction of the picture: where the squares of the old and the new map lie, in parts split at both maps' sides. */
+interface Axis {
+  /** The sides of the parts, in squares and in order. */
+  sides: number[];
+  /** Where a square's line lies in the picture. */
+  at(square: number): number;
+}
+
+/** Squares per part, for the sides given. */
+const partSizes = (sides: number[]) => sides.slice(1).map((s, i) => s - sides[i]);
+
+/** The most pixels per square with which the parts fit in `room`, when narrow ones are widened to PART_PX. */
+function scaleFor(sides: number[], room: number): number {
+  const parts = partSizes(sides);
+  let px = 0;
+  // Widening one part leaves less for the others, which may then need widening too.
+  for (let wide = parts, before = -1; wide.length !== before;) {
+    before = wide.length;
+    px = (room - (parts.length - wide.length) * PART_PX) / wide.reduce((a, n) => a + n, 0);
+    wide = wide.filter((n) => n * px >= PART_PX);
+  }
+  return px;
+}
+
+function axisOf(sides: number[], px: number, length: number): Axis {
+  const parts = partSizes(sides).map((n) => Math.max(n * px, PART_PX));
+  let p = (length - parts.reduce((a, w) => a + w, 0)) / 2;
+  // Whole pixels, so that no gap shows between two parts of the map.
+  const places = [p, ...parts.map((w) => (p += w))].map(Math.round);
+  return {
+    sides,
+    at: (square) => {
+      const next = sides.findIndex((s) => s >= square), i = Math.max(1, next);
+      return places[i - 1] + ((square - sides[i - 1]) / (sides[i] - sides[i - 1])) * (places[i] - places[i - 1]);
+    },
+  };
+}
+
 /**
  * Draws the map in its new frame: added squares are an empty grid marked "new", and what is cut lies outside the
  * frame, dimmed, striped and marked "cut off". Without a change (a wrong number) it draws just the map as it is.
@@ -114,10 +155,11 @@ function drawPicture(canvas: HTMLCanvasElement, t: ThemeTokens, doc: MapDoc, c: 
   // In squares, counted from the new map's first corner.
   const now: Sides = { x0: 0, y0: 0, x1: c?.width ?? doc.width, y1: c?.height ?? doc.height };
   const was: Sides = { x0: sides.left, y0: sides.top, x1: sides.left + doc.width, y1: sides.top + doc.height };
-  const all: Sides = { x0: Math.min(0, was.x0), y0: Math.min(0, was.y0), x1: Math.max(now.x1, was.x1), y1: Math.max(now.y1, was.y1) };
-  const px = Math.min((PICTURE_W - 2 * PICTURE_PAD) / (all.x1 - all.x0), (PICTURE_H - 2 * PICTURE_PAD) / (all.y1 - all.y0));
-  const left = (PICTURE_W - (all.x0 + all.x1) * px) / 2, top = (PICTURE_H - (all.y0 + all.y1) * px) / 2;
-  const box = (s: Sides): [number, number, number, number] => [left + s.x0 * px, top + s.y0 * px, (s.x1 - s.x0) * px, (s.y1 - s.y0) * px];
+  const inOrder = (...sides: number[]) => [...new Set(sides)].sort((a, b) => a - b);
+  const across = inOrder(was.x0, was.x1, now.x0, now.x1), down = inOrder(was.y0, was.y1, now.y0, now.y1);
+  const px = Math.min(scaleFor(across, PICTURE_W - 2 * PICTURE_PAD), scaleFor(down, PICTURE_H - 2 * PICTURE_PAD));
+  const ax = axisOf(across, px, PICTURE_W), ay = axisOf(down, px, PICTURE_H);
+  const box = (s: Sides): [number, number, number, number] => [ax.at(s.x0), ay.at(s.y0), ax.at(s.x1) - ax.at(s.x0), ay.at(s.y1) - ay.at(s.y0)];
 
   const sharp = window.devicePixelRatio || 1;
   canvas.width = Math.round(PICTURE_W * sharp);
@@ -132,14 +174,14 @@ function drawPicture(canvas: HTMLCanvasElement, t: ThemeTokens, doc: MapDoc, c: 
     // Lines closer than 4 px would run together: then every fifth square.
     const each = px < 4 ? 5 : 1;
     ctx.beginPath();
-    for (let x = s.x0 + each; x < s.x1; x += each) { ctx.moveTo(left + x * px, top + s.y0 * px); ctx.lineTo(left + x * px, top + s.y1 * px); }
-    for (let y = s.y0 + each; y < s.y1; y += each) { ctx.moveTo(left + s.x0 * px, top + y * px); ctx.lineTo(left + s.x1 * px, top + y * px); }
+    for (let x = s.x0 + each; x < s.x1; x += each) { ctx.moveTo(ax.at(x), ay.at(s.y0)); ctx.lineTo(ax.at(x), ay.at(s.y1)); }
+    for (let y = s.y0 + each; y < s.y1; y += each) { ctx.moveTo(ax.at(s.x0), ay.at(y)); ctx.lineTo(ax.at(s.x1), ay.at(y)); }
     ctx.strokeStyle = t.line;
     ctx.lineWidth = 1;
     ctx.stroke();
   };
   squares(now, t.field);
-  if (image) ctx.drawImage(image, ...box(was)); else squares(was, t.selected);
+  if (image) drawMap(ctx, image, doc.width, was, ax, ay); else squares(was, t.selected);
   if (!c) return;
 
   const cut = sides.left < 0 || sides.top < 0 || sides.right < 0 || sides.bottom < 0;
@@ -188,4 +230,16 @@ function drawPicture(canvas: HTMLCanvasElement, t: ThemeTokens, doc: MapDoc, c: 
   };
   mark('new', [{ ...now, x1: was.x0 }, { ...now, x0: was.x1 }, { ...now, y1: was.y0 }, { ...now, y0: was.y1 }], t.text);
   mark('cut off', [{ ...was, x1: now.x0 }, { ...was, x0: now.x1 }, { ...was, y1: now.y0 }, { ...was, y0: now.y1 }], t.text);
+}
+
+/** Draws the old map part by part, as a widened part has a scale of its own. */
+function drawMap(ctx: CanvasRenderingContext2D, image: HTMLCanvasElement, width: number, was: Sides, ax: Axis, ay: Axis): void {
+  const px = image.width / width;
+  const within = (sides: number[], from: number, to: number) => sides.filter((s) => s >= from && s <= to);
+  const xs = within(ax.sides, was.x0, was.x1), ys = within(ay.sides, was.y0, was.y1);
+  for (let i = 1; i < xs.length; i++) for (let j = 1; j < ys.length; j++) {
+    const x = ax.at(xs[i - 1]), y = ay.at(ys[j - 1]);
+    ctx.drawImage(image, (xs[i - 1] - was.x0) * px, (ys[j - 1] - was.y0) * px, (xs[i] - xs[i - 1]) * px, (ys[j] - ys[j - 1]) * px,
+      x, y, ax.at(xs[i]) - x, ay.at(ys[j]) - y);
+  }
 }

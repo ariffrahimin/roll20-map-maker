@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { frames, menuAction, openApp } from './helpers';
+import { decodePng, frames, menuAction, openApp, type RGB } from './helpers';
 
 const win = (page: Page) => page.locator('dialog.modal');
 const field = (page: Page, name: 'width' | 'height') => win(page).locator(`input[name=${name}]`);
@@ -31,6 +31,154 @@ async function put(page: Page, trees: [number, number][], lights: [number, numbe
     app.refresh();
   }, [trees, lights] as const);
 }
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+/** The picture's pixels: `frame` is where the new map's edge is drawn, `all` everything drawn. */
+async function readPicture(page: Page) {
+  const { url, theme } = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    return {
+      url: document.querySelector<HTMLCanvasElement>('canvas[data-size-picture]')!.toDataURL(),
+      theme: ['accent', 'panel', 'field', 'selected', 'line'].map((n) => css.getPropertyValue(`--${n}`).trim()),
+    };
+  });
+  const png = decodePng(Buffer.from(url.split(',')[1], 'base64'));
+  const [accent, panel, field, selected, line] = theme.map((c): RGB => ({ r: parseInt(c.slice(1, 3), 16), g: parseInt(c.slice(3, 5), 16), b: parseInt(c.slice(5, 7), 16) }));
+  const at = (x: number, y: number) => { const i = (y * png.width + x) * 4; return { r: png.data[i], g: png.data[i + 1], b: png.data[i + 2], a: png.data[i + 3] }; };
+  const bounds = (test: (x: number, y: number) => boolean): Box => {
+    const b = { x0: png.width, y0: png.height, x1: 0, y1: 0 };
+    for (let y = 0; y < png.height; y++) for (let x = 0; x < png.width; x++) if (test(x, y)) {
+      b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x + 1); b.y1 = Math.max(b.y1, y + 1);
+    }
+    return b;
+  };
+  const mean = (b: Box): RGB => {
+    const sum = { r: 0, g: 0, b: 0 }, n = (b.x1 - b.x0) * (b.y1 - b.y0);
+    for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) { const c = at(x, y); sum.r += c.r; sum.g += c.g; sum.b += c.b; }
+    return { r: sum.r / n, g: sum.g / n, b: sum.b / n };
+  };
+  return { at, mean, panel, field, selected, line, width: png.width, height: png.height, frame: bounds((x, y) => apart(at(x, y), accent) < 6), all: bounds((x, y) => at(x, y).a === 255) };
+}
+type Picture = Awaited<ReturnType<typeof readPicture>>;
+
+const apart = (a: RGB, b: RGB) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+
+/** Waits until the map itself is in the picture, in place of the plain squares. */
+async function mapDrawn(page: Page): Promise<void> {
+  await expect.poll(async () => {
+    const p = await readPicture(page);
+    return ['selected', 'line'].some((k) => apart(p.at(p.width / 2 + 3, p.height / 2 + 3), p[k as 'selected' | 'line']) < 6);
+  }).toBe(false);
+}
+
+/** The middle of the kept map, clear of everything near its edges. */
+const keptColour = (p: Picture) => {
+  const x = (p.frame.x0 + p.frame.x1) >> 1, y = (p.frame.y0 + p.frame.y1) >> 1;
+  return p.mean({ x0: x - 20, y0: y - 20, x1: x + 20, y1: y + 20 });
+};
+
+/** A strip outside the frame, past its light edge, is at least 6 px wide, and shows the map dimmed and with stripes. */
+function expectCut(p: Picture, strip: Box): void {
+  expect(strip.x1 - strip.x0).toBeGreaterThanOrEqual(6);
+  expect(strip.y1 - strip.y0).toBeGreaterThanOrEqual(6);
+  const kept = keptColour(p), light: number[] = [];
+  let other = 0;
+  for (let y = strip.y0; y < strip.y1; y++) for (let x = strip.x0; x < strip.x1; x++) {
+    const c = p.at(x, y);
+    if (apart(c, kept) > 30) other++;
+    light.push(c.r + c.g + c.b);
+  }
+  expect(other / light.length, 'share of the strip that looks unlike the kept map').toBeGreaterThan(0.6);
+  expect(Math.max(...light) - Math.min(...light), 'the stripes against what is between them').toBeGreaterThan(150);
+}
+/** The frame's light edge outside its line. */
+const EDGE = 2;
+
+/** Opens the window on a blank map of this size. */
+async function openSized(page: Page, width: number, height: number): Promise<void> {
+  await openApp(page);
+  await page.evaluate(([width, height]) => (window as any).__app.changeMapSize({ width, height, keepX: 0, keepY: 0 }), [width, height]);
+  await inPanel(page).click();
+  await mapDrawn(page);
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`one square cut from a 100 × 100 map shows on every side (${theme} theme)`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await openSized(page, 100, 100);
+    const cut = async (width: string, height: string, keep: string) => {
+      await win(page).getByRole('radio', { name: keep, exact: true }).check();
+      await field(page, 'width').fill(width);
+      await field(page, 'height').fill(height);
+      await win(page).screenshot({ path: test.info().outputPath(`one-${width}x${height}-${keep.replace(' ', '-')}-${theme}.png`) });
+      return readPicture(page);
+    };
+    const right = await cut('99', '100', 'Top left');
+    expectCut(right, { ...right.frame, x0: right.frame.x1 + EDGE, x1: right.all.x1 });
+    const top = await cut('100', '99', 'Bottom left');
+    expectCut(top, { ...top.frame, y0: top.all.y0, y1: top.frame.y0 - EDGE });
+    const corner = await cut('99', '99', 'Bottom left');
+    expectCut(corner, { ...corner.frame, x0: corner.frame.x1 + EDGE, x1: corner.all.x1 });
+    expectCut(corner, { ...corner.frame, y0: corner.all.y0, y1: corner.frame.y0 - EDGE });
+    expectCut(corner, { x0: corner.frame.x1 + EDGE, x1: corner.all.x1, y0: corner.all.y0, y1: corner.frame.y0 - EDGE });
+    const other = await cut('99', '99', 'Top right');
+    expectCut(other, { ...other.frame, x0: other.all.x0, x1: other.frame.x0 - EDGE });
+    expectCut(other, { ...other.frame, y0: other.frame.y1 + EDGE, y1: other.all.y1 });
+  });
+}
+
+test('one square kept of a 100 × 100 map still shows inside its frame', async ({ page }) => {
+  await openSized(page, 100, 100);
+  await field(page, 'width').fill('1');
+  const p = await readPicture(page), x = (p.frame.x0 + p.frame.x1) >> 1, y = (p.frame.y0 + p.frame.y1) >> 1;
+  const inside = p.mean({ x0: x - 1, x1: x + 1, y0: y - 20, y1: y + 20 });
+  // Green grass, not the frame's red or its light edge.
+  expect(inside.g).toBeGreaterThan(inside.r);
+  expect(apart(inside, p.panel)).toBeGreaterThan(100);
+});
+
+test('one square added to a 99 wide map shows inside the frame', async ({ page }) => {
+  await openSized(page, 99, 100);
+  await win(page).getByRole('radio', { name: 'Right', exact: true }).check();
+  await field(page, 'width').fill('100');
+  await win(page).screenshot({ path: test.info().outputPath('one-added.png') });
+  const p = await readPicture(page);
+  // The longest run of the empty squares' colour from the frame's left side, over some rows (one may lie on a grid line).
+  const runs = [0, 1, 2, 3, 4].map((dy) => {
+    const y = ((p.frame.y0 + p.frame.y1) >> 1) + dy;
+    let n = 0;
+    for (let x = p.frame.x0; x < p.frame.x0 + 40; x++) if (apart(p.at(x, y), p.field) < 6) n++;
+    return n;
+  });
+  expect(Math.max(...runs)).toBeGreaterThanOrEqual(6);
+});
+
+test('at an ordinary size the cut part is dimmed and the added part is empty squares', async ({ page }) => {
+  await openSized(page, 30, 20);
+  await field(page, 'width').fill('22');
+  await field(page, 'height').fill('25');
+  const p = await readPicture(page);
+  // 8 squares cut on the right beside the kept 20, 5 added below them.
+  const px = (p.frame.y1 - p.frame.y0) / 25;
+  expectCut(p, { x0: p.frame.x1 + EDGE, x1: p.all.x1, y0: p.frame.y0 + 4, y1: Math.round(p.frame.y0 + 6 * px) });
+  expect((p.all.x1 - p.frame.x1) / px).toBeCloseTo(8, 0);
+  const added = p.mean({ x0: p.frame.x0 + 5, x1: p.frame.x0 + 40, y0: Math.round(p.frame.y0 + 21 * px), y1: p.frame.y1 - 5 });
+  expect(apart(added, p.field)).toBeLessThan(30);
+  expect(apart(added, keptColour(p))).toBeGreaterThan(100);
+});
+
+test('has its full width where the browser does not know :has', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    for (const sheet of document.styleSheets) {
+      for (let i = sheet.cssRules.length - 1; i >= 0; i--) if (sheet.cssRules[i].cssText.split('{')[0].includes(':has(')) sheet.deleteRule(i);
+    }
+  });
+  await inPanel(page).click();
+  const box = await win(page).boundingBox();
+  expect(box!.width).toBeGreaterThan(620);
+});
 
 test('Enter in the window changes the map and the size in the panel', async ({ page }) => {
   await openApp(page);
@@ -213,7 +361,7 @@ for (const theme of ['light', 'dark'] as const) {
     for (const text of ['normal', 'large']) {
       await page.evaluate((textSize) => (window as any).__settings.set({ textSize }), text);
       await inPanel(page).click();
-      await page.waitForTimeout(1500);
+      await mapDrawn(page);
       const [w, h] = await size(page);
       await picture(`same-${text}`);
       await field(page, 'width').fill(String(w + 12));

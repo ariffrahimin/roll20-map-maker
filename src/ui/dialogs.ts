@@ -17,6 +17,8 @@ export function showDialog<T extends string>(opts: {
   validate?: (value: T) => string | null;
   /** A wider window, for a grid of choices. */
   wide?: boolean;
+  /** A class of the window's own, for its styles. */
+  className?: string;
 }): Promise<T | null> {
   return new Promise((resolve) => {
     const error = h('div.error');
@@ -37,6 +39,7 @@ export function showDialog<T extends string>(opts: {
         },
       }, b.label))),
     );
+    if (opts.className) dlg.classList.add(opts.className);
     const close = (v: T | null) => {
       dlg.close();
       dlg.remove();
