@@ -48,7 +48,7 @@ Every shortcut named here is the first one: you can change it, and see the whole
 
 | Tool | Key | What it does |
 |---|---|---|
-| Select | V | Pick, move, rotate (R / Shift+R), resize (`]` / `[`), flip (F) and delete objects, walls and lights. Drag a box over empty ground to pick everything inside it (Shift adds to what is picked, Esc drops the box). A box drawn inside a room picks the furniture and leaves the walls. A picked group moves together and keeps its arrangement |
+| Select | V | Pick, move, turn (R / Shift+R), resize (`]` / `[`), mirror (F) and delete objects, walls and lights. Drag a box over empty ground to pick everything inside it (Shift adds to what is picked, Esc drops the box). A box drawn inside a room picks the furniture and leaves the walls. A picked group moves, turns and mirrors together and keeps its arrangement. With a box around a whole house, drag any part of it to move it with its floor, furniture, lights and roof; an outline shows where it will land. R turns it a quarter, and F mirrors it |
 | Paint | B | Paint the ground. Pick a ground slot on the left, then a texture for it. **Squares** (the default) paints whole grid squares like RPG Maker: **Pencil** (size 1–3, Shift-click for a straight line), **Rectangle** (drag a box) or **Fill** (click an area of one texture). **Soft brush** paints with soft, blended edges. **Borders between textures** (on by default) gives a ragged edge with a soft shadow where squares of different textures meet; the texture lower in the list goes on top. It shows in the Roll20 export too. As in RPG Maker, squares that touch only at a corner don't join up: a one-square diagonal path of the texture underneath shows as a chain of blobs, so paint diagonal roads and rivers with a texture lower in the list |
 | Walls | W | Click to add points, Enter or double-click to finish, Esc to cancel. To make a door, window or opening (a plain gap, for archways), pick it on the right, then click a wall. Click an opening with **Wall** picked to close it |
 | Rooms | O | Drag a box, or click the corners of a shape, to make a room: the floor is painted and walls go up around it. Rooms that touch share a wall; a room drawn over others opens into them. Alt-drag erases room area. Room walls are normal walls: add doors with the Walls tool, and they export to Roll20. **Cave** digs natural caves instead: drag to dig, Alt-drag to fill rock back in, `[` and `]` change the brush. A stone edge is drawn around the cave, and it blocks sight in Roll20. **Rock around caves** covers the rest of the map with solid rock if you choose **Fill the map**. Caves stop at room walls: join them with a door or an opening. |
@@ -60,7 +60,7 @@ Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl
 Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths and lights, also from one
 map of a project to another; Cmd+D duplicates them. They are in the **Edit** menu too.
 Drag a box around a whole room or house and the copy brings its floor and roof as well: an outline shows where it
-will go, a click sets it down, and Esc cancels. Export is Cmd+E. Scroll to zoom, and middle-drag or Space-drag to pan.
+will go, R or F turns or mirrors it, a click sets it down, and Esc cancels. Export is Cmd+E. Scroll to zoom, and middle-drag or Space-drag to pan.
 
 ## Projects and maps
 
@@ -91,7 +91,8 @@ every 5 or 10, see [Settings](#settings-and-shortcuts)), and offers to restore y
 | Cmd+S | Save |
 | Cmd+Shift+S | Save as… |
 
-Maps can be from 1 × 1 up to 100 × 100 squares.
+Maps can be from 1 × 1 up to 100 × 100 squares. **Edit → Map size…** changes the size of a map you already have:
+pick which side or corner stays where it is, and the window shows what would be cut off before anything changes.
 
 ## Settings and shortcuts
 
