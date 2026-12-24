@@ -284,7 +284,8 @@ export class App implements ToolContext {
     const grid = gridKey(this.doc);
     if (grid === this.shownGrid) return false;
     this.shownGrid = grid;
-    // Everything a tool holds is about the squares as they were. Cancelling alone would add an unfinished road to the map.
+    // Everything a tool holds is about the squares as they were. Cancelling alone would add an unfinished road to the
+    // map, and clear the armed piece without telling the panels.
     this.tools.path.dropDraft();
     this.tools.select.stopPlacing();
     this.activeTool.cancel();

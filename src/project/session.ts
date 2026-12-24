@@ -12,7 +12,7 @@ export interface EditorHost {
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void;
   currentView(): MapView;
   commitPending(): void;
-  /** Fires when the open map's undo history changes ('history') or another map is swapped in ('doc'). */
+  /** Fires when the open map's undo history changes ('history'), or when another map is swapped in or the open one's size changes ('doc'). */
   on(event: 'history' | 'doc', cb: () => void): () => void;
 }
 

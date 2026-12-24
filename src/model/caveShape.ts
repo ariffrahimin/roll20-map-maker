@@ -23,8 +23,8 @@ const PAD = CAVE_PAD * CELLS;
 /** Closed loops smaller than this many square squares are left out. */
 const MIN_AREA = 0.15;
 
-// The roughness depends only on the place, measured from the map's first corner (see MapDoc.origin). Changing any of this would redraw the edge of every
-// saved cave, and move its sight lines, so it has to stay as it is.
+// The roughness depends only on the place, measured from the map's first corner (see MapDoc.origin). Changing any of
+// this would redraw the edge of every saved cave, and move its sight lines, so it has to stay as it is.
 const hash = (x: number, y: number, s: number) => {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1274126177);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -232,7 +232,10 @@ function build(doc: MapDoc, mask: Uint8Array): CaveShape {
 let recent: { mask: Uint8Array; ids: RoomState['ids'] | undefined; width: number; height: number; origin: Vec2; shape: CaveShape }[] = [];
 const KEEP = 3;
 
-/** The edge of the map's cave; null when nothing is dug. The same object comes back until the cave's cells, the rooms, or the map's size or first corner change. */
+/**
+ * The edge of the map's cave; null when nothing is dug. The same object comes back until the cave's cells, the
+ * rooms, or the map's size or first corner change.
+ */
 export function caveShape(doc: MapDoc): CaveShape | null {
   const mask = doc.cave?.mask, ids = doc.rooms?.ids;
   if (!mask) return null;

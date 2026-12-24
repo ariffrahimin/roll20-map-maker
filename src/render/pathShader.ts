@@ -63,7 +63,7 @@ void main() {
   float amp = vParams.y;
   float soft = vParams.z;
   float bankW = vParams.w;
-  // The wander is a function of the place, measured from the map's first corner, only; its features scale with the width.
+  // The wander depends only on the place, measured from the map's first corner; its features scale with the width.
   vec2 q = vMap / max(halfW, 0.25);
   float n = 0.65 * vnoise(q) + 0.35 * vnoise(q * 2.3 + vec2(17.1, 5.3));
   float inside = halfW - length(vLocal) + amp * (2.0 * n - 1.0);

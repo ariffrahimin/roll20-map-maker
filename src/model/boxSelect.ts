@@ -11,7 +11,8 @@ export const boxBetween = (a: Vec2, b: Vec2): Box => ({ x: Math.min(a.x, b.x), y
 /**
  * What a box picks, on visible, unlocked layers: objects and lights whose centre is inside, paths
  * and walls that lie inside whole. So a box drawn in a room leaves the room's walls alone. Roofs and
- * scatter areas are never picked: they don't move, and they cover a lot of ground.
+ * scatter areas are never picked: a roof moves only with its house, a scatter area not at all, and they cover
+ * a lot of ground.
  */
 export function itemsInBox(doc: MapDoc, box: Box): string[] {
   const inside = (p: Vec2) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h;
