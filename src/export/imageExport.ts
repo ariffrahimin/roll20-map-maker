@@ -42,19 +42,30 @@ function drawPropsFullSize(root: Container): Texture[] {
 }
 
 /**
- * Render the map's visible layers: ground, paths, scatter areas, objects and wall art (no grid, lights or selection) at `ppg` pixels per square.
- * The result is exactly doc.width*ppg x doc.height*ppg.
+ * The drawing of the map's visible layers: ground, paths, scatter areas, objects and wall art (no grid, lights or
+ * selection), once every image it needs has loaded. It shows the map as it is when this resolves: draw it before
+ * waiting for anything else, or the map may have changed again. `drawStack` destroys it.
  */
-export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
-  const { width, height } = exportPixelSize(doc, ppg);
-  const root = new Container();
+export async function loadStack(r: MapRenderer, doc: MapDoc, lib: AssetLibrary): Promise<LayerStack> {
   // Hidden layers and lights are left out.
   const stack = new LayerStack(lib, r.textures, { editor: false, lodBias: EXPORT_LOD_BIAS });
   // The export never bakes in the flat colours shown while wall textures load.
   await stack.walls.settled();
-  root.addChild(stack);
   stack.sync(doc);
-  await stack.settled();
+  // What was changed meanwhile is read too, and may need more images.
+  for (let asked = -1; asked !== r.textures.asked;) {
+    await stack.settled();
+    asked = r.textures.asked;
+    stack.sync(doc);
+  }
+  return stack;
+}
+
+/** Draws a loaded map at `ppg` pixels per square, exactly doc.width*ppg x doc.height*ppg, and destroys `stack`. */
+export function drawStack(r: MapRenderer, stack: LayerStack, doc: MapDoc, ppg: number): HTMLCanvasElement {
+  const { width, height } = exportPixelSize(doc, ppg);
+  const root = new Container();
+  root.addChild(stack);
   stack.markGroundDirty();
   stack.flush();
   root.scale.set(ppg);
@@ -85,6 +96,11 @@ export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibr
     for (const t of fullSize) t.destroy(true);
   }
   return out;
+}
+
+/** The map's picture at `ppg` pixels per square. */
+export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
+  return drawStack(r, await loadStack(r, doc, lib), doc, ppg);
 }
 
 export type ImageFormat = 'png' | 'webp';

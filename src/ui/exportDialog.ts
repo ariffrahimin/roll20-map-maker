@@ -89,7 +89,10 @@ export async function exportWithDialog(app: App): Promise<void> {
   while (opts) {
     lastOptions = opts;
     const p = await prepareExport(app, opts);
-    if (!p.data) return;
+    if (!p.data) {
+      await messageDialog('Could not export the map', p.issues.map((i) => i.message).join(' '));
+      return;
+    }
     const tooBig = p.issues.find((i) => i.kind === 'file-over-free-limit');
     if (tooBig) {
       const choice = await showDialog({
@@ -110,10 +113,11 @@ export async function exportWithDialog(app: App): Promise<void> {
     if (!saved) return;
     const mb = (p.bytes / (1024 * 1024)).toFixed(1);
     const webpNote = opts.format === 'webp' && p.format !== 'webp' ? ' This system cannot write WebP, so the image was saved as PNG.' : '';
-    const doc = app.doc;
+    // The size that was exported: the map may have another by now.
+    const [across, down] = [p.width / opts.ppg, p.height / opts.ppg];
     const body = opts.kind === 'uvtt'
       ? `Saved ${p.filename} (${mb} MB).${webpNote} In Roll20, open the Page Menu and upload it as a Universal VTT file: the map, walls, doors, windows and lights come in together.`
-      : `Saved ${p.filename} (${mb} MB).${webpNote} In Roll20, set the page size to ${doc.width} × ${doc.height} squares, then drop the image onto the Map layer and size it to fill the page.`;
+      : `Saved ${p.filename} (${mb} MB).${webpNote} In Roll20, set the page size to ${across} × ${down} squares, then drop the image onto the Map layer and size it to fill the page.`;
     await messageDialog('Export complete', body);
     return;
   }

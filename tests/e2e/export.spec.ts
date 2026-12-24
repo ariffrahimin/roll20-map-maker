@@ -113,6 +113,91 @@ test('uvtt export embeds the same image and the walls in grid units', async ({ p
   expect(p.bytes).toBe(Buffer.from(p.base64!, 'base64').length);
 });
 
+test('the page size told after an export is that of the picture, also when the map has another size by then', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await menuAction(page, 'export');
+  await page.check('dialog input[value="image"]');
+  await page.evaluate(() => {
+    const app = (window as any).__app, save = app.platform.saveFile.bind(app.platform);
+    app.platform.saveFile = (...a: unknown[]) => { app.changeMapSize({ width: 9, height: 7, keepX: 0, keepY: 0 }); return save(...a); };
+  });
+  await page.click('dialog button[data-value="ok"]');
+  await expect(page.locator('dialog')).toContainText('6 × 4 squares');
+});
+
+test('growing too large to export after the export window closed says so', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  await menuAction(page, 'export');
+  await page.selectOption('dialog select[name="ppg"]', '175');
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('dialog button[data-value="ok"]')!.click();
+    (window as any).__app.changeMapSize({ width: 100, height: 100, keepX: 0, keepY: 0 });
+  });
+  await expect(page.locator('dialog')).toContainText('too large to create');
+});
+
+/** When a change comes while an export is made: this many promise turns after its start, or while the picture is encoded. */
+const MOMENTS = [0, 1, 2, 3, 4, 6, 8, 12, 20, 40, 'encoding'] as const;
+
+for (const change of ['edit', 'size'] as const) {
+  test(`the file holds one state of the map when ${change === 'edit' ? 'something is moved' : 'the size changes'} while it is made`, async ({ page }) => {
+    await openApp(page);
+    await addSolidGrounds(page);
+    await addSolidAsset(page, 'user:red', '#ff0000');
+    // Each edit puts an image on the map that has not been loaded yet.
+    for (const when of MOMENTS) await addSolidAsset(page, `user:late-${when}`, '#ff0000');
+    for (const when of MOMENTS) {
+      const file = await page.evaluate(async ([change, when]) => {
+        const w = window as any, app = w.__app;
+        app.setDoc(w.__mapDoc.createMap({ name: 'Test', width: 6, height: 4, baseTexture: 'user:grass' }));
+        const crate = (asset: string, x: number, y: number) => [{ id: 'o', asset, pos: { x, y }, rotation: 0, scale: 1, flipX: false, z: 0 }];
+        const lamp = (x: number, y: number) => [{ id: 'l', pos: { x, y }, radius: 3, color: '#ffcc00', intensity: 0.5 }];
+        app.doc.objects = crate('user:red', 1.5, 1.5);
+        app.doc.lights = lamp(1.5, 1.5);
+        app.refresh();
+        await app.renderer.settled();
+        const act = () => {
+          if (change === 'size') return app.changeMapSize({ width: 9, height: 6, keepX: 2, keepY: 2 });
+          app.history.apply({ label: 'Move', do: (d: any) => { d.objects = crate(`user:late-${when}`, 4.5, 2.5); d.lights = lamp(4.5, 2.5); }, undo: () => {} });
+          app.refresh();
+        };
+        const toBlob = HTMLCanvasElement.prototype.toBlob;
+        if (when === 'encoding') HTMLCanvasElement.prototype.toBlob = function (...a) { act(); return toBlob.apply(this, a); };
+        try {
+          const made = w.__export.prepareExport(app, { kind: 'uvtt', ppg: 70, format: 'png' });
+          if (when !== 'encoding') {
+            for (let i = 0; i < when; i++) await null;
+            act();
+          }
+          const r = await made;
+          return { json: new TextDecoder().decode(r.data), width: r.width, height: r.height };
+        } finally {
+          HTMLCanvasElement.prototype.toBlob = toBlob;
+        }
+      }, [change, when] as const);
+      const u = JSON.parse(file.json), img = decodePng(Buffer.from(u.image, 'base64'));
+      expect.soft([img.width, img.height], `picture and map size, ${when}`).toEqual([u.resolution.map_size.x * 70, u.resolution.map_size.y * 70]);
+      expect.soft([file.width, file.height], `the size told, ${when}`).toEqual([img.width, img.height]);
+      const { x, y } = u.lights[0].position, i = (y * 70 * img.width + x * 70) * 4;
+      expect.soft([...img.data.subarray(i, i + 3)], `the crate under its light, ${when}`).toEqual([255, 0, 0]);
+    }
+  });
+}
+
+test('a map that grows too large while it is exported is blocked', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  const r = await page.evaluate(async () => {
+    const w = window as any, made = w.__export.prepareExport(w.__app, { kind: 'uvtt', ppg: 175, format: 'png' });
+    w.__app.changeMapSize({ width: 100, height: 100, keepX: 0, keepY: 0 });
+    const { data, width, issues } = await made;
+    return { made: data !== null, width, issues };
+  });
+  expect(r).toMatchObject({ made: false, width: 17500, issues: [{ kind: 'side-over-canvas-limit', blocking: true }] });
+});
+
 test('100×100 at 175 is blocked with an offer of 140', async ({ page }) => {
   await openApp(page);
   await newMap(page, 100, 100);

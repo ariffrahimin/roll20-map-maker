@@ -26,6 +26,8 @@ export class TextureCache {
   private pendingShadows = new Map<string, Promise<Texture | null>>();
   readonly missing: Texture = new Texture({ source: solidSource([255, 0, 255, 255], MISSING_SIZE) });
   readonly blank: TextureSource = solidSource([255, 255, 255, 255]);
+  /** How many textures have been asked for so far. A drawing that asks for one is not ready until it has settled again. */
+  asked = 0;
 
   constructor(private lib: AssetLibrary) {}
 
@@ -39,6 +41,7 @@ export class TextureCache {
   }
 
   get(id: AssetId, version = 0): Promise<Texture> {
+    this.asked++;
     const k = key(id, version);
     const hit = this.cache.get(k);
     if (hit) return Promise.resolve(hit);
@@ -68,6 +71,7 @@ export class TextureCache {
    * (see `silhouette`), made once per image. Null for any other asset.
    */
   shadow(id: AssetId, version = 0): Promise<Texture | null> {
+    this.asked++;
     if (!castsShadow(id)) return Promise.resolve(null);
     const k = key(id, version);
     const hit = this.shadows.get(k);

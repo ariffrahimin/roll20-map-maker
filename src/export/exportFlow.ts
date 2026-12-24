@@ -1,6 +1,6 @@
 import type { App } from '../app';
 import type { FileFilter } from '../platform/types';
-import { encodeImage, renderMapImage, toBase64, type ImageFormat } from './imageExport';
+import { drawStack, encodeImage, loadStack, toBase64, type ImageFormat } from './imageExport';
 import { checkDimensions, checkFileSize, exportPixelSize, type ExportIssue } from './sizing';
 import { buildUvtt, serializeUvtt } from './uvtt';
 
@@ -36,18 +36,31 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'map'
 /** Render and encode the export without saving it. */
 export async function prepareExport(app: App, opts: ExportOptions): Promise<PreparedExport> {
   const doc = app.doc;
-  const { width, height } = exportPixelSize(doc, opts.ppg);
-  const issues = checkDimensions({ width, height });
-  const base = { width, height, format: opts.format };
   const name = safeName(doc.name);
-  const nothing = { ...base, data: null, bytes: 0, issues, filename: '', filter: { name: '', extensions: [] } };
-  if (issues.some((i) => i.blocking)) return nothing;
+  const measure = () => {
+    const size = exportPixelSize(doc, opts.ppg), issues = checkDimensions(size);
+    return { ...size, format: opts.format, issues, blocked: issues.some((i) => i.blocking) };
+  };
+  const nothing = ({ blocked: _, ...base }: ReturnType<typeof measure>): PreparedExport =>
+    ({ ...base, data: null, bytes: 0, filename: '', filter: { name: '', extensions: [] } });
+  const before = measure();
+  if (before.blocked) return nothing(before);
 
-  const canvas = await renderMapImage(app.renderer, doc, app.library, opts.ppg);
+  const stack = await loadStack(app.renderer, doc, app.library);
+  // The map may have changed while its images loaded, and may again while the picture is encoded. So its size, picture
+  // and walls are all taken here, with nothing awaited in between.
+  const { blocked, ...base } = measure();
+  if (blocked) {
+    stack.destroy({ children: true });
+    return nothing({ ...base, blocked });
+  }
+  const canvas = drawStack(app.renderer, stack, doc, opts.ppg);
+  const uvtt = opts.kind === 'uvtt' ? buildUvtt(doc, '', opts.ppg) : null;
+
   const image = await encodeImage(canvas, opts.format);
   let data: Uint8Array, filename: string, filter: FileFilter;
-  if (opts.kind === 'uvtt') {
-    data = new TextEncoder().encode(serializeUvtt(buildUvtt(doc, toBase64(image.data), opts.ppg)));
+  if (uvtt) {
+    data = new TextEncoder().encode(serializeUvtt({ ...uvtt, image: toBase64(image.data) }));
     filename = `${name}.uvtt`;
     filter = { name: 'Universal VTT map', extensions: ['uvtt'] };
   } else {
@@ -55,7 +68,7 @@ export async function prepareExport(app: App, opts: ExportOptions): Promise<Prep
     filename = `${name}.${image.format}`;
     filter = { name: image.format.toUpperCase() + ' image', extensions: [image.format] };
   }
-  return { ...base, format: image.format, data, filename, filter, bytes: data.length, issues: [...issues, ...checkFileSize(data.length)] };
+  return { ...base, format: image.format, data, filename, filter, bytes: data.length, issues: [...base.issues, ...checkFileSize(data.length)] };
 }
 
 /** Prepare and save. Stops (without saving) on a blocking issue. */
