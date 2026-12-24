@@ -110,6 +110,39 @@ describe('what goes along', () => {
     expectAll(doc, base, box(THERE), solid('stone'));
     expectAll(doc, two, box(THERE), solid('wood'));
   });
+  describe('ground that only runs on under a floor on layer 2 stays, in both places', () => {
+    /** Grass up to x = 3 and water from x = 4, with the floor of the house over it on layer 2. */
+    const shore = () => {
+      const doc = map(), base = baseLayer(doc), two = addPaint(doc, 'two');
+      fill(doc, base, 'water', [4, 0, 19, 15]);
+      fill(doc, two, 'wood', HOUSE);
+      return { doc, base, two };
+    };
+    test.each([false, true])('a shoreline (base locked: %s)', (locked) => {
+      const { doc, base, two } = shore();
+      if (locked) base.locked = true;
+      const before = structuredClone(base.ground!.weights), ground = move(doc, box(HOUSE), FAR);
+      base.ground!.weights.forEach((w, i) => expect(Buffer.from(w).equals(Buffer.from(before[i]))).toBe(true));
+      expect(new Set(ground.map((g) => g.layer))).toEqual(new Set(['two']));
+      expectAll(doc, two, box(THERE), solid('wood'));
+      expectAll(doc, two, box(HOUSE), {});
+    });
+    test('a soft brush edge', () => {
+      const { doc, base } = shore();
+      // Mostly grass still, so the main texture of the square is one that lies beside the house.
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setWeights(doc, 2 * 16 + x, 3 * 16 + y, [255 - x * 6, x * 6, 0, 0, 0, 0, 0, 0]);
+      const before = structuredClone(base.ground!.weights);
+      move(doc, box(HOUSE), FAR);
+      base.ground!.weights.forEach((w, i) => expect(Buffer.from(w).equals(Buffer.from(before[i]))).toBe(true));
+    });
+    test('but one square of a texture that lies nowhere beside it takes that layer along', () => {
+      const { doc, base } = shore();
+      fill(doc, base, 'stone', [3, 3, 3, 3]);
+      move(doc, box(HOUSE), FAR);
+      expectAll(doc, base, box([11, 9, 11, 9]), solid('stone'));
+      expectAll(doc, base, box(HOUSE), solid('grass'));
+    });
+  });
   test('two layers that cover the floor only together both go, and what is below stays', () => {
     const doc = map(), base = baseLayer(doc), two = addPaint(doc, 'two'), three = addPaint(doc, 'three');
     fill(doc, two, 'wood', [2, 2, 3, 4]);

@@ -1,3 +1,4 @@
+import { distToSegment } from './geometry';
 import type { Edge } from './rooms';
 import type { Vec2, Wall, WallKind } from './types';
 import type { WallLook } from './wallLook';
@@ -12,12 +13,17 @@ const EPS = 1e-6;
 const key = (dir: 'h' | 'v', x: number, y: number) => `${dir}:${x},${y}`;
 const isInt = (n: number) => Number.isInteger(n);
 
-/** Unit edges of a wall lying wholly on grid lines with integer corners; null otherwise. */
-export function unitEdges(w: Wall): WallEdge[] | null {
-  const out: WallEdge[] = [];
+function lookOnly(w: Wall): Look {
   const look: Look = {};
   if (w.style !== undefined) look.style = w.style;
   if (w.thickness !== undefined) look.thickness = w.thickness;
+  return look;
+}
+
+/** Unit edges of a wall lying wholly on grid lines with integer corners; null otherwise. */
+export function unitEdges(w: Wall): WallEdge[] | null {
+  const out: WallEdge[] = [];
+  const look = lookOnly(w);
   for (let i = 0; i < w.points.length - 1; i++) {
     const a = w.points[i], b = w.points[i + 1], kind = w.kinds[i];
     if (![a.x, a.y, b.x, b.y].every(isInt)) return null;
@@ -62,6 +68,24 @@ function covered(cov: Map<string, [number, number][]>, e: Edge): boolean {
   if (!list) return false;
   const lo = e.dir === 'h' ? e.x : e.y;
   return list.some(([a, b]) => a <= lo + EPS && b >= lo + 1 - EPS);
+}
+
+/** Those of `edges` that lie under hand-drawn walls of `walls`, each with the kind and look of the last one drawn over its middle. */
+export function underHandDrawn(walls: Wall[], edges: Edge[]): WallEdge[] {
+  const hand = walls.filter((w) => !w.room || !unitEdges(w)), cov = coverage(hand), out: WallEdge[] = [];
+  for (const { dir, x, y } of edges) {
+    if (!covered(cov, { dir, x, y })) continue;
+    const mid = dir === 'h' ? { x: x + 0.5, y } : { x, y: y + 0.5 };
+    let found: WallEdge | null = null;
+    for (const w of hand) {
+      w.kinds.forEach((kind, i) => {
+        const a = w.points[i], b = w.points[i + 1], along = dir === 'h' ? Math.abs(a.y - b.y) < EPS : Math.abs(a.x - b.x) < EPS;
+        if (along && distToSegment(mid, a, b) < EPS) found = { dir, x, y, kind, look: lookOnly(w) };
+      });
+    }
+    if (found) out.push(found);
+  }
+  return out;
 }
 
 /**

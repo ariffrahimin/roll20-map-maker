@@ -10,22 +10,22 @@ const PX = MASK_PX_PER_SQUARE;
 /** No texture: an upper paint layer that shows what is below. */
 const EMPTY = -1;
 
-/** A visible paint layer, with the slot (or EMPTY) that lies around the squares. */
-type Around = { layer: PaintLayer; look: number };
+/** A visible paint layer, with the slots (or EMPTY) that lie beside the squares, and the one there is most of. */
+type Around = { layer: PaintLayer; slots: number[]; look: number };
 
 /** Index of the first weight of row `y` (0 to PX) of mask pixels of a square, in a mask this wide. */
 const rowAt = (maskWidth: number, s: Square, y: number): number => ((s.y * PX + y) * maskWidth + s.x * PX) * 4;
 
 /**
  * Moves the paint of `squares` (each once, on the map before and after) by `d`, on every visible layer
- * that shows in them or has a floor of its own there. Each layer keeps its own paint, so no texture needs
+ * that shows in them, and those from a floor hidden under it up. Each layer keeps its own paint, so no texture needs
  * a free place. The squares left behind get what lies around them. `ground` is what is painted.
  */
 export function placeFloor(doc: MapDoc, squares: Square[], d: Vec2): { commands: Command[]; ground: { rect: GroundRect; layer: string }[] } | { notice: string } {
   const to = squares.map((s): Square => movedBy(s, d));
   const beside = outside(doc, squares);
-  const layers = paintLayers(doc).filter((l) => !l.hidden).map((layer): Around => ({ layer, look: lookAround(doc, layer, beside) }));
-  const from = Math.min(lowestFloor(doc, layers, squares), lowestShown(doc, layers, squares));
+  const layers = paintLayers(doc).filter((l) => !l.hidden).map((layer) => around(doc, layer, beside));
+  const from = lowestFloor(doc, layers, squares, lowestShown(doc, layers, squares));
 
   const old = rectOf(squares), next = rectOf(to);
   const rects = overlap(old, next) ? [rectOf([...squares, ...to])] : [old, next];
@@ -57,29 +57,24 @@ function outside(doc: MapDoc, squares: Square[]): Square[] {
   return open.length ? open : rooms;
 }
 
-/** What the layer has in most of `beside` (ties: empty, then the lowest slot). */
-function lookAround(doc: MapDoc, layer: PaintLayer, beside: Square[]): number {
+/** What the layer has in the squares `beside`; `look` is the most frequent (ties: empty, then the lowest slot). */
+function around(doc: MapDoc, layer: PaintLayer, beside: Square[]): Around {
   const g = layer.ground;
-  if (!g) return EMPTY;
-  if (!beside.length) return layer === doc.layers[0] ? g.slots.findIndex((s) => s !== null) : EMPTY;
+  if (!g) return { layer, slots: [EMPTY], look: EMPTY };
   const count = new Array<number>(GROUND_SLOTS + 1).fill(0);
   for (const s of beside) count[dominantSlot(doc, s, g) + 1]++;
-  return count.indexOf(Math.max(...count)) - 1;
+  if (!beside.length) count[layer === doc.layers[0] ? g.slots.findIndex((s) => s !== null) + 1 : 0] = 1;
+  return { layer, slots: count.flatMap((n, i) => (n ? [i - 1] : [])), look: count.indexOf(Math.max(...count)) - 1 };
 }
 
-/** Index of the lowest layer where a square is anything but its look around; past the end when there is none. */
-function lowestFloor(doc: MapDoc, layers: Around[], squares: Square[]): number {
-  const mw = maskSize(doc).w;
-  const i = layers.findIndex(({ layer: { ground: g }, look }) => g && squares.some((s) => {
-    for (let y = 0; y < PX; y++) {
-      for (let i = rowAt(mw, s, y), end = i + PX * 4; i < end; i++) {
-        const ch = i & 3;
-        if (g.weights[0][i] !== (ch === look ? 255 : 0) || g.weights[1][i] !== (ch + 4 === look ? 255 : 0)) return true;
-      }
-    }
-    return false;
-  }));
-  return i < 0 ? layers.length : i;
+/**
+ * Index of the lowest layer to take along, where `shown` is the lowest that shows. One that is hidden under
+ * the floors above it goes only when it has a floor of its own: a square whose main texture lies nowhere
+ * beside the rooms. A shore or a path that runs on under the house stays.
+ */
+function lowestFloor(doc: MapDoc, layers: Around[], squares: Square[], shown: number): number {
+  const i = layers.slice(0, shown).findIndex(({ layer: { ground: g }, slots }) => g && squares.some((s) => !slots.includes(dominantSlot(doc, s, g))));
+  return i < 0 ? shown : i;
 }
 
 /** Index of the highest layer that, with those above it, covers the squares fully: nothing below it shows. 0 when none does. */

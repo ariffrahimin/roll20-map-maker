@@ -9,7 +9,7 @@ import { roofGroups } from '../../../src/model/roofs';
 import { unitEdges } from '../../../src/model/roomWalls';
 import { CELLS_PER_SQUARE } from '../../../src/model/scatterMask';
 import { dominantSlot, fillSquares, rectSquares } from '../../../src/model/squares';
-import type { Layer, MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
+import type { Layer, MapDoc, PaintLayer, Vec2, WallKind } from '../../../src/model/types';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
@@ -228,6 +228,63 @@ describe('beside and on other rooms', () => {
     expect(roomEdges(doc).map(key).filter((e) => /^h(\d+),2$/.test(e)).sort()).toEqual(['h10,2', 'h7,2', 'h8,2', 'h9,2']);
     expect(roomEdges(doc).map(key).filter((e) => /^h(\d+),12$/.test(e)).sort()).toEqual(['h3,12', 'h4,12', 'h5,12', 'h6,12', 'h7,12']);
   });
+  test('each room keeps its id and stays a room of its own where the landing wipes out the highest-numbered room', () => {
+    const doc = new MapBuilder('A', 40, 30, 'grass').room(2, 2, 5, 5).room(20, 15, 22, 17).room(6, 2, 9, 5).room(10, 2, 13, 5).room(30, 2, 34, 5).doc;
+    // The lone room, which the house lands on, gets the highest number.
+    const was = doc.rooms!.ids.slice(), swap = new Map([[2, 5], [5, 2]]);
+    for (const wiped of [false, true]) {
+      const d2 = structuredClone(doc);
+      if (wiped) d2.rooms!.ids = was.map((i) => swap.get(i) ?? i);
+      const from = d2.rooms!.ids.slice(), p = move(d2, itemsInBox(d2, { x: 1.5, y: 1.5, w: 13, h: 5 }), { x: 18, y: 13 });
+      const idAt = (ids: Uint16Array, x: number, y: number) => ids[y * 40 + x];
+      for (const { x, y } of rectSquares({ x: 2, y: 2 }, { x: 13, y: 5 })) expect(idAt(d2.rooms!.ids, x + 18, y + 13)).toBe(idAt(from, x, y));
+      expect(idAt(d2.rooms!.ids, 30, 2)).toBe(idAt(from, 30, 2));
+      expect(new Set(d2.rooms!.ids).size).toBe(5);
+      expect(wholeRooms(d2, p.ids)!.rooms).toHaveLength(3);
+      checkRooms(d2);
+    }
+  });
+  test('the three-room house of the review keeps three rooms', () => {
+    const doc = new MapBuilder('A', 40, 30, 'grass').room(2, 2, 5, 5).room(20, 15, 22, 17).room(6, 2, 9, 5).room(10, 2, 13, 5).doc;
+    move(doc, itemsInBox(doc, { x: 1.5, y: 1.5, w: 13, h: 5 }), { x: 18, y: 13 });
+    const at = (x: number) => doc.rooms!.ids[16 * 40 + x];
+    expect([at(20), at(24), at(28)]).toEqual([1, 3, 4]);
+    expect(doc.rooms!.ids.filter((i) => i)).toHaveLength(48);
+  });
+  test('a room dropped against a hand-drawn wall and moved away again is closed on all sides', () => {
+    const doc = new MapBuilder('F', 30, 20, 'grass').room(2, 2, 5, 5).opening('window', 2, 3.5).doc;
+    const fence = { ...wall('fence', [0, 10], [3, 10], [4, 10], [20, 10]), kinds: ['wall', 'door', 'wall'] as WallKind[], style: 'wood' as const };
+    doc.walls.push(structuredClone(fence));
+    const p = move(doc, itemsInBox(doc, { x: 1.5, y: 1.5, w: 5, h: 5 }), { x: 0, y: 8 });
+    expect(roomEdges(doc).filter((e) => e.dir === 'h' && e.y === 10)).toEqual([]);
+    expect(p.ids).not.toContain('fence');
+    move(doc, p.ids, { x: 10, y: 2 });
+    checkRooms(doc);
+    // The side has what the fence has there, the door included, and the fence is where it was.
+    expect(roomEdges(doc).filter((e) => e.dir === 'h' && e.y === 12).map((e) => [e.x, e.kind, e.look.style])).toEqual([[12, 'wall', 'wood'], [13, 'door', 'wood'], [14, 'wall', 'wood'], [15, 'wall', 'wood']]);
+    expect(roomEdges(doc)).toHaveLength(16);
+    expect(doc.walls.find((w) => w.id === 'fence')).toEqual(fence);
+  });
+  test('a room made against a hand-drawn wall keeps that side on its first move, and an open side stays open', () => {
+    const doc = new MapBuilder('F', 30, 20, 'grass').wall([[0, 2], [20, 2]], 'rough', 'thick').room(2, 2, 5, 5).doc, before = snapshot(doc);
+    expect(roomEdges(doc)).toHaveLength(12);
+    const p = move(doc, itemsInBox(doc, { x: 1.5, y: 1.5, w: 5, h: 5 }), { x: 9, y: 9 });
+    checkRooms(doc);
+    expect(roomEdges(doc).filter((e) => e.dir === 'h' && e.y === 11).map((e) => e.look)).toEqual(Array(4).fill({ style: 'rough', thickness: 'thick' }));
+    move(doc, p.ids, { x: -9, y: -9 });
+    expect(snapshot(doc)).toEqual(before);
+    doc.walls = doc.walls.filter((w) => !w.points.every((q) => q.x === 6));
+    move(doc, itemsInBox(doc, { x: 1.5, y: 1.5, w: 5, h: 5 }), { x: 9, y: 9 });
+    expect(roomEdges(doc)).toHaveLength(12);
+    expect(roomEdges(doc).some((e) => e.dir === 'v' && e.x === 15)).toBe(false);
+  });
+  test('a hand-drawn wall that is picked goes along once', () => {
+    const doc = new MapBuilder('F', 30, 20, 'grass').wall([[2, 2], [6, 2]]).room(2, 2, 5, 5).doc, hand = doc.walls[0].id;
+    move(doc, itemsInBox(doc, { x: 1.5, y: 1.5, w: 5, h: 5 }), { x: 9, y: 9 });
+    expect(doc.walls.find((w) => w.id === hand)!.points).toEqual([{ x: 11, y: 11 }, { x: 15, y: 11 }]);
+    expect(roomEdges(doc)).toHaveLength(12);
+    checkRooms(doc);
+  });
   test('a wall left between two rooms that were joined goes along, also in the room data', () => {
     const doc = new MapBuilder('J', 40, 30, 'grass').room(2, 2, 6, 6).room(7, 2, 10, 6).room(6, 6, 7, 6).doc, before = snapshot(doc), ids = inHouse(doc);
     expect(new Set(doc.rooms!.ids)).toEqual(new Set([0, 1]));
@@ -283,6 +340,22 @@ describe('layers', () => {
     expect(p.ids).not.toContain('on-locked');
     expect(p.roofsHidden).toBeUndefined();
     expect(roofGroups(doc).map((g) => g.squares[0])).toEqual([11 * 24 + 10]);
+  });
+  test('things left behind on hidden or locked layers are told by layer, bottom first', () => {
+    const doc = house();
+    doc.layers.push({ id: 'l', kind: 'objects', name: 'Upstairs', locked: true }, { id: 'h', kind: 'objects', name: 'Secrets', hidden: true }, { id: 'out', kind: 'objects', name: 'Garden', hidden: true });
+    // Outside the rooms: beside the house, and on a layer that is hidden.
+    doc.objects.push(crate('shed', 11.5, 4, { layer: 'out' }));
+    const go = () => move(structuredClone(doc), inHouse(doc), { x: 8, y: 9 }).stayed;
+    expect(go()).toBeUndefined();
+    doc.objects.push(crate('a', 3, 3, { layer: 'h' }), crate('b', 10.9, 6.9, { layer: 'l' }), crate('c', 5, 5, { layer: 'l' }));
+    expect(go()).toEqual(['Upstairs', 'Secrets']);
+    layer(doc, 'lights').hidden = true;
+    expect(go()).toEqual(['Lights', 'Upstairs', 'Secrets']);
+    doc.lights[0].pos = { x: 15, y: 15 };
+    expect(go()).toEqual(['Upstairs', 'Secrets']);
+    // Without whole rooms nothing is left behind.
+    expect(move(doc, ['table'], { x: 1, y: 1 }).stayed).toBeUndefined();
   });
   test('a hidden roof of another house that gives way is told', () => {
     const doc = new MapBuilder('B', 40, 30, 'grass').room(2, 2, 6, 6, { roof: 'slate' }).room(20, 10, 24, 14, { roof: 'slate' }).doc, ids = inHouse(doc);

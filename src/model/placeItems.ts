@@ -1,24 +1,25 @@
 import { batch, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
 import { movedBy } from './geometry';
 import type { Command } from './history';
-import { roofsLayer } from './layers';
+import { isOpen, itemLayer, lightsLayer, roofsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { clampPathPoint } from './pathStyles';
 import { placeFloor } from './placeFloor';
 import { roofGroupById, roofGroups } from './roofs';
 import { edgeKey, landedEdge, landShape, roomShape } from './roomClip';
 import { planRoomChange, type Edge } from './rooms';
-import { applyEdgeChanges, sameLook, unitEdges, type WallEdge } from './roomWalls';
+import { applyEdgeChanges, sameLook, underHandDrawn, unitEdges, type WallEdge } from './roomWalls';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
-import type { MapDoc, RoomState, Vec2, Wall } from './types';
+import type { Layer, MapDoc, RoomState, Vec2, Wall } from './types';
 import { wholeRooms, type WholeRooms } from './wholeRooms';
 
 /**
  * A move ready to apply, or the reason there is none. `ids` is what to select after it, `ground` what it
- * paints; `roofsHidden` says that a roof that isn't being moved gives way on a hidden layer.
+ * paints; `roofsHidden` says that a roof that isn't being moved gives way on a hidden layer. `stayed` names the
+ * hidden and locked layers with objects or lights in the moved rooms, which are left behind, bottom layer first.
  */
-export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true } | { notice: string };
+export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[] } | { notice: string };
 /** The same for whole rooms, before the things in them are added to the command. */
 type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Command }>, 'command'> | { notice: string };
 
@@ -78,6 +79,9 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], d: Vec2, ne
     gone.push(...edges.filter((e) => !stays(e)));
     return x;
   });
+  // A side without a wall of its own, against a hand-drawn wall that stays, takes a copy of that wall along.
+  const own = new Set(clip.walls.map(edgeKey)), bare = outlineOf(doc.rooms!, whole.squares, doc).filter((e) => !own.has(edgeKey(e)));
+  const sides = [...clip.walls, ...underHandDrawn(doc.walls.filter((x) => !has.has(x.id)), bare)];
   const without: MapDoc = { ...doc, rooms: next, walls: applyEdgeChanges(walls, added, gone, noId) };
 
   const roofs = roofsLayer(doc), givesWay = landed.some((s) => next.roofs?.[s.y * w + s.x]);
@@ -85,47 +89,62 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], d: Vec2, ne
   const floor = placeFloor(doc, whole.squares, d);
   if ('notice' in floor) return floor;
 
-  const land = landShape(without, { ...clip, walls: [...along, ...clip.walls] }, d, noId);
-  const rooms = withFlags(doc, withRoomIds(land.rooms, next, whole.rooms), whole.squares, d);
-  const mine = new Set([...along.map((e) => edgeKey(landedEdge(e, d))), ...outlineKeys(rooms, landed, w)]);
+  const land = landShape(without, { ...clip, walls: [...along, ...sides] }, d, noId);
+  const rooms = asBefore(doc, land.rooms, whole.squares, landed, d);
+  const mine = new Set([...along.map((e) => edgeKey(landedEdge(e, d))), ...outlineOf(rooms, landed, doc).map(edgeKey)]);
   const onMine = (e: Edge) => mine.has(edgeKey(e));
   const after = withOldIds(land.walls, doc.walls, doc.walls.filter((x) => has.has(x.id)).map((x) => shifted(x, d)), onMine, newId);
 
   const moved = new Set(after.filter((x) => (x.room ? unitEdges(x)!.every(onMine) : has.has(x.id))).map((x) => x.id));
-  const isWall = new Set(doc.walls.map((x) => x.id));
+  const stayed = leftBehind(doc, whole.squares), isWall = new Set(doc.walls.map((x) => x.id));
   const others = picked.filter((id) => !id.startsWith('roof:') && (!isWall.has(id) || moved.has(id)));
   return {
     commands: [...floor.commands, setRooms(rooms, after), ...(land.cave === doc.cave ? [] : [setCave(land.cave)])],
     ids: [...new Set([...others, ...moved, ...roofsAfter(doc, rooms, picked, whole.squares, landed)])],
     ground: floor.ground,
     ...(roofs.hidden && givesWay && { roofsHidden: true as const }),
+    ...(stayed.length && { stayed }),
   };
 }
 
-/** `landShape` numbers the rooms it sets down after the highest one there: gives them the ids they had. */
-function withRoomIds(rooms: RoomState, without: RoomState, had: number[]): RoomState {
-  const highest = without.ids.reduce((a, b) => Math.max(a, b), 0);
-  return { ...rooms, ids: rooms.ids.map((id) => (id > highest ? had[id - highest - 1] : id)) };
+/** Names of the hidden and locked layers with an object or light whose middle is in the squares, bottom layer first. */
+function leftBehind(doc: MapDoc, squares: Square[]): string[] {
+  const inside = new Set(squares.map((s) => s.y * doc.width + s.x));
+  const within = ({ pos }: { pos: Vec2 }) => pos.x >= 0 && pos.x < doc.width && inside.has(Math.floor(pos.y) * doc.width + Math.floor(pos.x));
+  const holds = new Set<Layer | undefined>(doc.objects.filter(within).map((o) => itemLayer(doc, o)));
+  if (doc.lights.some(within)) holds.add(lightsLayer(doc));
+  return doc.layers.filter((l) => holds.has(l) && !isOpen(l)).map((l) => l.name);
 }
 
-/** `rooms` with the edges inside the moved rooms as they were: rooms that were joined can still have a wall between them. */
-function withFlags(doc: MapDoc, rooms: RoomState, squares: Square[], d: Vec2): RoomState {
-  const w = doc.width, from = doc.rooms!, h = rooms.h.slice(), v = rooms.v.slice();
-  const inside = new Set(squares.map((s) => s.y * w + s.x));
-  for (const { x, y } of squares) {
+/**
+ * `rooms`, in which `from` was set down on `to`, with what `landShape` works out anew as it was: the moved
+ * rooms' ids, which no other room has, and the edges inside them. Rooms that were joined can still have a
+ * wall between them.
+ */
+function asBefore(doc: MapDoc, rooms: RoomState, from: Square[], to: Square[], d: Vec2): RoomState {
+  const w = doc.width, old = doc.rooms!, ids = rooms.ids.slice(), h = rooms.h.slice(), v = rooms.v.slice();
+  const inside = new Set(from.map((s) => s.y * w + s.x));
+  from.forEach(({ x, y }, i) => {
+    ids[to[i].y * w + to[i].x] = old.ids[y * w + x];
     const up = landedEdge({ dir: 'h', x, y }, d), left = landedEdge({ dir: 'v', x, y }, d);
-    if (inside.has((y - 1) * w + x)) h[up.y * w + up.x] = from.h[y * w + x];
-    if (x > 0 && inside.has(y * w + x - 1)) v[left.y * (w + 1) + left.x] = from.v[y * (w + 1) + x];
-  }
-  return { ...rooms, h, v };
+    if (inside.has((y - 1) * w + x)) h[up.y * w + up.x] = old.h[y * w + x];
+    if (x > 0 && inside.has(y * w + x - 1)) v[left.y * (w + 1) + left.x] = old.v[y * (w + 1) + x];
+  });
+  return { ...rooms, ids, h, v };
 }
 
-/** Keys of the room edges around and between the squares. */
-function outlineKeys(rooms: RoomState, squares: Square[], w: number): string[] {
-  return squares.flatMap(({ x, y }) => [
-    ...[y, y + 1].filter((ey) => rooms.h[ey * w + x]).map((ey) => edgeKey({ dir: 'h', x, y: ey })),
-    ...[x, x + 1].filter((ex) => rooms.v[y * (w + 1) + ex]).map((ex) => edgeKey({ dir: 'v', x: ex, y })),
-  ]);
+/** The edges between a square of `squares` and another room or none, each once. */
+function outlineOf(rooms: RoomState, squares: Square[], { width: w, height: h }: MapDoc): Edge[] {
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : rooms.ids[y * w + x]);
+  const out = new Map<string, Edge>();
+  for (const { x, y } of squares) {
+    const id = at(x, y), sides: [number, Edge][] = [
+      [at(x, y - 1), { dir: 'h', x, y }], [at(x, y + 1), { dir: 'h', x, y: y + 1 }],
+      [at(x - 1, y), { dir: 'v', x, y }], [at(x + 1, y), { dir: 'v', x: x + 1, y }],
+    ];
+    for (const [other, e] of sides) if (other !== id) out.set(edgeKey(e), e);
+  }
+  return [...out.values()];
 }
 
 /**
