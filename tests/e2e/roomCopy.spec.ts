@@ -137,7 +137,7 @@ test('Esc, another tool, undo and another map drop the outline; a save keeps it'
   expect(await waiting(page)).toBe(false);
   await page.keyboard.press('v');
   await up();
-  await page.evaluate(() => (window as any).__app.commitPending());
+  await page.evaluate(() => (window as any).__app.finishPending());
   expect(await waiting(page)).toBe(true);
   const first = await page.evaluate(() => {
     const s = (window as any).__shell.actions.session, first = s.activeId;

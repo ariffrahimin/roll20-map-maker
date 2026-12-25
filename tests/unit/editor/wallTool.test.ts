@@ -196,3 +196,34 @@ test('with snapping off a wall point lands where it was clicked, inside the map,
   t.onKey(key('Enter'));
   expect(ctx.doc.walls[0].points).toEqual([{ x: 1.05, y: 1.1 }, { x: 4.4, y: 1 }, { x: 10, y: 1.5 }]);
 });
+
+test('finishPending makes a wall of what is drawn, as one step, and is ready for the next', async () => {
+  const ctx = await fakeCtx();
+  const t = new WallTool(ctx);
+  for (const [x, y] of [[1, 1], [4, 1], [4, 5]]) t.onPointerDown(ptr(x, y));
+  t.onPointerMove(ptr(8, 8));
+  t.finishPending();
+  expect(ctx.doc.walls.map((w) => w.points)).toEqual([[{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 5 }]]);
+  expect(ctx.calls.preview).toBeNull();
+  t.finishPending();
+  expect(ctx.doc.walls).toHaveLength(1);
+  for (const [x, y] of [[6, 6], [8, 6]]) t.onPointerDown(ptr(x, y));
+  t.onKey(key('Enter'));
+  expect(ctx.doc.walls.map((w) => w.points.length)).toEqual([3, 2]);
+  ctx.history.undo();
+  ctx.history.undo();
+  expect(ctx.doc.walls).toEqual([]);
+  expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('finishPending leaves a single point waiting for the next one', async () => {
+  const ctx = await fakeCtx();
+  const t = new WallTool(ctx);
+  t.onPointerDown(ptr(1, 1));
+  t.finishPending();
+  expect(ctx.doc.walls).toEqual([]);
+  expect(ctx.calls.preview).toEqual([{ x: 1, y: 1 }]);
+  t.onPointerDown(ptr(4, 1));
+  t.onKey(key('Enter'));
+  expect(ctx.doc.walls.map((w) => w.points)).toEqual([[{ x: 1, y: 1 }, { x: 4, y: 1 }]]);
+});

@@ -151,7 +151,7 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
   const write = async (ask: boolean) => {
     const s = session;
     if (!s) return;
-    app.commitPending();
+    app.finishPending();
     // Edits made while the file is written are not in it, so only this point is marked saved.
     const at = s.savePoint();
     const bytes = snapshot(s);
@@ -223,7 +223,7 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     })(),
     moveMap: (id: string, delta: -1 | 1) => withSession('Could not move the map', (s) => s.moveMap(id, delta))(),
     exportMap: (id: string) => withSession('Could not export the map', async (s) => {
-      if (id === s.activeId) app.commitPending();
+      if (id === s.activeId) app.finishPending();
       const doc = s.toArchive().maps.find((m) => m.id === id)?.doc;
       if (!doc) return;
       await platform.saveFile(`${doc.name}.battlemap`, saveProject(doc, app.library.userAssets()), MAP_FILTER);

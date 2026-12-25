@@ -610,6 +610,8 @@ export class SelectTool implements Tool {
     if (way) return (k.repeat && this.turnsOnce(way)) || this.turn(way);
     // The panel is about the rooms being set down, not about what is still selected. What is being carried only turns.
     if (this.setDown || this.carry) return false;
+    // A drag ends here, as its own step: Undo then brings things back to where the drag had them.
+    if (action === 'delete') this.commitPending();
     // Items on hidden or locked layers are never changed, even if still selected.
     const ids = pruneSelection(this.ctx.doc, this.ctx.selected());
     if (ids.length === 0) return false;

@@ -67,7 +67,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
 
   const exportMap = actions.guard('Export failed', async () => {
     if (!actions.session) return;
-    app.commitPending();
+    app.finishPending();
     await exportWithDialog(app);
   });
   const toolbarActions = {

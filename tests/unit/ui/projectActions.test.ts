@@ -40,7 +40,7 @@ class FakeHost implements EditorHost {
   currentView(): MapView {
     return { zoom: 1, offset: { x: 0, y: 0 } };
   }
-  commitPending(): void {}
+  finishPending(): void {}
   on(event: 'history' | 'doc', cb: () => void): () => void {
     this.subs[event].add(cb);
     return () => this.subs[event].delete(cb);

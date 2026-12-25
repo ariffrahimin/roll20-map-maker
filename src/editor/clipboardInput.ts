@@ -1,3 +1,5 @@
+import { ACTIONS, type ActionId } from './keymap';
+
 /** The actions a system Edit menu can also ask for, through the page's clipboard events. */
 export type ClipAction = 'copy' | 'cut' | 'paste';
 
@@ -27,6 +29,35 @@ export class OnePress {
 export function isField(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true);
+}
+
+/** What a field does with keys: a box that takes typing, a list, or a control worked by a few keys (slider, tick box, radio, colour). Null for anything else. */
+export function fieldKind(target: EventTarget | null): 'text' | 'list' | 'control' | null {
+  if (!isField(target)) return null;
+  const { tagName, type } = target as HTMLInputElement;
+  if (tagName === 'SELECT') return 'list';
+  return tagName === 'INPUT' && CONTROLS.has(type) ? 'control' : 'text';
+}
+
+const CONTROLS = new Set(['range', 'checkbox', 'radio', 'color']);
+/** The keys that work a control itself. */
+const CONTROL_KEYS = new Set([' ', 'Enter', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+/** New, Open, Save, Export and the like: they work from any field. */
+export const FILE_ACTIONS: ReadonlySet<ActionId> = new Set(ACTIONS.filter((a) => a.group === 'Project').map((a) => a.id));
+
+/** True when a press belongs to the field it lands in and not to the editor, where it would mean `action`. False outside fields. */
+export function fieldKeeps(target: EventTarget | null, action: ActionId | null, e: KeyboardEvent, isMac: boolean): boolean {
+  const kind = fieldKind(target);
+  if (!kind) return false;
+  const forFile = action !== null && FILE_ACTIONS.has(action);
+  // Esc is for the tool, but in a colour field for the picker, which may be open.
+  if (kind === 'control') return !forFile && (CONTROL_KEYS.has(e.key) || (e.key === 'Escape' && (target as HTMLInputElement).type === 'color'));
+  if (!forFile) return true;
+  if (/^F([1-9]|1[0-2])$/.test(e.key)) return false;
+  // The GM may give a File action any key, but what types a character must type it: also with Alt (Option on a Mac,
+  // numbers on Windows) and with AltGr, which Windows reports as Ctrl+Alt. Ctrl+Z is the text's own.
+  const command = isMac ? e.metaKey : e.ctrlKey && !e.altKey && !e.getModifierState('AltGraph');
+  return !command || (kind === 'text' && e.key.toLowerCase() === 'z');
 }
 
 /** True when copy, cut, paste or duplicate is meant for the page and not for the map. */

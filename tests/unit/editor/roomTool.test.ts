@@ -343,3 +343,23 @@ test('a room over a cave fills those squares in, in the same step; erasing the r
   expect(doc.rooms?.ids.some((v) => v) ?? false).toBe(false);
   expect(maskAt(doc, doc.cave!.mask, { x: 5, y: 5 })).toBe(false);
 });
+
+test('finishPending leaves an outline to go on with, and drops a box as before', async () => {
+  const ctx = await fakeCtx();
+  const t = new RoomTool(ctx);
+  t.shape = 'shape';
+  for (const [x, y] of [[1, 1], [4, 1], [4, 4]]) t.onPointerDown(ptr(x, y));
+  t.finishPending();
+  expect(ctx.history.canUndo()).toBe(false);
+  expect(ctx.calls.preview).toHaveLength(3);
+  for (const [x, y] of [[1, 4], [1, 1]]) t.onPointerDown(ptr(x, y));
+  expect(roomWalls(ctx.doc)).toHaveLength(4);
+  ctx.history.undo();
+  t.shape = 'box';
+  t.onPointerDown(ptr(2.5, 2.5));
+  t.onPointerMove(ptr(4.5, 4.5));
+  t.finishPending();
+  expect(ctx.calls.previewRect).toBeNull();
+  t.onPointerUp(ptr(4.5, 4.5));
+  expect(ctx.history.canUndo()).toBe(false);
+});

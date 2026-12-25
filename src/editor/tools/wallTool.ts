@@ -78,6 +78,11 @@ export class WallTool implements Tool {
     return dropped;
   }
 
+  /** Makes a wall of what is drawn; a single point goes on waiting for the next. */
+  finishPending(): void {
+    if (this.points.length > 1) this.finish();
+  }
+
   private finish(): void {
     const pts = this.points;
     this.cancel();

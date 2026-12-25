@@ -236,3 +236,302 @@ test('a map that can not be drawn leaves the open one as it was, ready to go on 
   expect(await walls(page)).toHaveLength(0);
   expect(errors).toEqual([]);
 });
+
+/** The maps in the project file that `save` writes, by name. */
+async function savedMaps(page: Page, save: () => Promise<unknown>): Promise<Record<string, any>> {
+  const { strFromU8, unzipSync } = await import('fflate'), { readFileSync } = await import('node:fs');
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10_000 }), save()]);
+  await actionsIdle(page);
+  const files = unzipSync(readFileSync(await download.path()));
+  const maps = Object.entries(files).filter(([f]) => f.endsWith('map.json')).map(([, b]) => JSON.parse(strFromU8(b)));
+  return Object.fromEntries(maps.map((m) => [m.name, m]));
+}
+const ctrlS = (page: Page) => () => page.keyboard.press('ControlOrMeta+s');
+const toolNow = (page: Page) => page.evaluate(() => (window as any).__app.activeTool.id);
+const nameField = (page: Page) => page.locator('aside.properties label.field', { hasText: 'Name' }).locator('input');
+/** Clicks the points with the Walls tool, without finishing the wall. */
+async function beginWall(page: Page, ...pts: [number, number][]) {
+  await page.click('[data-tool="wall"]');
+  for (const [x, y] of pts) await clickGrid(page, x, y);
+}
+
+test('Ctrl+S saves after a slider and after a list, and V picks Select from there', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tool="brush"]');
+  await page.getByRole('button', { name: 'Soft brush' }).click();
+  const size = page.locator('.properties label.field', { hasText: 'Size' }).locator('input');
+  await size.focus();
+  await page.keyboard.press('ArrowRight');
+  await savedMaps(page, ctrlS(page));
+  await size.focus();
+  await page.keyboard.press('v');
+  expect(await toolNow(page)).toBe('select');
+
+  await page.click('[data-tool="room"]');
+  await page.locator('[data-room-roof]').focus();
+  await page.locator('[data-room-roof]').selectOption('thatch');
+  // A letter belongs to the list.
+  await page.keyboard.press('v');
+  expect(await toolNow(page)).toBe('room');
+  await savedMaps(page, ctrlS(page));
+});
+
+test('Ctrl+S in the Name field saves the name just typed; plain letters and Ctrl+Z are the field’s', async ({ page }) => {
+  const errors = errorsOf(page);
+  await openApp(page);
+  await beginWall(page, [2, 2], [6, 2]);
+  await page.keyboard.press('Enter');
+  await page.click('[data-tool="select"]');
+  await nameField(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('vivid b?');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await walls(page)).toHaveLength(1);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('vivid b?');
+  expect(await toolNow(page)).toBe('select');
+  expect(Object.keys(await savedMaps(page, ctrlS(page)))).toEqual(['vivid b?']);
+  expect(await page.evaluate(() => ({ dirty: (window as any).__shell.actions.session.dirty, name: (window as any).__app.doc.name, scroll: [scrollX, scrollY] }))).toEqual({ dirty: false, name: 'vivid b?', scroll: [0, 0] });
+  await expect(page.locator('dialog')).toHaveCount(0);
+  // The new name is one step.
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).not.toBe('vivid b?');
+  expect(await walls(page)).toHaveLength(1);
+  // A number box too.
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 9, 6);
+  await page.locator('aside.properties label.field', { hasText: 'Radius' }).locator('input').fill('9');
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.lights[0].radius).toBe(9);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => l.radius))).toEqual([6]);
+  expect(errors).toEqual([]);
+});
+
+test('Ctrl+S while searching the library saves, and the typing goes on where it was', async ({ page }) => {
+  await openApp(page);
+  const search = page.locator('[data-library-search]');
+  await search.click();
+  await page.keyboard.type('bae');
+  await page.keyboard.press('ArrowLeft');
+  await savedMaps(page, ctrlS(page));
+  await page.keyboard.type('rr');
+  await expect(search).toHaveValue('barre');
+  expect(await toolNow(page)).toBe('select');
+});
+
+test('a layer’s new name is taken before the save', async ({ page }) => {
+  await openApp(page);
+  await page.locator('span.layer-name', { hasText: 'Walls' }).dblclick();
+  await expect(page.locator('input.layer-name-input')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Stone');
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.layers.map((l: any) => l.name)).toContain('Stone');
+});
+
+test('a File action on a plain key still lets that key type, and an F key runs it', async ({ page }) => {
+  await openApp(page);
+  const saves = () => page.evaluate(() => (window as any).__saves);
+  await page.evaluate(() => { (window as any).__saves = 0; (window as any).__app.actions.save = () => (window as any).__saves++; });
+  const give = (k: string) => page.evaluate((k) => (window as any).__settings.set({ keys: { save: [k] } }), k);
+  await nameField(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  for (const [k, combo] of [['k', 'k'], ['Shift+K', 'shift+k'], ['1', '1']]) {
+    await give(combo);
+    await nameField(page).focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press(k);
+  }
+  expect(await saves()).toBe(0);
+  expect((await nameField(page).inputValue()).endsWith('1')).toBe(true);
+  // AltGr on Windows arrives as Ctrl+Alt.
+  await give('@');
+  const altGr = await nameField(page).evaluate((el) => {
+    const e = new KeyboardEvent('keydown', { key: '@', ctrlKey: true, altKey: true, modifierAltGraph: true, bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect([altGr, await saves()]).toEqual([false, 0]);
+  await give('f2');
+  await nameField(page).focus();
+  await page.keyboard.press('F2');
+  expect(await saves()).toBe(1);
+});
+
+test('Ctrl+S while a slider is being dragged saves its value so far, as one step', async ({ page }) => {
+  const errors = errorsOf(page);
+  await openApp(page);
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 5, 5);
+  const box = (await page.locator('.properties input[type="range"]').boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.75, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.3, y, { steps: 4 });
+  const now = (await app(page)).lights[0];
+  expect(now).toBeLessThan(0.5);
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.lights[0].intensity).toBe(now);
+  // What the hand still does belongs to the drag that has ended.
+  await page.mouse.move(box.x + box.width * 0.6, y, { steps: 4 });
+  await page.mouse.up();
+  expect(await app(page)).toMatchObject({ lights: [now], dirty: false });
+  await page.keyboard.press('ControlOrMeta+z');
+  expect((await app(page)).lights).toEqual([0.8]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect((await app(page)).lights).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('the colour field: Ctrl+S saves the colour, Esc leaves the light picked, Delete removes it', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 5, 5);
+  const colour = page.locator('.properties input[type="color"]'), picked = () => page.evaluate(() => (window as any).__app.selected().length);
+  await colour.fill('#ff0000');
+  await colour.focus();
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.lights[0].color).toBe('#ff0000');
+  await colour.focus();
+  await page.keyboard.press('Escape');
+  expect(await picked()).toBe(1);
+  await page.keyboard.press('Delete');
+  expect((await app(page)).lights).toEqual([]);
+});
+
+test('Save finishes the wall being drawn, and the tool is ready for the next', async ({ page }) => {
+  await openApp(page);
+  await beginWall(page, [2, 2], [6, 2], [6, 5]);
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.walls.map((w: any) => w.points.length)).toEqual([3]);
+  expect(await page.evaluate(() => (window as any).__shell.actions.session.dirty)).toBe(false);
+  expect(await toolNow(page)).toBe('wall');
+  await clickGrid(page, 9, 3);
+  // One point is not a wall yet, and it waits.
+  await savedMaps(page, ctrlS(page));
+  await clickGrid(page, 9, 6);
+  await page.keyboard.press('Enter');
+  expect((await walls(page)).map((w: any) => w.points)).toEqual([[{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 5 }], [{ x: 9, y: 3 }, { x: 9, y: 6 }]]);
+  // Esc still throws away.
+  await clickGrid(page, 2, 8);
+  await clickGrid(page, 6, 8);
+  await page.keyboard.press('Escape');
+  await savedMaps(page, ctrlS(page));
+  expect(await walls(page)).toHaveLength(2);
+});
+
+test('both exports hold the wall being drawn', async ({ page }) => {
+  const { readFileSync } = await import('node:fs'), { strFromU8, unzipSync } = await import('fflate');
+  await openApp(page);
+  await beginWall(page, [2, 2], [6, 2], [6, 5]);
+  await page.keyboard.press('ControlOrMeta+e');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('dialog button[data-value="ok"]')]);
+  expect(JSON.parse(readFileSync(await file.path(), 'utf8')).line_of_sight).toEqual([[{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 5 }]]);
+  await page.locator('dialog [data-value="ok"]').click();
+  await actionsIdle(page);
+  await clickGrid(page, 9, 3);
+  await clickGrid(page, 9, 6);
+  await openMapSwitcher(page);
+  await page.locator('section.map-switcher button.map-menu').click();
+  const [map] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Export as .battlemap…' }).click()]);
+  expect(JSON.parse(strFromU8(unzipSync(readFileSync(await map.path()))['map.json'])).walls).toHaveLength(2);
+});
+
+test('changing the tool, the map or its size, and pasting, keep the wall being drawn', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const a = (window as any).__app;
+    a.doc.lights.push({ id: 'L', pos: { x: 12, y: 3 }, radius: 4, color: '#ffd9a0', intensity: 0.8 });
+    a.select(['L']);
+    a.copySelection();
+  });
+  await beginWall(page, [2, 2], [6, 2]);
+  await page.keyboard.press('v');
+  expect(await walls(page)).toHaveLength(1);
+  await beginWall(page, [2, 4], [6, 4]);
+  await page.click('[data-tool="room"]');
+  expect(await walls(page)).toHaveLength(2);
+  await beginWall(page, [2, 6], [6, 6]);
+  await page.keyboard.press('ControlOrMeta+v');
+  expect(await walls(page)).toHaveLength(3);
+  expect((await app(page)).lights).toHaveLength(2);
+  await beginWall(page, [2, 8], [6, 8]);
+  await page.locator('aside.properties [data-action="map-size"]').click();
+  await page.locator('dialog input[name="width"]').fill('40');
+  await page.locator('dialog [data-value="ok"]').click();
+  expect(await walls(page)).toHaveLength(4);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await walls(page)).toHaveLength(4);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await walls(page)).toHaveLength(3);
+  // Another map and back.
+  await beginWall(page, [2, 8], [6, 8]);
+  const first = await page.evaluate(() => {
+    const s = (window as any).__shell.actions.session, first = s.activeId;
+    s.addMap((window as any).__mapDoc.createMap({ name: 'Second', width: 20, height: 20 }));
+    return first;
+  });
+  expect(await walls(page)).toHaveLength(0);
+  await page.evaluate((id) => (window as any).__shell.actions.switchMap(id), first);
+  expect(await walls(page)).toHaveLength(4);
+});
+
+test('Save and Export leave a room outline on the screen to go on with', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tool="room"]');
+  await page.locator('[data-room-shape="shape"]').click();
+  for (const [x, y] of [[2, 2], [6, 2], [6, 6]]) await clickGrid(page, x, y);
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.walls).toEqual([]);
+  await page.keyboard.press('ControlOrMeta+e');
+  await page.locator('dialog [data-value="cancel"]').click();
+  await actionsIdle(page);
+  await clickGrid(page, 2, 6);
+  await clickGrid(page, 2, 2);
+  expect(await walls(page)).toHaveLength(4);
+});
+
+test('Delete and Ctrl+X during a drag end the drag first: Undo brings the light back, one more takes it home', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 3, 3);
+  const at = () => page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => [Math.round(l.pos.x), Math.round(l.pos.y)]));
+  for (const k of ['Delete', 'ControlOrMeta+x']) {
+    const [from, to] = await page.evaluate(() => [[3, 3], [7, 5]].map(([x, y]) => {
+      const a = (window as any).__app, s = a.renderer.viewport.gridToScreen({ x, y }), r = a.renderer.canvas.getBoundingClientRect();
+      return { x: r.left + s.x, y: r.top + s.y };
+    }));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.keyboard.press(k);
+    await page.mouse.up();
+    expect(await at(), k).toEqual([]);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await at(), k).toEqual([[7, 5]]);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await at(), k).toEqual([[3, 3]]);
+  }
+});
+
+test('Ctrl+X while a wall or a road is being drawn cuts what is selected and keeps the drawing', async ({ page }) => {
+  await openApp(page);
+  const cut = async (tool: string) => {
+    await page.click(`[data-tool="${tool}"]`);
+    await clickGrid(page, 2, 4);
+    await clickGrid(page, 6, 4);
+    await page.evaluate(() => {
+      const a = (window as any).__app;
+      a.doc.lights = [{ id: 'L', pos: { x: 12, y: 3 }, radius: 4, color: '#ffd9a0', intensity: 0.8 }];
+      a.select(['L']);
+    });
+    await page.keyboard.press('ControlOrMeta+x');
+    expect((await app(page)).lights, tool).toEqual([]);
+    await page.keyboard.press('Enter');
+  };
+  await cut('wall');
+  expect(await walls(page)).toHaveLength(1);
+  await cut('path');
+  expect(await page.evaluate(() => (window as any).__app.doc.paths.length)).toBe(1);
+});
