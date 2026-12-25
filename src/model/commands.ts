@@ -128,16 +128,17 @@ export function addWall(w: Wall): Command {
   };
 }
 
+// A wall's `points` and `kinds` are never changed in place: another version of the wall, held by an undo step, may share them.
 export function setSegmentKind(wallId: string, index: number, kind: WallKind): Command {
-  let prev: WallKind = 'wall';
+  let prev: WallKind[] = [];
   return {
     label: `Make ${kind}`,
     do: (d) => {
       const w = byId(d.walls, wallId);
-      prev = w.kinds[index];
-      w.kinds[index] = kind;
+      prev = w.kinds;
+      w.kinds = prev.map((k, i) => (i === index ? kind : k));
     },
-    undo: (d) => void (byId(d.walls, wallId).kinds[index] = prev),
+    undo: (d) => void (byId(d.walls, wallId).kinds = prev),
   };
 }
 
@@ -149,7 +150,7 @@ export function placeOpening(wallId: string, index: number, start: Vec2, end: Ve
     label: `Make ${kind}`,
     do: (d) => {
       const w = byId(d.walls, wallId);
-      prev = { points: [...w.points], kinds: [...w.kinds] };
+      prev = { points: w.points, kinds: w.kinds };
       const a = w.points[index], b = w.points[index + 1], old = w.kinds[index];
       // a→start keeps the old kind, start→end becomes `kind`, end→b keeps the old kind.
       const newPoints: Vec2[] = [];
@@ -157,8 +158,8 @@ export function placeOpening(wallId: string, index: number, start: Vec2, end: Ve
       if (!same(a, start)) { newPoints.push(start); newKinds.push(old); }
       newKinds.push(kind);
       if (!same(end, b)) { newPoints.push(end); newKinds.push(old); }
-      w.points.splice(index + 1, 0, ...newPoints);
-      w.kinds.splice(index, 1, ...newKinds);
+      w.points = [...w.points.slice(0, index + 1), ...newPoints, ...w.points.slice(index + 1)];
+      w.kinds = [...w.kinds.slice(0, index), ...newKinds, ...w.kinds.slice(index + 1)];
     },
     undo: (d) => {
       const w = byId(d.walls, wallId);

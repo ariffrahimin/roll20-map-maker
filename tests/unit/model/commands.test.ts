@@ -5,12 +5,12 @@ import {
   replaceWall,
   addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
-  reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
+  placeOpening, reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
 } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
 import { brushCells, emptyMask, readCells, stamp } from '../../../src/model/scatterMask';
-import type { MapDoc, PlacedObject, ScatterArea, Wall } from '../../../src/model/types';
+import type { MapDoc, PlacedObject, ScatterArea, Wall, WallKind } from '../../../src/model/types';
 import { baseGround } from '../../../src/model/layers';
 
 const obj = (id: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z });
@@ -319,5 +319,38 @@ describe('paintCoverage (upper paint layers)', () => {
       expect(out.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(255);
       expect(out.every((v) => v >= 0 && Number.isInteger(v))).toBe(true);
     }
+  });
+});
+
+describe('commands on a wall leave the arrays they were given alone', () => {
+  const given = () => {
+    const kinds: WallKind[] = ['wall'], points = [{ x: 0, y: 0 }, { x: 4, y: 0 }];
+    const doc = createMap({});
+    doc.walls = [{ id: 'w', points, kinds }];
+    return { doc, kinds, points };
+  };
+
+  it('placeOpening', () => {
+    const { doc, kinds, points } = given(), h = new History(doc);
+    h.apply(placeOpening('w', 0, { x: 1, y: 0 }, { x: 2, y: 0 }, 'door'));
+    expect(doc.walls[0].kinds).toEqual(['wall', 'door', 'wall']);
+    expect(doc.walls[0].points.map((p) => p.x)).toEqual([0, 1, 2, 4]);
+    expect(kinds).toEqual(['wall']);
+    expect(points).toHaveLength(2);
+    h.undo();
+    expect(doc.walls[0]).toEqual({ id: 'w', points, kinds: ['wall'] });
+    h.redo();
+    expect(doc.walls[0].kinds).toEqual(['wall', 'door', 'wall']);
+  });
+
+  it('setSegmentKind', () => {
+    const { doc, kinds } = given(), h = new History(doc);
+    h.apply(setSegmentKind('w', 0, 'door'));
+    expect(doc.walls[0].kinds).toEqual(['door']);
+    expect(kinds).toEqual(['wall']);
+    h.undo();
+    expect(doc.walls[0].kinds).toEqual(['wall']);
+    h.redo();
+    expect(doc.walls[0].kinds).toEqual(['door']);
   });
 });

@@ -251,12 +251,27 @@ export class App implements ToolContext {
     this.emit('tool');
   }
 
-  /** Swaps in another map. Pass its undo history and saved view to resume it; otherwise it starts fresh and fitted. */
+  /**
+   * Swaps in another map. Pass its undo history and saved view to resume it; otherwise it starts fresh and fitted.
+   * Throws when the map can't be shown; the one before is back then, as it was.
+   */
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void {
     this.activeTool.cancel();
+    const was = { doc: this.doc, history: this.history, view: this.currentView(), mem: this.mem, selection: this.selection };
+    try {
+      this.showDoc(doc, history ?? new History(doc), view ?? null, initialMemory(doc));
+    } catch (e) {
+      // Not by another setDoc: the tools draw the shown map again when they cancel, and that is the one that can't be drawn.
+      this.showDoc(was.doc, was.history, was.view, was.mem);
+      this.setSelection(was.selection);
+      throw e;
+    }
+  }
+
+  private showDoc(doc: MapDoc, history: History, view: MapView | null, mem: LayerMemory): void {
     this.doc = doc;
-    this.history = history ?? new History(doc);
-    this.mem = initialMemory(doc);
+    this.history = history;
+    this.mem = mem;
     this.layersBefore = doc.layers;
     this.layerState = layerStateOf(doc);
     this.shownGrid = gridKey(doc);

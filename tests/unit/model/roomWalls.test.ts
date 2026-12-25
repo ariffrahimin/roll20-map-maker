@@ -91,11 +91,14 @@ test('off-grid room wall is kept and no longer counted as a room wall', () => {
   const doc = createMap({ width: 10, height: 10 });
   make(doc, box(2, 2, 3, 3));
   const moved = doc.walls[0];
-  doc.walls[0] = { ...moved, points: moved.points.map((p) => ({ x: p.x + 0.3, y: p.y + 0.3 })) };
+  const before = doc.walls[0] = { ...moved, points: moved.points.map((p) => ({ x: p.x + 0.3, y: p.y + 0.3 })) };
   expect(() => make(doc, box(6, 6, 7, 7))).not.toThrow();
   const kept = doc.walls.find((w) => w.id === moved.id)!;
   expect(kept).toBeDefined();
   expect(kept.room).toBeUndefined();
+  // Undo holds the wall as it was: a change to this one must not reach it.
+  expect(kept.points).not.toBe(before.points);
+  expect(kept.kinds).not.toBe(before.kinds);
   expect(doc.walls.filter((w) => w.room)).toHaveLength(3 + 4);
 });
 

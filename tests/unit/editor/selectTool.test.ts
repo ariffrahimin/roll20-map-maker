@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { SelectTool, hitAreaProp, hitPath } from '../../../src/editor/tools/selectTool';
 import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
@@ -13,6 +13,9 @@ import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src
 import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
 import { createMap } from '../../../src/model/mapDoc';
 import { placeItems } from '../../../src/model/placeItems';
+import { placeOpening, setRooms } from '../../../src/model/commands';
+import { applyEdgeChanges } from '../../../src/model/roomWalls';
+import { planRoomChange } from '../../../src/model/rooms';
 import { turnItems } from '../../../src/model/turnItems';
 import { roomOutline, roomShape } from '../../../src/model/roomClip';
 import type { MapDoc, Vec2 } from '../../../src/model/types';
@@ -1439,4 +1442,37 @@ test('holding R or F on a house turns it once, and an outline or a dragged house
       expect(steps(ctx.history), what).toBe(way === 'mirror' || dragged ? 1 : turns);
     }
   }
+});
+
+describe('Undo past a door gives back the wall as it was', () => {
+  const door = (id: string, x0: number, x1: number, y: number) => placeOpening(id, 0, { x: x0, y }, { x: x1, y }, 'door');
+
+  test('a corner dragged, a door put in, undone twice', async () => {
+    const ctx = await fakeCtx();
+    ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 5, y: 1 }], kinds: ['wall'] });
+    const first = snapshot(ctx.doc), { kinds } = ctx.doc.walls[0];
+    drag(new SelectTool(ctx), [5, 1], [8, 1]);
+    expect(ctx.doc.walls[0].kinds).not.toBe(kinds);
+    ctx.history.apply(door('w', 3, 4, 1));
+    expect(ctx.doc.walls[0].kinds).toEqual(['wall', 'door', 'wall']);
+    ctx.undo(); ctx.undo();
+    expect(snapshot(ctx.doc)).toEqual(first);
+    ctx.redo(); ctx.redo();
+    expect(ctx.doc.walls[0]).toEqual({ id: 'w', points: [{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 1 }, { x: 8, y: 1 }], kinds: ['wall', 'door', 'wall'] });
+  });
+
+  test('a door slid with Alt on a room wall, a room drawn elsewhere, a second door, undone twice', async () => {
+    const ctx = await fakeCtx(createMap({ width: 20, height: 12 }));
+    ctx.doc.walls.push({ id: 'w', points: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 4, y: 2 }, { x: 9, y: 2 }], kinds: ['wall', 'door', 'wall'], room: true });
+    drag(new SelectTool(ctx), [3.5, 2], [3.9, 2], { alt: true });
+    expect(ctx.doc.walls[0].points[1].x).toBeCloseTo(3.4);
+    const slid = snapshot(ctx.doc);
+    const { next, added, removed } = planRoomChange(ctx.doc, [{ x: 12, y: 6 }, { x: 13, y: 6 }], 'add');
+    let n = 0;
+    ctx.history.apply(setRooms(next, applyEdgeChanges(ctx.doc.walls, added, removed, () => `n${n++}`)));
+    ctx.history.apply(placeOpening('w', 2, { x: 6, y: 2 }, { x: 7, y: 2 }, 'door'));
+    expect(ctx.doc.walls.find((w) => w.id === 'w')!.kinds).toEqual(['wall', 'door', 'wall', 'door', 'wall']);
+    ctx.undo(); ctx.undo();
+    expect(snapshot(ctx.doc)).toEqual(slid);
+  });
 });

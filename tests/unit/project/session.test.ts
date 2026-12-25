@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { addObject } from '../../../src/model/commands';
 import { History, type Command } from '../../../src/model/history';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
@@ -354,4 +354,65 @@ test('revision moves on every map and project change, and not on switching', () 
   s.markUnsaved();
   moved();
   expect(s.revision).toBeGreaterThan(r);
+});
+
+describe('a map the editor can not show changes nothing', () => {
+  const archive = (docs: MapDoc[]): LoadedArchive => ({ name: 'Other', maps: docs.map((doc, i) => ({ id: `bbbbbbb${i}`, name: doc.name, doc })), userAssets: new Map(), missing: [], names: new Map(), fileAssets: new Set() });
+  /** A host whose next setDoc fails: at once, with the map taken in, or after putting its own back as the App does. */
+  const failing = (host: FakeHost, at: 'start' | 'end' | 'put back') => {
+    const real = host.setDoc.bind(host), { doc, history, view } = host;
+    host.setDoc = (...a) => {
+      host.setDoc = real;
+      if (at !== 'start') real(a[0], a[1], { zoom: 9, offset: { x: 9, y: 9 } });
+      if (at === 'put back') real(doc, history, view);
+      throw new Error('cannot be drawn');
+    };
+  };
+  const view: MapView = { zoom: 2, offset: { x: 5, y: 6 } };
+
+  test.each(['start', 'end', 'put back'] as const)('opening a project, failing: %s', (at) => {
+    const { host, s } = project('A', 'B');
+    host.history.apply(addObject(obj('o')));
+    host.view = view;
+    const { doc, history } = host, maps = s.maps;
+    failing(host, at);
+    expect(() => ProjectSession.fromArchive(host, archive([named('X')]), '/x')).toThrow('cannot be drawn');
+    expect(host.doc).toBe(doc);
+    expect(host.history).toBe(history);
+    expect(host.view).toEqual(view);
+    expect(s.maps).toEqual(maps);
+    host.history.undo();
+    expect(host.doc.objects).toHaveLength(0);
+  });
+
+  test.each(['start', 'end', 'put back'] as const)('adding, duplicating, switching to and deleting a map, failing: %s', (at) => {
+    const { host, s, ids } = project('A', 'B', 'C');
+    s.markSaved('/p');
+    host.history.apply(addObject(obj('o')));
+    host.view = view;
+    const { doc, history } = host, maps = s.maps, { revision } = s;
+    let seen = maps;
+    s.onChange(() => { seen = s.maps; });
+    const steps: [string, () => void][] = [
+      ['add', () => s.addMap(named('X'))], ['duplicate', () => s.duplicateMap(ids[0])], ['switch', () => s.switchTo(ids[0])], ['delete', () => s.deleteMap(ids[2])],
+    ];
+    for (const [what, step] of steps) {
+      failing(host, at);
+      expect(step, what).toThrow('cannot be drawn');
+      expect(host.doc, what).toBe(doc);
+      expect(host.history, what).toBe(history);
+      expect(host.view, what).toEqual(view);
+      expect(s.maps, what).toEqual(maps);
+      expect(seen, what).toEqual(maps);
+      expect(s.activeId, what).toBe(ids[2]);
+      expect(s.revision, what).toBe(revision);
+    }
+    // All goes on as before: the maps left alone still open, and come back with their undo steps.
+    s.switchTo(ids[0]);
+    expect(host.doc.name).toBe('A');
+    s.switchTo(ids[2]);
+    expect(host.doc).toBe(doc);
+    host.history.undo();
+    expect(s.dirty).toBe(false);
+  });
 });

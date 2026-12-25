@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, menuAction } from './helpers';
+import { actionsIdle, menuAction, openApp, openMapSwitcher } from './helpers';
 
 const app = (page: Page) => page.evaluate(() => {
   const a = (window as any).__app;
@@ -126,4 +126,113 @@ test('clicking Save again while a save is running does not save twice', async ({
   await page.evaluate(() => (window as any).__finishSave());
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as any).__saves)).toBe(1);
+});
+
+/** Presses at the first of these grid points, goes to the others and lets go. */
+async function dragGrid(page: Page, ...pts: [number, number][]) {
+  const at = await page.evaluate((pts) => pts.map(([x, y]) => {
+    const a = (window as any).__app, s = a.renderer.viewport.gridToScreen({ x, y }), r = a.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }), pts);
+  await page.mouse.move(at[0].x, at[0].y);
+  await page.mouse.down();
+  for (const p of at.slice(1)) await page.mouse.move(p.x, p.y, { steps: 4 });
+  await page.mouse.up();
+}
+const errorsOf = (page: Page) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  return errors;
+};
+const walls = (page: Page) => page.evaluate(() => (window as any).__app.doc.walls.map((w: any) => ({ points: w.points, kinds: w.kinds })));
+
+test('Undo past a door on a reshaped wall keeps the map whole, saved and opened again', async ({ page }, info) => {
+  const errors = errorsOf(page);
+  await openApp(page);
+  await page.click('[data-tool="room"]');
+  await dragGrid(page, [4.5, 4.5], [9.5, 8.5]);
+  const first = await walls(page);
+  expect(first).toHaveLength(4);
+  await page.click('[data-tool="select"]');
+  await dragGrid(page, [4, 4], [3, 3], [2, 2]);
+  expect(await walls(page)).not.toEqual(first);
+  await page.click('[data-tool="wall"]');
+  await page.getByRole('button', { name: 'Door', exact: true }).click();
+  const mid = await page.evaluate(() => {
+    const w = (window as any).__app.doc.walls.find((w: any) => w.points.some((p: any) => p.x === 2 && p.y === 2)), [a, b] = w.points;
+    return [(a.x + b.x) / 2, (a.y + b.y) / 2] as [number, number];
+  });
+  await clickGrid(page, ...mid);
+  expect((await walls(page)).some((w: any) => w.kinds.includes('door'))).toBe(true);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await walls(page)).toEqual(first);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
+  const file = info.outputPath('undone.mapproject');
+  await download.saveAs(file);
+  await actionsIdle(page);
+  await page.evaluate(() => { (window as any).__app.before = (window as any).__app.doc; });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
+  await chooser.setFiles(file);
+  await page.waitForFunction(() => (window as any).__app.doc !== (window as any).__app.before);
+  await actionsIdle(page);
+  await expect(page.locator('dialog')).toHaveCount(0);
+  expect(await walls(page)).toEqual(first);
+  expect(errors).toEqual([]);
+});
+
+test('Import map with a damaged file says so and leaves the maps as they were', async ({ page }) => {
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
+  const errors = errorsOf(page);
+  await openApp(page);
+  const files = unzipSync(Uint8Array.from(await page.evaluate(() => Array.from((window as any).__project.saveProject((window as any).__mapDoc.createMap({ name: 'Bad', width: 4, height: 4 }), new Map()) as Uint8Array))));
+  files['map.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files['map.json'])), walls: [{ id: 'w', kinds: ['wall'] }] }));
+  const state = () => page.evaluate(() => { const s = (window as any).__shell.actions.session; return { maps: s.maps, active: s.activeId, dirty: s.dirty, name: (window as any).__app.doc.name }; });
+  const before = await state();
+  await openMapSwitcher(page);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="import-map"]')]);
+  await chooser.setFiles({ name: 'bad.battlemap', mimeType: 'application/zip', buffer: Buffer.from(zipSync(files)) });
+  await expect(page.locator('dialog')).toContainText('Could not import map');
+  await expect(page.locator('dialog')).toContainText('The map data in this file is damaged.');
+  expect(await state()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('a map that can not be drawn leaves the open one as it was, ready to go on with', async ({ page }) => {
+  const errors = errorsOf(page);
+  await openApp(page);
+  await page.click('[data-tool="wall"]');
+  await clickGrid(page, 2, 2);
+  await clickGrid(page, 6, 2);
+  await page.keyboard.press('Enter');
+  const r = await page.evaluate(() => {
+    const a = (window as any).__app, s = (window as any).__shell.actions.session;
+    a.select([a.doc.walls[0].id]);
+    a.zoomBy(1.5);
+    const look = () => ({ maps: s.maps, active: s.activeId, selected: a.selected(), layer: a.layerId, view: a.currentView(), undo: a.history.canUndo() });
+    const { doc, history } = a, before = look(), after: unknown[] = [];
+    // Past the file reader on purpose: a wall that can't be drawn.
+    for (const add of [
+      (bad: any) => s.addMap(bad),
+      (bad: any) => s.constructor.fromArchive(a, { name: 'X', maps: [{ id: 'aaaaaaaa', name: 'Bad', doc: bad }], userAssets: new Map(), missing: [], names: new Map(), fileAssets: new Set() }, null),
+    ]) {
+      const bad = (window as any).__mapDoc.createMap({ name: 'Bad', width: 4, height: 4 });
+      bad.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, null], kinds: ['wall'] });
+      let threw = false;
+      try { add(bad); } catch { threw = true; }
+      after.push({ threw, same: a.doc === doc && a.history === history, ...look() });
+    }
+    return { before, after };
+  });
+  expect(r.after).toEqual([{ threw: true, same: true, ...r.before }, { threw: true, same: true, ...r.before }]);
+  // The Wall tool, still picked, draws on; Undo takes both walls away.
+  await clickGrid(page, 10, 6);
+  await clickGrid(page, 13, 6);
+  await page.keyboard.press('Enter');
+  expect(await walls(page)).toHaveLength(2);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await walls(page)).toHaveLength(0);
+  expect(errors).toEqual([]);
 });

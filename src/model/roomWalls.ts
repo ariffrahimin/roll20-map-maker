@@ -103,7 +103,7 @@ export function applyEdgeChanges(walls: Wall[], added: (Edge | WallEdge)[], remo
   for (const w of walls) {
     if (!w.room) { hand.push(w); continue; }
     const edges = unitEdges(w);
-    if (!edges) { const { room: _r, ...rest } = w; hand.push(rest as Wall); continue; }
+    if (!edges) { const { room: _r, ...rest } = w; hand.push({ ...rest, points: [...w.points], kinds: [...w.kinds] }); continue; }
     for (const e of edges) room.set(key(e.dir, e.x, e.y), e);
   }
   for (const e of removed) room.delete(key(e.dir, e.x, e.y));
