@@ -57,7 +57,13 @@ export async function prepareExport(app: App, opts: ExportOptions): Promise<Prep
   const canvas = drawStack(app.renderer, stack, doc, opts.ppg);
   const uvtt = opts.kind === 'uvtt' ? buildUvtt(doc, '', opts.ppg) : null;
 
-  const image = await encodeImage(canvas, opts.format);
+  let image: Awaited<ReturnType<typeof encodeImage>>;
+  try {
+    image = await encodeImage(canvas, opts.format);
+  } finally {
+    // Gives its memory back (up to 1 GB) before the file is built.
+    canvas.width = canvas.height = 0;
+  }
   let data: Uint8Array, filename: string, filter: FileFilter;
   if (uvtt) {
     data = uvttBytes(uvtt, image.data);

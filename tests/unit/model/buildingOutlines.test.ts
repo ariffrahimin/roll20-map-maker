@@ -42,7 +42,9 @@ test('octagons cut their corners by 0.29 of the side', () => {
 test('the gatehouse leaves a passage', () => {
   const loops = BUILDING_OUTLINES['starter:gatehouse'];
   expect(loops).toHaveLength(2);
-  // Two squares wide, from the back of the paint to its front.
+  // As wide as its picture, so that walls snapped to its sides meet it, with a passage two squares wide.
+  expect(boxOf(loops[0])[0]).toBe(-4);
+  expect(boxOf(loops[1])[2]).toBe(4);
   expect(Math.max(...loops[0].map((p) => p.x))).toBe(-1);
   expect(Math.min(...loops[1].map((p) => p.x))).toBe(1);
   for (const l of loops) expect(inside(l, { x: 0, y: 0 })).toBe(false);

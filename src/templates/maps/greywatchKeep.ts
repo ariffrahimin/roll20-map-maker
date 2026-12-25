@@ -16,9 +16,8 @@ export const greywatchKeep: MapTemplate = {
       .wall([[9, 4], [23, 4]], 'battlement', 'thick')
       .wall([[6, 7], [6, 15]], 'battlement', 'thick')
       .wall([[26, 7], [26, 15]], 'battlement', 'thick')
-      // Up to the gatehouse's paint, which begins a little inside its square.
-      .wall([[9, 18], [12.05, 18]], 'battlement', 'thick')
-      .wall([[19.95, 18], [23, 18]], 'battlement', 'thick')
+      .wall([[9, 18], [12, 18]], 'battlement', 'thick')
+      .wall([[20, 18], [23, 18]], 'battlement', 'thick')
       .obj('round-tower', 6, 4).obj('round-tower', 26, 4)
       .obj('square-tower', 6, 18).obj('square-tower', 26, 18)
       .obj('gatehouse', 16, 18.6)

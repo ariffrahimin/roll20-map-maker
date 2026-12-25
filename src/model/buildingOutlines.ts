@@ -35,10 +35,13 @@ function box(kind: string): Vec2[][] {
   return [rect(left, top, right, bottom)];
 }
 
-/** Two towers with a 2-square passage between them. */
+/**
+ * Two towers with a 2-square passage between them. Their outer sides stay on the picture's edges, 0.04 beyond the
+ * paint: walls snapped to the grid end there.
+ */
 function gatehouse(): Vec2[][] {
-  const { left, top, right, bottom } = painted('gatehouse');
-  return [rect(left, top, -1, bottom), rect(1, top, right, bottom)];
+  const { top, bottom } = painted('gatehouse'), side = foot('gatehouse').w / 2;
+  return [rect(-side, top, -1, bottom), rect(1, top, side, bottom)];
 }
 
 /**

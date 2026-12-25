@@ -202,3 +202,8 @@ test('uvttBytes is the same file as the JSON with the picture as text', () => {
 test('an empty picture is an error, not a file', () => {
   expect(() => uvttBytes(file(walls(upright('door'))), new Uint8Array(0))).toThrow('The picture could not be made. Try fewer pixels per square.');
 });
+
+test('a file too large for the browser to hold says so in plain words', () => {
+  const image = { length: 2 ** 52 } as Uint8Array;
+  expect(() => uvttBytes(file(walls(upright('door'))), image)).toThrow('The picture could not be made. Try fewer pixels per square.');
+});

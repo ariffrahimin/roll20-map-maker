@@ -143,7 +143,7 @@ describe('template contents', () => {
     expect(templateById('greywatch-keep')!.build().walls.some((w) => w.style === 'battlement')).toBe(true);
   });
 
-  it("Greywatch Keep's walls reach the paint of its towers and gatehouse, so nobody sees past them", () => {
+  it("Greywatch Keep's walls meet its towers and gatehouse, so nobody sees past them", () => {
     const doc = templateById('greywatch-keep')!.build(), loops = objectOutlines(doc);
     for (const w of doc.walls.filter((x) => x.style === 'battlement')) {
       for (const p of [w.points[0], w.points[w.points.length - 1]]) {

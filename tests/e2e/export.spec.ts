@@ -139,6 +139,30 @@ test('a door on a wall drawn twice is free of walls in the exported file', async
   expect(onSide).toEqual([[1, 4], [1, 4], [5, 7], [5, 7]]);
 });
 
+test("the picture's canvas is given back before the file is built around it, also when encoding fails", async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  const sizes = await page.evaluate(async () => {
+    const w = window as any, toBlob = HTMLCanvasElement.prototype.toBlob, encode = TextEncoder.prototype.encode;
+    let canvas: HTMLCanvasElement | null = null, building: number[] | null = null;
+    const size = () => [canvas!.width, canvas!.height];
+    const make = () => w.__export.prepareExport(w.__app, { kind: 'uvtt', ppg: 70, format: 'png' });
+    try {
+      HTMLCanvasElement.prototype.toBlob = function (...a) { canvas = this; return toBlob.apply(this, a); };
+      // The file's text is written while its bytes are put together.
+      TextEncoder.prototype.encode = function (...a) { building ??= canvas && size(); return encode.apply(this, a); };
+      await make();
+      HTMLCanvasElement.prototype.toBlob = function (done) { canvas = this; done(null); };
+      const failed = await make().then(() => null, (e: Error) => e.message);
+      return { building, failed, after: size() };
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      TextEncoder.prototype.encode = encode;
+    }
+  });
+  expect(sizes).toEqual({ building: [0, 0], failed: 'The picture could not be made. Try fewer pixels per square.', after: [0, 0] });
+});
+
 for (const kind of ['uvtt', 'image'] as const) {
   test(`a picture that can't be made is an error, not a saved file (${kind})`, async ({ page }) => {
     await openApp(page);
