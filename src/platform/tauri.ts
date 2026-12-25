@@ -96,9 +96,17 @@ export class TauriPlatform implements Platform {
   }
 
   guardClose(isDirty: () => boolean, confirmClose: () => Promise<boolean>): void {
-    // Webviews don't show beforeunload prompts on window close, so ask with the app's own dialog.
+    // Webviews don't show beforeunload prompts on window close, so ask with the app's own dialog. One question at a time:
+    // Cmd+Q held down asks to close again and again.
+    let asking = false;
     void getCurrentWindow().onCloseRequested(async (e) => {
-      if (isDirty() && !(await confirmClose())) e.preventDefault();
+      if (asking) return e.preventDefault();
+      asking = true;
+      try {
+        if (isDirty() && !(await confirmClose())) e.preventDefault();
+      } finally {
+        asking = false;
+      }
     });
   }
 
