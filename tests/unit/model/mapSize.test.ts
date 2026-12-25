@@ -7,7 +7,7 @@ import { History, type Command } from '../../../src/model/history';
 import { addLayer } from '../../../src/model/layerCommands';
 import { baseGround, ensureGround, paintLayers } from '../../../src/model/layers';
 import { createMap, getWeight, readGroundRect } from '../../../src/model/mapDoc';
-import { lossesOf, resizeMap, shiftOf, sidesOf, type Counted, type Keep, type SizeChange } from '../../../src/model/mapSize';
+import { keptAfterSize, lossesOf, resizeMap, shiftOf, sidesOf, type Counted, type Keep, type SizeChange } from '../../../src/model/mapSize';
 import { planRoomChange } from '../../../src/model/rooms';
 import { applyEdgeChanges, unitEdges } from '../../../src/model/roomWalls';
 import { brushCells, CELLS_PER_SQUARE as C, emptyMask, maskAt, readCells, stamp } from '../../../src/model/scatterMask';
@@ -15,6 +15,7 @@ import { fillSquares, rectSquares, solidSlot } from '../../../src/model/squares'
 import type { MapDoc, PaintLayer, ScatterArea } from '../../../src/model/types';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { TEMPLATES } from '../../../src/templates/templates';
+import { itemsInBox } from '../../../src/model/boxSelect';
 import { crate, house, light, path, wall } from './items';
 
 let ids = 0;
@@ -496,5 +497,24 @@ test('1x1 and 100x100 work', () => {
     h.undo();
     h.undo();
     expect(doc).toEqual(before);
+  }
+});
+
+test('when a cut gives the walls of a picked room other ids, nothing stays picked: the furniture would move alone', () => {
+  const make = () => { const doc = full(); return { doc, rooms: doc.walls.filter((w) => w.room).map((w) => w.id), walls: doc.walls }; };
+  const cut = to(9, 20), kept = (doc: MapDoc, ids: string[], c: SizeChange) => { const { walls } = doc; new History(doc).apply(resizeMap(doc, c, newId)!); return keptAfterSize(doc, walls, ids); };
+  const a = make(), whole = itemsInBox(a.doc, { x: 1.5, y: 1.5, w: 10, h: 6 });
+  expect(whole).toEqual(expect.arrayContaining([...a.rooms, 'a', 'l']));
+  expect(kept(a.doc, whole, cut)).toEqual([]);
+  // One wall of it is enough.
+  const b = make();
+  expect(kept(b.doc, [b.rooms[0], 'a'], cut)).toEqual([]);
+  // Without a room wall what is still there stays, also when a wall drawn by hand is cut off, and roofs go by square.
+  const c = make();
+  expect(kept(c.doc, ['a', 'hand', 'b', 'roof:50'], cut)).toEqual(['a']);
+  // More squares, or fewer where no room is, leave the house as it was.
+  for (const change of [to(30, 25, 2, 2), to(12, 20)]) {
+    const d = make();
+    expect(kept(d.doc, [...d.rooms, 'a'], change)).toEqual([...d.rooms, 'a']);
   }
 });

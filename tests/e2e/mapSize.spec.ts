@@ -298,22 +298,48 @@ test('a room copied before the size changed lands under the pointer; a change ta
   expect((await facts(page)).size).toEqual([24, 12]);
 });
 
-test('cutting through a selected room leaves only what is still there selected', async ({ page }) => {
+test('cutting through a selected room leaves nothing selected; Undo and Redo bring back what was', async ({ page }) => {
   await blank(page, 14, 10);
-  await room(page, [1, 1], [6, 4], {});
-  await page.evaluate(() => {
+  await room(page, [1, 1], [6, 4], { roof: 'slate' });
+  const picked = await page.evaluate(() => {
     const app = (window as any).__app;
     app.doc.lights.push({ id: 'gone', pos: { x: 1.5, y: 1.5 }, radius: 2, color: '#ffffff', intensity: 1 }, { id: 'stays', pos: { x: 5.5, y: 2.5 }, radius: 2, color: '#ffffff', intensity: 1 });
     app.setTool('select');
-    app.select([...app.doc.walls.map((w: any) => w.id), 'gone', 'stays']);
+    app.select([...app.doc.walls.map((w: any) => w.id), 'gone', 'stays', 'roof:15']);
+    return app.selected();
   });
-  await resize(page, { width: 10, height: 10, keepX: RIGHT, keepY: LEFT });
-  const { selected, live } = await page.evaluate(() => {
-    const app = (window as any).__app, d = app.doc;
-    return { selected: app.selected() as string[], live: [...d.walls, ...d.lights].map((x: any) => x.id) as string[] };
-  });
-  expect(selected).toContain('stays');
-  expect(selected.filter((id) => !live.includes(id))).toEqual([]);
+  expect(picked).toHaveLength(7);
+  const selected = () => page.evaluate(() => (window as any).__app.selected());
+  const pick = (ids: string[]) => page.evaluate((ids) => (window as any).__app.select(ids), ids);
+  const cut = { width: 10, height: 10, keepX: RIGHT, keepY: LEFT };
+  await resize(page, cut);
+  expect(await selected()).toEqual([]);
+  await undo(page);
+  expect(await selected()).toEqual(picked);
+  await redo(page);
+  expect(await selected()).toEqual([]);
+  // What is picked since stays, unless it is a room whose walls the step takes away.
+  await pick(['stays']);
+  await undo(page);
+  expect(await selected()).toEqual(['stays']);
+  await redo(page);
+  await page.evaluate(() => { const app = (window as any).__app; app.select([...app.doc.walls.map((w: any) => w.id), 'stays']); });
+  await undo(page);
+  expect(await selected()).toEqual([]);
+
+  // Without a wall among them, the rest stays; and a size that only grows keeps the house, but not its roof.
+  await pick(['gone', 'stays']);
+  await resize(page, cut);
+  expect(await selected()).toEqual(['stays']);
+  await undo(page);
+  expect(await selected()).toEqual(['gone', 'stays']);
+  await pick(picked);
+  await resize(page, { width: 20, height: 10, keepX: RIGHT, keepY: LEFT });
+  expect(await selected()).toEqual(picked.slice(0, 6));
+  await undo(page);
+  expect(await selected()).toEqual(picked);
+  await redo(page);
+  expect(await selected()).toEqual(picked.slice(0, 6));
 });
 
 test('a Shift-click line does not start from a square painted before the size changed', async ({ page }) => {

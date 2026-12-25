@@ -24,7 +24,7 @@ import { clampToMap } from './model/geometry';
 import { History } from './model/history';
 import { wheelFactor } from './editor/wheel';
 import { createMap, type GroundRect } from './model/mapDoc';
-import { resizeMap, type SizeChange } from './model/mapSize';
+import { keptAfterSize, resizeMap, type SizeChange } from './model/mapSize';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem } from './model/layers';
@@ -38,7 +38,7 @@ import { planRoomChange } from './model/rooms';
 import { setCave, setRooms } from './model/commands';
 import { stampCave } from './model/caves';
 import { caveShape, distanceAt } from './model/caveShape';
-import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from './model/types';
+import type { Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 import type { ThemeController } from './ui/theme';
@@ -63,7 +63,7 @@ export class App implements ToolContext {
   notice: string | null = null;
 
   private selection: string[] = [];
-  /** The selection before and after each placement, for Undo and Redo. */
+  /** The selection before and after each placement and each size change, for Undo and Redo. */
   private picks = new StepPicks();
   private mem: LayerMemory;
   /** The layer list as it was before the last history change: where a deleted selected layer sat. */
@@ -275,8 +275,10 @@ export class App implements ToolContext {
     this.commitPending();
     const change = resizeMap(this.doc, c, newId);
     if (!change) return false;
+    const before = this.selection, { walls } = this.doc;
     this.history.apply(change);
-    this.afterHistory();
+    this.afterHistory(null, walls);
+    this.picks.note(change, before, this.selection);
     return true;
   }
 
@@ -285,8 +287,8 @@ export class App implements ToolContext {
     this.renderer.viewport.fit(this.doc, width, height);
   }
 
-  /** After a step that changed the map's size, done, undone or redone: shows the map anew. False when the size is as it was. */
-  private followSize(): boolean {
+  /** After a step that changed the map's size, done, undone or redone: shows the map anew. False when the size is as it was. For `ids` and `walls` see `afterHistory`. */
+  private followSize(ids: string[] | null, walls: Wall[]): boolean {
     const grid = gridKey(this.doc);
     if (grid === this.shownGrid) return false;
     this.shownGrid = grid;
@@ -295,8 +297,7 @@ export class App implements ToolContext {
     this.tools.path.dropDraft();
     this.tools.select.stopPlacing();
     this.activeTool.cancel();
-    // A roof's id is a square's number, which may be another roof's.
-    this.setSelection(pruneSelection(this.doc, this.selection.filter((id) => !id.startsWith('roof:'))));
+    this.setSelection(ids ? pruneSelection(this.doc, ids) : keptAfterSize(this.doc, walls, this.selection));
     this.renderer.refresh();
     this.fitMap();
     this.emit('doc');
@@ -329,15 +330,19 @@ export class App implements ToolContext {
     // Undo while drawing a wall drops that wall only; it doesn't also undo the step before it.
     // With a copied room still to be set down, it drops that.
     if (this.tools.select.stopSetDown() || this.activeTool.commitPending()) return;
-    const step = this.history.top, now = this.selection;
-    if (this.history.undo()) this.afterHistory(this.picks.back(step, 'undo', now));
+    this.takeStep('undo');
   }
 
   redo(): void {
     // An unfinished path stays unfinished: recording it as a step would wipe the redo history.
     this.activeTool.commitPending(true);
-    const now = this.selection;
-    if (this.history.redo()) this.afterHistory(this.picks.back(this.history.top, 'redo', now));
+    this.takeStep('redo');
+  }
+
+  private takeStep(way: 'undo' | 'redo'): void {
+    const { top } = this.history, now = this.selection, { walls } = this.doc;
+    if (!this.history[way]()) return;
+    this.afterHistory(this.picks.back(way === 'undo' ? top : this.history.top, way, now), walls);
   }
 
   /** Whether the selection holds anything that can be copied. */
@@ -493,9 +498,12 @@ export class App implements ToolContext {
     if (layersChanged || movedAway) this.setSelection(kept);
   }
 
-  /** Follows a step done, undone or redone. `ids` is what to select then; null leaves what is selected, as far as it is still there. */
-  private afterHistory(ids: string[] | null = null): void {
-    if (this.followSize()) return;
+  /**
+   * Follows a step done, undone or redone. `ids` is what to select then; null leaves what is selected, as far as it is
+   * still there. `walls` are the walls from before a step that may have changed the map's size.
+   */
+  private afterHistory(ids: string[] | null = null, walls = this.doc.walls): void {
+    if (this.followSize(ids, walls)) return;
     const kept = pruneSelection(this.doc, ids ?? this.selection);
     if (ids || kept.length !== this.selection.length) this.setSelection(kept);
     this.activeTool.sync?.();

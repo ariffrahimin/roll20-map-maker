@@ -10,6 +10,7 @@ import { clampPathPoint } from './pathStyles';
 import { planRoomChange } from './rooms';
 import { applyEdgeChanges, unitEdges, type WallEdge } from './roomWalls';
 import { CELLS_PER_SQUARE, emptyMask, isEmpty } from './scatterMask';
+import { pruneSelection } from './selection';
 import type { Square } from './squares';
 import { MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type MapPath, type RoomState, type Vec2, type Wall } from './types';
 import { clipSegment, clipWall, within, type Sides } from './wallClip';
@@ -288,4 +289,14 @@ export function resizeMap(doc: MapDoc, c: SizeChange, newId: () => string): Comm
   };
   const command: Command = { label: 'Change map size', bytes: bytesOf(held), do: swap, undo: swap };
   return command;
+}
+
+/**
+ * What stays selected of `ids` after a size change, where `walls` are the walls from before it. Cutting rooms gives
+ * their walls other ids: with one of those selected nothing stays, or the furniture of a house would move without it.
+ */
+export function keptAfterSize(doc: MapDoc, walls: Wall[], ids: string[]): string[] {
+  // A roof's id is a square's number, which may be another roof's.
+  const kept = pruneSelection(doc, ids.filter((id) => !id.startsWith('roof:'))), picked = new Set(ids), still = new Set(kept);
+  return walls.some((w) => w.room && picked.has(w.id) && !still.has(w.id)) ? [] : kept;
 }
