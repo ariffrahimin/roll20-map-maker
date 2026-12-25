@@ -6,11 +6,20 @@ import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
 import { rememberRecent } from '../project/recent';
-import { ProjectSession } from '../project/session';
+import { ProjectSession, type ProjectSavePoint } from '../project/session';
 import { actionGuard, askSave, askStillSaving, confirmDialog, dialogOpen, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard, type SaveAnswer } from './dialogs';
 
 /** An autosave found at startup, as `Autosaver.restore` returns it. */
 export type Restorable = { data: Uint8Array; path: string | null; legacy: boolean };
+
+/** What a save writes, and the point it marks as saved. */
+interface Taken { bytes: Uint8Array; at: ProjectSavePoint; revision: number }
+
+/**
+ * A save that is running. `begun`: writing has begun, after the file window if there is one. `done`: whether the file was
+ * written. `told`: the GM read "Still saving…". `again`: the project as it was when Save was last pressed meanwhile.
+ */
+interface Saving { begun: Promise<void>; done: Promise<boolean>; told: boolean; again: Taken | null }
 
 export interface ProjectActions {
   /** The open project, or null while the start screen shows. */
@@ -202,23 +211,33 @@ export function createProjectActions(app: App, ui: {
   };
 
   /**
-   * The save that is running. `begun`: writing has begun, after the file window if there is one. `done`: whether the file
-   * was written. `told`: the GM read "Still saving…". `again`: Save was pressed meanwhile.
+   * What a save writes, taken when Save is pressed: what is half done is finished then, and only then. A drag or a brush
+   * stroke changes the map before it is done, so a file taken at any other moment could hold half of one.
    */
-  let saving: { begun: Promise<void>; done: Promise<boolean>; told: boolean; again: boolean } | null = null;
+  const take = (s: ProjectSession): Taken => {
+    app.finishPending();
+    // Edits made while the file is written are not in it, so only this point is marked saved.
+    return { bytes: snapshot(s), at: s.savePoint(), revision: s.revision };
+  };
+  let saving: Saving | null = null;
   /**
    * Saves the project. False when the file window was cancelled; throws when it fails. Save pressed meanwhile saves what
-   * changed since once more, as part of the same save, so whoever waits for this one waits for that too.
+   * changed up to that press once more, as part of the same save, so whoever waits for this one waits for that too. That
+   * second save starts by itself, so it leaves alone what the GM is doing by then.
    */
   const write = async (askWhere: boolean): Promise<boolean> => {
     let begin!: () => void, end!: (written: boolean) => void, written = false;
-    const mine = saving = { begun: new Promise<void>((r) => (begin = r)), done: new Promise<boolean>((r) => (end = r)), told: false, again: false };
+    const mine: Saving = saving = { begun: new Promise<void>((r) => (begin = r)), done: new Promise<boolean>((r) => (end = r)), told: false, again: null };
     const s = session;
     try {
-      written = await writeFile(askWhere, begin);
-      while (written && mine.again && session === s && unsaved()) {
-        mine.again = written = false;
-        written = await writeFile(false, begin);
+      if (!s) return false;
+      let taken = take(s);
+      written = await writeFile(s, taken, askWhere, begin);
+      while (written && mine.again && mine.again.revision !== taken.revision && session === s && s.dirty) {
+        taken = mine.again;
+        mine.again = null;
+        written = false;
+        written = await writeFile(s, taken, false, begin);
       }
       return written;
     } finally {
@@ -227,13 +246,7 @@ export function createProjectActions(app: App, ui: {
       end(written);
     }
   };
-  const writeFile = async (askWhere: boolean, begin: () => void): Promise<boolean> => {
-    const s = session;
-    if (!s) return false;
-    app.finishPending();
-    // Edits made while the file is written are not in it, so only this point is marked saved.
-    const at = s.savePoint();
-    const bytes = snapshot(s);
+  const writeFile = async (s: ProjectSession, { bytes, at }: Taken, askWhere: boolean, begin: () => void): Promise<boolean> => {
     let where: string | null;
     if (!askWhere && s.path && platform.remembersPaths) {
       begin();
@@ -377,8 +390,9 @@ export function createProjectActions(app: App, ui: {
       await opened(await openBytes(f.data, f.name, f.path, mayGo));
     })(),
     save: () => {
-      if (saving) saving.again = true;
-      return save();
+      // Refused while another save runs, which says so; that save then writes what is taken here.
+      const running = saving, s = session, done = save();
+      return running && s ? guard.now('Could not save the project', async () => void (running.again = take(s))) : done;
     },
     saveAs: guard('Could not save the project', async () => void (await write(true))),
     closeProject: guard('Could not close the project', async () => {

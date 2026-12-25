@@ -974,3 +974,126 @@ test('a panel drawn anew while a name is half typed takes the name and shows it'
   await expect(nameField(page)).toHaveValue(first);
   expect(errors).toEqual([]);
 });
+
+/** Saves that wait for `end`, which returns the maps the ended one wrote, by name. */
+async function heldSaves(page: Page) {
+  const { strFromU8, unzipSync } = await import('fflate');
+  await page.evaluate(() => {
+    const w = window as any, saves: { bytes: Uint8Array; ok: () => void }[] = (w.__slow = []);
+    w.__app.platform.saveFile = (_n: string, bytes: Uint8Array) => new Promise((r) => saves.push({ bytes, ok: () => r('x.mapproject') }));
+  });
+  const count = () => page.evaluate(() => (window as any).__slow.length as number);
+  return {
+    count,
+    end: async (i: number) => {
+      await expect.poll(count).toBe(i + 1);
+      const files = unzipSync(Uint8Array.from(await page.evaluate((i) => { const s = (window as any).__slow[i]; s.ok(); return Array.from(s.bytes as Uint8Array); }, i)));
+      const maps = Object.entries(files).filter(([f]) => f.endsWith('map.json')).map(([, b]) => JSON.parse(strFromU8(b)));
+      return Object.fromEntries(maps.map((m) => [m.name, m])) as Record<string, any>;
+    },
+  };
+}
+const dirtyNow = (page: Page) => page.evaluate(() => (window as any).__shell.actions.session.dirty as boolean);
+
+for (const how of ['Ctrl+S', 'the menu'] as const) {
+  test(`${how} during a save leaves a wall begun after it alone when the second save starts`, async ({ page }) => {
+    const errors = errorsOf(page), press = how === 'Ctrl+S' ? ctrlS(page) : () => menuAction(page, 'save');
+    await openApp(page);
+    const saves = await heldSaves(page);
+    await beginWall(page, [2, 2], [6, 2]);
+    await press();
+    await beginWall(page, [2, 5], [6, 5]);
+    await press();
+    await clickGrid(page, 2, 8);
+    // Save as… in between starts nothing, and leaves the wall alone.
+    if (how === 'the menu') await menuAction(page, 'save-as');
+    else await page.keyboard.press('ControlOrMeta+Shift+s');
+    await expect(page.getByText('Still saving…')).toBeVisible();
+    await clickGrid(page, 6, 8);
+    expect(Object.values(await saves.end(0))[0].walls).toHaveLength(1);
+    expect(Object.values(await saves.end(1))[0].walls).toHaveLength(2);
+    await actionsIdle(page);
+    expect(await saves.count()).toBe(2);
+    expect(await dirtyNow(page)).toBe(false);
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await clickGrid(page, 6, 11);
+    await page.keyboard.press('Enter');
+    expect((await walls(page)).map((w: any) => w.points)[2]).toEqual([{ x: 2, y: 8 }, { x: 6, y: 8 }, { x: 6, y: 11 }]);
+    expect(await dirtyNow(page)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+const gridAt = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => {
+    const a = (window as any).__app, s = a.renderer.viewport.gridToScreen({ x, y }), r = a.renderer.canvas.getBoundingClientRect();
+    return [r.left + s.x, r.top + s.y] as [number, number];
+  }, [x, y]);
+
+test('a light being dragged when the second save starts goes on, and is in the file where it was at the press', async ({ page }) => {
+  await openApp(page);
+  const saves = await heldSaves(page), at = (x: number, y: number) => gridAt(page, x, y);
+  const lights = () => page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => [Math.round(l.pos.x), Math.round(l.pos.y)]));
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 3, 3);
+  await page.keyboard.press('ControlOrMeta+s');
+  await clickGrid(page, 9, 3);
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.mouse.move(...(await at(9, 3)));
+  await page.mouse.down();
+  await page.mouse.move(...(await at(12, 6)), { steps: 4 });
+  await saves.end(0);
+  expect(Object.values(await saves.end(1))[0].lights.map((l: any) => [Math.round(l.pos.x), Math.round(l.pos.y)])).toEqual([[3, 3], [9, 3]]);
+  await actionsIdle(page);
+  expect(await dirtyNow(page)).toBe(false);
+  await page.mouse.move(...(await at(13, 7)), { steps: 2 });
+  await page.mouse.up();
+  expect(await lights()).toEqual([[3, 3], [13, 7]]);
+  expect(await dirtyNow(page)).toBe(true);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await dirtyNow(page)).toBe(false);
+});
+
+test('a cave stroke being drawn when the second save starts goes on, and ends up whole', async ({ page }) => {
+  await openApp(page);
+  const saves = await heldSaves(page), at = (x: number, y: number) => gridAt(page, x, y);
+  await page.click('[data-tool="room"]');
+  await page.locator('[data-room-shape="cave"]').click();
+  await makeDirty(page);
+  await page.keyboard.press('ControlOrMeta+s');
+  await makeDirty(page);
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.mouse.move(...(await at(6, 10)));
+  await page.mouse.down();
+  await page.mouse.move(...(await at(9, 10)), { steps: 5 });
+  await saves.end(0);
+  expect(Object.values(await saves.end(1))[0].cave ?? null).toBeNull();
+  await actionsIdle(page);
+  await page.mouse.move(...(await at(13, 10)), { steps: 5 });
+  await page.mouse.up();
+  const dug = await page.evaluate(() => { const w = window as any, s = w.__caves.caveShape(w.__app.doc); return [6, 8, 9, 10, 13].map((x) => w.__caves.distanceAt(s, { x, y: 10 }) > 0); });
+  expect(dug).toEqual([true, true, true, true, true]);
+  expect(await dirtyNow(page)).toBe(true);
+});
+
+test('a map name being typed when the second save starts keeps its cursor and all its letters', async ({ page }) => {
+  await openApp(page);
+  const saves = await heldSaves(page);
+  await nameField(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Old');
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.keyboard.type(' mill');
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.keyboard.type(' by');
+  expect(Object.keys(await saves.end(0))).toEqual(['Old']);
+  await page.keyboard.type(' the ');
+  expect(Object.keys(await saves.end(1))).toEqual(['Old mill']);
+  await actionsIdle(page);
+  await page.keyboard.type('weir');
+  await expect(nameField(page)).toBeFocused();
+  await expect(nameField(page)).toHaveValue('Old mill by the weir');
+  expect(await toolNow(page)).toBe('select');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Old mill by the weir');
+  expect(await dirtyNow(page)).toBe(true);
+});

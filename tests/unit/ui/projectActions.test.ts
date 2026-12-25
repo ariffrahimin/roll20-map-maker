@@ -1009,4 +1009,69 @@ describe('closing the window while something runs', () => {
     expect(objectsIn(t, '/p.mapproject')).toBe(4);
     expect(dialogs.askSave).toHaveBeenCalledTimes(1);
   });
+
+  test('Save during a save finishes what is half done at the press; the second save finishes and takes nothing more', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    // Half drawn at the press: finished there, and in the second file.
+    const finish = t.host.finishPending = vi.fn(() => { if (finish.mock.calls.length === 1) edit(t.host); });
+    const typing = t.ui.landTyping = vi.fn();
+    await t.actions.save();
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(t.host.doc.objects).toHaveLength(2);
+    // Half done after it, as a drag in progress: in the map on the screen, but no change yet.
+    t.host.doc.objects[0].pos = { x: 3, y: 3 };
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ends).toHaveLength(2);
+    ends[1].ok();
+    await t.actions.idle();
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(typing).not.toHaveBeenCalled();
+    const saved = loadProjectArchive(t.disk.get('/p.mapproject')!).maps[0].doc!.objects;
+    expect(saved.map((o) => o.pos)).toEqual([{ x: 1, y: 1 }, { x: 1, y: 1 }]);
+    expect(t.actions.session!.dirty).toBe(false);
+    expect(t.notify).toHaveBeenLastCalledWith('Saved');
+  });
+
+  test('a change after the last press is not in the file, and nothing says "Saved"', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.save();
+    edit(t.host);
+    t.notify.mockClear();
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    ends[1].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+    expect(t.actions.session!.dirty).toBe(true);
+    expect(t.notify).not.toHaveBeenCalled();
+    // Undone, the project is as it was saved.
+    t.host.history.undo();
+    expect(t.actions.session!.dirty).toBe(false);
+  });
+
+  test('the last press counts, and what goes wrong at a press is said', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    for (let i = 0; i < 3; i++) {
+      edit(t.host);
+      await t.actions.save();
+    }
+    t.host.finishPending = () => { throw new Error('drawing'); };
+    await t.actions.save();
+    expect(vi.mocked(dialogs.messageDialog).mock.calls).toEqual([['Could not save the project', 'drawing']]);
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    ends[1].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(4);
+  });
 });
