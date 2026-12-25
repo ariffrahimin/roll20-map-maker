@@ -13,12 +13,16 @@ export interface UpdateDeps {
   save(): Promise<boolean>;
   /** Waits for a save that is running; false when it failed or the GM won't leave it behind. */
   saveOver(): Promise<boolean>;
-  askUnsaved(): Promise<UpdateChoice>;
+  /** `installed`: the update is in place, and only the restart is left. */
+  askUnsaved(installed: boolean): Promise<UpdateChoice>;
   progress(fraction: number | null): void;
+  /** The download is done and the install begins. */
+  installing(): void;
   relaunch(): Promise<void>;
 }
 
-export type UpdateResult = 'restarting' | 'cancelled' | { failed: string };
+/** 'installed': in place, but the app goes on without a restart; it starts the next time. */
+export type UpdateResult = 'restarting' | 'installed' | 'cancelled' | { failed: string };
 
 /** Runs updates one at a time: a second call while one is running gets the first call's promise. */
 export function createUpdater(deps: UpdateDeps): { run(update: AvailableUpdate): Promise<UpdateResult> } {
@@ -27,10 +31,11 @@ export function createUpdater(deps: UpdateDeps): { run(update: AvailableUpdate):
   const downloaded = new WeakSet<AvailableUpdate>();
   const once = async (update: AvailableUpdate): Promise<UpdateResult> => {
     let givenUp: number | null = null;
-    /** Asks about unsaved work, but for what the GM has given up already. */
-    const mayGo = async () => {
+    /** Waits for a running save, then asks about unsaved work, but for what the GM has given up already. */
+    const mayGo = async (installed = false) => {
+      if (!(await deps.saveOver())) return false;
       for (let at = deps.unsaved(); at !== null && at !== givenUp; at = deps.unsaved()) {
-        const choice = await deps.askUnsaved();
+        const choice = await deps.askUnsaved(installed);
         if (choice === 'cancel' || (choice === 'save' && !(await deps.save()))) return false;
         if (choice === 'discard') givenUp = at;
       }
@@ -41,14 +46,21 @@ export function createUpdater(deps: UpdateDeps): { run(update: AvailableUpdate):
       if (!downloaded.has(update)) await update.download((f) => deps.progress(f));
       downloaded.add(update);
       // The GM may have worked on while it came down.
-      if (!(await deps.saveOver()) || !(await mayGo())) return 'cancelled';
+      if (!(await mayGo())) return 'cancelled';
       // A failed install starts afresh next time. On Windows a good one ends the app right here.
       downloaded.delete(update);
+      deps.installing();
       await update.install();
     } catch (e) {
       return { failed: e instanceof Error ? e.message : String(e) };
     }
-    await deps.relaunch();
+    // From here on only on a Mac, where the GM could work on during the install too.
+    try {
+      if (!(await mayGo(true))) return 'installed';
+      await deps.relaunch();
+    } catch {
+      return 'installed';
+    }
     return 'restarting';
   };
   return {

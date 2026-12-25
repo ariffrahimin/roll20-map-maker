@@ -320,10 +320,10 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
   background: var(--panel); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 
 /* The update notice: a small card over the bottom of the map, above the start screen. */
-.update-notice { position: fixed; z-index: 12; bottom: 46px; left: calc(50% + 18px); transform: translateX(-50%);
+.update-notice { position: fixed; width: max-content; z-index: 12; bottom: 46px; left: calc(50% + 18px); transform: translateX(-50%);
   display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 14px; max-width: calc(100vw - 32px);
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: calc(var(--radius) + 2px);
   box-shadow: 0 10px 30px rgba(0,0,0,.25); font-size: calc(13px * var(--text-scale)); }
-.update-notice .update-status { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.update-notice .update-status { font-variant-numeric: tabular-nums; }
 .update-notice .update-buttons { display: flex; gap: 6px; flex: none; }
 .update-notes { white-space: pre-wrap; margin: 0; max-width: 520px; max-height: 50vh; overflow-y: auto; }

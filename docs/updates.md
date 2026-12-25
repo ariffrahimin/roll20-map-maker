@@ -15,7 +15,8 @@ anything after the first install.
   during the download; what changes meanwhile is asked about too, before the install. After a Cancel there the
   notice stays, and the next try doesn't download again.
 - On Windows the installer runs with a small progress window and no questions, then the app reopens.
-  On a Mac the app is replaced and reopens.
+  On a Mac the app is replaced and reopens; what the GM changed during the install is asked about first, and after
+  a Cancel the new version starts the next time Map Maker is opened.
 - Map Maker opens only once, but the restarted app isn't taken for a second copy: the old one lets go of its claim
   (a named lock on Windows, a socket file on a Mac) in Tauri's clean-up, which runs before the installer starts on
   Windows and before the app reopens on a Mac.

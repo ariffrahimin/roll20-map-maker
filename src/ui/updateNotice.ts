@@ -6,33 +6,37 @@ import type { ProjectActions } from './projectActions';
 
 type Run = (u: AvailableUpdate) => Promise<UpdateResult>;
 
-let shown: { el: HTMLElement; progress(fraction: number | null): void } | null = null;
+let shown: { el: HTMLElement; progress(fraction: number | null): void; installing(): void } | null = null;
+/** The version that is in place and starts with the next start; it is not offered again. */
+let installed: string | null = null;
 
-/** Asks what to do with unsaved changes before updating. */
-async function askUnsaved(): Promise<UpdateChoice> {
+/** Asks what to do with unsaved changes before updating, or before the restart once the update is in place. */
+async function askUnsaved(inPlace: boolean): Promise<UpdateChoice> {
   const r = await showDialog({
     title: 'Unsaved changes',
-    body: 'Save your changes before updating?',
+    body: inPlace ? 'The update is installed. Save your changes before the restart?' : 'Save your changes before updating?',
     buttons: [
       { label: 'Cancel', value: 'cancel' },
-      { label: 'Update without saving', value: 'discard' },
-      { label: 'Save and update', value: 'save', primary: true },
+      { label: inPlace ? 'Restart without saving' : 'Update without saving', value: 'discard' },
+      { label: inPlace ? 'Save and restart' : 'Save and update', value: 'save', primary: true },
     ],
   });
   return r ?? 'cancel';
 }
 
 /** One updater for the window: unsaved work is asked about, progress shows in the notice. */
-export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: Pick<ProjectActions, 'session' | 'save' | 'unsaved' | 'saveOver'>): Run {
+export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: Pick<ProjectActions, 'session' | 'save' | 'unsaved' | 'saveOver'>, ask = askUnsaved): Run {
   const updater = createUpdater({
     unsaved: () => (actions.unsaved() ? actions.session!.revision : null),
     save: async () => {
       await actions.save();
-      return !(actions.session?.dirty ?? false);
+      // Refused because a save is running? Then that one saves once more, and this waits for it.
+      return (await actions.saveOver()) === 'over' && !(actions.session?.dirty ?? false);
     },
     saveOver: async () => (await actions.saveOver()) !== 'stay',
-    askUnsaved,
+    askUnsaved: ask,
     progress: (f) => shown?.progress(f),
+    installing: () => shown?.installing(),
     relaunch: () => platform.relaunch(),
   });
   return (u) => updater.run(u);
@@ -56,12 +60,21 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
     el.remove();
     if (shown?.el === el) shown = null;
   };
+  const showInstalled = () => {
+    status.textContent = `Map Maker ${update.version} is installed. It starts the next time you open Map Maker.`;
+    install.remove();
+    later.textContent = 'OK';
+  };
   const go = async () => {
     busy(true);
     status.textContent = 'Downloading…';
     const r = await run(update);
     if (r === 'restarting') return;
     busy(false);
+    if (r === 'installed') {
+      installed = update.version;
+      return showInstalled();
+    }
     status.textContent = `Map Maker ${update.version} is ready.`;
     if (r !== 'cancelled') {
       await messageDialog('Couldn\'t update', `The update could not be installed: ${r.failed}. Your map is as it was; try again later.`);
@@ -72,7 +85,11 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
     progress: (f) => {
       if (shown?.el === el) status.textContent = f === null ? 'Downloading…' : `Downloading… ${Math.round(f * 100)}%`;
     },
+    installing: () => {
+      if (shown?.el === el) status.textContent = 'Installing…';
+    },
   };
+  if (update.version === installed) showInstalled();
   document.body.append(el);
   return remove;
 }

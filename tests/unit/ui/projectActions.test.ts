@@ -896,4 +896,117 @@ describe('closing the window while something runs', () => {
     await t.actions.save();
     expect(t.notify).not.toHaveBeenCalled();
   });
+
+  test('Save pressed again during a save, after another change, saves once more; "Saved" waits for that', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    for (let i = 0; i < 5; i++) await t.actions.save();
+    t.notify.mockClear();
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ends).toHaveLength(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(1);
+    expect(t.notify).not.toHaveBeenCalled();
+    ends[1].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+    expect(t.actions.session!.dirty).toBe(false);
+    expect(t.notify.mock.calls).toEqual([['Saved']]);
+    expect(await Autosaver.restore(t.p)).toBe(null);
+  });
+
+  test('a second save is not begun without a change, after another refused action, or after a save that failed or was cancelled', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    // Nothing changed since.
+    edit(t.host);
+    void t.actions.save();
+    await t.actions.save();
+    ends[0].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(1);
+    // Refused, but not Save: nothing is begun, and nothing says "Saved" of work that isn't.
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.open();
+    await t.actions.saveAs();
+    t.notify.mockClear();
+    ends[1].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(2);
+    expect(t.actions.session!.dirty).toBe(true);
+    expect(t.notify).not.toHaveBeenCalled();
+    // The first fails.
+    void t.actions.save();
+    await t.actions.save();
+    t.notify.mockClear();
+    ends[2].fail();
+    await t.actions.idle();
+    expect(ends).toHaveLength(3);
+    expect(vi.mocked(dialogs.messageDialog).mock.calls).toEqual([['Could not save the project', 'The drive is gone.']]);
+    // Its file window is cancelled.
+    let cancel!: () => void;
+    t.p.saveFile = () => new Promise((r) => (cancel = () => r(null)));
+    void t.actions.saveAs();
+    await t.actions.save();
+    t.notify.mockClear();
+    cancel();
+    await t.actions.idle();
+    expect(ends).toHaveLength(3);
+    expect(t.notify).not.toHaveBeenCalled();
+  });
+
+  test('a second save that fails says why, not "Saved"', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.save();
+    const over = t.actions.saveOver();
+    t.notify.mockClear();
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    ends[1].fail();
+    expect(await now(over)).toBe('stay');
+    expect(t.notify).not.toHaveBeenCalled();
+    expect(dialogs.messageDialog).toHaveBeenCalledTimes(1);
+    expect(t.actions.session!.dirty).toBe(true);
+  });
+
+  test('closing waits for the second save too, and Close project goes on after it', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.save();
+    const ready = t.actions.readyToClose();
+    let open = true; // no moment in between without a running save
+    const off = t.actions.onSessionChange(() => (open &&= t.actions.saving()));
+    ends[0].ok();
+    expect(await now(ready)).toBe('waiting');
+    expect(t.actions.saving()).toBe(true);
+    expect(open).toBe(true);
+    off();
+    ends[1].ok();
+    expect(await now(ready)).toBe(true);
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+    expect(dialogs.askSave).not.toHaveBeenCalled();
+
+    edit(t.host);
+    answer('save');
+    const closing = t.actions.closeProject();
+    await now(closing);
+    edit(t.host);
+    await t.actions.save();
+    ends[2].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    ends[3].ok();
+    await closing;
+    expect(t.ui.shown).toBe(true);
+    expect(objectsIn(t, '/p.mapproject')).toBe(4);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+  });
 });

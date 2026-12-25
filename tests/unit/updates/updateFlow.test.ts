@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_VERSION, checkNow, createUpdater, type UpdateChoice, type UpdateDeps } from '../../../src/updates/updateFlow';
-import { startUpdateCheck } from '../../../src/ui/updateNotice';
+import { makeUpdateRunner, startUpdateCheck } from '../../../src/ui/updateNotice';
 import type { AvailableUpdate } from '../../../src/platform/types';
 
-/** An update whose download or first install fails with the given word; `during` runs in the middle of the download. */
-function fakeUpdate(o: { download?: string; install?: string; during?: () => void } = {}, calls: string[] = []) {
+/** An update whose download or first install fails with the given word; `during` runs in the middle of the download, `installing` in the middle of the install. */
+function fakeUpdate(o: { download?: string; install?: string; during?: () => void; installing?: () => void } = {}, calls: string[] = []) {
   const failOnce = (k: 'download' | 'install') => {
     const why = o[k];
     delete o[k];
@@ -25,6 +25,7 @@ function fakeUpdate(o: { download?: string; install?: string; during?: () => voi
     }),
     install: vi.fn(async () => {
       calls.push('install');
+      o.installing?.();
       failOnce('install');
     }),
   };
@@ -49,6 +50,7 @@ function deps(o: { edits?: number; answers?: UpdateChoice[]; saves?: boolean; sa
       return answers.shift() ?? 'cancel';
     }),
     progress: vi.fn(),
+    installing: vi.fn(),
     relaunch: vi.fn(async () => void calls.push('relaunch')),
   };
   return { d, edit: () => void revision++ };
@@ -56,9 +58,9 @@ function deps(o: { edits?: number; answers?: UpdateChoice[]; saves?: boolean; sa
 
 describe('createUpdater', () => {
   /** Runs the update once and tells what came of it and what was done, in order. */
-  const run = async (o: Parameters<typeof deps>[0], update: Parameters<typeof fakeUpdate>[0] & { edit?: boolean } = {}) => {
+  const run = async (o: Parameters<typeof deps>[0], update: Parameters<typeof fakeUpdate>[0] & { edit?: boolean; editLate?: boolean } = {}) => {
     const calls: string[] = [], { d, edit } = deps(o, calls), up = createUpdater(d);
-    const u = fakeUpdate(update.edit ? { ...update, during: edit } : update, calls);
+    const u = fakeUpdate({ ...update, ...(update.edit && { during: edit }), ...(update.editLate && { installing: edit }) }, calls);
     return { result: await up.run(u), calls, d, up, u };
   };
 
@@ -95,6 +97,32 @@ describe('createUpdater', () => {
   it('a save that is still running and is not over stops it before the install', async () => {
     expect(await run({ saveOver: false })).toMatchObject({ result: 'cancelled' });
     expect((await run({ saveOver: false })).calls).not.toContain('install');
+  });
+
+  it('a change during the install is asked about before the restart, as one of an installed update', async () => {
+    const saved = await run({ answers: ['save'] }, { editLate: true });
+    expect(saved).toMatchObject({ result: 'restarting', calls: ['download', 'install', 'ask', 'save', 'relaunch'] });
+    expect(vi.mocked(saved.d.askUnsaved).mock.calls).toEqual([[true]]);
+    expect(await run({ edits: 1, answers: ['discard', 'discard'] }, { editLate: true })).toMatchObject({ result: 'restarting', calls: ['ask', 'download', 'install', 'ask', 'relaunch'] });
+    // Given up once is enough.
+    expect(await run({ edits: 1, answers: ['discard'] })).toMatchObject({ result: 'restarting', calls: ['ask', 'download', 'install', 'relaunch'] });
+  });
+
+  it('Cancel, or a failed save, after the install: installed, but no restart', async () => {
+    expect(await run({ answers: ['cancel'] }, { editLate: true })).toMatchObject({ result: 'installed', calls: ['download', 'install', 'ask'] });
+    expect(await run({ answers: ['save'], saves: false }, { editLate: true })).toMatchObject({ result: 'installed', calls: ['download', 'install', 'ask', 'save'] });
+  });
+
+  it('a restart that fails leaves it installed', async () => {
+    const { d } = deps();
+    vi.mocked(d.relaunch).mockRejectedValueOnce(new Error('no'));
+    expect(await createUpdater(d).run(fakeUpdate())).toBe('installed');
+  });
+
+  it('says when it installs', async () => {
+    const { d } = deps(), u = fakeUpdate({ installing: () => expect(d.installing).toHaveBeenCalledTimes(1) });
+    expect(await createUpdater(d).run(u)).toBe('restarting');
+    expect(u.install).toHaveBeenCalledTimes(1);
   });
 
   it('a failed download says why and asks nothing more, whatever changed; a later run downloads again', async () => {
@@ -147,4 +175,21 @@ describe('the check at start', () => {
     await startUpdateCheck({ checkForUpdate }, run, true);
     expect(checkForUpdate).toHaveBeenCalledTimes(1);
   });
+});
+
+it('a Save that is refused because one runs is waited for, second save and all', async () => {
+  // The project as projectActions shows it: Save is refused, and `saveOver` ends after the save that follows the running one.
+  const session = { dirty: true, revision: 1 };
+  const actions = {
+    session, unsaved: () => session.dirty, save: vi.fn(async () => {}),
+    saveOver: vi.fn(async () => {
+      if (actions.save.mock.calls.length) session.dirty = false;
+      return 'over' as const;
+    }),
+  };
+  const relaunch = vi.fn(async () => {}), ask = vi.fn(async () => 'save' as const);
+  const run = makeUpdateRunner({ relaunch }, actions as unknown as Parameters<typeof makeUpdateRunner>[1], ask);
+  expect(await run(fakeUpdate())).toBe('restarting');
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(relaunch).toHaveBeenCalledTimes(1);
 });

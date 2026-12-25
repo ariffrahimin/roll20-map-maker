@@ -6,7 +6,7 @@ const counts = (page: Page) => page.evaluate(() => {
   const u = (window as any).__updates;
   return { installs: u.installs() as number, relaunches: u.relaunches() as number };
 });
-const offer = (page: Page, o: { version: string; notes: string; fail?: string; hold?: boolean }) =>
+const offer = (page: Page, o: { version: string; notes: string; fail?: string; hold?: boolean | 'install' }) =>
   page.evaluate((o) => (window as any).__updates.offer(o), o);
 
 /** Makes an unsaved change: a light from the Lights tool. */
@@ -126,4 +126,38 @@ test('work done during the download is asked about before the restart: Cancel ke
   expect(download.suggestedFilename()).toBe('Untitled project.mapproject');
   await expect.poll(() => counts(page)).toEqual({ installs: 1, relaunches: 1 });
   expect(await page.evaluate(() => (window as any).__updates.downloads())).toBe(1);
+});
+
+test('work done during the install is asked about before the restart; after Cancel the update waits for the next start', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const p = (window as any).__app.platform;
+    p.checkForUpdate = async () => ({ version: '9.9.9', notes: '', download: async () => {}, install: async () => {} });
+  });
+  await offer(page, { version: '9.9.9', notes: '', hold: 'install' });
+  await notice(page).locator('[data-update="install"]').click();
+  await expect(notice(page)).toContainText('Installing…');
+  await editMap(page);
+  await page.evaluate(() => (window as any).__updates.release());
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toContainText('The update is installed. Save your changes before the restart?');
+  await expect(dlg.locator('.buttons button')).toHaveText(['Cancel', 'Restart without saving', 'Save and restart']);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  const waits = async () => {
+    await expect(notice(page)).toHaveCount(1);
+    await expect(notice(page)).toContainText('Map Maker 9.9.9 is installed. It starts the next time you open Map Maker.');
+    await expect(notice(page).locator('[data-update="install"]')).toHaveCount(0);
+    await notice(page).locator('[data-update="later"]').click();
+    await expect(notice(page)).toHaveCount(0);
+  };
+  // The longest words the notice has: they fit the smallest window with Large text.
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await page.evaluate(() => (window as any).__settings.set({ textSize: 'large' }));
+  const card = (await notice(page).boundingBox())!, ok = (await notice(page).locator('[data-update="later"]').boundingBox())!;
+  expect(ok.x + ok.width).toBeLessThan(card.x + card.width);
+  await waits();
+  expect(await counts(page)).toEqual({ installs: 1, relaunches: 0 });
+  // The app that runs is still the old one, so a check finds the same update.
+  await menuAction(page, 'check-updates');
+  await waits();
 });

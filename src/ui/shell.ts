@@ -47,18 +47,21 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
     let installs = 0, downloads = 0, release = () => {};
-    const offer = (o: { version: string; notes: string; fail?: string; hold?: boolean }) => {
+    const offer = (o: { version: string; notes: string; fail?: string; hold?: boolean | 'install' }) => {
       const update: AvailableUpdate = {
         version: o.version,
         notes: o.notes,
         download: async (progress) => {
           downloads++;
           progress(0.5);
-          if (o.hold) await new Promise<void>((r) => (release = r));
+          if (o.hold === true) await new Promise<void>((r) => (release = r));
           if (o.fail) throw new Error(o.fail);
           progress(1);
         },
-        install: async () => void installs++,
+        install: async () => {
+          installs++;
+          if (o.hold === 'install') await new Promise<void>((r) => (release = r));
+        },
       };
       showUpdateNotice(update, runUpdate);
     };

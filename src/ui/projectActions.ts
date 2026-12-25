@@ -201,18 +201,29 @@ export function createProjectActions(app: App, ui: {
     await best(() => autosaver.clear());
   };
 
-  /** The save that is running. `begun`: writing has begun, after the file window if there is one. `done`: whether the file was written. */
-  let saving: { begun: Promise<void>; done: Promise<boolean>; told: boolean } | null = null;
-  /** Saves the project. False when the file window was cancelled; throws when it fails. */
+  /**
+   * The save that is running. `begun`: writing has begun, after the file window if there is one. `done`: whether the file
+   * was written. `told`: the GM read "Still saving…". `again`: Save was pressed meanwhile.
+   */
+  let saving: { begun: Promise<void>; done: Promise<boolean>; told: boolean; again: boolean } | null = null;
+  /**
+   * Saves the project. False when the file window was cancelled; throws when it fails. Save pressed meanwhile saves what
+   * changed since once more, as part of the same save, so whoever waits for this one waits for that too.
+   */
   const write = async (askWhere: boolean): Promise<boolean> => {
     let begin!: () => void, end!: (written: boolean) => void, written = false;
-    const mine = saving = { begun: new Promise<void>((r) => (begin = r)), done: new Promise<boolean>((r) => (end = r)), told: false };
+    const mine = saving = { begun: new Promise<void>((r) => (begin = r)), done: new Promise<boolean>((r) => (end = r)), told: false, again: false };
+    const s = session;
     try {
       written = await writeFile(askWhere, begin);
+      while (written && mine.again && session === s && unsaved()) {
+        mine.again = written = false;
+        written = await writeFile(false, begin);
+      }
       return written;
     } finally {
       saving = null;
-      if (mine.told && written) app.notify('Saved');
+      if (mine.told && written && session === s && !s?.dirty) app.notify('Saved');
       end(written);
     }
   };
@@ -287,6 +298,7 @@ export function createProjectActions(app: App, ui: {
     saving.told = true;
     app.notify('Still saving…');
   });
+  const save = guard('Could not save the project', async () => void (await write(false)));
   /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
     if (session) await fn(session);
@@ -364,7 +376,10 @@ export function createProjectActions(app: App, ui: {
       const f = await platform.openPath(path);
       await opened(await openBytes(f.data, f.name, f.path, mayGo));
     })(),
-    save: guard('Could not save the project', async () => void (await write(false))),
+    save: () => {
+      if (saving) saving.again = true;
+      return save();
+    },
     saveAs: guard('Could not save the project', async () => void (await write(true))),
     closeProject: guard('Could not close the project', async () => {
       if (!(await leaving()())) return;
