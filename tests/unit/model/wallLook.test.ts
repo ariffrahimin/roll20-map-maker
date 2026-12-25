@@ -27,3 +27,11 @@ test('battlements are a textured style with textured widths', () => {
   expect([wallWidth({ style: 'battlement', thickness: 'thin' }), wallWidth({ style: 'battlement', thickness: 'standard' }), wallWidth({ style: 'battlement', thickness: 'thick' })]).toEqual([0.16, 0.32, 0.55]);
   expect(lookOf({ style: 'battlement' })).toEqual({ style: 'battlement', thickness: 'standard' });
 });
+
+test('a style or thickness not known here, as from a newer version, is drawn plain and standard', () => {
+  const odd = (style: unknown, thickness: unknown) => lookOf({ style, thickness } as Parameters<typeof lookOf>[0]);
+  expect(odd('brick', 'huge')).toEqual({ style: 'plain', thickness: 'standard' });
+  expect(odd('toString', 'constructor')).toEqual({ style: 'plain', thickness: 'standard' });
+  expect(odd(null, 5)).toEqual({ style: 'plain', thickness: 'standard' });
+  expect(odd('wood', 'huge')).toEqual({ style: 'wood', thickness: 'standard' });
+});

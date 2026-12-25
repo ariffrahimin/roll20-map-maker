@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { actionsIdle, menuAction, openApp, openMapSwitcher } from './helpers';
+import { actionsIdle, menuAction, openApp, openMapSwitcher, pixelsAtGrid } from './helpers';
 
 const app = (page: Page) => page.evaluate(() => {
   const a = (window as any).__app;
@@ -206,10 +206,16 @@ test('a map that can not be drawn leaves the open one as it was, ready to go on 
   await clickGrid(page, 2, 2);
   await clickGrid(page, 6, 2);
   await page.keyboard.press('Enter');
-  const r = await page.evaluate(() => {
-    const a = (window as any).__app, s = (window as any).__shell.actions.session;
+  await page.evaluate(() => {
+    const a = (window as any).__app;
     a.select([a.doc.walls[0].id]);
     a.zoomBy(1.5);
+  });
+  // Grass inside a square, then beside the map: the second must not look like the first, or a blank picture would pass.
+  const ground = await pixelsAtGrid(page, [[15.5, 10.5], [15.5, -0.5]]);
+  expect(ground[0]).not.toEqual(ground[1]);
+  const r = await page.evaluate(() => {
+    const a = (window as any).__app, s = (window as any).__shell.actions.session;
     const look = () => ({ maps: s.maps, active: s.activeId, selected: a.selected(), layer: a.layerId, view: a.currentView(), undo: a.history.canUndo() });
     const { doc, history } = a, before = look(), after: unknown[] = [];
     // Past the file reader on purpose: a wall that can't be drawn.
@@ -226,6 +232,8 @@ test('a map that can not be drawn leaves the open one as it was, ready to go on 
     return { before, after };
   });
   expect(r.after).toEqual([{ threw: true, same: true, ...r.before }, { threw: true, same: true, ...r.before }]);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  expect(await pixelsAtGrid(page, [[15.5, 10.5], [15.5, -0.5]])).toEqual(ground);
   // The Wall tool, still picked, draws on; Undo takes both walls away.
   await clickGrid(page, 10, 6);
   await clickGrid(page, 13, 6);
@@ -235,6 +243,62 @@ test('a map that can not be drawn leaves the open one as it was, ready to go on 
   await page.keyboard.press('ControlOrMeta+z');
   expect(await walls(page)).toHaveLength(0);
   expect(errors).toEqual([]);
+});
+
+test('when the open map can not be drawn again either, the error says what was wrong with the new one', async ({ page }) => {
+  await openApp(page);
+  const why = await page.evaluate(() => {
+    const a = (window as any).__app, bad = (window as any).__mapDoc.createMap({ name: 'Bad', width: 4, height: 4 });
+    bad.lights.push({ id: 'l', pos: { x: 1, y: 1 }, radius: 4, color: 'zzz', intensity: 1 });
+    a.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, null], kinds: ['wall'] });
+    try { a.setDoc(bad); } catch (e) { return (e as Error).message; }
+    return null;
+  });
+  expect(why).toBe('Unable to convert color zzz');
+});
+
+test('a map with looks, lights and sizes nobody knows opens all the same', async ({ page }) => {
+  const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
+  const errors = errorsOf(page);
+  await openApp(page);
+  const files = unzipSync(Uint8Array.from(await page.evaluate(() => {
+    const doc = (window as any).__mapDoc.createMap({ name: 'Odd', width: 6, height: 5 });
+    return Array.from((window as any).__project.saveProjectArchive({ name: 'P', maps: [{ id: 'odd00001', name: 'Odd', doc }] }, new Map()) as Uint8Array);
+  })));
+  const json = 'maps/odd00001/map.json', line = (y: number) => [{ x: 1, y }, { x: 4, y }];
+  files[json] = strToU8(JSON.stringify({
+    ...JSON.parse(strFromU8(files[json])),
+    walls: [{ id: 'a', points: line(1), kinds: ['wall'], style: 'brick' }, { id: 'b', points: line(2), kinds: ['door'], style: 'wood', thickness: 'huge' }],
+    lights: [{ id: 'l', pos: { x: 3, y: 3 }, color: 'zzz' }],
+    objects: [{ id: 'o', asset: 'starter:crate', pos: { x: 2, y: 4 }, flipX: false }],
+  }));
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
+  await chooser.setFiles({ name: 'odd.mapproject', mimeType: 'application/zip', buffer: Buffer.from(zipSync(files)) });
+  await page.waitForFunction(() => (window as any).__app.doc.name === 'Odd' || !!document.querySelector('dialog'));
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  expect(await page.evaluate(() => (window as any).__app.doc.lights[0])).toEqual({ id: 'l', pos: { x: 3, y: 3 }, radius: 6, color: '#ffd9a0', intensity: 0.8 });
+  expect(errors).toEqual([]);
+});
+
+test('a project whose first map can not be shown opens on the next one, names the other and saves both', async ({ page }) => {
+  await openApp(page);
+  const zip = await page.evaluate(() => {
+    const a = (window as any).__app, real = a.setDoc.bind(a), make = (name: string) => (window as any).__mapDoc.createMap({ name, width: 5, height: 5 });
+    // The file reader puts right all that is known to stop the drawing, so the failure is made here.
+    a.setDoc = (...args: any[]) => { if (args[0].name === 'Bad') throw new Error('no picture'); real(...args); };
+    return Array.from((window as any).__project.saveProjectArchive({ name: 'P', maps: [{ id: 'bad00001', name: 'Bad', doc: make('Bad') }, { id: 'good0001', name: 'Good', doc: make('Good') }] }, new Map()) as Uint8Array);
+  });
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menuAction(page, 'open')]);
+  await chooser.setFiles({ name: 'p.mapproject', mimeType: 'application/zip', buffer: Buffer.from(zip) });
+  await expect(page.locator('dialog')).toContainText('These maps could not be read and are kept unchanged: Bad.');
+  await page.click('dialog button[data-value="ok"]');
+  await actionsIdle(page);
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Good');
+  await openMapSwitcher(page);
+  await expect(page.locator('li.map.broken')).toHaveText(/Bad \(can't be opened\)/);
+  await page.keyboard.press('Escape');
+  expect(Object.keys(await savedMaps(page, () => menuAction(page, 'save'))).sort()).toEqual(['Bad', 'Good']);
 });
 
 /** The maps in the project file that `save` writes, by name. */

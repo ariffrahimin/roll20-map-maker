@@ -51,8 +51,12 @@ function orPutBack(host: EditorHost, swap: () => void, restore: () => void = () 
     swap();
   } catch (e) {
     restore();
-    // The App has put its own map back already.
-    if (host.doc !== doc || host.history !== history) host.setDoc(doc, history, view);
+    try {
+      // The App has put its own map back already.
+      if (host.doc !== doc || host.history !== history) host.setDoc(doc, history, view);
+    } catch {
+      // What was wrong with the new map is what has to be told.
+    }
     throw e;
   }
 }
@@ -87,22 +91,35 @@ export class ProjectSession {
     return new ProjectSession(host, name, [{ id, name: first.name, doc: null, history: null, view: null }], id, null, true, new Set(), new Map());
   }
 
+  /**
+   * Opens the project on the first of its maps that can be shown. Those before it become unreadable ones, also in `a`,
+   * where the caller finds which to name. When none can be shown it throws, and the host keeps what it had.
+   */
   static fromArchive(host: EditorHost, a: LoadedArchive, path: string | null): ProjectSession {
-    const entries: Entry[] = a.maps.map((m) => ({
-      id: m.id,
-      name: m.doc ? m.doc.name : m.name,
-      doc: m.doc,
-      history: m.doc ? new History(m.doc) : null,
-      view: null,
-      raw: m.raw,
-      problem: m.problem,
-    }));
-    const first = entries.find((e) => e.doc);
-    if (!first) throw new ProjectFormatError('None of the maps in this project can be read.');
-    orPutBack(host, () => host.setDoc(first.doc!, first.history!, null));
-    first.doc = null;
-    first.history = null;
-    return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
+    const readable = a.maps.filter((m) => m.doc);
+    if (!readable.length) throw new ProjectFormatError('None of the maps in this project can be read.');
+    let why: unknown;
+    for (const first of readable) {
+      const doc = first.doc!;
+      try {
+        orPutBack(host, () => host.setDoc(doc, new History(doc), null));
+      } catch (e) {
+        why ??= e;
+        Object.assign(first, { name: doc.name, doc: null, raw: mapEntries(doc), problem: 'This map can’t be shown.' });
+        continue;
+      }
+      const entries = a.maps.map((m): Entry => ({
+        id: m.id,
+        name: m.doc ? m.doc.name : m.name,
+        doc: m === first ? null : m.doc,
+        history: m !== first && m.doc ? new History(m.doc) : null,
+        view: null,
+        raw: m.raw,
+        problem: m.problem,
+      }));
+      return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
+    }
+    throw why;
   }
 
   get maps(): readonly SessionMap[] {

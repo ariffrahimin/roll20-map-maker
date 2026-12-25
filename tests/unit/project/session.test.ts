@@ -4,7 +4,7 @@ import { History, type Command } from '../../../src/model/history';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
 import type { MapDoc, PlacedObject } from '../../../src/model/types';
 import type { MapView } from '../../../src/render/viewport';
-import { ProjectFormatError } from '../../../src/project/projectFile';
+import { ProjectFormatError, readMapEntries } from '../../../src/project/projectFile';
 import type { LoadedArchive } from '../../../src/project/projectArchive';
 import type { App } from '../../../src/app';
 import { ProjectSession, type EditorHost } from '../../../src/project/session';
@@ -383,6 +383,46 @@ describe('a map the editor can not show changes nothing', () => {
     expect(s.maps).toEqual(maps);
     host.history.undo();
     expect(host.doc.objects).toHaveLength(0);
+  });
+
+  /** A host that can't show maps of these names. */
+  const refusing = (host: FakeHost, ...names: string[]) => {
+    const real = host.setDoc.bind(host);
+    host.setDoc = (...a) => {
+      real(...a);
+      if (names.includes(a[0].name)) throw new Error(`${a[0].name} cannot be drawn`);
+    };
+  };
+
+  test('a project whose first maps can not be shown opens on the next one, and keeps them as unreadable', () => {
+    const { host } = project('A'), a = archive([named('X'), named('Y'), named('Z')]), [x] = a.maps.map((m) => m.doc!);
+    x.objects.push(obj('kept'));
+    a.fileAssets.add('img1');
+    refusing(host, 'X', 'Y');
+    const s = ProjectSession.fromArchive(host, a, '/x');
+    expect(host.doc.name).toBe('Z');
+    expect(s.maps.map((m) => [m.name, m.openable, m.problem])).toEqual([['X', false, 'This map can’t be shown.'], ['Y', false, 'This map can’t be shown.'], ['Z', true, undefined]]);
+    expect(s.dirty).toBe(false);
+    expect([...s.keepAssets]).toEqual(['img1']);
+    // Who opened the file reads there which maps to name.
+    expect(a.maps.map((m) => !!m.doc)).toEqual([false, false, true]);
+    // A save writes them again, whole.
+    expect(readMapEntries(s.toArchive().maps[0].raw!)).toEqual(x);
+  });
+
+  test('when no map can be shown, the first one says why and the open one stays', () => {
+    const { host } = project('A'), { doc, history } = host;
+    refusing(host, 'X', 'Y');
+    expect(() => ProjectSession.fromArchive(host, archive([named('X'), named('Y')]), '/x')).toThrow('X cannot be drawn');
+    expect(host.doc).toBe(doc);
+    expect(host.history).toBe(history);
+  });
+
+  test('when the old map can not be put back either, the error is still about the new one', () => {
+    const { host, s } = project('A');
+    refusing(host, 'A', 'X');
+    expect(() => s.addMap(named('X'))).toThrow('X cannot be drawn');
+    expect(s.maps.map((m) => m.name)).toEqual(['A']);
   });
 
   test.each(['start', 'end', 'put back'] as const)('adding, duplicating, switching to and deleting a map, failing: %s', (at) => {

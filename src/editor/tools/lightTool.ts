@@ -1,10 +1,10 @@
 import { addLight, deleteLight, updateLight } from '../../model/commands';
+import { DEFAULT_LIGHT } from '../../model/lights';
 import { pruneSelection } from '../../model/selection';
 import type { Light, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 export const LIGHT_HIT = 0.35;
-export const DEFAULT_LIGHT = { radius: 6, color: '#ffd9a0', intensity: 0.8 };
 
 /** Click empty ground to add a light, click a light to select it, drag to move it. */
 export class LightTool implements Tool {
