@@ -110,3 +110,47 @@ test('the textures on the map are only shown on the Textures tab', async ({ page
   await expect(page.locator('.slots')).toBeHidden();
   await expect(page.locator('aside.library .section-label', { hasText: 'On this map' })).toBeHidden();
 });
+
+test('several lights picked: the panel counts them, changes all of them and deletes all, a step each', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app, light = (id: string, x: number, intensity: number) => ({ id, pos: { x, y: 3 }, radius: 5, color: '#ff8800', intensity });
+    app.doc.lights.push(light('a', 3, 0.7), light('b', 6, 0.4), light('c', 9, 1), light('other', 12, 0.5));
+    app.setTool('select');
+    app.select(['a', 'b', 'c']);
+  });
+  const lights = (key: string) => page.evaluate((key) => (window as any).__app.doc.lights.map((l: any) => l[key]), key);
+  const undo = () => page.evaluate(() => { const app = (window as any).__app; app.undo(); return app.history.canUndo(); });
+  const panel = page.locator('aside.properties'), section = panel.locator('section', { has: page.getByRole('heading', { name: '3 lights', exact: true }) });
+  await expect(section).toHaveCount(1);
+
+  const radius = section.locator('input[type="number"]'), colour = section.locator('input[type="color"]'), intensity = section.locator('input[type="range"]');
+  await radius.fill('8');
+  await radius.press('Enter');
+  expect(await lights('radius')).toEqual([8, 8, 8, 5]);
+  expect(await undo()).toBe(false);
+  await colour.evaluate((el: HTMLInputElement) => { el.value = '#00ff00'; el.dispatchEvent(new Event('change')); });
+  expect(await lights('color')).toEqual(['#00ff00', '#00ff00', '#00ff00', '#ff8800']);
+  expect(await undo()).toBe(false);
+
+  /** Moves the slider without letting go, then lets go when `done`; a browser says nothing when it ends where it began. */
+  const slide = (to: number, done: boolean) => intensity.evaluate((el: HTMLInputElement, [to, done]) => { el.value = String(to); el.dispatchEvent(new Event('input')); if (done) el.dispatchEvent(new Event('change')); }, [to, done] as const);
+  await slide(0.9, false);
+  expect(await lights('intensity')).toEqual([0.9, 0.9, 0.9, 0.5]);
+  await slide(0.7, false);
+  expect(await lights('intensity')).toEqual([0.7, 0.4, 1, 0.5]);
+  await slide(0.2, true);
+  expect(await lights('intensity')).toEqual([0.2, 0.2, 0.2, 0.5]);
+  expect(await undo()).toBe(false);
+  expect(await lights('intensity')).toEqual([0.7, 0.4, 1, 0.5]);
+
+  await section.getByRole('button', { name: 'Delete' }).click();
+  expect(await lights('id')).toEqual(['other']);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
+  expect(await undo()).toBe(false);
+  expect(await lights('id')).toEqual(['a', 'b', 'c', 'other']);
+  await page.evaluate(() => (window as any).__app.select(['b']));
+  await expect(panel.getByRole('heading', { name: 'Light', exact: true })).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Delete' }).click();
+  expect(await lights('id')).toEqual(['a', 'c', 'other']);
+});

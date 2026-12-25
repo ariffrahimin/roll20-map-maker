@@ -2,7 +2,7 @@ import { deleteItems } from '../model/deleteItems';
 import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteLight, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { batch, deleteArea, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../model/roofs';
 import { bordersOn } from '../model/mapDoc';
 import { CAVE_WIDTH } from '../editor/tools/caveBrush';
@@ -58,12 +58,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     render();
   };
 
-  /** Previews intensity live while dragging, then records one undoable step on release. */
-  function intensitySlider(light: Light): HTMLElement {
-    const start = light.intensity;
-    return slider('Intensity', start, 0.05, 1, 0.05, (v) => { light.intensity = v; app.refresh(); }, undefined, (v) => {
-      light.intensity = start;
-      if (v !== start) apply(updateLight(light.id, { intensity: v }));
+  /** Previews the intensity of all the lights live while dragging, then records one undoable step on release. */
+  function intensitySlider(lights: Light[], change: (patch: Partial<Light>) => void): HTMLElement {
+    const starts = lights.map((l) => l.intensity), [start] = starts;
+    // Back where the slider began, each light has its own again: letting go there tells nobody.
+    const show = (v: number) => lights.forEach((l, i) => { l.intensity = v === start ? starts[i] : v; });
+    return slider('Intensity', start, 0.05, 1, 0.05, (v) => { show(v); app.refresh(); }, undefined, (v) => {
+      show(start);
+      if (v !== start) change({ intensity: v });
     });
   }
 
@@ -455,7 +457,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     const path = selectedPath();
     if (path) return pathSection(path);
     const objs = app.doc.objects.filter((o) => ids.includes(o.id));
-    const light = app.doc.lights.find((l) => ids.includes(l.id));
+    const lights = app.doc.lights.filter((l) => ids.includes(l.id));
     const walls = app.doc.walls.filter((w) => ids.includes(w.id));
     if (objs.length) {
       const o = objs[0];
@@ -476,15 +478,16 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
           h('button', { type: 'button', onclick: () => apply(batch('Lower', objs.map((x) => reorderObject(x.id, 'bottom')))) }, 'To back')),
         h('button.danger', { type: 'button', onclick: () => { apply(deleteObjects(objs.map((x) => x.id))); app.select([]); } }, 'Delete'));
     }
-    if (light) {
+    if (lights.length) {
+      const [light] = lights, change = (patch: Partial<Light>) => apply(batch('Change light', lights.map((l) => updateLight(l.id, patch))));
       const color = h('input', { type: 'color', value: light.color });
-      color.addEventListener('change', () => apply(updateLight(light.id, { color: color.value })));
-      return h('section', {}, h('h2', {}, 'Light'),
-        numberInput('Radius (squares)', light.radius, 0.5, 100, 0.5, (v) => apply(updateLight(light.id, { radius: v }))),
+      color.addEventListener('change', () => change({ color: color.value }));
+      return h('section', {}, h('h2', {}, lights.length > 1 ? `${lights.length} lights` : 'Light'),
+        numberInput('Radius (squares)', light.radius, 0.5, 100, 0.5, (v) => change({ radius: v })),
         h('label.field', {}, h('span', {}, 'Colour'), color),
-        intensitySlider(light),
+        intensitySlider(lights, change),
         turnRow(),
-        h('button.danger', { type: 'button', onclick: () => { apply(deleteLight(light.id)); app.select([]); } }, 'Delete'));
+        h('button.danger', { type: 'button', onclick: () => remove(lights.map((l) => l.id)) }, 'Delete'));
     }
     if (walls.length) {
       const ids = walls.map((w) => w.id);
