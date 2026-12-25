@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TEMPLATES, templateById } from '../../../src/templates/templates';
 import { buildUvtt } from '../../../src/export/uvtt';
+import { objectOutlines } from '../../../src/model/buildingOutlines';
 import { roofGroups } from '../../../src/model/roofs';
 import { segmentsOf } from '../../../src/model/geometry';
 import { starterVersions, STARTER_PROPS, STARTER_RUGS, STARTER_TEXTURES, STARTER_UNDER } from '../../../src/assets/starterArt';
@@ -140,6 +141,21 @@ describe('template contents', () => {
   it('Greywatch Keep has flat and wood roofs and battlements', () => {
     expect(materials('greywatch-keep')).toEqual(expect.arrayContaining(['flat', 'wood']));
     expect(templateById('greywatch-keep')!.build().walls.some((w) => w.style === 'battlement')).toBe(true);
+  });
+
+  it("Greywatch Keep's walls reach the paint of its towers and gatehouse, so nobody sees past them", () => {
+    const doc = templateById('greywatch-keep')!.build(), loops = objectOutlines(doc);
+    for (const w of doc.walls.filter((x) => x.style === 'battlement')) {
+      for (const p of [w.points[0], w.points[w.points.length - 1]]) {
+        const meets = loops.some((l) => {
+          // Inside the outline, or on it.
+          let inside = false;
+          l.slice(1).forEach((b, i) => { const a = l[i]; if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside; });
+          return inside || l.slice(1).some((b, i) => distToSegment(p, l[i], b) < 1e-6);
+        });
+        expect(meets, `wall end at ${p.x},${p.y}`).toBe(true);
+      }
+    }
   });
 
   const kinds = (id: string) => templateById(id)!.build().walls.flatMap(segmentsOf).map((s) => s.kind);

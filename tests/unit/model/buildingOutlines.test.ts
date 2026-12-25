@@ -29,7 +29,8 @@ test('outlines follow rotation, flip and scale', () => {
   const loop = loops[0];
   expect(loop[loop.length - 1]).toEqual(loop[0]);
   const corners = loop.slice(0, -1).map((p) => `${p.x},${p.y}`).sort();
-  expect(corners).toEqual(['16,14', '16,6', '4,14', '4,6']);
+  // The paint isn't centred in its picture: mirrored and turned, its wider side comes out below.
+  expect(corners).toEqual(['15.90625,13.109375', '15.90625,6.90625', '4.09375,13.109375', '4.09375,6.90625']);
 });
 
 test('octagons cut their corners by 0.29 of the side', () => {
@@ -40,10 +41,10 @@ test('octagons cut their corners by 0.29 of the side', () => {
 
 test('the gatehouse leaves a passage', () => {
   const loops = BUILDING_OUTLINES['starter:gatehouse'];
-  expect(loops).toEqual([
-    [{ x: -4, y: -3 }, { x: -1, y: -3 }, { x: -1, y: 3 }, { x: -4, y: 3 }],
-    [{ x: 1, y: -3 }, { x: 4, y: -3 }, { x: 4, y: 3 }, { x: 1, y: 3 }],
-  ]);
+  expect(loops).toHaveLength(2);
+  // Two squares wide, from the back of the paint to its front.
+  expect(Math.max(...loops[0].map((p) => p.x))).toBe(-1);
+  expect(Math.min(...loops[1].map((p) => p.x))).toBe(1);
   for (const l of loops) expect(inside(l, { x: 0, y: 0 })).toBe(false);
   expect(inside(loops[0], { x: -2, y: 0 })).toBe(true);
 });
@@ -92,6 +93,37 @@ test.each([['pillar', 'pillar-1'], ['pillar', 'pillar-2'], ['rock-column', 'rock
     const x = Math.round((p.x / w + 0.5) * info.width), y = Math.round((p.y / h + 0.5) * info.height);
     expect(data[(y * info.width + x) * 4 + 3], `at ${p.x},${p.y}`).toBeGreaterThan(200);
   }
+});
+
+/** Left, top, right and bottom of a picture's paint, in squares from its middle. */
+async function paintedBox(kind: string): Promise<number[]> {
+  const { w, h } = STARTER_PROPS[kind];
+  const { data, info } = await sharp(join(__dirname, `../../../src/assets/starter/${kind}.webp`)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let left = info.width, top = info.height, right = 0, bottom = 0;
+  for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
+    if (data[(y * info.width + x) * 4 + 3] <= 200) continue;
+    left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+  }
+  return [(left / info.width - 0.5) * w, (top / info.height - 0.5) * h, (right / info.width - 0.5) * w, (bottom / info.height - 0.5) * h];
+}
+
+const boxOf = (pts: Vec2[]) => [Math.min(...pts.map((p) => p.x)), Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.y))];
+
+test.each(['cottage', 'house', 'tavern', 'barn', 'gatehouse', 'square-tower', 'round-tower', 'windmill'])('the outline of the %s is as wide and as long as its paint', async (kind) => {
+  const [left, top, right, bottom] = await paintedBox(kind);
+  const near = (loops: Vec2[][], want: number[], how: string) => {
+    const got = boxOf(loops.flat());
+    want.forEach((v, i) => expect(Math.abs(got[i] - v), `${how}: ${['left', 'top', 'right', 'bottom'][i]} ${got[i]}, painted ${v}`).toBeLessThanOrEqual(0.1));
+  };
+  near(BUILDING_OUTLINES[`starter:${kind}`], [left, top, right, bottom], 'as painted');
+  const placed = (patch: Partial<PlacedObject>) => {
+    const doc = createMap({ width: 30, height: 30 });
+    place(doc, `starter:${kind}`, { pos: { x: 0, y: 0 }, ...patch });
+    return objectOutlines(doc);
+  };
+  near(placed({ flipX: true }), [-right, top, -left, bottom], 'mirrored');
+  near(placed({ rotation: 90 }), [-bottom, left, -top, right], 'turned');
+  near(placed({ flipX: true, rotation: 90 }), [-bottom, -right, -top, -left], 'mirrored and turned');
 });
 
 test('furniture and outdoor pieces never block sight', () => {
