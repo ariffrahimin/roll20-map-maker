@@ -590,11 +590,8 @@ describe('what a map can not do without', () => {
     ['a wall point that is text', (m) => { m.walls[0].points[1].x = '1'; }],
     ['an object without a place', (m) => { delete m.objects[0].pos; }],
     ['an object with half a place', (m) => { m.objects[0].pos.x = null; }],
-    ['an object without a scale', (m) => { delete m.objects[0].scale; }],
-    ['an object with a wild rotation', (m) => { m.objects[0].rotation = 'left'; }],
     ['an object without a picture', (m) => { delete m.objects[0].asset; }],
     ['a light without a place', (m) => { m.lights[0].pos = null; }],
-    ['a light without a radius', (m) => { m.lights[0].radius = null; }],
     ['a ground without its list of textures', (m) => { delete m.layers[0].ground.slots; }],
     ['a number for a texture', (m) => { m.layers[0].ground.slots[1] = 5; }],
     ['a ground whose textures are no list', (m) => { m.layers[0].ground.slots = 'starter:grass'; }],
@@ -604,10 +601,48 @@ describe('what a map can not do without', () => {
     expect(read).toThrow('The map data in this file is damaged.');
   });
 
-  test('a number too large to be one is damaged', () => {
+  test.each<[string, (m: any) => void, object]>([
+    ['no radius', (m) => { delete m.lights[0].radius; }, { radius: 6 }],
+    ['text for a radius', (m) => { m.lights[0].radius = 'far'; }, { radius: 6 }],
+    ['no intensity', (m) => { m.lights[0].intensity = null; }, { intensity: 0.8 }],
+    ['no colour', (m) => { delete m.lights[0].color; }, { color: '#ffd9a0' }],
+    ['null for a colour', (m) => { m.lights[0].color = null; }, { color: '#ffd9a0' }],
+    ['a colour that is none', (m) => { m.lights[0].color = 'zzz'; }, { color: '#ffd9a0' }],
+    ['a list for a colour', (m) => { m.lights[0].color = []; }, { color: '#ffd9a0' }],
+    ['a number for a colour, as it was drawn', (m) => { m.lights[0].color = 0x3366ff; }, { color: '#3366ff' }],
+    ['a colour written another way, which draws', (m) => { m.lights[0].color = '#33669980'; }, { color: '#33669980' }],
+  ])('a light gets what a new one has: %s', (_what, edit, put) => {
+    expect(loadProject(withMap(full(), edit)).doc.lights).toEqual([{ id: 'l', pos: { x: 1, y: 1 }, radius: 4, color: '#ffffff', intensity: 1, ...put }]);
+  });
+
+  test('a number too large to be one is put right too', () => {
     const files = unzipSync(full());
     files['map.json'] = strToU8(strFromU8(files['map.json']).replace('"radius":4', '"radius":1e999'));
-    expect(() => loadProject(zipSync(files))).toThrow('The map data in this file is damaged.');
+    expect(loadProject(zipSync(files)).doc.lights[0].radius).toBe(6);
+  });
+
+  test.each<[string, (m: any) => void]>([
+    ['no scale', (m) => { delete m.objects[0].scale; }], ['a wild rotation', (m) => { m.objects[0].rotation = 'left'; }], ['no height in the pile', (m) => { m.objects[0].z = null; }],
+  ])('an object gets what a new one has: %s', (_what, edit) => {
+    expect(loadProject(withMap(full(), edit)).doc.objects).toEqual([{ ...obj('o1', 'starter:crate') }]);
+  });
+
+  test('walls, objects and lights without an id get one each, and a map without a name gets one', () => {
+    const { doc } = loadProject(withMap(full(), (m) => {
+      for (const k of ['walls', 'objects', 'lights']) { m[k].push({ ...m[k][0], id: null }); delete m[k][0].id; }
+      m.name = null;
+    }));
+    const ids = [...doc.walls, ...doc.objects, ...doc.lights].map((x) => x.id);
+    expect(ids.every((id) => typeof id === 'string' && id)).toBe(true);
+    expect(new Set(ids).size).toBe(6);
+    expect(doc.name).toBe('Untitled map');
+    const project = saveProjectArchive({ name: 'P', maps: [{ id: 'aaaaaaaa', name: doc.name, doc }] }, new Map());
+    expect(loadProjectArchive(project).maps[0].doc).toEqual(doc);
+  });
+
+  test('a wall style of a newer version stays in the file', () => {
+    const read = loadProject(withMap(full(), (m) => { Object.assign(m.walls[0], { style: 'brick', thickness: 'huge' }); })).doc;
+    expect(loadProject(saveProject(read, new Map())).doc.walls[0]).toMatchObject({ style: 'brick', thickness: 'huge' });
   });
 
   test('version 1 maps are checked too', () => {

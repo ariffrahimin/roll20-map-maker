@@ -279,8 +279,12 @@ export class App implements ToolContext {
       this.showDoc(doc, history ?? new History(doc), view ?? null, initialMemory(doc));
     } catch (e) {
       // Not by another setDoc: the tools draw the shown map again when they cancel, and that is the one that can't be drawn.
-      this.showDoc(was.doc, was.history, was.view, was.mem);
-      this.setSelection(was.selection);
+      try {
+        this.showDoc(was.doc, was.history, was.view, was.mem);
+        this.setSelection(was.selection);
+      } catch {
+        // What was wrong with the new map is what has to be told.
+      }
       throw e;
     }
   }

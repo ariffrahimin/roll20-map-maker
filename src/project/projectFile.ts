@@ -1,3 +1,4 @@
+import { Color } from 'pixi.js';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import type { AssetMeta, StoredAsset } from '../assets/types';
 import { packCells, tidyCave, unpackCells } from '../model/caves';
@@ -5,6 +6,7 @@ import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
 import { putOrigin } from '../model/origin';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
+import { DEFAULT_LIGHT } from '../model/lights';
 import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
@@ -196,16 +198,39 @@ function loadKinds(raw: unknown, n: number): WallKind[] {
   return Array.from({ length: n }, (_, i) => (known[i] === known[i + extra] ? known[i] ?? 'wall' : 'wall'));
 }
 
-/** Throws unless the map's walls, objects and lights can be drawn and changed; walls get kinds that fit their points. */
+/** A light's colour: any text that can be drawn stays as it is, a number is written as text, and anything else gives the colour of a new light. */
+function loadColor(raw: any): string {
+  try {
+    if (raw === undefined) return DEFAULT_LIGHT.color;
+    const hex = new Color(raw).toHex();
+    return typeof raw === 'string' ? raw : hex;
+  } catch {
+    return DEFAULT_LIGHT.color;
+  }
+}
+
+/**
+ * Throws unless the map's walls, objects and lights are there and have their places. What else they can't be drawn or
+ * changed without is put right: walls get kinds that fit their points, objects and lights what a new one has.
+ */
 function checkItems(doc: MapDoc): void {
   const isItem = (v: any) => !!v && typeof v === 'object';
   const isPlace = (p: any) => isItem(p) && Number.isFinite(p.x) && Number.isFinite(p.y);
   const ok = [doc.walls, doc.objects, doc.lights].every((list) => Array.isArray(list) && list.every(isItem)) &&
     doc.walls.every((w) => Array.isArray(w.points) && w.points.length >= 2 && w.points.every(isPlace)) &&
-    doc.objects.every((o) => typeof o.asset === 'string' && isPlace(o.pos) && Number.isFinite(o.rotation) && Number.isFinite(o.scale)) &&
-    doc.lights.every((l) => isPlace(l.pos) && Number.isFinite(l.radius));
+    doc.objects.every((o) => typeof o.asset === 'string' && isPlace(o.pos)) &&
+    doc.lights.every((l) => isPlace(l.pos));
   if (!ok) throw mapDamaged();
+  const fill = <T extends object>(item: T, usual: Partial<T>) => {
+    for (const k of Object.keys(usual) as (keyof T)[]) if (!Number.isFinite(item[k])) item[k] = usual[k]!;
+  };
   for (const w of doc.walls) w.kinds = loadKinds(w.kinds, w.points.length - 1);
+  for (const o of doc.objects) fill(o, { rotation: 0, scale: 1, z: 0 });
+  for (const l of doc.lights) {
+    fill(l, { radius: DEFAULT_LIGHT.radius, intensity: DEFAULT_LIGHT.intensity });
+    l.color = loadColor(l.color);
+  }
+  for (const x of [...doc.walls, ...doc.objects, ...doc.lights]) if (typeof x.id !== 'string') x.id = crypto.randomUUID();
 }
 
 const layersDamaged = () => new ProjectFormatError('The layers in this file are damaged.');
@@ -274,6 +299,8 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   // Same key order as createMap, so a saved and reopened map reads the same.
   const doc = { version: 2, name: rest.name, width: rest.width, height: rest.height, layers: [] as Layer[], ...rest } as MapDoc;
   doc.version = 2;
+  // A project whose list holds a map without a name can't be opened again.
+  if (typeof doc.name !== 'string') doc.name = 'Untitled map';
   checkItems(doc);
   loadOrigin(doc, raw.origin);
   const { w, h } = maskSize(doc);
