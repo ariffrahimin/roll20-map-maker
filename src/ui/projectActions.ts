@@ -99,7 +99,7 @@ export function restorableName(r: Restorable): string {
   }
 }
 
-const best = async (work: () => Promise<void>) => {
+const best = async (work: () => Promise<unknown>) => {
   try {
     await work();
   } catch {
@@ -258,7 +258,8 @@ export function createProjectActions(app: App, ui: {
     if (!where) return false;
     s.markSaved(platform.remembersPaths ? where : null, at);
     await remember(s);
-    await best(() => autosaver.clear());
+    // Work that isn't in the file stays in the recovery copy, made anew: one older than the file must not be offered.
+    await best(() => (session?.dirty ? autosaver.tick() : autosaver.clear()));
     return true;
   };
 

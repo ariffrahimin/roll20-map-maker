@@ -933,6 +933,35 @@ describe('closing the window while something runs', () => {
     expect(await Autosaver.restore(t.p)).toBe(null);
   });
 
+  test('the recovery copy keeps what a save leaves out, and goes once all is saved', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    const inCopy = async () => {
+      const copy = await Autosaver.restore(t.p);
+      return copy && { path: copy.path, objects: loadProjectArchive(copy.data).maps[0].doc!.objects.length };
+    };
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.save();
+    edit(t.host);
+    await t.actions.autosaver.tick();
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ends).toHaveLength(2);
+    expect(await inCopy()).toEqual({ path: '/p.mapproject', objects: 3 });
+    // Changed again: the copy made at the end is newer than the file, never older.
+    edit(t.host);
+    ends[1].ok();
+    await t.actions.idle();
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+    expect(t.actions.session!.dirty).toBe(true);
+    expect(await inCopy()).toEqual({ path: '/p.mapproject', objects: 4 });
+    void t.actions.save();
+    ends[2].ok();
+    await t.actions.idle();
+    expect(await inCopy()).toBe(null);
+  });
+
   test('a second save is not begun without a change, after another refused action, or after a save that failed or was cancelled', async () => {
     const t = await openPrep(), ends = slowWrites(t);
     // Nothing changed since.
