@@ -61,7 +61,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
 }
 
 /** What was off the map already doesn't hold the rest back. */
-const onMap = (doc: MapDoc, points: Vec2[]): Vec2[] => points.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= doc.width && q.y <= doc.height);
+export const onMap = (doc: MapDoc, points: Vec2[]): Vec2[] => points.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= doc.width && q.y <= doc.height);
 
 /** The whole squares that a block with the picked `walls` among `ids` turns about the middle of. */
 export const blockBox = (doc: MapDoc, ids: string[], walls: Wall[]): Box => squaresAround(wallPoints(doc, ids, walls));

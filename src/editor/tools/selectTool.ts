@@ -17,7 +17,7 @@ import { roofAt, ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
-import { blockBox, NO_ROOM, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
+import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { lookOf, wallWidth } from '../../model/wallLook';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import type { ActionId } from '../keymap';
@@ -103,6 +103,15 @@ const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p
 /** How an object lies on the map: all that a drag changes. */
 const lying = ({ pos, rotation, flipX }: PlacedObject) => ({ pos, rotation, flipX });
 
+/** The whole squares around `b` and the points. */
+function boxAround(b: Box, points: Vec2[]): Box {
+  let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+  for (const p of points) {
+    x0 = Math.min(x0, Math.floor(p.x)); y0 = Math.min(y0, Math.floor(p.y)); x1 = Math.max(x1, Math.ceil(p.x)); y1 = Math.max(y1, Math.ceil(p.y));
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
 
 /** Place objects from the asset panel, or select, move, turn, mirror, scale, reorder and delete them. */
@@ -121,7 +130,7 @@ export class SelectTool implements Tool {
     turn: Placement;
     /** The step they would land at, in whole squares. */
     d: Vec2;
-    /** The rooms' outline, turned, and the whole squares that have to stay on the map. */
+    /** The rooms' outline, turned, and the whole squares that have to stay on the map: also those with the middle of a picked object or light. */
     outline: RoomOutline;
     box: Box;
     /** What a turn goes by, not turned: the squares it turns about, and the middles of the picked objects and lights. */
@@ -352,23 +361,20 @@ export class SelectTool implements Tool {
   /** The drag turns out to hold rooms whole: from here on their outline moves, and the map is left alone. */
   private startCarry(whole: WholeRooms, start: Vec2, at: Vec2): void {
     const { doc } = this.ctx, ids = this.ctx.selected(), { clip } = roomShape(doc, whole), has = new Set(pruneSelection(doc, ids));
-    let x0 = clip.x, y0 = clip.y, x1 = clip.x + clip.w, y1 = clip.y + clip.h;
     const walls = doc.walls.filter((w) => has.has(w.id)), segments = walls.flatMap(segmentsOf);
-    // What lies off the map already must not push the rooms around.
-    for (const p of segments.flatMap(({ a, b }) => partOnMap(a, b, doc) ?? [])) {
-      x0 = Math.min(x0, Math.floor(p.x)); y0 = Math.min(y0, Math.floor(p.y)); x1 = Math.max(x1, Math.ceil(p.x)); y1 = Math.max(y1, Math.ceil(p.y));
-    }
     this.drag = null;
     const middles = [...doc.objects, ...doc.lights].filter((x) => has.has(x.id)).map((x) => x.pos);
+    // What lies off the map already must not push the rooms around.
+    const box = boxAround(clip, [...segments.flatMap(({ a, b }) => partOnMap(a, b, doc) ?? []), ...onMap(doc, middles)]);
     this.carry = {
-      ids, rooms: whole.rooms, turn: moveBy({ x: 0, y: 0 }), d: { x: 0, y: 0 }, outline: roomOutline(clip), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
+      ids, rooms: whole.rooms, turn: moveBy({ x: 0, y: 0 }), d: { x: 0, y: 0 }, outline: roomOutline(clip), box,
       block: { box: blockBox(doc, ids, walls), middles }, at: start, start,
     };
     this.ctx.setPreviewCopy(this.carry.outline, this.carry.turn);
     this.moveCarry(at);
   }
 
-  /** Whole squares, also when other things don't snap, and never over the edge of the map. */
+  /** Whole squares, also when other things don't snap, and never over the edge of the map, just as a paste or a turn. */
   private moveCarry(at: Vec2): void {
     const c = this.carry!, b = c.box, { doc } = this.ctx;
     const step = (p: Vec2): Vec2 => ({ x: Math.round(p.x - c.start.x), y: Math.round(p.y - c.start.y) });
@@ -391,8 +397,8 @@ export class SelectTool implements Tool {
     const to = andThen(now, p), here = turnBox(putBox(c.turn, block.box), way);
     c.turn = andThen(c.turn, here);
     c.outline = putOutline(here, c.outline);
-    c.box = putBox(c.turn, block.box);
-    c.d = { x: to.d.x - c.turn.d.x, y: to.d.y - c.turn.d.y };
+    const d = (c.d = { x: to.d.x - c.turn.d.x, y: to.d.y - c.turn.d.y });
+    c.box = boxAround(putBox(c.turn, block.box), onMap(this.ctx.doc, block.middles.map((q) => putPoint(to, q))).map((q) => ({ x: q.x - d.x, y: q.y - d.y })));
     this.ctx.setPreviewCopy(c.outline, c.turn);
     this.ctx.movePreviewCopy(c.d);
   }

@@ -1354,3 +1354,53 @@ test('a house that cannot turn for a locked roof stays, picked as it was, with t
   expect([ctx.calls.notices, ctx.calls.selected]).toEqual([['Roofs is locked'], ids]);
   expect(snapshot(ctx.doc)).toEqual(before);
 });
+
+test('a dragged house stops where a tree or a lamp picked beside it would leave the map, as a paste does', async () => {
+  // The house takes the squares 2 to 10 across and 2 to 6 down on a map of 24 by 20.
+  const beside = (objects: [number, number][], lights: [number, number][]) => async () => picked((d) => {
+    objects.forEach(([x, y], i) => d.objects.push(crate(`tree${i}`, x, y)));
+    lights.forEach(([x, y], i) => d.lights.push(lamp(`lamp${i}`, x, y)));
+  });
+  const cases: [string, () => ReturnType<typeof picked>, [number, number], [number, number]][] = [
+    ['left', beside([[1.5, 4]], [[1.75, 5]]), [-30, 0], [1, 2]],
+    ['left, on a grid line', beside([[1, 4]], []), [-30, 0], [1, 2]],
+    ['top', beside([[4, 0.5]], [[5, 1]]), [0, -30], [2, 2]],
+    ['right', beside([[13, 4]], [[13.5, 5]]), [40, 0], [12, 2]],
+    ['bottom', beside([[4, 9]], [[5, 9.5]]), [0, 40], [2, 12]],
+    ['off the map already', beside([[-1, 4]], [[-0.5, 5]]), [-30, 0], [0, 2]],
+  ];
+  for (const [side, make, [dx, dy], to] of cases) {
+    const { ctx, t, doc, ids } = await make(), extra = [...doc.objects, ...doc.lights].map((x) => x.id).filter((id) => /^(tree|lamp)/.test(id)), pick = [...new Set([...ids, ...extra])];
+    ctx.select(pick);
+    const paste = landing(doc, copyItems(doc, pick).clip!, { x: 12 + 2 * dx, y: 10 + 2 * dy }) as Vec2;
+    drag(t, [2, 3.5], [2 + dx, 3.5 + dy]);
+    expect(corner(doc), side).toEqual(to);
+    if (side !== 'off the map already') expect(dx ? to[0] - 2 : to[1] - 2, side).toBeCloseTo(dx ? paste.x : paste.y);
+  }
+});
+
+test('a house turned while it is dragged stops at the edge with what is picked beside it, and else follows the pointer', async () => {
+  const make = async () => {
+    const all = await picked((d) => { d.objects.push(crate('tree', 6, 8.5)); d.lights.push(lamp('lamp', 6, 9)); });
+    all.ctx.select([...new Set([...all.ids, 'tree', 'lamp'])]);
+    return all;
+  };
+  const [one, two] = [await make(), await make()];
+  // Turned right, the tree and the lamp below the house are to the left of it.
+  one.t.onPointerDown(ptr(2, 3.5)); one.t.onPointerMove(ptr(9, 5.5));
+  one.t.onKey(key('r'));
+  const start = one.ctx.calls.copyAt!;
+  one.t.onPointerMove(ptr(10, 6.5));
+  expect(one.ctx.calls.copyAt).toEqual({ x: start.x + 1, y: start.y + 1 });
+  one.t.onPointerMove(ptr(-30, 6.5));
+  one.t.onPointerUp(ptr(-30, 6.5));
+  const [tree, light] = [one.doc.objects.find((o) => o.id === 'tree')!, one.doc.lights.find((l) => l.id === 'lamp')!];
+  expect([tree.pos.x, light.pos.x]).toEqual([0.5, 0]);
+  expect(corner(one.doc)[0]).toBe(2);
+  // The same as turning first and then dragging it there.
+  drag(two.t, [2, 3.5], [9, 5.5]);
+  two.t.onKey(key('r'));
+  const [x, y] = corner(two.doc);
+  drag(two.t, [x + 1.5, y + 1.5], [x + 1.5 - 30, y + 2.5]);
+  expect(named(one.doc)).toEqual(named(two.doc));
+});
