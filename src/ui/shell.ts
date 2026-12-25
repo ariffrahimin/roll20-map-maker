@@ -3,16 +3,17 @@ import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, runExport } from '../export/exportFlow';
+import { fieldKind } from '../editor/clipboardInput';
 import { isReload } from '../editor/keymap';
 import { openSettings, type Settings } from '../settings/settings';
 import { openSettingsWindow } from './settingsWindow';
 import { exportWithDialog, forgetExportChoice } from './exportDialog';
-import { confirmDialog, messageDialog } from './dialogs';
+import { messageDialog } from './dialogs';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
 import { buildLibraryPanel } from './libraryPanel';
 import { buildMapSwitcher } from './mapSwitcher';
-import { UNSAVED_MESSAGE, createProjectActions } from './projectActions';
+import { createProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildStartScreen } from './startScreen';
 import { buildStatusBar } from './statusBar';
@@ -40,28 +41,33 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   theme.onChange(mapColours);
 
   let start: ReturnType<typeof buildStartScreen> | null = null;
-  const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide() });
+  const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide(), landTyping });
   start = buildStartScreen(app, actions);
   let relaunches = 0;
   const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-    let installs = 0;
-    const offer = (o: { version: string; notes: string; fail?: string }) => {
+    let installs = 0, downloads = 0, release = () => {};
+    const offer = (o: { version: string; notes: string; fail?: string; hold?: boolean | 'install' }) => {
       const update: AvailableUpdate = {
         version: o.version,
         notes: o.notes,
-        install: async (progress) => {
-          installs++;
+        download: async (progress) => {
+          downloads++;
           progress(0.5);
+          if (o.hold === true) await new Promise<void>((r) => (release = r));
           if (o.fail) throw new Error(o.fail);
           progress(1);
+        },
+        install: async () => {
+          installs++;
+          if (o.hold === 'install') await new Promise<void>((r) => (release = r));
         },
       };
       showUpdateNotice(update, runUpdate);
     };
     Object.assign(window, {
       __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme, __settings: settings,
-      __updates: { offer, installs: () => installs, relaunches: () => relaunches },
+      __updates: { offer, release: () => release(), downloads: () => downloads, installs: () => installs, relaunches: () => relaunches },
     });
   }
 
@@ -115,7 +121,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   app.on('history', () => actions.session?.enforceUndoBudget());
   // On the desktop a reload would close the open project without asking.
   if (platform.remembersPaths) window.addEventListener('keydown', (e) => { if (isReload(e, platform.isMac)) e.preventDefault(); }, true);
-  platform.guardClose(() => actions.session?.dirty ?? false, () => confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Close without saving'));
+  keepPage();
+  platform.guardClose(() => actions.unsaved() || actions.saving(), () => actions.readyToClose());
   actions.autosaver.setInterval(settings.get().recoveryMinutes * 60_000);
   actions.autosaver.start();
   settings.onChange((s, changed) => {
@@ -127,6 +134,28 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   void startUpdateCheck(platform, runUpdate, settings.get().checkUpdates);
   return app;
 }
+
+/** Hands over what is still being typed in a text box, as leaving the box would: closing the window, or a file or an update that is ready at last, doesn't leave it. */
+function landTyping(): void {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el || fieldKind(el) !== 'text') return;
+  el.blur();
+  if (el.isConnected) el.focus({ preventScroll: true });
+}
+
+/** Keeps the web view from doing what a browser would: offering Refresh on a right click, and opening a file dropped on it in place of the app. */
+function keepPage(): void {
+  window.addEventListener('contextmenu', (e) => { if (fieldKind(e.target) !== 'text') e.preventDefault(); });
+  window.addEventListener('dragover', (e) => {
+    // A layer takes what may land on it, and a text box takes text.
+    if (e.defaultPrevented || dropsText(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+  });
+  window.addEventListener('drop', (e) => { if (!dropsText(e)) e.preventDefault(); });
+}
+
+const dropsText = (e: DragEvent): boolean => fieldKind(e.target) === 'text' && !e.dataTransfer?.types.includes('Files');
 
 /** Brings back the art folders added in earlier sessions; says which ones couldn't be read. */
 async function reloadArtFolders(app: App): Promise<void> {

@@ -24,6 +24,9 @@ const invoke = vi.fn(async (cmd: string, data: Uint8Array, o: { headers: Record<
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: Parameters<typeof invoke>) => invoke(...a) }));
 
+const plugin = { version: '9.9.9', body: 'New', download: vi.fn(), install: vi.fn() };
+vi.mock('@tauri-apps/plugin-updater', () => ({ check: async () => plugin }));
+
 let closeHandler: ((e: { preventDefault: () => void }) => Promise<void>) | null = null;
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ onCloseRequested: async (h: typeof closeHandler) => { closeHandler = h; return () => {}; } }),
@@ -77,6 +80,17 @@ test('saveFile writes to the chosen path, or returns null when cancelled', async
   expect(await p.saveFile('a.uvtt', new Uint8Array([1, 2]), { name: 'UVTT', extensions: ['uvtt'] })).toBe('/tmp/out.uvtt');
   expect(files.get('/tmp/out.uvtt')).toEqual(new Uint8Array([1, 2]));
   expect(dialog.save).toHaveBeenLastCalledWith({ defaultPath: 'a.uvtt', filters: [{ name: 'UVTT', extensions: ['uvtt'] }] });
+});
+
+test('saveFile says when a place is chosen, before it writes, and not when cancelled', async () => {
+  const p = new TauriPlatform(), chosen = vi.fn(() => expect(invoke).not.toHaveBeenCalled());
+  dialog.save.mockResolvedValueOnce(null);
+  await p.saveFile('a', new Uint8Array([1]), { name: 'Map', extensions: ['mapproject'] }, chosen);
+  expect(chosen).not.toHaveBeenCalled();
+  dialog.save.mockResolvedValueOnce('/maps/a.mapproject');
+  await p.saveFile('a', new Uint8Array([1]), { name: 'Map', extensions: ['mapproject'] }, chosen);
+  expect(chosen).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledTimes(1);
 });
 
 test('openFile reads the chosen file', async () => {
@@ -222,4 +236,30 @@ test('asked to close again while the question is open, the window stays and asks
   await later.done;
   expect(ask).toHaveBeenCalledTimes(2);
   expect(later.e.preventDefault).not.toHaveBeenCalled();
+});
+
+test('when asking fails the window stays, and the next request asks again', async () => {
+  const ask = vi.fn<() => Promise<boolean>>().mockRejectedValueOnce(new Error('no')).mockResolvedValueOnce(true);
+  new TauriPlatform().guardClose(() => true, ask);
+  // A handler that throws leaves the window open (onCloseRequested in @tauri-apps/api).
+  await expect(closeHandler!({ preventDefault: vi.fn() })).rejects.toThrow('no');
+  const again = { preventDefault: vi.fn() };
+  await closeHandler!(again);
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(again.preventDefault).not.toHaveBeenCalled();
+});
+
+test('an update downloads and installs in two steps', async () => {
+  const u = (await new TauriPlatform().checkForUpdate())!, progress = vi.fn();
+  expect(u).toMatchObject({ version: '9.9.9', notes: 'New' });
+  plugin.download.mockImplementationOnce(async (on: (e: unknown) => void) => {
+    on({ event: 'Started', data: { contentLength: 10 } });
+    on({ event: 'Progress', data: { chunkLength: 5 } });
+    on({ event: 'Finished' });
+  });
+  await u.download(progress);
+  expect(progress.mock.calls).toEqual([[0], [0.5]]);
+  expect(plugin.install).not.toHaveBeenCalled();
+  await u.install();
+  expect(plugin.install).toHaveBeenCalledTimes(1);
 });

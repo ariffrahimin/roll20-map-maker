@@ -3,8 +3,6 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
 import { actionsIdle, addSolidAsset, openApp, menuAction, openMapSwitcher } from './helpers';
 
-const UNSAVED = 'This project has changes that are not saved. Continue and lose them?';
-
 const mapNames = (page: Page) => page.evaluate(() => (window as any).__shell.actions.session.maps.map((m: any) => m.name) as string[]);
 const isDirty = (page: Page) => page.evaluate(() => (window as any).__shell.actions.session.dirty as boolean);
 const row = (page: Page, name: string) => page.locator('section.map-switcher li.map').filter({ has: page.locator('.map-name', { hasText: new RegExp(`^${name}`) }) });
@@ -244,7 +242,7 @@ test('a renamed map alone counts as unsaved', async ({ page }) => {
   await expect(page).toHaveTitle('Map Maker — Untitled project — Tavern •');
   expect(await page.evaluate(() => (window as any).__app.history.dirty)).toBe(false);
   await menuAction(page, 'projects');
-  await expect(page.locator('dialog')).toContainText(UNSAVED);
+  await expect(page.locator('dialog')).toContainText('Save the changes to “Untitled project” first?');
   await page.click('dialog button[data-value="cancel"]');
   await expect(page.locator('section.start-screen')).toBeHidden();
   expect(await mapNames(page)).toEqual(['Tavern']);

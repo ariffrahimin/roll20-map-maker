@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { App } from '../../../src/app';
 import { addObject } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
@@ -19,6 +19,9 @@ vi.mock('../../../src/ui/dialogs', async (orig) => ({
   showNewMapDialog: vi.fn(async () => ({ name: 'First', width: 10, height: 8 })),
   showNewProjectDialog: vi.fn(async () => 'Prep'),
   showRenameDialog: vi.fn(async () => null),
+  askSave: vi.fn(async () => 'cancel'),
+  askStillSaving: vi.fn(async () => 'stay'),
+  dialogOpen: vi.fn(() => false),
 }));
 const dialogs = await import('../../../src/ui/dialogs');
 const { createProjectActions } = await import('../../../src/ui/projectActions');
@@ -95,20 +98,25 @@ function setup() {
   const plat = desktop();
   const host = new FakeHost();
   const cleared = vi.fn();
+  const notify = vi.fn();
   const app = Object.assign(host, {
     clearCopy: cleared,
+    notify,
     platform: plat.p,
     library: { userAssets: () => new Map(), addEmbeddedIfReadable: async () => true },
   }) as unknown as App;
-  const ui = { shown: false, showStart() { this.shown = true; }, hideStart() { this.shown = false; } };
+  const ui = { shown: false, showStart() { this.shown = true; }, hideStart() { this.shown = false; }, landTyping() {} };
   const actions = createProjectActions(app, ui);
-  return { ...plat, host, app, ui, actions, cleared };
+  return { ...plat, host, app, ui, actions, cleared, notify };
 }
 
 const named = (name: string) => createMap({ name, width: 4, height: 4 });
 const projectBytes = (name: string, ...maps: string[]) =>
   saveProjectArchive({ name, maps: maps.map((m, i) => ({ id: `map0000${i}`, name: m, doc: named(m) })) }, new Map());
 const edit = (host: FakeHost) => host.history.apply(addObject({ id: `o${Math.random()}`, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 }));
+
+/** The next answer to the question about unsaved changes. */
+const answer = (a: 'save' | 'discard' | 'cancel') => vi.mocked(dialogs.askSave).mockResolvedValueOnce(a);
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -204,21 +212,6 @@ test('unreadable maps are reported once by name and the rest opens', async () =>
   expect(dialogs.messageDialog).toHaveBeenCalledWith(expect.any(String), 'These maps could not be read and are kept unchanged: A, C.');
 });
 
-test('Open asks before dropping unsaved changes, and keeps them if declined', async () => {
-  const t = setup();
-  t.actions.startBlank();
-  expect(t.actions.session!.dirty).toBe(false);
-  edit(t.host);
-  t.disk.set('/p.mapproject', projectBytes('Other', 'A'));
-  t.pick('/p.mapproject');
-  vi.mocked(dialogs.confirmDialog).mockResolvedValueOnce(false);
-  await t.actions.open();
-  expect(dialogs.confirmDialog).toHaveBeenCalledWith('Unsaved changes', 'This project has changes that are not saved. Continue and lose them?', 'Continue');
-  expect(t.actions.session!.name).toBe('Untitled project');
-  await t.actions.open();
-  expect(t.actions.session!.name).toBe('Other');
-});
-
 test('New project asks for a name and a first map; Projects goes back to the start screen', async () => {
   const t = setup();
   const seen: (string | null)[] = [];
@@ -227,6 +220,7 @@ test('New project asks for a name and a first map; Projects goes back to the sta
   expect(t.actions.session!.name).toBe('Prep');
   expect(t.host.doc).toMatchObject({ name: 'First', width: 10, height: 8 });
   expect(t.ui.shown).toBe(false);
+  answer('discard');
   await t.actions.closeProject();
   expect(t.actions.session).toBe(null);
   expect(t.ui.shown).toBe(true);
@@ -240,6 +234,7 @@ test('closing a project with unsaved changes clears its autosave before the star
   edit(t.host);
   expect(await t.actions.autosaver.tick()).toBe(true);
   expect(await Autosaver.restore(t.p)).not.toBe(null);
+  answer('discard');
   let seenAtShow: unknown = 'not shown';
   t.ui.showStart = function () {
     this.shown = true;
@@ -259,6 +254,7 @@ test('restoring an autosave keeps its path and comes back unsaved; a legacy one 
   expect(t.actions.session!.maps).toHaveLength(2);
   expect(t.ui.shown).toBe(false);
 
+  answer('discard');
   await t.actions.restore({ data: saveProject(named('Old'), new Map()), path: null, legacy: true });
   expect(t.actions.session).toMatchObject({ name: 'Old', path: null, dirty: true });
 
@@ -520,8 +516,497 @@ test('the copy is forgotten when the project changes, not when the map does', as
   await actions.switchMap('map00001');
   await actions.newMap();
   expect(cleared).toHaveBeenCalledTimes(1);
+  answer('discard');
   await actions.closeProject();
   expect(cleared).toHaveBeenCalledTimes(2);
   await actions.newProject();
   expect(cleared).toHaveBeenCalledTimes(3);
+});
+
+/** A saved project at /p.mapproject, open; and a second one that Open picks. */
+async function openPrep() {
+  const t = setup();
+  t.disk.set('/p.mapproject', projectBytes('Prep', 'A'));
+  t.disk.set('/other.mapproject', projectBytes('Other', 'X'));
+  t.pick('/p.mapproject');
+  await t.actions.open();
+  t.pick('/other.mapproject');
+  return t;
+}
+type Setup = Awaited<ReturnType<typeof openPrep>>;
+/** The ways out of a project, and whether each has gone through. */
+const waysOut: [string, (t: Setup) => Promise<boolean>][] = [
+  ['Close project', async (t) => { await t.actions.closeProject(); return t.ui.shown; }],
+  ['New project', async (t) => { const s = t.actions.session; await t.actions.newProject(); return t.actions.session !== s; }],
+  ['Open', async (t) => { await t.actions.open(); return t.actions.session!.name === 'Other'; }],
+  ['closing the window', (t) => t.actions.readyToClose()],
+];
+const objectsIn = (t: Setup, path: string) => loadProjectArchive(t.disk.get(path)!).maps[0].doc!.objects.length;
+
+describe.each(waysOut)('%s with unsaved changes', (_, leave) => {
+  test('Save writes the project, clears its recovery copy and goes on', async () => {
+    const t = await openPrep(), s = t.actions.session!;
+    edit(t.host);
+    await t.actions.autosaver.tick();
+    answer('save');
+    expect(await leave(t)).toBe(true);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(dialogs.askSave).mock.calls[0][0]).toBe('Prep');
+    expect(t.writes).toEqual(['/p.mapproject']);
+    expect(objectsIn(t, '/p.mapproject')).toBe(1);
+    expect(s.dirty).toBe(false);
+    expect(await Autosaver.restore(t.p)).toBe(null);
+  });
+
+  test('Save with the file window cancelled stays, still unsaved', async () => {
+    const t = await openPrep(), s = t.actions.session!;
+    s.markSaved(null);
+    edit(t.host);
+    answer('save');
+    expect(await leave(t)).toBe(false);
+    expect(t.asked).toEqual([{ name: 'Prep.mapproject', filter: PROJECT_FILTER }]);
+    expect(t.actions.session).toBe(s);
+    expect(s.dirty).toBe(true);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+    expect(dialogs.messageDialog).not.toHaveBeenCalled();
+
+    // With a place chosen it goes on.
+    t.answers.push('/first.mapproject');
+    answer('save');
+    expect(await leave(t)).toBe(true);
+    expect(objectsIn(t, '/first.mapproject')).toBe(1);
+  });
+
+  test('a save that fails says why and stays, still unsaved', async () => {
+    const t = await openPrep(), s = t.actions.session!;
+    edit(t.host);
+    t.p.writeFile = async () => { throw new Error('The disk is full.'); };
+    answer('save');
+    expect(await leave(t)).toBe(false);
+    expect(vi.mocked(dialogs.messageDialog).mock.calls).toEqual([['Could not save the project', 'The disk is full.']]);
+    expect(t.actions.session).toBe(s);
+    expect(s.dirty).toBe(true);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+  });
+
+  test('Don’t save goes on without writing; Cancel stays', async () => {
+    const t = await openPrep(), s = t.actions.session!;
+    edit(t.host);
+    answer('cancel');
+    expect(await leave(t)).toBe(false);
+    expect(t.actions.session).toBe(s);
+    expect(s.dirty).toBe(true);
+    answer('discard');
+    expect(await leave(t)).toBe(true);
+    expect(t.writes).toEqual([]);
+  });
+
+  test('a saved project asks nothing, but a wall being drawn counts as a change', async () => {
+    const t = await openPrep();
+    t.host.finishPending = () => {
+      t.host.finishPending = () => {};
+      edit(t.host);
+    };
+    answer('save');
+    expect(await leave(t)).toBe(true);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+    expect(objectsIn(t, '/p.mapproject')).toBe(1);
+
+    vi.clearAllMocks();
+    const clean = await openPrep();
+    expect(await leave(clean)).toBe(true);
+    expect(dialogs.askSave).not.toHaveBeenCalled();
+    expect(clean.writes).toEqual([]);
+  });
+
+  test('a change made while the project is written is asked about too', async () => {
+    const t = await openPrep(), write = t.p.writeFile;
+    edit(t.host);
+    t.p.writeFile = async (path, data) => {
+      t.p.writeFile = write;
+      edit(t.host);
+      await write(path, data);
+    };
+    answer('save');
+    answer('save');
+    expect(await leave(t)).toBe(true);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+  });
+});
+
+describe.each(['Open', 'a recent project', 'Restore'])('%s: a change made while the file is read', (how) => {
+  /** Runs it with a file that is slow to come, and changes the open project meanwhile. */
+  const openSlowly = async (t: Setup, change = () => edit(t.host)) => {
+    const other = t.disk.get('/other.mapproject')!;
+    const slow = <T>(v: T) => async () => { change(); return v; };
+    if (how === 'Open') {
+      t.p.openFile = slow({ name: 'other.mapproject', data: other, path: '/other.mapproject' });
+      await t.actions.open();
+    } else if (how === 'a recent project') {
+      t.p.openPath = slow({ name: 'other.mapproject', data: other, path: '/other.mapproject' });
+      await t.actions.openRecent('/other.mapproject');
+    } else {
+      change();
+      await t.actions.restore({ data: other, path: '/other.mapproject', legacy: false });
+    }
+  };
+
+  test('is asked about before the project goes: Save writes it, Cancel keeps the project and its recovery copy', async () => {
+    const t = await openPrep(), s = t.actions.session!;
+    answer('cancel');
+    await openSlowly(t);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+    expect(t.actions.session).toBe(s);
+    expect(t.host.doc.name).toBe('A');
+    await t.actions.autosaver.tick();
+    expect(await Autosaver.restore(t.p)).not.toBe(null);
+    if (how === 'Open') answer('save');
+    if (how === 'a recent project') answer('save');
+    answer('save');
+    await openSlowly(t);
+    expect(t.actions.session!.name).toBe('Other');
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+  });
+
+  test('what was given up is not asked about twice, new work is', async () => {
+    const t = await openPrep();
+    edit(t.host);
+    answer('discard');
+    await openSlowly(t, () => {});
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+    expect(t.actions.session!.name).toBe('Other');
+    expect(t.writes).toEqual([]);
+    if (how === 'Restore') return;
+
+    const u = await openPrep();
+    edit(u.host);
+    vi.mocked(dialogs.askSave).mockClear();
+    answer('discard');
+    answer('cancel');
+    await openSlowly(u);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(2);
+    expect(u.actions.session!.name).toBe('Prep');
+    // Given up for that Open only.
+    answer('cancel');
+    await u.actions.closeProject();
+    expect(dialogs.askSave).toHaveBeenCalledTimes(3);
+  });
+});
+
+test('what is still being typed counts as unsaved; a slip in finishing it does not stop the question', async () => {
+  const t = await openPrep();
+  t.ui.landTyping = () => t.actions.session!.renameProject('Typed');
+  expect(t.actions.unsaved()).toBe(true);
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  t.ui.landTyping = () => { throw new Error('typing'); };
+  t.host.finishPending = () => { throw new Error('drawing'); };
+  answer('discard');
+  expect(await t.actions.readyToClose()).toBe(true);
+  expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+  expect(quiet).toHaveBeenCalled();
+  quiet.mockRestore();
+});
+
+test('Don’t save leaves the recovery copy when the window closes, as before', async () => {
+  const t = await openPrep();
+  edit(t.host);
+  await t.actions.autosaver.tick();
+  answer('discard');
+  expect(await t.actions.readyToClose()).toBe(true);
+  expect(await Autosaver.restore(t.p)).not.toBe(null);
+});
+
+describe('closing the window while something runs', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  /** What a promise has come to by now, or 'waiting'. */
+  const now = async (p: Promise<unknown>) => {
+    await vi.advanceTimersByTimeAsync(0);
+    return Promise.race([p, Promise.resolve('waiting')]);
+  };
+  /** Writing that takes until the test says how it ends. */
+  const slowWrites = (t: Setup) => {
+    const write = t.p.writeFile, ends: { ok(): void; fail(): void }[] = [];
+    t.p.writeFile = (path, data) => new Promise((yes, no) => ends.push({ ok: () => void write(path, data).then(yes), fail: () => no(new Error('The drive is gone.')) }));
+    return ends;
+  };
+
+  test('a save about to end is waited for, and then nothing is asked', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    const ready = t.actions.readyToClose();
+    await vi.advanceTimersByTimeAsync(500);
+    ends[0].ok();
+    expect(await now(ready)).toBe(true);
+    expect(dialogs.askSave).not.toHaveBeenCalled();
+    expect(dialogs.askStillSaving).not.toHaveBeenCalled();
+  });
+
+  test.each(['Ctrl+S', 'the question'])('a save that does not end, from %s, can be left behind or gone on with', async (from) => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    if (from === 'Ctrl+S') void t.actions.save();
+    else answer('save');
+    const first = t.actions.readyToClose();
+    expect(await now(first)).toBe('waiting');
+    expect(dialogs.askStillSaving).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(vi.mocked(dialogs.askStillSaving).mock.calls[0][0]).toBe('Prep');
+    expect(await now(first)).toBe(false);
+    // The app stays, and so does the save; the next request asks again.
+    vi.mocked(dialogs.askStillSaving).mockResolvedValueOnce('close');
+    const second = t.actions.readyToClose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await now(second)).toBe(true);
+    expect(ends).toHaveLength(1);
+  });
+
+  test('the save ends while its question shows: written, the window closes; failed, it stays and says why', async () => {
+    for (const how of ['ok', 'fail'] as const) {
+      vi.clearAllMocks();
+      const t = await openPrep(), ends = slowWrites(t);
+      edit(t.host);
+      // The question goes away by itself when the save is over.
+      vi.mocked(dialogs.askStillSaving).mockImplementationOnce(async (_, over) => { await over; return 'stay'; });
+      void t.actions.save();
+      const ready = t.actions.readyToClose();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await now(ready)).toBe('waiting');
+      ends[0][how]();
+      expect(await now(ready)).toBe(how === 'ok');
+      expect(vi.mocked(dialogs.messageDialog).mock.calls).toEqual(how === 'ok' ? [] : [['Could not save the project', 'The drive is gone.']]);
+      expect(dialogs.askSave).not.toHaveBeenCalled();
+    }
+  });
+
+  test('while the file window is open the clock does not run', async () => {
+    const t = await openPrep();
+    t.actions.session!.markSaved(null);
+    edit(t.host);
+    let choose!: () => void;
+    t.p.saveFile = (_name, _data, _filter, onChosen) => new Promise(() => (choose = onChosen!));
+    answer('save');
+    const ready = t.actions.readyToClose();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dialogs.askStillSaving).not.toHaveBeenCalled();
+    choose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(dialogs.askStillSaving).toHaveBeenCalledTimes(1);
+    expect(await now(ready)).toBe(false);
+  });
+
+  test('another action that does not end: after a short wait the question comes, says so, and Save works beside it', async () => {
+    const t = await openPrep();
+    edit(t.host);
+    void t.actions.guard('Export failed', () => new Promise(() => {}))();
+    answer('save');
+    const ready = t.actions.readyToClose();
+    expect(await now(ready)).toBe('waiting');
+    expect(dialogs.askSave).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(dialogs.askSave).toHaveBeenCalledWith('Prep', true);
+    expect(await now(ready)).toBe(true);
+    expect(objectsIn(t, '/p.mapproject')).toBe(1);
+  });
+
+  test('an action whose window is open has the question at once', async () => {
+    const t = await openPrep();
+    edit(t.host);
+    void t.actions.guard('Export failed', () => new Promise(() => {}))();
+    vi.mocked(dialogs.dialogOpen).mockReturnValueOnce(true);
+    answer('discard');
+    expect(await now(t.actions.readyToClose())).toBe(true);
+    expect(dialogs.askSave).toHaveBeenCalledWith('Prep', false);
+  });
+
+  test.each([['save', true], ['discard', true], ['cancel', false]] as const)('the same question from Close project is not asked twice: %s answers both', async (a, closes) => {
+    const t = await openPrep();
+    edit(t.host);
+    let say!: (a: 'save' | 'discard' | 'cancel') => void;
+    vi.mocked(dialogs.askSave).mockImplementationOnce(() => new Promise((r) => (say = r)));
+    const closing = t.actions.closeProject();
+    const ready = t.actions.readyToClose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+    say(a);
+    expect(await now(ready)).toBe(closes);
+    await closing;
+    expect(t.ui.shown).toBe(closes);
+    expect(t.writes).toEqual(a === 'save' ? ['/p.mapproject'] : []);
+  });
+
+  test('no other action starts while the window’s question or its save is open', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    answer('save');
+    const ready = t.actions.readyToClose();
+    await now(ready);
+    await t.actions.closeProject();
+    expect(t.ui.shown).toBe(false);
+    ends[0].ok();
+    expect(await now(ready)).toBe(true);
+    await t.actions.idle();
+  });
+
+  test('a save of a project without changes is waited for too, up to its last step', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    expect(t.actions.saving()).toBe(false);
+    void t.actions.save();
+    expect(t.actions.saving()).toBe(true);
+    const ready = t.actions.readyToClose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(dialogs.askStillSaving).toHaveBeenCalledTimes(1);
+    expect(await now(ready)).toBe(false);
+    // Written, but the recovery copy is not cleared yet.
+    let cleared!: () => void;
+    const write = t.p.appDataWrite;
+    t.p.appDataWrite = async (k, d) => { if (k === AUTOSAVE_KEY) await new Promise<void>((r) => (cleared = r)); return write(k, d); };
+    ends[0].ok();
+    await now(ready);
+    expect(t.actions.session!.dirty).toBe(false);
+    const again = t.actions.readyToClose();
+    expect(await now(again)).toBe('waiting');
+    cleared();
+    expect(await now(again)).toBe(true);
+    expect(t.actions.saving()).toBe(false);
+  });
+
+  test('what is asked for while a save runs says so, and that it is done at the end', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    expect(t.notify).not.toHaveBeenCalled();
+    for (const act of [() => t.actions.save(), () => t.actions.saveAs(), () => t.actions.closeProject()]) {
+      t.notify.mockClear();
+      await act();
+      expect(t.notify.mock.calls).toEqual([['Still saving…']]);
+    }
+    expect(ends).toHaveLength(1);
+    ends[0].ok();
+    await t.actions.idle();
+    expect(t.notify).toHaveBeenLastCalledWith('Saved');
+    // Nothing to say when none runs, or when it is another action that does.
+    t.notify.mockClear();
+    void t.actions.save();
+    ends[1].ok();
+    await t.actions.idle();
+    void t.actions.guard('Export failed', () => new Promise(() => {}))();
+    await t.actions.save();
+    expect(t.notify).not.toHaveBeenCalled();
+  });
+
+  test('Save pressed again during a save, after another change, saves once more; "Saved" waits for that', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    for (let i = 0; i < 5; i++) await t.actions.save();
+    t.notify.mockClear();
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ends).toHaveLength(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(1);
+    expect(t.notify).not.toHaveBeenCalled();
+    ends[1].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(2);
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+    expect(t.actions.session!.dirty).toBe(false);
+    expect(t.notify.mock.calls).toEqual([['Saved']]);
+    expect(await Autosaver.restore(t.p)).toBe(null);
+  });
+
+  test('a second save is not begun without a change, after another refused action, or after a save that failed or was cancelled', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    // Nothing changed since.
+    edit(t.host);
+    void t.actions.save();
+    await t.actions.save();
+    ends[0].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(1);
+    // Refused, but not Save: nothing is begun, and nothing says "Saved" of work that isn't.
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.open();
+    await t.actions.saveAs();
+    t.notify.mockClear();
+    ends[1].ok();
+    await t.actions.idle();
+    expect(ends).toHaveLength(2);
+    expect(t.actions.session!.dirty).toBe(true);
+    expect(t.notify).not.toHaveBeenCalled();
+    // The first fails.
+    void t.actions.save();
+    await t.actions.save();
+    t.notify.mockClear();
+    ends[2].fail();
+    await t.actions.idle();
+    expect(ends).toHaveLength(3);
+    expect(vi.mocked(dialogs.messageDialog).mock.calls).toEqual([['Could not save the project', 'The drive is gone.']]);
+    // Its file window is cancelled.
+    let cancel!: () => void;
+    t.p.saveFile = () => new Promise((r) => (cancel = () => r(null)));
+    void t.actions.saveAs();
+    await t.actions.save();
+    t.notify.mockClear();
+    cancel();
+    await t.actions.idle();
+    expect(ends).toHaveLength(3);
+    expect(t.notify).not.toHaveBeenCalled();
+  });
+
+  test('a second save that fails says why, not "Saved"', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.save();
+    const over = t.actions.saveOver();
+    t.notify.mockClear();
+    ends[0].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    ends[1].fail();
+    expect(await now(over)).toBe('stay');
+    expect(t.notify).not.toHaveBeenCalled();
+    expect(dialogs.messageDialog).toHaveBeenCalledTimes(1);
+    expect(t.actions.session!.dirty).toBe(true);
+  });
+
+  test('closing waits for the second save too, and Close project goes on after it', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
+    void t.actions.save();
+    edit(t.host);
+    await t.actions.save();
+    const ready = t.actions.readyToClose();
+    let open = true; // no moment in between without a running save
+    const off = t.actions.onSessionChange(() => (open &&= t.actions.saving()));
+    ends[0].ok();
+    expect(await now(ready)).toBe('waiting');
+    expect(t.actions.saving()).toBe(true);
+    expect(open).toBe(true);
+    off();
+    ends[1].ok();
+    expect(await now(ready)).toBe(true);
+    expect(objectsIn(t, '/p.mapproject')).toBe(2);
+    expect(dialogs.askSave).not.toHaveBeenCalled();
+
+    edit(t.host);
+    answer('save');
+    const closing = t.actions.closeProject();
+    await now(closing);
+    edit(t.host);
+    await t.actions.save();
+    ends[2].ok();
+    await vi.advanceTimersByTimeAsync(0);
+    ends[3].ok();
+    await closing;
+    expect(t.ui.shown).toBe(true);
+    expect(objectsIn(t, '/p.mapproject')).toBe(4);
+    expect(dialogs.askSave).toHaveBeenCalledTimes(1);
+  });
 });

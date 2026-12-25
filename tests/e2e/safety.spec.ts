@@ -602,6 +602,172 @@ test('Ctrl+X while a wall or a road is being drawn cuts what is selected and kee
   expect(await page.evaluate(() => (window as any).__app.doc.paths.length)).toBe(1);
 });
 
+test('a wall being drawn is asked about by Close project, and kept by Save', async ({ page }) => {
+  await openApp(page);
+  await beginWall(page, [2, 2], [6, 2], [6, 5]);
+  await menuAction(page, 'projects');
+  await expect(page.locator('dialog h2')).toHaveText('Unsaved changes');
+  const [map] = Object.values(await savedMaps(page, () => page.click('dialog button[data-value="save"]')));
+  expect(map.walls.map((w: any) => w.points.length)).toEqual([3]);
+  await expect(page.locator('section.start-screen')).toBeVisible();
+});
+
+test('leaving the page asks about a wall being drawn, and about a name still being typed', async ({ page }) => {
+  await openApp(page);
+  const asked: string[] = [];
+  page.on('dialog', (d) => { asked.push(d.type()); void d.dismiss(); });
+  const leave = async () => {
+    await page.close({ runBeforeUnload: true });
+    await page.waitForTimeout(500);
+  };
+  await beginWall(page, [2, 2], [6, 2]);
+  await leave();
+  expect(asked).toEqual(['beforeunload']);
+  expect(await walls(page)).toHaveLength(1);
+  await page.keyboard.press('Escape');
+  await savedMaps(page, ctrlS(page));
+  await page.click('[data-tool="select"]');
+  await nameField(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Old mill');
+  await leave();
+  expect(asked).toEqual(['beforeunload', 'beforeunload']);
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Old mill');
+});
+
+/** Asks to close the window, as the desktop app does; `closed` tells what came of it. */
+const askToClose = (page: Page) => page.evaluate(() => {
+  const w = window as any;
+  w.__closed = 'asking';
+  void w.__shell.actions.readyToClose().then((yes: boolean) => (w.__closed = yes));
+});
+const closed = (page: Page) => page.evaluate(() => (window as any).__closed);
+const makeDirty = (page: Page) => page.evaluate(() => (window as any).__app.history.apply({ label: 'x', do: () => {}, undo: () => {} }));
+
+test('closing with the export window open asks over it; Esc closes only the question, and Export still works', async ({ page }) => {
+  await openApp(page);
+  await makeDirty(page);
+  await page.keyboard.press('ControlOrMeta+e');
+  const question = page.locator('dialog', { hasText: 'Unsaved changes' }), exporting = page.locator('dialog', { hasText: 'Export for Roll20' });
+  await expect(exporting).toBeVisible();
+  await askToClose(page);
+  await expect(question.locator('button.primary')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  expect(await closed(page)).toBe(false);
+  await expect(exporting).toBeVisible();
+
+  // The other way round: the export ends under the question, and its message comes on top.
+  await page.evaluate(() => {
+    const p = (window as any).__app.platform;
+    p.saveFile = () => new Promise((r) => { (window as any).__exported = () => r('x.uvtt'); });
+  });
+  await exporting.locator('[data-value="ok"]').click();
+  await page.waitForFunction(() => !!(window as any).__exported);
+  await askToClose(page);
+  await expect(question).toContainText('still busy');
+  await page.evaluate(() => { (window as any).__exported(); delete (window as any).__app.platform.saveFile; });
+  await expect(page.locator('dialog', { hasText: 'Export complete' })).toBeVisible();
+  await page.locator('dialog', { hasText: 'Export complete' }).locator('[data-value="ok"]').click();
+  await savedMaps(page, () => question.locator('[data-value="save"]').click());
+  expect(await closed(page)).toBe(true);
+  await expect(page.locator('dialog')).toHaveCount(0);
+});
+
+test('closing while a save hangs asks what to do; the question goes when the save ends', async ({ page }) => {
+  await openApp(page);
+  await makeDirty(page);
+  await page.evaluate(() => {
+    (window as any).__app.platform.saveFile = (_n: string, _d: unknown, _f: unknown, chosen: () => void) => {
+      chosen();
+      return new Promise((ok, no) => Object.assign(window, { __ok: () => ok('x.mapproject'), __no: () => no(new Error('The drive is gone.')) }));
+    };
+  });
+  const dialog = page.locator('dialog');
+  await askToClose(page);
+  await dialog.locator('[data-value="save"]').click();
+  await expect(dialog.locator('h2')).toHaveText('Still saving');
+  await expect(dialog).toContainText('If you close now, the changes since your last save may be lost.');
+  await expect(dialog.locator('button.primary')).toHaveText('Stay open');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  expect(await closed(page)).toBe(false);
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.getByText('Still saving…')).toBeVisible();
+
+  await askToClose(page);
+  await expect(dialog.locator('h2')).toHaveText('Still saving');
+  await page.evaluate(() => (window as any).__no());
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog).toContainText('The drive is gone.');
+  expect(await closed(page)).toBe(false);
+
+  // With "Couldn't save" still on the screen, closing asks over it.
+  await askToClose(page);
+  await dialog.locator('[data-value="save"]').click();
+  await expect(dialog.locator('h2', { hasText: 'Still saving' })).toBeVisible();
+  await page.evaluate(() => (window as any).__ok());
+  await expect.poll(() => closed(page)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__shell.actions.session.dirty)).toBe(false);
+});
+
+test('the browser’s own menu opens only in text boxes', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => window.addEventListener('contextmenu', (e) => { (window as any).__menu = !e.defaultPrevented; }));
+  const offers = async (at: ReturnType<Page['locator']>) => {
+    await page.evaluate(() => { (window as any).__menu = 'none'; });
+    await at.click({ button: 'right' });
+    return page.evaluate(() => (window as any).__menu);
+  };
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 5, 5);
+  for (const at of ['li.layer-row', 'header.top-bar', '.library', '.properties input[type="range"]', 'main.stage canvas']) expect(await offers(page.locator(at).first()), at).toBe(false);
+  await expect(page.locator('div.menu')).toHaveCount(0);
+  expect(await offers(nameField(page))).toBe(true);
+  expect(await offers(page.locator('[data-library-search]'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+n');
+  expect(await offers(page.locator('dialog h2'))).toBe(false);
+  expect(await offers(page.locator('dialog input[name="name"]'))).toBe(true);
+  await page.locator('dialog [data-value="cancel"]').click();
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__shell);
+  await page.evaluate(() => window.addEventListener('contextmenu', (e) => { (window as any).__menu = !e.defaultPrevented; }));
+  expect(await offers(page.locator('section.start-screen h1'))).toBe(false);
+});
+
+test('a file dropped on the window does nothing: on the map, a panel, a text box, a dialog and the start screen', async ({ page, context }, info) => {
+  const { writeFileSync } = await import('node:fs'), file = info.outputPath('note.html');
+  writeFileSync(file, '<title>dropped</title>');
+  await openApp(page);
+  const cdp = await context.newCDPSession(page), pages = () => context.pages().length;
+  const drop = async (at: ReturnType<Page['locator']>) => {
+    const box = (await at.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const data = { items: [], files: [file], dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x, y, data });
+    await page.waitForTimeout(300);
+  };
+  const same = async (where: string) => {
+    expect(pages(), where).toBe(1);
+    expect(await page.evaluate(() => (window as any).__here), where).toBe(true);
+  };
+  await page.evaluate(() => { (window as any).__here = true; });
+  for (const at of ['main.stage canvas', 'li.layer-row', 'header.top-bar']) {
+    await drop(page.locator(at).first());
+    await same(at);
+  }
+  await drop(nameField(page));
+  await same('Name');
+  await expect(nameField(page)).toHaveValue('Untitled map');
+  await page.keyboard.press('ControlOrMeta+n');
+  await drop(page.locator('dialog h2'));
+  await same('dialog');
+  await page.locator('dialog [data-value="cancel"]').click();
+  await menuAction(page, 'projects');
+  await drop(page.locator('section.start-screen h1'));
+  await same('start screen');
+});
+
 /** A light, selected, and the tool Lights: what a stray key would change. */
 async function withLight(page: Page) {
   await page.click('[data-tool="light"]');

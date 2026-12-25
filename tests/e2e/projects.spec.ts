@@ -81,20 +81,46 @@ test('opening a .battlemap makes a one-map project', async ({ page }) => {
   await expect(page).toHaveTitle('Map Maker — Goblin Cave — Goblin Cave •');
 });
 
-test('Projects with unsaved changes asks first', async ({ page }) => {
+test('Close project with unsaved changes offers Cancel, Don’t save and Save: Esc stays, Enter saves and closes', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => (window as any).__app.history.apply({ label: 'x', do: () => {}, undo: () => {} }));
+  const dialog = page.locator('dialog');
   await menuAction(page, 'projects');
-  await expect(page.locator('dialog')).toContainText('This project has changes that are not saved. Continue and lose them?');
-  await page.click('dialog button[data-value="cancel"]');
-  await expect(page.locator('section.start-screen')).toBeHidden();
-  expect(await session(page)).toMatchObject({ dirty: true });
-
-  await menuAction(page, 'projects');
-  await page.click('dialog button[data-value="ok"]');
+  await expect(dialog.locator('h2')).toHaveText('Unsaved changes');
+  await expect(dialog).toContainText('Save the changes to “Untitled project” first?');
+  await expect(dialog.locator('.buttons button')).toHaveText(['Cancel', 'Don\'t save', 'Save']);
+  await expect(dialog.locator('button.primary')).toHaveText('Save');
+  await expect(dialog.locator('button.primary')).toBeFocused();
+  for (const stay of [() => page.keyboard.press('Escape'), () => page.click('dialog button[data-value="cancel"]')]) {
+    await stay();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('section.start-screen')).toBeHidden();
+    expect(await session(page)).toMatchObject({ dirty: true });
+    await menuAction(page, 'projects');
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  expect(download.suggestedFilename()).toBe('Untitled project.mapproject');
   await expect(page.locator('section.start-screen')).toBeVisible();
   await expect(page).toHaveTitle('Map Maker');
   expect(await session(page)).toBe(null);
+});
+
+test('Don’t save closes the project without writing, and nothing is offered for restore', async ({ page }) => {
+  await openApp(page);
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.evaluate(async () => {
+    (window as any).__app.history.apply({ label: 'x', do: () => {}, undo: () => {} });
+    await (window as any).__shell.actions.autosaver.tick();
+  });
+  await menuAction(page, 'projects');
+  await page.click('dialog button[data-value="discard"]');
+  await expect(page.locator('section.start-screen')).toBeVisible();
+  expect(await session(page)).toBe(null);
+  await page.reload();
+  await waitReady(page);
+  await expect(page.locator('section.start-screen .restore button')).toHaveCount(0);
+  expect(downloads).toBe(0);
 });
 
 test('with a restore on offer, New project asks before discarding it; Cancel keeps the offer', async ({ page }) => {
@@ -147,4 +173,26 @@ test('a restored autosave appears on the start screen and Restore opens it unsav
   await expect(page.locator('section.start-screen')).toBeHidden();
   await expect(page).toHaveTitle('Map Maker — Saved prep — Crypt •');
   expect(await session(page)).toMatchObject({ name: 'Saved prep', maps: ['Crypt'], dirty: true });
+});
+
+test('Enter held down does not answer the question about unsaved changes', async ({ page }) => {
+  await openApp(page);
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.evaluate(() => (window as any).__app.history.apply({ label: 'x', do: () => {}, undo: () => {} }));
+  await page.locator('header.top-bar [data-menu="file"]').click();
+  await page.locator('div.menu [data-action="projects"]').focus();
+  await page.keyboard.down('Enter');
+  const save = page.locator('dialog button[data-value="save"]');
+  await expect(save).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.down('Enter'); // the key repeating
+  await expect(save).toBeVisible();
+  await page.keyboard.up('Enter');
+  // The same with Space, which presses a button when it comes up.
+  await save.evaluate((b) => b.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true, cancelable: true })));
+  expect(await save.evaluate((b) => !b.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true, cancelable: true })))).toBe(true);
+  expect(downloads).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('section.start-screen')).toBeVisible();
+  await expect.poll(() => downloads).toBe(1);
 });
