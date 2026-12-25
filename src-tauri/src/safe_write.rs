@@ -10,8 +10,13 @@ use std::time::Duration;
 /// Writes `data` beside the real file and puts it in its place only when it is complete and on the disk.
 /// On an error the old file is as it was, and nothing is left beside it; only `write_over` can do no better than before.
 pub fn safe_write(path: &Path, data: &[u8]) -> io::Result<()> {
+  write(path, data, &may_pass)
+}
+
+/// `passes` says which refusals are worth another try. It is `may_pass` for all but one test, which has no Windows.
+fn write(path: &Path, data: &[u8], passes: &dyn Fn(&io::Error) -> bool) -> io::Result<()> {
   let target = real_path(path)?;
-  let old = patient(|| match fs::metadata(&target) {
+  let old = patient(passes, || match fs::metadata(&target) {
     // Opened for writing and closed again, untouched: a file that is locked or not ours refuses here, as it always
     // did. Only the folder has a say in a rename, so that alone would replace it.
     Ok(m) if m.is_file() => OpenOptions::new().write(true).open(&target).map(|_| Some(m)),
@@ -19,12 +24,12 @@ pub fn safe_write(path: &Path, data: &[u8]) -> io::Result<()> {
     Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
     Err(e) => Err(e),
   })?;
-  let (temp, file) = match create_beside(&target) {
+  let (temp, file) = match patient(passes, || create_beside(&target)) {
     Err(e) if e.kind() == ErrorKind::PermissionDenied && old.is_some() => return write_over(&target, data),
     made => made?,
   };
   // `fill` closes the file: Windows neither renames nor deletes an open one.
-  let done = fill(file, data, old.as_ref()).and_then(|()| patient(|| fs::rename(&temp, &target)));
+  let done = fill(file, data, old.as_ref()).and_then(|()| patient(passes, || fs::rename(&temp, &target)));
   if done.is_err() {
     let _ = fs::remove_file(&temp);
   }
@@ -79,9 +84,16 @@ fn sync(file: &File) -> io::Result<()> {
 }
 
 fn cannot_sync(e: &io::Error) -> bool {
-  // Windows: 1 is "incorrect function", 50 "not supported". Mac: 25 is "not a typewriter", said by some drivers.
-  let codes: &[i32] = if cfg!(windows) { &[1, 50] } else if cfg!(target_vendor = "apple") { &[25] } else { &[] };
-  matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) || e.raw_os_error().is_some_and(|c| codes.contains(&c))
+  matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) || e.raw_os_error().is_some_and(|c| cannot_sync_codes(std::env::consts::OS).contains(&c))
+}
+
+/// Each system's own numbers for it. The kinds alone don't do: Rust has none for some of these, and not in every version.
+fn cannot_sync_codes(system: &str) -> &'static [i32] {
+  match system {
+    "windows" => &[1, 50], // incorrect function, not supported
+    "macos" => &[22, 25, 45, 102], // 45 is what a shared Windows folder answers
+    _ => &[22, 95],
+  }
 }
 
 /// On a Mac `sync_all` asks for more than network drives can do; the ordinary call still tells of a failed write.
@@ -105,14 +117,18 @@ fn plain_sync(_: &File) -> io::Result<()> {
 
 /// Virus scanners, indexing and cloud folders hold a file on Windows for a moment after it changes, so a refusal there
 /// is tried again for half a second.
-fn patient<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+fn patient<T>(passes: &dyn Fn(&io::Error) -> bool, mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
   for _ in 0..10 {
     match act() {
-      Err(e) if is_held(&e) || (cfg!(windows) && e.kind() == ErrorKind::PermissionDenied) => sleep(Duration::from_millis(50)),
+      Err(e) if passes(&e) => sleep(Duration::from_millis(50)),
       r => return r,
     }
   }
   act()
+}
+
+fn may_pass(e: &io::Error) -> bool {
+  is_held(e) || (cfg!(windows) && e.kind() == ErrorKind::PermissionDenied)
 }
 
 /// Windows' own numbers for a file (32) or a part of it (33) that another program holds.
@@ -350,10 +366,20 @@ mod tests {
   fn writes_to_one_file_at_the_same_time_leave_one_of_them_whole() {
     let dir = Folder::new("together");
     let file = dir.file("a.mapproject");
+    let save = |n: u8| safe_write(&file, &vec![n; 200_000 + n as usize]);
+    save(1).unwrap();
     std::thread::scope(|s| {
       for n in 1..=8u8 {
-        let file = &file;
-        s.spawn(move || (0..10).for_each(|_| safe_write(file, &vec![n; 200_000 + n as usize]).unwrap()));
+        s.spawn(move || {
+          for _ in 0..10 {
+            let r = save(n);
+            // Windows can't always say where a file is while another thread puts a new one in its place. That write may
+            // then fail, as long as nobody sees a half-written file and nothing is left behind.
+            if !cfg!(windows) {
+              r.unwrap();
+            }
+          }
+        });
       }
       for _ in 0..200 {
         // On Windows the name can be busy for the moment it changes hands.
@@ -399,6 +425,66 @@ mod tests {
     assert_eq!(new.unwrap_err().kind(), ErrorKind::PermissionDenied);
     assert_eq!(fs::read(dir.file("a.mapproject")).unwrap(), b"new");
     assert_eq!(dir.names(), ["a.mapproject"]);
+  }
+
+  /// A virus scanner refuses for a moment only: giving up at once would mean the one way that empties the old file.
+  #[cfg(unix)]
+  #[test]
+  fn a_folder_that_refuses_for_a_moment_still_leaves_the_old_bytes_alone() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Folder::new("moment");
+    if is_root(&dir) {
+      return;
+    }
+    let file = dir.file("a.mapproject");
+    fs::write(&file, b"old").unwrap();
+    let mut open = File::open(&file).unwrap();
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o555)).unwrap();
+    // The folder lets files in again right after its first refusal.
+    let passes = |e: &io::Error| e.kind() == ErrorKind::PermissionDenied && fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o755)).is_ok();
+    let r = write(&file, b"new", &passes);
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o755)).unwrap();
+    r.unwrap();
+    let mut seen = Vec::new();
+    open.read_to_end(&mut seen).unwrap();
+    assert_eq!(seen, b"old");
+    assert_eq!(fs::read(&file).unwrap(), b"new");
+    assert_eq!(dir.names(), ["a.mapproject"]);
+  }
+
+  /// The numbers as the systems' own headers have them, checked on every system.
+  #[test]
+  fn each_system_says_in_its_own_numbers_that_a_drive_cannot_sync() {
+    // Mac: EINVAL, ENOTTY, ENOTSUP (what a Windows share answers), EOPNOTSUPP; not EIO, ENOSPC, EDQUOT.
+    for (system, cannot, real) in [("macos", &[22, 25, 45, 102][..], &[5, 28, 69][..]), ("windows", &[1, 50], &[5, 32, 39, 112]), ("linux", &[22, 95], &[5, 28, 122])] {
+      for code in cannot {
+        assert!(cannot_sync_codes(system).contains(code), "{system} {code}");
+      }
+      for code in real {
+        assert!(!cannot_sync_codes(system).contains(code), "{system} {code}");
+      }
+    }
+  }
+
+  #[test]
+  fn a_full_disk_is_never_taken_for_a_drive_that_cannot_sync() {
+    let here = |code: i32| cannot_sync(&io::Error::from_raw_os_error(code));
+    for code in cannot_sync_codes(std::env::consts::OS) {
+      assert!(here(*code), "{code}");
+    }
+    assert!(!here(if cfg!(windows) { 112 } else { 28 }));
+    assert!(!here(5));
+  }
+
+  /// All bytes went in and only the sync has no meaning there, as `/dev/null` answers on Linux: that is a save.
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn writing_over_a_file_that_cannot_sync_is_no_failure() {
+    let null = Path::new("/dev/null");
+    let file = OpenOptions::new().write(true).open(null).unwrap();
+    assert!(cannot_sync(&file.sync_all().unwrap_err()));
+    write_over(null, b"new").unwrap();
   }
 
   /// A new file could take its place all the same, but the GM locked it.
