@@ -133,6 +133,11 @@ export class RoomTool implements Tool, CaveSettings {
     return dropped;
   }
 
+  /** An outline is no room yet: it stays, to go on with. */
+  finishPending(): void {
+    if (!this.points.length) this.commitPending();
+  }
+
   private snap(p: Vec2): Vec2 {
     return clampToMap({ x: Math.round(p.x), y: Math.round(p.y) }, this.ctx.doc);
   }

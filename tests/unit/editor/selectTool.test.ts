@@ -7,7 +7,7 @@ import { LightTool } from '../../../src/editor/tools/lightTool';
 import { placedNotice } from '../../../src/editor/tools/tool';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
-import { house, snapshot } from '../model/items';
+import { house, light, path, snapshot, wall } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
 import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
@@ -1475,4 +1475,38 @@ describe('Undo past a door gives back the wall as it was', () => {
     ctx.undo(); ctx.undo();
     expect(snapshot(ctx.doc)).toEqual(slid);
   });
+});
+
+test('Delete before the drag is let go ends the drag first: two Undos bring each kind of thing home', async () => {
+  const kinds: [string, (d: MapDoc) => void, Vec2, Vec2][] = [
+    ['object', (d) => d.objects.push(crate('x', 2.5, 2.5)), { x: 2.5, y: 2.5 }, { x: 6.5, y: 4.5 }],
+    ['light', (d) => d.lights.push(light('x', 2.5, 2.5)), { x: 2.5, y: 2.5 }, { x: 6.5, y: 4.5 }],
+    ['path', (d) => void (d.paths = [path('x', [1, 2], [5, 2])]), { x: 3, y: 2 }, { x: 4, y: 6 }],
+    ['wall', (d) => d.walls.push(wall('x', [1, 2], [5, 2])), { x: 3, y: 2 }, { x: 4, y: 6 }],
+    ['wall corner', (d) => d.walls.push(wall('x', [1, 2], [5, 2])), { x: 5, y: 2 }, { x: 5, y: 7 }],
+    ['door', (d) => d.walls.push({ ...wall('x', [1, 2], [3, 2], [4, 2], [8, 2]), kinds: ['wall', 'door', 'wall'] }), { x: 3.5, y: 2 }, { x: 5.5, y: 2 }],
+  ];
+  for (const [what, put, from, to] of kinds) {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    put(ctx.doc);
+    const first = snapshot(ctx.doc);
+    // A light alone is picked up by its selection only in the Lights tool; here it goes along with what is selected.
+    if (what === 'light') ctx.doc.objects.push(crate('with', 2.5, 2.5));
+    const before = what === 'light' ? snapshot(ctx.doc) : first;
+    if (what === 'light') ctx.select(['with', 'x']);
+    t.onPointerDown(ptr(from.x, from.y));
+    t.onPointerMove(ptr(to.x, to.y));
+    const there = snapshot(ctx.doc);
+    expect(there, what).not.toEqual(before);
+    expect(t.onKey(key('Delete')), what).toBe(true);
+    const gone = snapshot(ctx.doc);
+    t.onPointerMove(ptr(to.x + 1, to.y));
+    t.onPointerUp(ptr(to.x + 1, to.y));
+    expect(snapshot(ctx.doc), what).toEqual(gone);
+    ctx.history.undo();
+    expect(snapshot(ctx.doc), what).toEqual(there);
+    ctx.history.undo();
+    expect(snapshot(ctx.doc), what).toEqual(before);
+    expect(ctx.history.canUndo(), what).toBe(false);
+  }
 });

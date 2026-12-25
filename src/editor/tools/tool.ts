@@ -83,9 +83,10 @@ export interface Tool {
   sync?(): void;
   /** Abandon any in-progress action without touching history. */
   cancel(): void;
-  /** Called before undo/redo/save: finish (brush) or drop (wall) any in-progress action. */
-  /** Finish or drop in-progress work before undo/save/tool switch. Returns true if it dropped unfinished work. `forRedo`: the paths tool then leaves an unfinished path alone, as finishing it would clear the redo history. */
+  /** Finish (brush) or drop (wall) in-progress work before undo or redo. Returns true if it dropped unfinished work. `forRedo`: the paths tool then leaves an unfinished path alone, as finishing it would clear the redo history. */
   commitPending(forRedo?: boolean): boolean;
+  /** Before a save, an export, or another tool, map or size: finish what can stand on its own and leave the rest as it is. Tools without it do what `commitPending` does. */
+  finishPending?(): void;
 }
 
 /** What to say once `p` is applied, or null: a hidden roof that changed, and layers whose things didn't come along. */

@@ -1,7 +1,7 @@
 import { decodeImageSize } from './assets/decode';
 import { TEMPLATES } from './templates/templates';
 import { AssetLibrary } from './assets/library';
-import { OnePress, bindClipboardEvents, isField, isForPage } from './editor/clipboardInput';
+import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isForPage } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { keyTable } from './editor/keyEdits';
 import { Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
@@ -83,6 +83,10 @@ export class App implements ToolContext {
   /** The pointer over the canvas, in canvas pixels; null when it is elsewhere. */
   private hover: Vec2 | null = null;
   private onePress = new OnePress();
+  /** The slider being dragged: it has a new value, but hasn't said yet that this is the one to keep. */
+  private sliding: HTMLInputElement | null = null;
+  /** The slider `endSlide` spoke for, until it moves again: what it still says about that drag itself is not another change. */
+  private slid: HTMLInputElement | null = null;
 
   private constructor(
     readonly platform: Platform,
@@ -247,6 +251,7 @@ export class App implements ToolContext {
       this.tools.select.stopSetDown();
       return;
     }
+    this.finishPending();
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
     // The Paint tool selects the paint layer used last; Walls and Lights select their layers.
@@ -297,9 +302,9 @@ export class App implements ToolContext {
     this.emit('view');
   }
 
-  /** Gives the open map another size, as one undo step; an unfinished road is finished first. False when the size stays as it is. */
+  /** Gives the open map another size, as one undo step; an unfinished road or wall is finished first. False when the size stays as it is. */
   changeMapSize(c: SizeChange): boolean {
-    this.commitPending();
+    this.finishPending();
     const change = resizeMap(this.doc, c, newId);
     if (!change) return false;
     const before = this.selection, { walls } = this.doc;
@@ -336,9 +341,10 @@ export class App implements ToolContext {
     return this.renderer.viewport.view();
   }
 
-  /** Finishes any half-drawn wall, path or stroke into the open map's history. */
-  commitPending(): void {
-    this.activeTool.commitPending();
+  /** Finishes a half-drawn wall, path, stroke or drag into the open map's history. What can't stand on its own yet, such as a room outline, stays as it is. With `keepPath` a path being drawn stays too. */
+  finishPending(keepPath = false): void {
+    if (this.activeTool.finishPending) this.activeTool.finishPending();
+    else this.activeTool.commitPending(keepPath);
   }
 
   /** Zooms in (factor > 1) or out about the centre of the canvas. */
@@ -392,6 +398,10 @@ export class App implements ToolContext {
 
   /** Copies the selection, then deletes what was copied and nothing else. */
   cutSelection(): void {
+    if (!this.selection.length) return;
+    // Any tool may be in the middle of a drag, and that ends first. Not with `commitPending`, which drops a wall being
+    // drawn; and a finished path would be selected, and cut in place of what is selected now.
+    this.finishPending(true);
     const clip = this.take('Cut');
     const del = clip && deleteItems(this.doc, clipIds(clip), newId);
     if (!del) return;
@@ -416,7 +426,7 @@ export class App implements ToolContext {
   /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */
   pasteCopy(): void {
     if (!this.clip) return;
-    this.commitPending();
+    this.finishPending();
     if (this.clip.rooms) this.setRoomsDown(this.clip);
     else this.paste(this.clip, this.pastePoint());
   }
@@ -457,7 +467,7 @@ export class App implements ToolContext {
       if (leftOut) this.notify(cantCopy(clip));
       return;
     }
-    this.commitPending();
+    this.finishPending();
     if (clip.rooms) {
       if (this.setRoomsDown(clip) && leftOut) this.notify(cantCopy(clip));
     } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantCopy(clip)}.`);
@@ -569,6 +579,40 @@ export class App implements ToolContext {
     }
   }
 
+  /** Ends the drag of a slider as letting go would, so what a key does next finds its value in the map, as a step of its own. */
+  private endSlide(): void {
+    const el = this.sliding;
+    if (!el?.isConnected) return;
+    // Before the event: the panel is drawn anew by it, and a slider taken away in mid-drag says "change" once more.
+    this.slid = el;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  /**
+   * Leaves a field so that it hands over what was typed, then goes back to it: what the GM types next must not act on
+   * the map. A panel drawn anew meanwhile has another field in its place, found by its words. `finish` as before a save.
+   */
+  private landField(target: EventTarget | null, finish: boolean): void {
+    const el = target as HTMLInputElement, panel = el.closest('aside'), text = fieldKind(el) === 'text';
+    const [from, to] = text ? [el.selectionStart, el.selectionEnd] : [null, null];
+    const words = (x: Element) => [x.closest('section')?.querySelector('h2')?.textContent, x.closest('label.field')?.querySelector('span')?.textContent];
+    const [heading, label] = words(el);
+    /** What the field changes: the Map section the open map, any other the tool or what is selected. */
+    const changes = (): unknown[] => [this.doc, ...(heading === 'Map' ? [] : [this.activeTool, ...this.selection])];
+    const before = changes();
+    el.blur();
+    // Now, as it may draw the panel anew.
+    if (finish) this.finishPending();
+    let back: HTMLInputElement | undefined = el;
+    if (!el.isConnected) {
+      const now = changes();
+      if (!panel || !label || now.length !== before.length || now.some((x, i) => x !== before[i])) return;
+      back = [...panel.querySelectorAll<HTMLInputElement>('label.field input, label.field select')].find((x) => { const [h, l] = words(x); return h === heading && l === label; });
+    }
+    back?.focus({ preventScroll: true });
+    if (from != null) back?.setSelectionRange(from, to);
+  }
+
   private bindInput(): void {
     const canvas = this.renderer.canvas;
     canvas.style.touchAction = 'none';
@@ -612,10 +656,23 @@ export class App implements ToolContext {
       this.emit('view');
     }, { passive: false });
 
+    window.addEventListener('input', (e) => {
+      const el = e.target as HTMLInputElement;
+      if (el.type !== 'range') return;
+      this.sliding = el;
+      this.slid = null;
+    }, true);
+    window.addEventListener('change', (e) => {
+      this.sliding = null;
+      if (e.isTrusted && e.target === this.slid) e.stopImmediatePropagation();
+    }, true);
     window.addEventListener('keydown', (e) => {
+      const kind = fieldKind(e.target);
       // A window over the map has the keyboard, also after a click on its plain background.
-      if (isField(e.target) || document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]') || (kind && document.querySelector('section.start-screen:not([hidden])'))) return;
       const action = this.keys.actionFor(e);
+      if (fieldKeeps(e.target, action, e, this.platform.isMac)) return;
+      if (action || e.key === 'Escape') this.endSlide();
       if (action === 'pan') {
         this.panKey ??= e.code;
         canvas.style.cursor = 'grab';
@@ -623,7 +680,8 @@ export class App implements ToolContext {
         return;
       }
       if (action === 'copy' || action === 'cut' || action === 'paste' || action === 'duplicate') {
-        if (isForPage(action, e.target)) return;
+        // Copy, cut and paste are the page's in any field; Duplicate only where a field takes typing.
+        if (isForPage(action, action === 'duplicate' && kind === 'control' ? null : e.target)) return;
         e.preventDefault();
         // Holding the keys down is still one press, not a pile of copies.
         if (!e.repeat && (action === 'duplicate' || this.onePress.takes(action, 'key', performance.now()))) this.runAction(action);
@@ -631,6 +689,11 @@ export class App implements ToolContext {
       }
       if (action && !TOOL_ACTIONS.has(action)) {
         e.preventDefault();
+        if (FILE_ACTIONS.has(action)) {
+          // Holding the keys down is still one save.
+          if (e.repeat) return;
+          if (kind) this.landField(e.target, action === 'save' || action === 'save-as' || action === 'export');
+        }
         this.runAction(action);
         return;
       }

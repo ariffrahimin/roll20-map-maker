@@ -586,7 +586,11 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     return h('label.field', {}, h('span', {}, 'Layer'), select);
   }
 
+  /** The state of the map's history the panel was last drawn for. No two histories ever have the same. */
+  let drawn = 0;
+
   function render(): void {
+    drawn = app.history.revision;
     const selection = selectionSection();
     const layer = selection && layerField();
     if (selection && layer) selection.insertBefore(layer, selection.children[1] ?? null);
@@ -598,7 +602,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.on('doc', render);
   app.on('keys', render);
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
-  app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
+  // Undo and Redo can change map settings shown here (e.g. Borders). A save changes nothing here, and must not take away the box being typed in.
+  app.on('history', () => { if (app.history.revision !== drawn) render(); });
   app.settings.onChange((_s, changed) => { if (changed.has('snap')) render(); });
   app.on('layer', render);     // the Paint section's Erase and slot follow the target layer
   watchMap?.(render);
