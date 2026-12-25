@@ -4,6 +4,7 @@ use safe_write::{is_plain_name, message, percent_decode, real_path, safe_write};
 use serde::Deserialize;
 use std::borrow::Cow;
 use tauri::ipc::{InvokeBody, Request};
+use tauri::menu::{Menu, MenuItem, MenuItemKind};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_fs::FsExt;
 
@@ -46,9 +47,42 @@ fn save_app_data<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> Result<
   std::fs::create_dir_all(&dir).and_then(|()| safe_write(&dir.join(key), &body(&request).map_err(std::io::Error::other)?)).map_err(|e| message(&e))
 }
 
+/// Shows the window, also when it is minimised or behind others.
+fn to_front<R: Runtime>(app: &AppHandle<R>) {
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.show().and_then(|()| window.unminimize()).and_then(|()| window.set_focus());
+  }
+}
+
+/// Tauri's own menu for a Mac, but with a Quit that asks. The system's Quit, last in the first menu, ends the app past the
+/// question about unsaved work. Compiled on every system, so that a build on any of them checks it.
+fn mac_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+  let menu = Menu::default(app)?;
+  if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
+    first.remove_at(first.items()?.len().saturating_sub(1))?;
+    first.append(&MenuItem::with_id(app, "quit", "Quit Map Maker", true, Some("Cmd+Q"))?)?;
+  }
+  Ok(menu)
+}
+
+/// Closes the window as its close button does, so the web side asks first (guardClose in src/platform/tauri.ts).
+/// The question is part of the page, so the window comes forward: minimised, it would ask unseen.
+fn quit<R: Runtime>(app: &AppHandle<R>) {
+  to_front(app);
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.close();
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let mut builder = tauri::Builder::default();
+  if cfg!(target_os = "macos") {
+    builder = builder.menu(mac_menu).on_menu_event(|app, event| if event.id() == "quit" { quit(app) });
+  }
+  builder
+    // First, so that a second copy ends before it touches anything. The copy already open comes to the front instead.
+    .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| to_front(app)))
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     // Remembers folders and files the user picked, so remembered art folders can be read after a restart.

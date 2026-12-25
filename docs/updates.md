@@ -14,6 +14,9 @@ anything after the first install.
   saving** or **Cancel**. Cancelling (or cancelling the save) leaves everything as it was.
 - On Windows the installer runs with a small progress window and no questions, then the app reopens.
   On a Mac the app is replaced and reopens.
+- Map Maker opens only once, but the restarted app isn't taken for a second copy: the old one lets go of its claim
+  (a named lock on Windows, a socket file on a Mac) in Tauri's clean-up, which runs before the installer starts on
+  Windows and before the app reopens on a Mac.
 - If the download or install fails, the app says why, keeps the map open as it was, and the notice
   stays so the GM can try again later.
 

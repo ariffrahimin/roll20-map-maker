@@ -198,3 +198,28 @@ test('writes to one place happen in the order asked, also after one fails; other
   await clear;
   expect(files.get('appdata:autosave.mapproject')).toEqual(new Uint8Array());
 });
+
+test('asked to close again while the question is open, the window stays and asks nothing more', async () => {
+  const ask = vi.fn<() => Promise<boolean>>();
+  new TauriPlatform().guardClose(() => true, ask);
+  const request = () => {
+    const e = { preventDefault: vi.fn() };
+    return { e, done: closeHandler!(e) };
+  };
+  let answer!: (close: boolean) => void;
+  ask.mockImplementationOnce(() => new Promise((yes) => (answer = yes)));
+  const first = request();
+  const again = request(); // Cmd+Q held down, or pressed twice
+  await again.done;
+  expect(again.e.preventDefault).toHaveBeenCalled();
+  expect(ask).toHaveBeenCalledTimes(1);
+  answer(false);
+  await first.done;
+  expect(first.e.preventDefault).toHaveBeenCalled();
+  // After Cancel, the next request asks anew.
+  ask.mockResolvedValueOnce(true);
+  const later = request();
+  await later.done;
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(later.e.preventDefault).not.toHaveBeenCalled();
+});
