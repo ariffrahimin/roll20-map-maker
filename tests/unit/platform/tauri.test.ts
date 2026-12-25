@@ -13,10 +13,16 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
     if (!files.has(k)) throw new Error('not found');
     return files.get(k)!;
   },
-  writeFile: async (p: string, d: Uint8Array, o?: { baseDir?: number }) => void files.set(o?.baseDir ? `appdata:${p}` : p, d),
   exists: async (p: string, o?: { baseDir?: number }) => files.has(o?.baseDir ? `appdata:${p}` : p),
-  mkdir: async () => {},
 }));
+
+/** The app's own two write commands, as src-tauri/src/lib.rs reads them: raw bytes, and the place in a header. */
+const invoke = vi.fn(async (cmd: string, data: Uint8Array, o: { headers: Record<string, string> }) => {
+  if (cmd === 'save_file') files.set(decodeURIComponent(o.headers.path), data);
+  else if (cmd === 'save_app_data') files.set(`appdata:${decodeURIComponent(o.headers.key)}`, data);
+  else throw new Error(`unknown command ${cmd}`);
+});
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: Parameters<typeof invoke>) => invoke(...a) }));
 
 let closeHandler: ((e: { preventDefault: () => void }) => Promise<void>) | null = null;
 vi.mock('@tauri-apps/api/window', () => ({
@@ -31,6 +37,7 @@ beforeEach(() => {
   files.clear();
   dialog.open.mockReset();
   dialog.save.mockReset();
+  invoke.mockClear();
 });
 
 test('listImages walks subfolders and keeps only images', async () => {
@@ -144,4 +151,50 @@ test('fileExists is false when the path is refused', async () => {
 test('openPath reads a known path', async () => {
   files.set('/maps/d.mapproject', new Uint8Array([9]));
   expect(await new TauriPlatform().openPath('/maps/d.mapproject')).toEqual({ name: 'd.mapproject', data: new Uint8Array([9]), path: '/maps/d.mapproject' });
+});
+
+const ODD = '/maps/Café 100% & more/a b.mapproject';
+const ODD_SENT = '%2Fmaps%2FCaf%C3%A9%20100%25%20%26%20more%2Fa%20b.mapproject';
+
+test('the three ways to write send the bytes as they are, with the place in a header', async () => {
+  const p = new TauriPlatform();
+  const data = new Uint8Array([0, 255, 7]);
+  await p.writeFile(ODD, data);
+  expect(invoke.mock.calls).toEqual([['save_file', data, { headers: { path: ODD_SENT } }]]);
+  expect(invoke.mock.calls[0][1]).toBe(data); // not a plain list of numbers, which is many times larger
+
+  invoke.mockClear();
+  dialog.save.mockResolvedValueOnce(ODD);
+  expect(await p.saveFile('a.mapproject', data, { name: 'Map', extensions: ['mapproject'] })).toBe(ODD);
+  expect(invoke.mock.calls).toEqual([['save_file', data, { headers: { path: ODD_SENT } }]]);
+
+  invoke.mockClear();
+  await p.appDataWrite('autosave.mapproject', data);
+  expect(invoke.mock.calls).toEqual([['save_app_data', data, { headers: { key: 'autosave.mapproject' } }]]);
+});
+
+test('a failed write reaches whoever asked, in the words of the desktop part', async () => {
+  const p = new TauriPlatform();
+  invoke.mockRejectedValueOnce('The disk is full.');
+  await expect(p.writeFile('/maps/a.mapproject', new Uint8Array([1]))).rejects.toBe('The disk is full.');
+  dialog.save.mockResolvedValueOnce('/maps/a.mapproject');
+  invoke.mockRejectedValueOnce('The disk is full.');
+  await expect(p.saveFile('a', new Uint8Array([1]), { name: 'Map', extensions: ['mapproject'] })).rejects.toBe('The disk is full.');
+  invoke.mockRejectedValueOnce('The disk is full.');
+  await expect(p.appDataWrite('a.json', new Uint8Array([1]))).rejects.toBe('The disk is full.');
+});
+
+test('writes to one place happen in the order asked, also after one fails; other places do not wait', async () => {
+  const p = new TauriPlatform();
+  let fail!: (why: string) => void;
+  invoke.mockImplementationOnce(() => new Promise((_, no) => (fail = no)));
+  // A recovery copy is still being written when a save clears it: the old copy must not land last.
+  const copy = p.appDataWrite('autosave.mapproject', new Uint8Array([1]));
+  const clear = p.appDataWrite('autosave.mapproject', new Uint8Array());
+  await p.writeFile('/maps/a.mapproject', new Uint8Array([2]));
+  expect(invoke.mock.calls.map((c) => c[0])).toEqual(['save_app_data', 'save_file']);
+  fail('no');
+  await expect(copy).rejects.toBe('no');
+  await clear;
+  expect(files.get('appdata:autosave.mapproject')).toEqual(new Uint8Array());
 });

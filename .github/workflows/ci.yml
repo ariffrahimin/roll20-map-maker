@@ -16,6 +16,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # Part of the desktop app, tested alone: building the whole app here would take minutes.
+      - name: Test writing files safely
+        shell: bash
+        run: rustc --edition 2024 --test src-tauri/src/safe_write.rs -o safe_write_test.exe && ./safe_write_test.exe
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:e2e

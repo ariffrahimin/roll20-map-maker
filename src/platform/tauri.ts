@@ -1,6 +1,7 @@
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { BaseDirectory, exists, mkdir, readDir, readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { BaseDirectory, exists, readDir, readFile } from '@tauri-apps/plugin-fs';
 import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, Platform } from './types';
 
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
@@ -8,10 +9,27 @@ const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 const sepOf = (path: string) => (path.includes('\\') && !path.includes('/') ? '\\' : '/');
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
-/** Desktop implementation using Tauri's dialog and file-system plugins. */
+/**
+ * Desktop implementation using Tauri's dialog and file-system plugins. Writing goes through the app's own two commands
+ * (src-tauri/src/lib.rs) and not the plugin, which empties the old file before it writes the new one.
+ */
 export class TauriPlatform implements Platform {
   readonly isMac = /Mac/.test(navigator.userAgent);
   readonly remembersPaths = true;
+  /** The last write to each place, until it is done. */
+  private writing = new Map<string, Promise<void>>();
+
+  /** One write at a time to each place, in the order asked, so an older one can't land last. */
+  private write(cmd: 'save_file' | 'save_app_data', header: 'path' | 'key', place: string, data: Uint8Array): Promise<void> {
+    const id = `${cmd} ${place}`;
+    const send = async () => invoke<void>(cmd, data, { headers: { [header]: encodeURIComponent(place) } }); // headers take plain letters only
+    const before = this.writing.get(id);
+    const now = (before ? before.then(send, send) : send()).finally(() => {
+      if (this.writing.get(id) === now) this.writing.delete(id);
+    });
+    this.writing.set(id, now);
+    return now;
+  }
 
   async pickFolder(): Promise<FolderRef | null> {
     const path = await open({ directory: true, multiple: false, recursive: true, title: 'Choose a folder of art' });
@@ -42,7 +60,7 @@ export class TauriPlatform implements Platform {
   async saveFile(suggestedName: string, data: Uint8Array, filter: FileFilter): Promise<string | null> {
     const path = await save({ defaultPath: suggestedName, filters: [filter] });
     if (!path) return null;
-    await writeFile(path, data);
+    await this.writeFile(path, data);
     return path;
   }
 
@@ -52,8 +70,8 @@ export class TauriPlatform implements Platform {
     return { name: basename(path), data: await readFile(path), path };
   }
 
-  async writeFile(path: string, data: Uint8Array): Promise<void> {
-    await writeFile(path, data);
+  writeFile(path: string, data: Uint8Array): Promise<void> {
+    return this.write('save_file', 'path', path, data);
   }
 
   async fileExists(path: string): Promise<boolean> {
@@ -68,9 +86,8 @@ export class TauriPlatform implements Platform {
     return { name: basename(path), data: await readFile(path), path };
   }
 
-  async appDataWrite(key: string, data: Uint8Array): Promise<void> {
-    await mkdir('', { baseDir: BaseDirectory.AppData, recursive: true });
-    await writeFile(key, data, { baseDir: BaseDirectory.AppData });
+  appDataWrite(key: string, data: Uint8Array): Promise<void> {
+    return this.write('save_app_data', 'key', key, data);
   }
 
   async appDataRead(key: string): Promise<Uint8Array | null> {

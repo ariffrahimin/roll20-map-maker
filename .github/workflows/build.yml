@@ -37,6 +37,10 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
       - run: npm ci
+      # Renaming over a file and following links differ per system, so this runs on each. Bash and the .exe name work on both.
+      - name: Test writing files safely
+        shell: bash
+        run: rustc --edition 2024 --test src-tauri/src/safe_write.rs -o safe_write_test.exe && ./safe_write_test.exe
       - uses: tauri-apps/tauri-action@v0
         id: tauri
         env:
