@@ -742,6 +742,8 @@ test('a file dropped on the window does nothing: on the map, a panel, a text box
   await openApp(page);
   const cdp = await context.newCDPSession(page), pages = () => context.pages().length;
   const drop = async (at: ReturnType<Page['locator']>) => {
+    // The start screen comes a moment after the project closes.
+    await at.waitFor();
     const box = (await at.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
     const data = { items: [], files: [file], dragOperationsMask: 1 };
     for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x, y, data });
