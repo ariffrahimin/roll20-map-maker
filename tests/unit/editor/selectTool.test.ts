@@ -1404,3 +1404,39 @@ test('a house turned while it is dragged stops at the edge with what is picked b
   drag(two.t, [x + 1.5, y + 1.5], [x + 1.5 - 30, y + 2.5]);
   expect(named(one.doc)).toEqual(named(two.doc));
 });
+
+test('holding R or F on a house turns it once, and an outline or a dragged house too; furniture goes on turning', async () => {
+  const held = (way: TurnWay) => ({ ...TURN_KEYS[way], repeat: true }) as KeyboardEvent;
+  const steps = (h: { undo(): boolean }) => { let n = 0; while (h.undo()) n++; return n; };
+  for (const way of ['right', 'left', 'mirror'] as const) {
+    const hold = (t: SelectTool) => { expect(t.onKey(TURN_KEYS[way]), way).toBe(true); for (let i = 0; i < 5; i++) expect(t.onKey(held(way)), way).toBe(true); };
+
+    const house = await picked(), once = await picked();
+    hold(house.t); once.t.onKey(TURN_KEYS[way]);
+    expect(named(house.doc), way).toEqual(named(once.doc));
+    expect(steps(house.ctx.history), way).toBe(1);
+
+    const waiting = await setting(), first = await setting();
+    hold(waiting.t); first.t.onKey(TURN_KEYS[way]);
+    expect(waiting.ctx.calls.previewCopy, way).toEqual(first.ctx.calls.previewCopy);
+
+    const carried = await picked(), plain = await picked();
+    for (const { t } of [carried, plain]) { t.onPointerDown(ptr(2, 3.5)); t.onPointerMove(ptr(7, 7.5)); }
+    hold(carried.t); plain.t.onKey(TURN_KEYS[way]);
+    expect([carried.ctx.calls.marks, carried.ctx.calls.copyAt], way).toEqual([plain.ctx.calls.marks, plain.ctx.calls.copyAt]);
+
+    // A crate, alone, with another, and dragged: 15 degrees each time, but one mirror. With a wall it goes by quarters.
+    for (const [ids, turns] of [[['a'], 6], [['a', 'b'], 6], [['a', 'w'], 1]] as [string[], number][]) for (const dragged of [false, true]) {
+      const ctx = await fakeCtx(createMap({ width: 20, height: 20 })), t = new SelectTool(ctx);
+      ctx.doc.objects.push(crate('a', 8, 8), crate('b', 10, 8));
+      ctx.doc.walls.push({ id: 'w', points: [{ x: 7, y: 10 }, { x: 11, y: 10 }], kinds: ['wall'] });
+      ctx.select(ids);
+      if (dragged) { t.onPointerDown(ptr(8, 8)); t.onPointerMove(ptr(9, 9)); }
+      hold(t);
+      const by = ids.includes('w') ? 90 : 15 * turns, [{ rotation, flipX }] = ctx.doc.objects, what = `${way} ${ids} ${dragged}`;
+      expect([rotation, flipX], what).toEqual(way === 'mirror' ? [0, true] : [way === 'right' ? by : 360 - by, false]);
+      if (dragged) t.onPointerUp(ptr(9, 9));
+      expect(steps(ctx.history), what).toBe(way === 'mirror' || dragged ? 1 : turns);
+    }
+  }
+});

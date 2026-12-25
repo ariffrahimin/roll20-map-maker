@@ -606,7 +606,8 @@ export class SelectTool implements Tool {
       return true;
     }
     const action = this.ctx.keyAction(k), way = action && TURNS[action];
-    if (way) return this.turn(way);
+    // A key held down goes on turning things by 15 degrees. A house would spin, one undo step for each quarter.
+    if (way) return (k.repeat && this.turnsOnce(way)) || this.turn(way);
     // The panel is about the rooms being set down, not about what is still selected. What is being carried only turns.
     if (this.setDown || this.carry) return false;
     // Items on hidden or locked layers are never changed, even if still selected.
@@ -672,6 +673,13 @@ export class SelectTool implements Tool {
       if (box) box.before = box.base = ids;
     }
     return true;
+  }
+
+  /** Whether a turn is a big step: a mirror, or a quarter, as for everything with a wall. */
+  private turnsOnce(way: TurnWay): boolean {
+    if (way === 'mirror' || this.setDown || this.carry) return true;
+    const picked = new Set(pruneSelection(this.ctx.doc, this.ctx.selected()));
+    return this.ctx.doc.walls.some((w) => picked.has(w.id));
   }
 
   /** Turns what is being dragged where it is now. It is one step with the drag, recorded when that ends. */
