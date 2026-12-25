@@ -311,7 +311,15 @@ export function createProjectActions(app: App, ui: {
     saving.told = true;
     app.notify('Still saving…');
   });
-  const save = guard('Could not save the project', async () => void (await write(false)));
+  /** A Save or Save as. Refused because of something else that runs, such as an export, it says that nothing was saved. */
+  const saver = (askWhere: boolean) => {
+    const run = guard('Could not save the project', async () => void (await write(askWhere)));
+    return () => {
+      if (session && !saving && guard.busy() && !dialogOpen()) app.notify('Not saved: Map Maker is still busy. Try again in a moment.');
+      return run();
+    };
+  };
+  const save = saver(false);
   /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
     if (session) await fn(session);
@@ -394,7 +402,7 @@ export function createProjectActions(app: App, ui: {
       const running = saving, s = session, done = save();
       return running && s ? guard.now('Could not save the project', async () => void (running.again = take(s))) : done;
     },
-    saveAs: guard('Could not save the project', async () => void (await write(true))),
+    saveAs: saver(true),
     closeProject: guard('Could not close the project', async () => {
       if (!(await leaving()())) return;
       // No session first, so no autosave tick writes again; then clear, so the start screen

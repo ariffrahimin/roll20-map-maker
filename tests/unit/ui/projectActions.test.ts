@@ -887,13 +887,28 @@ describe('closing the window while something runs', () => {
     ends[0].ok();
     await t.actions.idle();
     expect(t.notify).toHaveBeenLastCalledWith('Saved');
-    // Nothing to say when none runs, or when it is another action that does.
+    // Nothing to say when none runs.
     t.notify.mockClear();
     void t.actions.save();
     ends[1].ok();
     await t.actions.idle();
+    expect(t.notify).not.toHaveBeenCalled();
+  });
+
+  test('Save pressed while something else runs says that nothing was saved', async () => {
+    const t = await openPrep(), ends = slowWrites(t);
+    edit(t.host);
     void t.actions.guard('Export failed', () => new Promise(() => {}))();
-    await t.actions.save();
+    for (const save of [() => t.actions.save(), () => t.actions.saveAs()]) {
+      t.notify.mockClear();
+      await save();
+      expect(t.notify.mock.calls).toEqual([['Not saved: Map Maker is still busy. Try again in a moment.']]);
+    }
+    expect(ends).toHaveLength(0);
+    expect(t.actions.session!.dirty).toBe(true);
+    // Another action refused then has nothing to do with saving.
+    t.notify.mockClear();
+    await t.actions.closeProject();
     expect(t.notify).not.toHaveBeenCalled();
   });
 
