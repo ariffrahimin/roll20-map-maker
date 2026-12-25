@@ -155,7 +155,7 @@ function outlineOf(rooms: RoomState, squares: Square[], { width: w, height: h }:
 }
 
 /**
- * `walls` as `applyEdgeChanges` made them (every room wall new, without an id), with the walls from before
+ * `walls` as `applyEdgeChanges` made them (their ids don't count yet), with the walls from before
  * put back wherever they still are: those in `old`, or in `moved`, whose every edge is there, with its kind
  * and look, and isn't met by another wall halfway. No wall is partly `mine` and partly not, so what was
  * moved can be selected. The order is that of `old`, then the walls that are new.
@@ -185,13 +185,14 @@ function withOldIds(walls: Wall[], old: Wall[], moved: Wall[], mine: (e: Edge) =
   for (const x of old) keep(x, true);
 
   for (const x of built) {
-    let run: Wall | null = null, side = false;
-    for (const e of unitEdges(x)!) {
+    // It can be a wall from before, with doors, corners, or running up or to the left.
+    let run: Wall | null = null, last: WallEdge | null = null;
+    for (const e of unitEdges(x)!.sort((a, b) => (a.dir !== b.dir ? (a.dir < b.dir ? -1 : 1) : a.dir === 'h' ? a.y - b.y || a.x - b.x : a.x - b.x || a.y - b.y))) {
       if (!free.has(edgeKey(e))) { run = null; continue; }
       const end = e.dir === 'h' ? { x: e.x + 1, y: e.y } : { x: e.x, y: e.y + 1 };
-      if (run && side === mine(e)) run.points[1] = end;
-      else out.push((run = { ...x, id: newId(), points: [{ x: e.x, y: e.y }, end], kinds: [...x.kinds] }));
-      side = mine(e);
+      if (run && last && edgeKey(before(e)) === edgeKey(last) && last.kind === e.kind && mine(last) === mine(e)) run.points[1] = end;
+      else out.push((run = { ...x, id: newId(), points: [{ x: e.x, y: e.y }, end], kinds: [e.kind] }));
+      last = e;
     }
   }
   const at = new Map(old.map((x, i) => [x.id, i]));

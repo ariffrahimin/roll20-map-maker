@@ -425,7 +425,9 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         h('option', { value: '' }, 'None'),
         ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
       roof.value = r.roof ?? '';
-      roof.addEventListener('change', () => { r.roof = (roof.value || null) as RoofMaterial | null; });
+      // Only with a roof chosen: without one, a box over a finished house joins its rooms.
+      const roofHint = h('p.hint', { hidden: !r.roof, dataset: { roofHint: '' } }, 'Drag over a finished house to roof it. To join rooms, set Roof to None.');
+      roof.addEventListener('change', () => { r.roof = (roof.value || null) as RoofMaterial | null; roofHint.hidden = !r.roof; });
       const hint = r.shape === 'box'
         ? 'Drag a box to make a room. Alt-drag to erase room area.'
         : 'Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish. Esc cancels.';
@@ -433,6 +435,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         shapes,
         h('label.field', {}, h('span', {}, 'Floor'), floor),
         h('label.field', {}, h('span', {}, 'Roof'), roof),
+        roofHint,
         ...wallLookRows(r.look, (patch) => (r.look = { ...r.look, ...patch })),
         h('p.hint', {}, hint),
         noSlot);
@@ -583,7 +586,11 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     return h('label.field', {}, h('span', {}, 'Layer'), select);
   }
 
+  /** The state of the map's history the panel was last drawn for. No two histories ever have the same. */
+  let drawn = 0;
+
   function render(): void {
+    drawn = app.history.revision;
     const selection = selectionSection();
     const layer = selection && layerField();
     if (selection && layer) selection.insertBefore(layer, selection.children[1] ?? null);
@@ -595,7 +602,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.on('doc', render);
   app.on('keys', render);
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
-  app.on('history', render);   // undo/redo can change map settings shown here (e.g. Borders)
+  // Undo and Redo can change map settings shown here (e.g. Borders). A save changes nothing here, and must not take away the box being typed in.
+  app.on('history', () => { if (app.history.revision !== drawn) render(); });
   app.settings.onChange((_s, changed) => { if (changed.has('snap')) render(); });
   app.on('layer', render);     // the Paint section's Erase and slot follow the target layer
   watchMap?.(render);

@@ -158,3 +158,63 @@ test('an added edge can bring its own kind and look, and replaces the plain edge
   const right = walls.filter((w) => w.points.every((p) => p.x === 5));
   expect(right.map((w) => [w.points[0].y, w.points[1].y, w.kinds[0], w.style])).toEqual([[2, 3, 'wall', undefined], [3, 4, 'door', 'wood'], [4, 5, 'wall', undefined]]);
 });
+
+const byLine = (doc: MapDoc, f: (p: { x: number; y: number }) => boolean) => doc.walls.filter((w) => w.points.every(f));
+
+test('walls that a change does not touch stay the same objects, in whichever direction they run', () => {
+  const doc = createMap({ width: 12, height: 12 }), newId = ids();
+  make(doc, box(1, 1, 3, 3), newId);
+  doc.walls[0] = { ...doc.walls[0], points: [...doc.walls[0].points].reverse() };
+  // A door makes three pieces of a wall, still one wall.
+  new History(doc).apply(placeOpening(byLine(doc, (p) => p.x === 1)[0].id, 0, { x: 1, y: 2 }, { x: 1, y: 3 }, 'door'));
+  const first = [...doc.walls];
+  make(doc, box(7, 7, 9, 9), newId);
+  expect(doc.walls).toHaveLength(8);
+  for (const w of first) expect(doc.walls).toContain(w);
+  expect(new Set(doc.walls.map((w) => w.id)).size).toBe(8);
+});
+
+test('a room that shares a side changes only the walls it touches', () => {
+  const doc = createMap({ width: 12, height: 12 }), newId = ids();
+  make(doc, box(1, 1, 3, 3), newId);
+  const first = [...doc.walls], side = byLine(doc, (p) => p.x === 4)[0];
+  make(doc, box(4, 1, 6, 3), newId); // as high as the first: even the side stays
+  for (const w of first) expect(doc.walls).toContain(w);
+  const both = [...doc.walls];
+  make(doc, box(2, 4, 2, 5), newId); // under the first room: its bottom wall is cut in three
+  const bottom = both.find((w) => w.points.every((p) => p.y === 4) && w.points.some((p) => p.x === 1))!;
+  expect(both.filter((w) => !doc.walls.includes(w))).toEqual([bottom]);
+  expect(doc.walls).toContain(side);
+  expect(byLine(doc, (p) => p.y === 4 && p.x <= 4).map((w) => w.points.map((p) => p.x))).toEqual([[1, 2], [2, 3], [3, 4]]);
+  expect(doc.walls.some((w) => w.id === bottom.id)).toBe(false);
+});
+
+test('two walls left end to end by a deleted wall stay two while a room is made elsewhere', () => {
+  const doc = createMap({ width: 12, height: 12 }), newId = ids();
+  make(doc, box(1, 1, 3, 3), newId);
+  make(doc, box(4, 1, 6, 3), newId);
+  doc.walls = doc.walls.filter((w) => !w.points.every((p) => p.x === 4));
+  const first = [...doc.walls];
+  make(doc, box(8, 8, 9, 9), newId);
+  for (const w of first) expect(doc.walls).toContain(w);
+});
+
+test('a wall that grows, or takes another kind or look on a part, is a new wall', () => {
+  const doc = createMap({ width: 12, height: 12 }), newId = ids(), look = { style: 'wood', thickness: 'thick' } as const;
+  make(doc, box(1, 1, 3, 3), newId);
+  const top = byLine(doc, (p) => p.y === 1)[0], left = byLine(doc, (p) => p.x === 1)[0], first = [...doc.walls];
+  const same = applyEdgeChanges(doc.walls, [{ dir: 'v', x: 1, y: 2, kind: 'wall', look: {} }], [], newId);
+  expect(same.every((w) => first.includes(w))).toBe(true);
+  const other = applyEdgeChanges(doc.walls, [{ dir: 'v', x: 1, y: 2, kind: 'wall', look }], [], newId);
+  expect(first.filter((w) => !other.includes(w))).toEqual([left]);
+  make(doc, box(2, 1, 5, 3), newId);
+  expect(doc.walls.some((w) => w.id === top.id)).toBe(false);
+  expect(byLine(doc, (p) => p.y === 1).map((w) => w.points.map((p) => p.x))).toEqual([[1, 6]]);
+});
+
+test('walls lying on each other never both keep their place, and a wall without length goes', () => {
+  const a: Wall = { id: 'a', points: [{ x: 1, y: 1 }, { x: 4, y: 1 }], kinds: ['wall'], room: true }, b: Wall = { ...a, id: 'b', points: [{ x: 2, y: 1 }, { x: 4, y: 1 }] };
+  const dot: Wall = { ...a, id: 'dot', points: [{ x: 6, y: 1 }, { x: 6, y: 1 }] };
+  const walls = applyEdgeChanges([a, b, dot, { ...a, id: 'c' }], [], [], ids());
+  expect(walls).toEqual([{ ...a, id: 'c' }]);
+});

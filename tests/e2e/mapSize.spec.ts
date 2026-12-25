@@ -346,6 +346,7 @@ test('a Shift-click line does not start from a square painted before the size ch
   await blank(page, 14, 10);
   const click = (x: number, y: number, shift: boolean) => page.evaluate(([x, y, shift]) => {
     const app = (window as any).__app, t = app.tools.brush;
+    app.doc.layers[0].ground.slots[1] = 'user:dirt';
     app.setTool('brush');
     Object.assign(t, { mode: 'squares', shape: 'pencil', slot: 1 });
     const e = { grid: { x, y }, screen: { x: 0, y: 0 }, button: 0, shift };

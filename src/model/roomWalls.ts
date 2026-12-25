@@ -1,6 +1,6 @@
 import { distToSegment } from './geometry';
 import type { Edge } from './rooms';
-import type { Vec2, Wall, WallKind } from './types';
+import type { Wall, WallKind } from './types';
 import type { WallLook } from './wallLook';
 
 /** A room wall's look as stored: absent fields stay absent. */
@@ -88,59 +88,74 @@ export function underHandDrawn(walls: Wall[], edges: Edge[]): WallEdge[] {
   return out;
 }
 
+/** A room edge, with the wall it was part of before the change if it still is what it was. */
+type OwnedEdge = WallEdge & { wall?: Wall };
+
+/** Whether a room wall can run on from `a` to `b`, the next edge on its line: they look the same and no other of `edges` meets them there. */
+function runsOn(edges: Map<string, OwnedEdge>, a: OwnedEdge, b: OwnedEdge): boolean {
+  return a.kind === b.kind && sameLook(a.look, b.look) && !crossed(edges, b);
+}
+
+/** Whether another room edge meets the first end of `e` from the side. */
+const crossed = (edges: Map<string, OwnedEdge>, { dir, x, y }: Edge): boolean =>
+  dir === 'h' ? edges.has(key('v', x, y)) || edges.has(key('v', x, y - 1)) : edges.has(key('h', x, y)) || edges.has(key('h', x - 1, y));
+
 /**
  * Updates room walls after room edges flipped. Pure. Hand-drawn walls come first, unchanged and
  * in order; room walls are rebuilt as one wall per maximal straight run of one kind, after
  * removing `removed` edges and adding `added` ones (skipping edges a hand-drawn wall covers).
+ * A room wall that the change doesn't touch stays the very same object, doors and all, so that what is
+ * selected stays selected; only the others get new ids. Two that lay end to end before stay two.
  * An added edge may bring its own kind and look, and replaces a room edge already there.
  * Room walls that were moved off the grid become hand-drawn walls. Each edge keeps its wall's
  * look; other added edges take `look` (none if not given), and a run only joins edges of one look.
  */
 export function applyEdgeChanges(walls: Wall[], added: (Edge | WallEdge)[], removed: Edge[], newId: () => string, look?: WallLook): Wall[] {
   const hand: Wall[] = [];
-  const room = new Map<string, WallEdge>();
+  const room = new Map<string, OwnedEdge>();
   const addedLook: Look = look ? { style: look.style, thickness: look.thickness } : {};
   for (const w of walls) {
     if (!w.room) { hand.push(w); continue; }
     const edges = unitEdges(w);
     if (!edges) { const { room: _r, ...rest } = w; hand.push({ ...rest, points: [...w.points], kinds: [...w.kinds] }); continue; }
-    for (const e of edges) room.set(key(e.dir, e.x, e.y), e);
+    for (const e of edges) room.set(key(e.dir, e.x, e.y), { ...e, wall: w });
   }
+  const was = new Map(room);
   for (const e of removed) room.delete(key(e.dir, e.x, e.y));
   const cov = coverage(hand);
   for (const e of added) {
     if (covered(cov, e)) continue;
-    room.set(key(e.dir, e.x, e.y), { dir: e.dir, x: e.x, y: e.y, ...('kind' in e ? { kind: e.kind, look: e.look } : { kind: 'wall', look: addedLook }) });
+    const k = key(e.dir, e.x, e.y), old = was.get(k);
+    const now: WallEdge = { dir: e.dir, x: e.x, y: e.y, ...('kind' in e ? { kind: e.kind, look: e.look } : { kind: 'wall', look: addedLook }) };
+    room.set(k, old && old.kind === now.kind && sameLook(old.look, now.look) ? old : now);
   }
 
-  const has = (dir: 'h' | 'v', x: number, y: number) => room.has(key(dir, x, y));
+  const joined = (a: OwnedEdge, b: OwnedEdge) => runsOn(room, a, b) && !(a.wall && b.wall && a.wall !== b.wall && runsOn(was, a, b));
+  const beside = ({ dir, x, y }: Edge, by: 1 | -1) => room.get(dir === 'h' ? key(dir, x + by, y) : key(dir, x, y + by));
+  /** Whether wall `w` stays as it is: all its edges are there, nothing meets it halfway and it doesn't run on into another. */
+  const stays = (w: Wall): boolean => unitEdges(w)!.every((e) => {
+    const now = room.get(key(e.dir, e.x, e.y)), next = beside(e, 1), last = beside(e, -1);
+    if (now?.wall !== w || now.kind !== e.kind) return false;
+    return !(next && (next.wall === w ? crossed(room, next) : joined(now, next))) && !(last && last.wall !== w && joined(last, now));
+  });
+  const kept = new Set([...new Set([...room.values()].map((e) => e.wall))].filter((w) => w && stays(w))), done = new Set<Wall>();
+
   const hs = [...room.values()].filter((e) => e.dir === 'h').sort((a, b) => a.y - b.y || a.x - b.x);
   const vs = [...room.values()].filter((e) => e.dir === 'v').sort((a, b) => a.x - b.x || a.y - b.y);
   const rebuilt: Wall[] = [];
-  const emit = (a: Vec2, b: Vec2, kind: WallKind, l: Look) => rebuilt.push({ id: newId(), points: [a, b], kinds: [kind], room: true, ...l });
-
-  let run: { x: number; y: number; end: number; kind: WallKind; look: Look } | null = null;
-  for (const e of hs) {
-    // Another room edge meeting grid point (x,y) from above or below ends a horizontal run there.
-    if (run && run.y === e.y && run.end === e.x && run.kind === e.kind && sameLook(run.look, e.look) && !has('v', e.x, e.y) && !has('v', e.x, e.y - 1)) {
-      run.end = e.x + 1;
+  let last: OwnedEdge | null = null;
+  for (const e of [...hs, ...vs]) {
+    const before = last;
+    last = e;
+    if (e.wall && kept.has(e.wall)) {
+      if (!done.has(e.wall)) rebuilt.push(e.wall);
+      done.add(e.wall);
       continue;
     }
-    if (run) emit({ x: run.x, y: run.y }, { x: run.end, y: run.y }, run.kind, run.look);
-    run = { x: e.x, y: e.y, end: e.x + 1, kind: e.kind, look: e.look };
+    const end = e.dir === 'h' ? { x: e.x + 1, y: e.y } : { x: e.x, y: e.y + 1 };
+    if (before && before === beside(e, -1) && joined(before, e)) rebuilt[rebuilt.length - 1].points[1] = end;
+    else rebuilt.push({ id: newId(), points: [{ x: e.x, y: e.y }, end], kinds: [e.kind], room: true, ...e.look });
   }
-  if (run) emit({ x: run.x, y: run.y }, { x: run.end, y: run.y }, run.kind, run.look);
-
-  run = null;
-  for (const e of vs) {
-    if (run && run.x === e.x && run.end === e.y && run.kind === e.kind && sameLook(run.look, e.look) && !has('h', e.x, e.y) && !has('h', e.x - 1, e.y)) {
-      run.end = e.y + 1;
-      continue;
-    }
-    if (run) emit({ x: run.x, y: run.y }, { x: run.x, y: run.end }, run.kind, run.look);
-    run = { x: e.x, y: e.y, end: e.y + 1, kind: e.kind, look: e.look };
-  }
-  if (run) emit({ x: run.x, y: run.y }, { x: run.x, y: run.end }, run.kind, run.look);
 
   return [...hand, ...rebuilt];
 }

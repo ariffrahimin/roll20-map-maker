@@ -73,7 +73,7 @@ export class App implements ToolContext {
   /** The size and first corner of the map as it was last shown. */
   private shownGrid = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   /** The key (`KeyboardEvent.code`) held down to move the map. */
@@ -215,6 +215,11 @@ export class App implements ToolContext {
     this.emit('notice');
   }
 
+  needTexture(): void {
+    this.notify('Choose a texture first');
+    this.emit('need-texture');
+  }
+
   /** The selected layer's id. */
   get layerId(): string {
     return this.mem.selected;
@@ -238,6 +243,7 @@ export class App implements ToolContext {
   }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
+    if (id === 'brush') this.offerTextures();
     // Picking Select again while placing an object, or setting a copied room down, stops that.
     if (this.activeTool.id === id) {
       if (id !== 'select') return;
@@ -254,6 +260,12 @@ export class App implements ToolContext {
     if (layer) this.setMemory(remember(this.mem, layer));
     this.activeTool.sync?.();
     this.emit('tool');
+  }
+
+  /** Shows the textures when Paint is picked, also once more, and has none to paint with. */
+  private offerTextures(): void {
+    const layer = this.layerTarget('paint');
+    if (layer?.kind === 'paint' && !this.tools.brush.hasTexture(layer)) this.emit('need-texture');
   }
 
   /**
@@ -395,7 +407,9 @@ export class App implements ToolContext {
     if (!del) return;
     if ('notice' in del) return this.notify(del.notice);
     this.history.apply(del);
-    this.afterHistory();
+    // A wall that stays with the room next door is no longer picked: the next Delete would take it.
+    const cut = new Set(clipIds(clip));
+    this.afterHistory(this.selection.filter((id) => !cut.has(id)));
   }
 
   /** Remembers what can be copied of the selection, and says so when part of it can't. */
@@ -574,11 +588,29 @@ export class App implements ToolContext {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  /** Leaves a field so that it hands over what was typed, then goes back to it if it is still there. */
-  private landField(target: EventTarget | null): void {
-    const el = target as HTMLElement;
+  /**
+   * Leaves a field so that it hands over what was typed, then goes back to it: what the GM types next must not act on
+   * the map. A panel drawn anew meanwhile has another field in its place, found by its words. `finish` as before a save.
+   */
+  private landField(target: EventTarget | null, finish: boolean): void {
+    const el = target as HTMLInputElement, panel = el.closest('aside'), text = fieldKind(el) === 'text';
+    const [from, to] = text ? [el.selectionStart, el.selectionEnd] : [null, null];
+    const words = (x: Element) => [x.closest('section')?.querySelector('h2')?.textContent, x.closest('label.field')?.querySelector('span')?.textContent];
+    const [heading, label] = words(el);
+    /** What the field changes: the Map section the open map, any other the tool or what is selected. */
+    const changes = (): unknown[] => [this.doc, ...(heading === 'Map' ? [] : [this.activeTool, ...this.selection])];
+    const before = changes();
     el.blur();
-    if (el.isConnected) el.focus({ preventScroll: true });
+    // Now, as it may draw the panel anew.
+    if (finish) this.finishPending();
+    let back: HTMLInputElement | undefined = el;
+    if (!el.isConnected) {
+      const now = changes();
+      if (!panel || !label || now.length !== before.length || now.some((x, i) => x !== before[i])) return;
+      back = [...panel.querySelectorAll<HTMLInputElement>('label.field input, label.field select')].find((x) => { const [h, l] = words(x); return h === heading && l === label; });
+    }
+    back?.focus({ preventScroll: true });
+    if (from != null) back?.setSelectionRange(from, to);
   }
 
   private bindInput(): void {
@@ -657,7 +689,11 @@ export class App implements ToolContext {
       }
       if (action && !TOOL_ACTIONS.has(action)) {
         e.preventDefault();
-        if (kind && FILE_ACTIONS.has(action)) this.landField(e.target);
+        if (FILE_ACTIONS.has(action)) {
+          // Holding the keys down is still one save.
+          if (e.repeat) return;
+          if (kind) this.landField(e.target, action === 'save' || action === 'save-as' || action === 'export');
+        }
         this.runAction(action);
         return;
       }
