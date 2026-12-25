@@ -7,9 +7,10 @@ import type { MapDoc, Wall } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
 import { placeItems } from '../../../src/model/placeItems';
+import { deleteItems } from '../../../src/model/deleteItems';
 import { moveBy } from '../../../src/model/placement';
 import { wholeRooms } from '../../../src/model/wholeRooms';
-import { checkRooms, edgeName, roomEdges } from '../model/items';
+import { checkRooms, crate, edgeName, roomEdges } from '../model/items';
 import { roofGroups } from '../../../src/model/roofs';
 import { maskAt } from '../../../src/model/scatterMask';
 
@@ -484,4 +485,68 @@ test('one picked wall that a new room cuts stays picked in its pieces', async ()
   ctx.select([side]);
   drag(t, [7.5, 2.5], [9.5, 2.5]);
   expect(edgesOf(doc, ctx.selected())).toEqual(['v7,1 wall', 'v7,2 wall', 'v7,3 wall']);
+});
+
+/** House A on squares 1..3, 1..3 with a chair, picked with it; house B on 8..10, 1..3 with a bed, not picked. */
+async function twoHouses() {
+  const ctx = await fakeCtx(createMap({ width: 16, height: 16 })), t = new RoomTool(ctx), { doc } = ctx;
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  const a = wallIds(doc);
+  drag(t, [8.5, 1.5], [10.5, 3.5]);
+  doc.objects.push(crate('chair', 2.5, 2.5), crate('bed', 9.5, 2.5));
+  ctx.select([...a, 'chair']);
+  return { ctx, t, doc, a, b: wallIds(doc).filter((id) => !a.includes(id)) };
+}
+const erasePicked = (ctx: Awaited<ReturnType<typeof fakeCtx>>) => { const c = deleteItems(ctx.doc, ctx.selected(), () => crypto.randomUUID()); if (c && !('notice' in c)) ctx.history.apply(c); return c; };
+const inRooms = (d: MapDoc, squares: [number, number][]) => squares.map(([x, y]) => d.rooms!.ids[y * d.width + x] > 0);
+
+test('a corridor that joins a picked house to one that is not picked leaves nothing picked: no Delete or drag takes the other', async () => {
+  const { ctx, t, doc, a } = await twoHouses(), before = ctx.selected();
+  drag(t, [3.5, 2.5], [8.5, 2.5]);
+  const joined = snapshot(doc);
+  expect(roomCount(doc)).toBe(1);
+  expect(ctx.selected()).toEqual([]);
+  expect(erasePicked(ctx)).toBeNull();
+  expect(placeItems(doc, ctx.selected(), moveBy({ x: 0, y: 5 }), () => crypto.randomUUID())).toBeNull();
+  expect(snapshot(doc)).toEqual(joined);
+  expect(doc.objects.map((o) => o.id)).toEqual(['chair', 'bed']);
+  // Undo brings the picked house back, and only that.
+  ctx.undo();
+  expect(ctx.selected()).toEqual(before);
+  dragPicked(ctx, 0, 5);
+  expect(inRooms(doc, [[2, 2], [2, 7], [9, 2], [9, 7]])).toEqual([false, true, true, false]);
+  expect(doc.objects.map((o) => [o.id, o.pos.y])).toEqual([['chair', 7.5], ['bed', 2.5]]);
+  expect(a.length).toBe(4);
+});
+
+test.each(['Delete', 'drag'])('a corridor from a picked house that only touches the other grows the picked one; %s leaves the other whole', async (what) => {
+  const { ctx, t, doc, b } = await twoHouses(), other = edgesOf(doc, b);
+  drag(t, [3.5, 2.5], [7.5, 2.5]);
+  expect(roomCount(doc)).toBe(2);
+  expect(wholeRooms(doc, ctx.selected())!.rooms).toHaveLength(1);
+  if (what === 'Delete') erasePicked(ctx); else dragPicked(ctx, 0, 6);
+  checkRooms(doc);
+  expect(inRooms(doc, [[2, 2], [6, 2], [8, 1], [10, 3]])).toEqual([false, false, true, true]);
+  expect(edgesOf(doc, wallIds(doc)).filter((e) => other.includes(e))).toEqual(other);
+  expect(doc.objects.find((o) => o.id === 'bed')!.pos).toEqual({ x: 9.5, y: 2.5 });
+  expect(doc.objects.some((o) => o.id === 'chair')).toBe(what === 'drag');
+});
+
+test('a picked house rubbed out across the middle stays picked in both halves, and nothing else is', async () => {
+  const { ctx, t, doc, b } = await twoHouses();
+  drag(t, [2.5, 0.5], [2.5, 4.5], { alt: true });
+  expect(inRooms(doc, [[1, 2], [2, 2], [3, 2]])).toEqual([true, false, true]);
+  expect(ctx.selected().filter((id) => b.includes(id) || id === 'bed')).toEqual([]);
+  dragPicked(ctx, 0, 6);
+  expect(inRooms(doc, [[1, 2], [3, 2], [1, 8], [2, 8], [3, 8], [9, 2]])).toEqual([false, false, true, false, true, true]);
+});
+
+test('a room whose only wall is picked is not picked whole because a new room cuts that wall', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx), { doc } = ctx;
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  doc.walls = doc.walls.filter((w) => w.points.every((p) => p.x === 4));
+  ctx.select(wallIds(doc));
+  expect(wholeRooms(doc, ctx.selected())).toBeNull();
+  drag(t, [4.5, 2.5], [6.5, 2.5]);
+  expect(ctx.selected()).toEqual([]);
 });

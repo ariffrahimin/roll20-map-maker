@@ -44,8 +44,9 @@ export function wholeRooms(doc: MapDoc, ids: string[]): WholeRooms | null {
 
 /**
  * What to select once `rooms` and `walls` take the place of the map's own, for `ids` selected before. Walls get other
- * ids where a room changes them: rooms that were held whole, also those they are joined to, are held whole again, and
- * another wall that was cut is held in its pieces.
+ * ids where a room changes them: rooms that were held whole are held whole again, with what they grew by, and another
+ * wall that was cut is held in its pieces. Nothing is when that would hold a room that wasn't held before, such as one
+ * they were joined to, or can't hold one that was: Delete or a drag would take its walls and leave its furniture.
  */
 export function pickedAfter(doc: MapDoc, ids: string[], rooms: RoomState, walls: Wall[]): string[] {
   if (!ids.length) return ids;
@@ -61,5 +62,8 @@ export function pickedAfter(doc: MapDoc, ids: string[], rooms: RoomState, walls:
       return a !== b && (held.has(a) || held.has(b));
     });
   });
-  return [...new Set([...pruneSelection(now, ids.filter((id) => !around.has(id))), ...more.map((x) => x.id)])];
+  const out = [...new Set([...pruneSelection(now, ids.filter((id) => !around.has(id))), ...more.map((x) => x.id)])];
+  const then = wholeRooms(now, out), known = new Set([0, ...(whole?.rooms ?? [])]);
+  const same = (then?.rooms ?? []).length === held.size && (then?.rooms ?? []).every((id) => held.has(id));
+  return same && !then?.squares.some((s) => !known.has(doc.rooms?.ids[s.y * w + s.x] ?? 0)) ? out : [];
 }

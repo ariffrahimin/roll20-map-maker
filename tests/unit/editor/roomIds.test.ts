@@ -6,6 +6,7 @@ import { copyItems, pasteAt, type Clip } from '../../../src/model/clipboard';
 import { addWall, deleteWall, placeOpening } from '../../../src/model/commands';
 import { deleteItems } from '../../../src/model/deleteItems';
 import { createMap } from '../../../src/model/mapDoc';
+import { keptAfterSize, resizeMap } from '../../../src/model/mapSize';
 import { placeItems } from '../../../src/model/placeItems';
 import { moveBy } from '../../../src/model/placement';
 import { unitEdges } from '../../../src/model/roomWalls';
@@ -16,33 +17,33 @@ import { wholeRooms } from '../../../src/model/wholeRooms';
 import { edgeName, roomEdges, snapshot } from '../model/items';
 import { fakeCtx, ptr } from './fakeCtx';
 
-const RUNS = 25, STEPS = 30, SIZE = 14;
+const RUNS = 25, STEPS = 30;
 
 /** What stands on every room edge: its kind and look. */
 const standing = (doc: MapDoc) => new Map(doc.walls.filter((w) => w.room).flatMap((w) => unitEdges(w) ?? []).map((e) => [edgeName(e), `${e.kind} ${e.look.style} ${e.look.thickness}`]));
 /** The grid points an edge named h3,2 ends at. */
 const ends = (name: string): string[] => { const [x, y] = name.slice(1).split(',').map(Number); return [`${x},${y}`, name[0] === 'h' ? `${x + 1},${y}` : `${x},${y + 1}`]; };
 /** How many room walls stand on the outline of room `id`. */
-const sides = ({ rooms, walls }: MapDoc, id: number): number => {
-  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= SIZE || y >= SIZE ? 0 : rooms!.ids[y * SIZE + x]);
-  return walls.filter((w) => w.room && (unitEdges(w) ?? []).some((e) => { const a = at(e.x, e.y), b = e.dir === 'h' ? at(e.x, e.y - 1) : at(e.x - 1, e.y); return a !== b && (a === id || b === id); })).length;
+const sides = ({ width: w, height: h, rooms, walls }: MapDoc, id: number): number => {
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : rooms!.ids[y * w + x]);
+  return walls.filter((wall) => wall.room && (unitEdges(wall) ?? []).some((e) => { const a = at(e.x, e.y), b = e.dir === 'h' ? at(e.x, e.y - 1) : at(e.x - 1, e.y); return a !== b && (a === id || b === id); })).length;
 };
 
-/** One random map: rooms made, rubbed out, roofed, moved, turned, pasted, deleted, with doors and hand-drawn walls, undone and redone. */
+/** One random map: rooms made, rubbed out, roofed, moved, turned, pasted, deleted, the map made larger and smaller, with doors and hand-drawn walls, undone and redone. */
 async function run(seed: number): Promise<void> {
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
   const int = (n: number) => Math.floor(rnd() * n), pick = <T>(list: readonly T[]): T => list[int(list.length)];
-  const ctx = await fakeCtx(createMap({ width: SIZE, height: SIZE })), { doc } = ctx, t = new RoomTool(ctx);
+  const ctx = await fakeCtx(createMap({ width: 14, height: 14 })), { doc } = ctx, t = new RoomTool(ctx);
   t.floor = null;
   let clip: Clip | null = null;
   const past = [snapshot(doc)];
   let now = 0;
 
   const room = (alt: boolean) => {
-    const a = [int(SIZE), int(SIZE)], b = a.map((v) => Math.min(SIZE - 1, v + int(5))), box = [...a, ...b].map((v) => v + 0.5);
+    const a = [int(doc.width), int(doc.height)], b = [Math.min(doc.width - 1, a[0] + int(5)), Math.min(doc.height - 1, a[1] + int(5))], box = [...a, ...b].map((v) => v + 0.5);
     t.look = { style: pick(['masonry', 'wood'] as const), thickness: 'standard' };
     t.roof = rnd() < 0.3 ? 'slate' : null;
-    const walls: Wall[] = [...doc.walls], before = standing(doc), held = wholeRooms(doc, ctx.selected());
+    const walls: Wall[] = [...doc.walls], before = standing(doc), held = wholeRooms(doc, ctx.selected()), idsBefore = doc.rooms?.ids;
     t.onPointerDown(ptr(box[0], box[1], { alt }));
     t.onPointerUp(ptr(box[2], box[3], { alt }));
     const after = standing(doc), touched = new Set([...new Set([...before.keys(), ...after.keys()])].filter((e) => before.get(e) !== after.get(e)).flatMap(ends));
@@ -51,15 +52,18 @@ async function run(seed: number): Promise<void> {
       const edges = w.room ? unitEdges(w) : null;
       if (edges && !edges.some((e) => ends(edgeName(e)).some((p) => touched.has(p)))) expect(doc.walls, `${JSON.stringify(w)}`).toContain(w);
     }
-    // Rooms that were picked whole still are; one with a single wall left never counts as whole.
-    const still = new Set(wholeRooms(doc, ctx.selected())?.rooms);
-    for (const id of new Set(held?.squares.map((s) => doc.rooms!.ids[s.y * SIZE + s.x]).filter((x) => x))) if (sides(doc, id) > 1) expect(still.has(id), `room ${id}`).toBe(true);
+    // Rooms that were picked whole still are, and no others. Nothing stays picked when one is joined to a room that
+    // wasn't, or has a single wall left, with which it never counts as whole.
+    const then = new Set(held?.squares.map((s) => doc.rooms!.ids[s.y * doc.width + s.x]).filter((x) => x)), was = new Set([0, ...(held?.rooms ?? [])]);
+    const joined = doc.rooms?.ids.some((id, i) => then.has(id) && !was.has(idsBefore?.[i] ?? 0)), still = wholeRooms(doc, ctx.selected())?.rooms ?? [];
+    if (joined || [...then].some((id) => sides(doc, id) < 2)) expect(ctx.selected()).toEqual([]);
+    else if (then.size || ctx.selected().length) expect(new Set(still)).toEqual(then);
   };
   const place = (p: ReturnType<typeof placeItems>) => { if (p) ctx.applyPlaced(p); };
   const steps = {
     make: () => room(false),
     erase: () => room(true),
-    pick: () => ctx.select(itemsInBox(doc, { x: int(SIZE) - 0.5, y: int(SIZE) - 0.5, w: 3 + int(10), h: 3 + int(10) })),
+    pick: () => ctx.select(itemsInBox(doc, { x: int(doc.width) - 0.5, y: int(doc.height) - 0.5, w: 3 + int(10), h: 3 + int(10) })),
     all: () => ctx.select(doc.walls.map((w) => w.id)),
     door: () => {
       const w = pick(doc.walls.filter((x) => x.room)), e = w && pick(unitEdges(w) ?? []);
@@ -69,20 +73,28 @@ async function run(seed: number): Promise<void> {
       const back = w.points[i].x > w.points[i + 1].x || w.points[i].y > w.points[i + 1].y;
       ctx.history.apply(placeOpening(w.id, i, back ? b : a, back ? a : b, pick(['door', 'window', 'wall'] as const)));
     },
-    hand: () => { const x = int(SIZE - 4), y = int(SIZE); ctx.history.apply(addWall({ id: newId(), points: [{ x, y }, { x: x + 1 + int(4), y }], kinds: ['wall'] })); },
+    hand: () => { const x = int(doc.width - 4), y = int(doc.height); ctx.history.apply(addWall({ id: newId(), points: [{ x, y }, { x: x + 1 + int(4), y }], kinds: ['wall'] })); },
     open: () => { if (rnd() < 0.3 && doc.walls.length) ctx.history.apply(deleteWall(pick(doc.walls).id)); },
     move: () => {
       // On the map, as the Select tool keeps them.
       const picked = ctx.selected(), corners = wholeRooms(doc, picked)?.squares.flatMap((s) => [s, { x: s.x + 1, y: s.y + 1 }]) ?? [];
-      const d = clampDelta([...corners, ...doc.walls.filter((w) => picked.includes(w.id)).flatMap((w) => w.points)], { x: int(5) - 2, y: int(5) - 2 }, SIZE, SIZE);
+      const d = clampDelta([...corners, ...doc.walls.filter((w) => picked.includes(w.id)).flatMap((w) => w.points)], { x: int(5) - 2, y: int(5) - 2 }, doc.width, doc.height);
       place(placeItems(doc, picked, moveBy(d), newId));
     },
     turn: () => place(turnItems(doc, ctx.selected(), pick(['left', 'right', 'mirror'] as const), newId)),
     copy: () => { clip = copyItems(doc, ctx.selected()).clip; },
     paste: () => {
       if (!clip) return;
-      const p = pasteAt(doc, clip, { x: int(SIZE), y: int(SIZE) }, { objects: '', paint: 'base' }, newId);
+      const p = pasteAt(doc, clip, { x: int(doc.width), y: int(doc.height) }, { objects: '', paint: 'base' }, newId);
       if (!('notice' in p)) ctx.applyPlaced({ ...p, ground: [] });
+    },
+    size: () => {
+      const change = resizeMap(doc, { width: 7 + int(12), height: 7 + int(12), keepX: pick([0, 1, 2] as const), keepY: pick([0, 1, 2] as const) }, newId), picked = ctx.selected(), held = wholeRooms(doc, picked), { walls } = doc;
+      if (!change) return;
+      ctx.history.apply(change);
+      ctx.select(keptAfterSize(doc, walls, picked));
+      // A picked house stays picked whole, or not at all.
+      if (held && ctx.selected().length) for (const id of held.rooms) if (sides(doc, id) > 1) expect(wholeRooms(doc, ctx.selected())?.rooms ?? []).toContain(id);
     },
     delete: () => {
       const c = rnd() < 0.3 ? deleteItems(doc, ctx.selected(), newId) : null;

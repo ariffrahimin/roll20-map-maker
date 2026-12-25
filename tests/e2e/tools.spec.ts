@@ -200,6 +200,16 @@ test('Paint without a texture shows the textures and says so instead of painting
   await expect(tab('ground')).toHaveClass(/active/);
   expect(await pixelAtGrid(page, 5.5, 3.5)).toEqual(before);
   expect(await canUndo()).toBe(false);
+  // Textures is open, but a search hides them all: that goes; one that shows some stays.
+  await page.fill('[data-library-search]', 'barrel');
+  await expect(page.locator('aside.library .no-matches')).toBeVisible();
+  await stroke();
+  await expect(page.locator('aside.library .no-matches')).toBeHidden();
+  await expect(page.locator('[data-library-search]')).toHaveValue('');
+  await page.fill('[data-library-search]', 'dirt');
+  await stroke();
+  await expect(page.locator('[data-library-search]')).toHaveValue('dirt');
+  await page.fill('[data-library-search]', '');
   // The one the map has already changes nothing on the map, but it is what paints now.
   const panel = page.locator('aside.properties');
   await page.locator('aside.library [data-asset="starter:grass"]').click();

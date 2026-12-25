@@ -206,9 +206,9 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   app.on('doc', render);
   app.on('tool', render);
-  // Paint has no texture: the objects, and what was searched for among them, give way to the textures.
+  // Paint has no texture: the objects, and what was searched for among them, give way to the textures. So does a search that hides them all.
   app.on('need-texture', () => {
-    if (tab === 'ground') return;
+    if (tab === 'ground' && noMatches.hidden) return;
     tab = 'ground';
     group = null;
     query = search.value = '';
