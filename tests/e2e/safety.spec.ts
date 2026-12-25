@@ -294,6 +294,7 @@ test('Ctrl+S in the Name field saves the name just typed; plain letters and Ctrl
   expect(await page.evaluate(() => ({ dirty: (window as any).__shell.actions.session.dirty, name: (window as any).__app.doc.name, scroll: [scrollX, scrollY] }))).toEqual({ dirty: false, name: 'vivid b?', scroll: [0, 0] });
   await expect(page.locator('dialog')).toHaveCount(0);
   // The new name is one step.
+  await nameField(page).blur();
   await page.keyboard.press('ControlOrMeta+z');
   expect(await page.evaluate(() => (window as any).__app.doc.name)).not.toBe('vivid b?');
   expect(await walls(page)).toHaveLength(1);
@@ -303,6 +304,7 @@ test('Ctrl+S in the Name field saves the name just typed; plain letters and Ctrl
   await page.locator('aside.properties label.field', { hasText: 'Radius' }).locator('input').fill('9');
   const [map] = Object.values(await savedMaps(page, ctrlS(page)));
   expect(map.lights[0].radius).toBe(9);
+  await box(page, 'Radius').blur();
   await page.keyboard.press('ControlOrMeta+z');
   expect(await page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => l.radius))).toEqual([6]);
   expect(errors).toEqual([]);
@@ -534,4 +536,159 @@ test('Ctrl+X while a wall or a road is being drawn cuts what is selected and kee
   expect(await walls(page)).toHaveLength(1);
   await cut('path');
   expect(await page.evaluate(() => (window as any).__app.doc.paths.length)).toBe(1);
+});
+
+/** A light, selected, and the tool Lights: what a stray key would change. */
+async function withLight(page: Page) {
+  await page.click('[data-tool="light"]');
+  await clickGrid(page, 9, 6);
+  expect(await safe(page)).toEqual({ tool: 'light', lights: 1 });
+}
+const safe = (page: Page) => page.evaluate(() => { const a = (window as any).__app; return { tool: a.activeTool.id, lights: a.doc.lights.length }; });
+const box = (page: Page, label: string) => page.locator('aside.properties label.field', { hasText: label }).locator('input, select');
+/** Makes a save wait until `finish`; counts the saves. */
+const slowSaves = (page: Page) => page.evaluate(() => {
+  const w = window as any;
+  w.__saves = 0;
+  w.__app.platform.saveFile = () => { w.__saves++; return new Promise((res) => { w.__finishSave = () => res('x.mapproject'); }); };
+});
+const finishSave = async (page: Page) => { await page.evaluate(() => (window as any).__finishSave()); await actionsIdle(page); };
+
+test('typing on after Ctrl+S in the Name field stays in the box', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  await nameField(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Keep');
+  await page.keyboard.press('ArrowLeft');
+  await savedMaps(page, ctrlS(page));
+  await page.keyboard.type(' vx');
+  await page.keyboard.press('Backspace');
+  await expect(nameField(page)).toBeFocused();
+  await expect(nameField(page)).toHaveValue('Kee vp');
+  expect(await safe(page)).toEqual({ tool: 'light', lights: 1 });
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Keep');
+});
+
+test('typing during a slow save stays in the box, changed name or not', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  await slowSaves(page);
+  await nameField(page).fill('Hall');
+  await savedNow(page);
+  await page.keyboard.type('zz');
+  await finishSave(page);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('b');
+  await expect(nameField(page)).toHaveValue('Hallzb');
+  // Nothing typed since the box was last left, and something to save.
+  await nameField(page).press('Enter');
+  await nameField(page).focus();
+  await page.keyboard.press('End');
+  await savedNow(page);
+  await page.keyboard.type('zz');
+  await finishSave(page);
+  await page.keyboard.press('Backspace');
+  await expect(nameField(page)).toHaveValue('Hallzbz');
+  expect(await safe(page)).toEqual({ tool: 'light', lights: 1 });
+});
+async function savedNow(page: Page) {
+  const n = await page.evaluate(() => (window as any).__saves);
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.waitForFunction((n) => (window as any).__saves === n + 1, n);
+}
+
+test('typing on after a File key in a number box stays in the box, also after Settings and Esc', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  await box(page, 'Radius').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('12');
+  await savedMaps(page, ctrlS(page));
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('5');
+  await expect(box(page, 'Radius')).toHaveValue('15');
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(page.locator('dialog')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('4');
+  await expect(box(page, 'Radius')).toHaveValue('14');
+  expect(await page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => l.radius))).toEqual([15]);
+  expect(await safe(page)).toEqual({ tool: 'light', lights: 1 });
+});
+
+test('a list keeps the keys after Ctrl+S', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  await page.click('[data-tool="room"]');
+  await page.locator('[data-room-roof]').focus();
+  await savedMaps(page, ctrlS(page));
+  await page.keyboard.press('t');
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('[data-room-roof]')).toHaveValue('thatch');
+  expect(await safe(page)).toEqual({ tool: 'room', lights: 1 });
+});
+
+test('Ctrl+S in the Name field also keeps the keys when it finishes a road or a wall', async ({ page }) => {
+  await openApp(page);
+  for (const tool of ['path', 'wall']) {
+    await page.click(`[data-tool="${tool}"]`);
+    await clickGrid(page, 2, 4);
+    await clickGrid(page, 6, 4);
+    await nameField(page).fill(tool);
+    await savedMaps(page, ctrlS(page));
+    await page.keyboard.type('zv');
+    await page.keyboard.press('Backspace');
+    await expect(nameField(page)).toHaveValue(`${tool}z`);
+    expect(await toolNow(page)).toBe(tool);
+    await nameField(page).press('Enter');
+  }
+  expect(await page.evaluate(() => { const { doc } = (window as any).__app; return [doc.paths.length, doc.walls.length]; })).toEqual([1, 1]);
+});
+
+test('a File key never leads into a like-named box of something else', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  await box(page, 'Radius').fill('9');
+  await page.evaluate(() => {
+    const a = (window as any).__app;
+    a.doc.lights.push({ id: 'other', pos: { x: 3, y: 3 }, radius: 4, color: '#ffd9a0', intensity: 0.8 });
+    // Leaving the box picks another light, as a map that changes meanwhile might.
+    document.querySelector('aside.properties')!.addEventListener('change', () => a.select(['other']), { once: true });
+  });
+  await savedMaps(page, ctrlS(page));
+  await expect(box(page, 'Radius')).toHaveValue('4');
+  await expect(box(page, 'Radius')).not.toBeFocused();
+});
+
+test('Enter in a box takes the value and gives the keys back to the map', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  await nameField(page).fill('Done');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Done');
+  await page.keyboard.press('v');
+  expect(await safe(page)).toEqual({ tool: 'select', lights: 1 });
+  await expect(nameField(page)).toHaveValue('Done');
+});
+
+test('holding a File key acts once, in a box and outside', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => { const w = window as any; w.__saves = 0; w.__app.actions.save = () => w.__saves++; });
+  const hold = async () => {
+    // A key pressed again while down is a repeat.
+    for (let i = 0; i < 4; i++) await page.keyboard.down('s');
+    await page.keyboard.up('s');
+  };
+  await page.keyboard.down('ControlOrMeta');
+  await hold();
+  await page.keyboard.up('ControlOrMeta');
+  expect(await page.evaluate(() => (window as any).__saves)).toBe(1);
+  await nameField(page).focus();
+  await page.keyboard.down('ControlOrMeta');
+  await hold();
+  await page.keyboard.up('ControlOrMeta');
+  expect(await page.evaluate(() => (window as any).__saves)).toBe(2);
 });

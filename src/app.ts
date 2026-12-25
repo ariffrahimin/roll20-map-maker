@@ -574,11 +574,29 @@ export class App implements ToolContext {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  /** Leaves a field so that it hands over what was typed, then goes back to it if it is still there. */
-  private landField(target: EventTarget | null): void {
-    const el = target as HTMLElement;
+  /**
+   * Leaves a field so that it hands over what was typed, then goes back to it: what the GM types next must not act on
+   * the map. A panel drawn anew meanwhile has another field in its place, found by its words. `finish` as before a save.
+   */
+  private landField(target: EventTarget | null, finish: boolean): void {
+    const el = target as HTMLInputElement, panel = el.closest('aside'), text = fieldKind(el) === 'text';
+    const [from, to] = text ? [el.selectionStart, el.selectionEnd] : [null, null];
+    const words = (x: Element) => [x.closest('section')?.querySelector('h2')?.textContent, x.closest('label.field')?.querySelector('span')?.textContent];
+    const [heading, label] = words(el);
+    /** What the field changes: the Map section the open map, any other the tool or what is selected. */
+    const changes = (): unknown[] => [this.doc, ...(heading === 'Map' ? [] : [this.activeTool, ...this.selection])];
+    const before = changes();
     el.blur();
-    if (el.isConnected) el.focus({ preventScroll: true });
+    // Now, as it may draw the panel anew.
+    if (finish) this.finishPending();
+    let back: HTMLInputElement | undefined = el;
+    if (!el.isConnected) {
+      const now = changes();
+      if (!panel || !label || now.length !== before.length || now.some((x, i) => x !== before[i])) return;
+      back = [...panel.querySelectorAll<HTMLInputElement>('label.field input, label.field select')].find((x) => { const [h, l] = words(x); return h === heading && l === label; });
+    }
+    back?.focus({ preventScroll: true });
+    if (from != null) back?.setSelectionRange(from, to);
   }
 
   private bindInput(): void {
@@ -657,7 +675,11 @@ export class App implements ToolContext {
       }
       if (action && !TOOL_ACTIONS.has(action)) {
         e.preventDefault();
-        if (kind && FILE_ACTIONS.has(action)) this.landField(e.target);
+        if (FILE_ACTIONS.has(action)) {
+          // Holding the keys down is still one save.
+          if (e.repeat) return;
+          if (kind) this.landField(e.target, action === 'save' || action === 'save-as' || action === 'export');
+        }
         this.runAction(action);
         return;
       }
