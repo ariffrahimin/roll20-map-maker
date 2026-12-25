@@ -19,8 +19,10 @@ export interface AvailableUpdate {
   version: string;
   /** The release's notes; may be empty. */
   notes: string;
-  /** Downloads and installs; `progress` gets 0..1 (or null while the size is unknown). Rejects on failure. */
-  install(progress: (fraction: number | null) => void): Promise<void>;
+  /** `progress` gets 0..1 (or null while the size is unknown). Rejects on failure. */
+  download(progress: (fraction: number | null) => void): Promise<void>;
+  /** Installs what was downloaded. Rejects on failure. On Windows it ends the app, so nothing may be left to do after it. */
+  install(): Promise<void>;
 }
 
 export interface Platform {
@@ -43,7 +45,7 @@ export interface Platform {
   appDataRead(key: string): Promise<Uint8Array | null>;
   /**
    * Called once at startup: when the user tries to close the window or leave the page while
-   * `isDirty()` is true, ask with `confirmClose()` (desktop) or the browser's own prompt (web).
+   * `isDirty()` is true (unsaved work, or a save still running), ask with `confirmClose()` (desktop) or the browser's own prompt (web).
    * `confirmClose()` may take as long as a save takes; true lets the window close. Requests made meanwhile are ignored,
    * so it must always come to a question the user can answer.
    */

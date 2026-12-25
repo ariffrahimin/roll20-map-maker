@@ -23,13 +23,14 @@ async function askUnsaved(): Promise<UpdateChoice> {
 }
 
 /** One updater for the window: unsaved work is asked about, progress shows in the notice. */
-export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: Pick<ProjectActions, 'session' | 'save' | 'unsaved'>): Run {
+export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: Pick<ProjectActions, 'session' | 'save' | 'unsaved' | 'saveOver'>): Run {
   const updater = createUpdater({
-    isDirty: () => actions.unsaved(),
+    unsaved: () => (actions.unsaved() ? actions.session!.revision : null),
     save: async () => {
       await actions.save();
       return !(actions.session?.dirty ?? false);
     },
+    saveOver: async () => (await actions.saveOver()) !== 'stay',
     askUnsaved,
     progress: (f) => shown?.progress(f),
     relaunch: () => platform.relaunch(),

@@ -119,10 +119,10 @@ export class TauriPlatform implements Platform {
     return {
       version: u.version,
       notes: u.body ?? '',
-      install: async (progress) => {
+      download: async (progress) => {
         let total: number | null = null;
         let done = 0;
-        await u.downloadAndInstall((e) => {
+        await u.download((e) => {
           if (e.event === 'Started') {
             total = e.data.contentLength ?? null;
             progress(total ? 0 : null);
@@ -132,6 +132,7 @@ export class TauriPlatform implements Platform {
           }
         });
       },
+      install: () => u.install(),
     };
   }
 

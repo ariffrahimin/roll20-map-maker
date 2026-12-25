@@ -6,7 +6,7 @@ const counts = (page: Page) => page.evaluate(() => {
   const u = (window as any).__updates;
   return { installs: u.installs() as number, relaunches: u.relaunches() as number };
 });
-const offer = (page: Page, o: { version: string; notes: string; fail?: string }) =>
+const offer = (page: Page, o: { version: string; notes: string; fail?: string; hold?: boolean }) =>
   page.evaluate((o) => (window as any).__updates.offer(o), o);
 
 /** Makes an unsaved change: a light from the Lights tool. */
@@ -102,4 +102,28 @@ test('Update and restart asks about a wall being drawn', async ({ page }) => {
   await notice(page).locator('[data-update="install"]').click();
   await expect(page.locator('dialog[open] h2')).toHaveText('Unsaved changes');
   expect(await page.evaluate(() => (window as any).__app.doc.walls.length)).toBe(1);
+});
+
+test('work done during the download is asked about before the restart: Cancel keeps the notice, Save writes it', async ({ page }) => {
+  await openApp(page);
+  await offer(page, { version: '9.9.9', notes: '', hold: true });
+  const install = notice(page).locator('[data-update="install"]'), dlg = page.locator('dialog[open]');
+  await install.click();
+  await expect(notice(page)).toContainText('Downloading…');
+  // A light, and a name that is still being typed when the download ends.
+  await editMap(page);
+  await page.click('[data-tool="select"]');
+  await page.locator('aside.properties label.field', { hasText: 'Name' }).locator('input').fill('Old mill');
+  await page.evaluate(() => (window as any).__updates.release());
+  await expect(dlg.locator('h2')).toHaveText('Unsaved changes');
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Old mill');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(notice(page)).toContainText('Map Maker 9.9.9 is ready.');
+  expect(await counts(page)).toEqual({ installs: 0, relaunches: 0 });
+
+  await install.click();
+  const [download] = await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: 'Save and update' }).click()]);
+  expect(download.suggestedFilename()).toBe('Untitled project.mapproject');
+  await expect.poll(() => counts(page)).toEqual({ installs: 1, relaunches: 1 });
+  expect(await page.evaluate(() => (window as any).__updates.downloads())).toBe(1);
 });

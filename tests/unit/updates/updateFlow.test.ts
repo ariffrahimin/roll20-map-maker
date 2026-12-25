@@ -4,108 +4,130 @@ import { APP_VERSION, checkNow, createUpdater, type UpdateChoice, type UpdateDep
 import { startUpdateCheck } from '../../../src/ui/updateNotice';
 import type { AvailableUpdate } from '../../../src/platform/types';
 
-function fakeUpdate(fail?: string) {
-  const calls: string[] = [];
-  let failNext = fail;
+/** An update whose download or first install fails with the given word; `during` runs in the middle of the download. */
+function fakeUpdate(o: { download?: string; install?: string; during?: () => void } = {}, calls: string[] = []) {
+  const failOnce = (k: 'download' | 'install') => {
+    const why = o[k];
+    delete o[k];
+    if (why) throw new Error(why);
+  };
   const u: AvailableUpdate = {
     version: '9.9.9',
     notes: '',
-    install: vi.fn(async (progress: (f: number | null) => void) => {
-      calls.push('install');
+    download: vi.fn(async (progress: (f: number | null) => void) => {
+      calls.push('download');
       progress(0.5);
       await Promise.resolve();
-      if (failNext) {
-        const msg = failNext;
-        failNext = undefined;
-        throw new Error(msg);
-      }
+      const { during } = o;
+      delete o.during;
+      during?.();
+      failOnce('download');
+    }),
+    install: vi.fn(async () => {
+      calls.push('install');
+      failOnce('install');
     }),
   };
-  return { u, calls };
+  return u;
 }
 
-function deps(opts: { dirty?: boolean; choice?: UpdateChoice; saves?: boolean } = {}, calls: string[] = []) {
+/** A project that counts its changes, and the GM's answers in turn. */
+function deps(o: { edits?: number; answers?: UpdateChoice[]; saves?: boolean; saveOver?: boolean } = {}, calls: string[] = []) {
+  let revision = o.edits ?? 0, saved = 0;
+  const answers = [...(o.answers ?? [])];
   const d: UpdateDeps = {
-    isDirty: () => opts.dirty ?? false,
+    unsaved: () => (revision > saved ? revision : null),
     save: vi.fn(async () => {
       calls.push('save');
-      return opts.saves ?? true;
+      if (o.saves === false) return false;
+      saved = revision;
+      return true;
     }),
-    askUnsaved: vi.fn(async () => opts.choice ?? 'cancel'),
+    saveOver: vi.fn(async () => o.saveOver ?? true),
+    askUnsaved: vi.fn(async () => {
+      calls.push('ask');
+      return answers.shift() ?? 'cancel';
+    }),
     progress: vi.fn(),
     relaunch: vi.fn(async () => void calls.push('relaunch')),
   };
-  return d;
+  return { d, edit: () => void revision++ };
 }
 
 describe('createUpdater', () => {
-  it('clean project: installs, then relaunches', async () => {
-    const { u, calls } = fakeUpdate();
-    const d = deps({}, calls);
-    expect(await createUpdater(d).run(u)).toBe('restarting');
-    expect(d.askUnsaved).not.toHaveBeenCalled();
-    expect(calls).toEqual(['install', 'relaunch']);
+  /** Runs the update once and tells what came of it and what was done, in order. */
+  const run = async (o: Parameters<typeof deps>[0], update: Parameters<typeof fakeUpdate>[0] & { edit?: boolean } = {}) => {
+    const calls: string[] = [], { d, edit } = deps(o, calls), up = createUpdater(d);
+    const u = fakeUpdate(update.edit ? { ...update, during: edit } : update, calls);
+    return { result: await up.run(u), calls, d, up, u };
+  };
+
+  it('clean project: downloads, installs, relaunches, and asks nothing', async () => {
+    expect(await run({})).toMatchObject({ result: 'restarting', calls: ['download', 'install', 'relaunch'] });
   });
 
   it('unsaved, Save and update: saves first', async () => {
-    const { u, calls } = fakeUpdate();
-    const d = deps({ dirty: true, choice: 'save' }, calls);
-    expect(await createUpdater(d).run(u)).toBe('restarting');
-    expect(calls).toEqual(['save', 'install', 'relaunch']);
+    expect(await run({ edits: 1, answers: ['save'] })).toMatchObject({ result: 'restarting', calls: ['ask', 'save', 'download', 'install', 'relaunch'] });
   });
 
-  it('unsaved, Save cancelled: no update', async () => {
-    const { u, calls } = fakeUpdate();
-    const d = deps({ dirty: true, choice: 'save', saves: false }, calls);
-    expect(await createUpdater(d).run(u)).toBe('cancelled');
-    expect(u.install).not.toHaveBeenCalled();
+  it('unsaved, Save cancelled or Cancel: no download', async () => {
+    expect(await run({ edits: 1, answers: ['save'], saves: false })).toMatchObject({ result: 'cancelled', calls: ['ask', 'save'] });
+    expect(await run({ edits: 1, answers: ['cancel'] })).toMatchObject({ result: 'cancelled', calls: ['ask'] });
   });
 
-  it('unsaved, Update without saving', async () => {
-    const { u, calls } = fakeUpdate();
-    const d = deps({ dirty: true, choice: 'discard' }, calls);
-    expect(await createUpdater(d).run(u)).toBe('restarting');
-    expect(d.save).not.toHaveBeenCalled();
-    expect(u.install).toHaveBeenCalledTimes(1);
+  it('Update without saving is asked once when nothing changes during the download', async () => {
+    expect(await run({ edits: 1, answers: ['discard'] })).toMatchObject({ result: 'restarting', calls: ['ask', 'download', 'install', 'relaunch'] });
   });
 
-  it('unsaved, Cancel', async () => {
-    const { u } = fakeUpdate();
-    const d = deps({ dirty: true, choice: 'cancel' });
-    expect(await createUpdater(d).run(u)).toBe('cancelled');
-    expect(u.install).not.toHaveBeenCalled();
+  it('a change during the download is asked about before the install; Save writes it', async () => {
+    expect(await run({ answers: ['save'] }, { edit: true })).toMatchObject({ result: 'restarting', calls: ['download', 'ask', 'save', 'install', 'relaunch'] });
+    // Also after Update without saving: this work is new.
+    expect(await run({ edits: 1, answers: ['discard', 'discard'] }, { edit: true })).toMatchObject({ result: 'restarting', calls: ['ask', 'download', 'ask', 'install', 'relaunch'] });
   });
 
-  it('install fails: reports and does not relaunch; a later run installs again', async () => {
-    const { u } = fakeUpdate('net');
-    const d = deps();
-    const up = createUpdater(d);
-    expect(await up.run(u)).toEqual({ failed: 'net' });
-    expect(d.relaunch).not.toHaveBeenCalled();
-    expect(await up.run(u)).toBe('restarting');
-    expect(u.install).toHaveBeenCalledTimes(2);
+  it('Cancel after the download installs nothing; the next try does not download again', async () => {
+    const r = await run({ answers: ['cancel', 'save'] }, { edit: true });
+    expect(r).toMatchObject({ result: 'cancelled', calls: ['download', 'ask'] });
+    expect(await r.up.run(r.u)).toBe('restarting');
+    expect(r.calls).toEqual(['download', 'ask', 'ask', 'save', 'install', 'relaunch']);
+  });
+
+  it('a save that is still running and is not over stops it before the install', async () => {
+    expect(await run({ saveOver: false })).toMatchObject({ result: 'cancelled' });
+    expect((await run({ saveOver: false })).calls).not.toContain('install');
+  });
+
+  it('a failed download says why and asks nothing more, whatever changed; a later run downloads again', async () => {
+    const r = await run({ answers: ['save'] }, { edit: true, download: 'net' });
+    expect(r).toMatchObject({ result: { failed: 'net' }, calls: ['download'] });
+    expect(await r.up.run(r.u)).toBe('restarting');
+    expect(r.calls).toEqual(['download', 'ask', 'save', 'download', 'install', 'relaunch']);
+  });
+
+  it('a failed install reports and does not relaunch; a later run starts afresh', async () => {
+    const r = await run({}, { install: 'locked' });
+    expect(r).toMatchObject({ result: { failed: 'locked' }, calls: ['download', 'install'] });
+    expect(await r.up.run(r.u)).toBe('restarting');
+    expect(r.calls).toEqual(['download', 'install', 'download', 'install', 'relaunch']);
   });
 
   it('two quick runs download once', async () => {
-    const { u } = fakeUpdate();
-    const up = createUpdater(deps());
+    const u = fakeUpdate(), up = createUpdater(deps().d);
     const [a, b] = await Promise.all([up.run(u), up.run(u)]);
+    expect(u.download).toHaveBeenCalledTimes(1);
     expect(u.install).toHaveBeenCalledTimes(1);
     expect(a).toBe('restarting');
     expect(b).toBe(a);
   });
 
   it('progress is passed through', async () => {
-    const { u } = fakeUpdate();
-    const d = deps();
-    await createUpdater(d).run(u);
-    expect(d.progress).toHaveBeenCalledWith(0.5);
+    expect((await run({})).d.progress).toHaveBeenCalledWith(0.5);
   });
 });
 
 describe('checkNow', () => {
   it('says latest, update or failed', async () => {
-    const { u } = fakeUpdate();
+    const u = fakeUpdate();
     expect(await checkNow(async () => null)).toEqual({ kind: 'latest' });
     expect(await checkNow(async () => u)).toEqual({ kind: 'update', update: u });
     expect(await checkNow(async () => { throw new Error('offline'); })).toEqual({ kind: 'failed' });

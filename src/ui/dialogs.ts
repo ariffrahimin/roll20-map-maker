@@ -55,6 +55,8 @@ export function showDialog<T extends string>(opts: {
       close(null);
     });
     dlg.addEventListener('keydown', (e) => {
+      // A key still held from before the window opened must not press the button it starts on.
+      if (opts.enter && e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
       if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
         e.preventDefault();
         (dlg.querySelector('button.primary') as HTMLButtonElement | null)?.click();
@@ -99,7 +101,7 @@ export async function askSave(name: string, busy = false): Promise<SaveAnswer> {
 export async function askStillSaving(name: string, over: Promise<unknown>): Promise<'close' | 'stay'> {
   return (await showDialog<'close' | 'stay'>({
     title: 'Still saving',
-    body: `The changes to “${name}” are still being saved, and Map Maker closes when that is done. If you close it now, they may be lost.`,
+    body: `“${name}” is still being saved. If you close now, the changes since your last save may be lost.`,
     buttons: [{ label: 'Close anyway', value: 'close' }, { label: 'Stay open', value: 'stay', primary: true }],
     enter: true,
     until: over,
@@ -231,9 +233,9 @@ export interface ActionGuard {
 /**
  * Wraps user actions (save, open, export, import…) so that only one runs at a time —
  * a second click while one is running does nothing — and any failure is shown with `say`
- * instead of being lost.
+ * instead of being lost. `refused` hears of an action that didn't start.
  */
-export function actionGuard(say = messageDialog): ActionGuard {
+export function actionGuard(say = messageDialog, refused?: () => void): ActionGuard {
   let running = 0;
   const waiting: (() => void)[] = [];
   const now = async (title: string, fn: () => Promise<void>) => {
@@ -248,7 +250,8 @@ export function actionGuard(say = messageDialog): ActionGuard {
     }
   };
   const guard = (title: string, fn: () => Promise<void>) => async () => {
-    if (!running) await now(title, fn);
+    if (running) refused?.();
+    else await now(title, fn);
   };
   return Object.assign(guard, { now, busy: () => running > 0, idle: () => (running ? new Promise<void>((r) => waiting.push(r)) : Promise.resolve()) });
 }

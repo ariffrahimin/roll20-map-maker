@@ -623,10 +623,13 @@ test('closing while a save hangs asks what to do; the question goes when the sav
   await askToClose(page);
   await dialog.locator('[data-value="save"]').click();
   await expect(dialog.locator('h2')).toHaveText('Still saving');
+  await expect(dialog).toContainText('If you close now, the changes since your last save may be lost.');
   await expect(dialog.locator('button.primary')).toHaveText('Stay open');
   await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
   expect(await closed(page)).toBe(false);
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.getByText('Still saving…')).toBeVisible();
 
   await askToClose(page);
   await expect(dialog.locator('h2')).toHaveText('Still saving');

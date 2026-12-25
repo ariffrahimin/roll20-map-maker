@@ -41,28 +41,30 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   theme.onChange(mapColours);
 
   let start: ReturnType<typeof buildStartScreen> | null = null;
-  const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide() });
+  const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide(), landTyping });
   start = buildStartScreen(app, actions);
   let relaunches = 0;
   const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-    let installs = 0;
-    const offer = (o: { version: string; notes: string; fail?: string }) => {
+    let installs = 0, downloads = 0, release = () => {};
+    const offer = (o: { version: string; notes: string; fail?: string; hold?: boolean }) => {
       const update: AvailableUpdate = {
         version: o.version,
         notes: o.notes,
-        install: async (progress) => {
-          installs++;
+        download: async (progress) => {
+          downloads++;
           progress(0.5);
+          if (o.hold) await new Promise<void>((r) => (release = r));
           if (o.fail) throw new Error(o.fail);
           progress(1);
         },
+        install: async () => void installs++,
       };
       showUpdateNotice(update, runUpdate);
     };
     Object.assign(window, {
       __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme, __settings: settings,
-      __updates: { offer, installs: () => installs, relaunches: () => relaunches },
+      __updates: { offer, release: () => release(), downloads: () => downloads, installs: () => installs, relaunches: () => relaunches },
     });
   }
 
@@ -117,10 +119,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   // On the desktop a reload would close the open project without asking.
   if (platform.remembersPaths) window.addEventListener('keydown', (e) => { if (isReload(e, platform.isMac)) e.preventDefault(); }, true);
   keepPage();
-  platform.guardClose(() => {
-    landTyping();
-    return actions.unsaved();
-  }, () => actions.readyToClose());
+  platform.guardClose(() => actions.unsaved() || actions.saving(), () => actions.readyToClose());
   actions.autosaver.setInterval(settings.get().recoveryMinutes * 60_000);
   actions.autosaver.start();
   settings.onChange((s, changed) => {
@@ -133,7 +132,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   return app;
 }
 
-/** Hands over what is still being typed in a text box, as leaving the box would: closing the window doesn't leave it. */
+/** Hands over what is still being typed in a text box, as leaving the box would: closing the window, or a file or an update that is ready at last, doesn't leave it. */
 function landTyping(): void {
   const el = document.activeElement as HTMLElement | null;
   if (!el || fieldKind(el) !== 'text') return;

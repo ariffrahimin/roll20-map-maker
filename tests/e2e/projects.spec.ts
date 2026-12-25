@@ -174,3 +174,25 @@ test('a restored autosave appears on the start screen and Restore opens it unsav
   await expect(page).toHaveTitle('Map Maker — Saved prep — Crypt •');
   expect(await session(page)).toMatchObject({ name: 'Saved prep', maps: ['Crypt'], dirty: true });
 });
+
+test('Enter held down does not answer the question about unsaved changes', async ({ page }) => {
+  await openApp(page);
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.evaluate(() => (window as any).__app.history.apply({ label: 'x', do: () => {}, undo: () => {} }));
+  await page.locator('header.top-bar [data-menu="file"]').click();
+  await page.locator('div.menu [data-action="projects"]').focus();
+  await page.keyboard.down('Enter');
+  const save = page.locator('dialog button[data-value="save"]');
+  await expect(save).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.down('Enter'); // the key repeating
+  await expect(save).toBeVisible();
+  await page.keyboard.up('Enter');
+  // The same with Space, which presses a button when it comes up.
+  await save.evaluate((b) => b.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true, cancelable: true })));
+  expect(await save.evaluate((b) => !b.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true, cancelable: true })))).toBe(true);
+  expect(downloads).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('section.start-screen')).toBeVisible();
+  await expect.poll(() => downloads).toBe(1);
+});
