@@ -590,6 +590,13 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   let drawn = 0;
 
   function render(): void {
+    const begun = app.history.revision;
+    draw();
+    // Taking away a box with a half-typed value records that value, too late for what was drawn. Once more is enough: nobody has typed in the new boxes.
+    if (app.history.revision !== begun) draw();
+  }
+
+  function draw(): void {
     drawn = app.history.revision;
     const selection = selectionSection();
     const layer = selection && layerField();

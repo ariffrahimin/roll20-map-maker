@@ -692,3 +692,55 @@ test('holding a File key acts once, in a box and outside', async ({ page }) => {
   await page.keyboard.up('ControlOrMeta');
   expect(await page.evaluate(() => (window as any).__saves)).toBe(2);
 });
+
+const roads = (page: Page) => page.evaluate(() => (window as any).__app.doc.paths?.length ?? 0);
+
+test('a road that Ctrl+S finishes from a layer’s name is safe from the next Backspace', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tool="path"]');
+  await clickGrid(page, 2, 4);
+  await clickGrid(page, 6, 4);
+  await page.locator('span.layer-name', { hasText: 'Walls' }).dblclick();
+  await expect(page.locator('input.layer-name-input')).toBeFocused();
+  await page.keyboard.type('Stone');
+  await savedMaps(page, ctrlS(page));
+  // The name's box closes, so the key reaches the map.
+  await page.keyboard.press('Backspace');
+  expect(await roads(page)).toBe(1);
+});
+
+test('a road that Ctrl+S finishes from a light’s box is safe from the next Backspace', async ({ page }) => {
+  await openApp(page);
+  await withLight(page);
+  const id = await page.evaluate(() => (window as any).__app.selected()[0]);
+  await page.click('[data-tool="path"]');
+  await clickGrid(page, 2, 8);
+  await clickGrid(page, 6, 8);
+  await box(page, 'Radius').fill('12');
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect([map.paths.length, map.lights[0].radius]).toEqual([1, 12]);
+  await page.keyboard.press('Backspace');
+  await expect(box(page, 'Radius')).toHaveValue('1');
+  expect(await roads(page)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([id]);
+});
+
+test('a panel drawn anew while a name is half typed takes the name and shows it', async ({ page }) => {
+  const errors = errorsOf(page);
+  await openApp(page);
+  const redraw = () => page.evaluate(() => (window as any).__app.settingsChanged());
+  const name = () => page.evaluate(() => (window as any).__app.doc.name);
+  const first = await name();
+  await nameField(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Half');
+  await redraw();
+  expect(await name()).toBe('Half');
+  await expect(nameField(page)).toHaveValue('Half');
+  await expect(nameField(page)).toHaveCount(1);
+  // One step, and the panel follows it back.
+  await page.evaluate(() => (window as any).__app.undo());
+  expect([await name(), await page.evaluate(() => (window as any).__app.history.canUndo())]).toEqual([first, false]);
+  await expect(nameField(page)).toHaveValue(first);
+  expect(errors).toEqual([]);
+});

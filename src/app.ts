@@ -601,8 +601,12 @@ export class App implements ToolContext {
     const changes = (): unknown[] => [this.doc, ...(heading === 'Map' ? [] : [this.activeTool, ...this.selection])];
     const before = changes();
     el.blur();
-    // Now, as it may draw the panel anew.
-    if (finish) this.finishPending();
+    if (finish) {
+      // Now, as it may draw the panel anew. A road finished here is selected: typing on must not reach it.
+      const picked = this.selection;
+      this.finishPending();
+      if (this.selection !== picked) this.select(picked);
+    }
     let back: HTMLInputElement | undefined = el;
     if (!el.isConnected) {
       const now = changes();
