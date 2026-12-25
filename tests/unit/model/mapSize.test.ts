@@ -207,9 +207,7 @@ describe('cutting', () => {
     doc.walls.push({ ...wall('inner', [5, 2], [5, 4], [5, 5], [5, 7]), kinds: ['wall', 'door', 'wall'], room: true, style: 'rough', thickness: 'thin' });
     resizeMap(doc, to(5, 14), newId)!.do(doc);
     const cut = doc.walls.filter((w) => w.points.every((p) => p.x === 5) && w.points[0].y < 8);
-    expect(cut.map((w) => [w.kinds, w.points.map((p) => p.y), w.style, w.thickness])).toEqual([
-      [['wall'], [2, 4], 'rough', 'thin'], [['door'], [4, 5], 'rough', 'thin'], [['wall'], [5, 7], 'rough', 'thin'],
-    ]);
+    expect(cut.map((w) => [w.id, w.kinds, w.points.map((p) => p.y), w.style, w.thickness])).toEqual([['inner', ['wall', 'door', 'wall'], [2, 4, 5, 7], 'rough', 'thin']]);
     const { flags, walls } = edges(doc);
     expect(walls).toEqual(flags);
   });
@@ -506,9 +504,17 @@ test('when a cut gives the walls of a picked room other ids, nothing stays picke
   const a = make(), whole = itemsInBox(a.doc, { x: 1.5, y: 1.5, w: 10, h: 6 });
   expect(whole).toEqual(expect.arrayContaining([...a.rooms, 'a', 'l']));
   expect(kept(a.doc, whole, cut)).toEqual([]);
-  // One wall of it is enough.
-  const b = make();
-  expect(kept(b.doc, [b.rooms[0], 'a'], cut)).toEqual([]);
+  // One wall that changes, or that stays beside a room that is cut, is enough. One of the other room only is what it was.
+  const at = (doc: MapDoc, f: (p: { x: number; y: number }) => boolean) => doc.walls.filter((w) => w.room && w.points.every(f)).map((w) => w.id);
+  for (const [f, stays] of [[(p) => p.x === 11, false], [(p) => p.x === 7, false], [(p) => p.x === 2, true]] as [(p: { x: number }) => boolean, boolean][]) {
+    const b = make(), side = at(b.doc, f);
+    expect(side).toHaveLength(1);
+    expect(kept(b.doc, [...side, 'a'], cut)).toEqual(stays ? [...side, 'a'] : []);
+  }
+  // A house that stands on hand-drawn walls keeps those of its own when it is cut, but gets a new one, which isn't picked.
+  const h = make(), row = at(h.doc, (p) => p.x === 7);
+  h.doc.walls = h.doc.walls.filter((w) => !w.room || row.includes(w.id));
+  expect(kept(h.doc, [...row, 'a'], cut)).toEqual([]);
   // Without a room wall what is still there stays, also when a wall drawn by hand is cut off, and roofs go by square.
   const c = make();
   expect(kept(c.doc, ['a', 'hand', 'b', 'roof:50'], cut)).toEqual(['a']);

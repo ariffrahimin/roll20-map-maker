@@ -7,13 +7,13 @@ import { applyEdgeChanges } from '../../model/roomWalls';
 import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
 import { fillSquares, inMap, polygonSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import type { Command } from '../../model/history';
-import { MASK_PX_PER_SQUARE, type AssetId, type PaintLayer, type Vec2 } from '../../model/types';
+import { MASK_PX_PER_SQUARE, type AssetId, type PaintLayer, type RoomState, type Vec2 } from '../../model/types';
 import { CaveBrush, type CaveSettings } from './caveBrush';
 import { floorSlotFor } from '../../model/floorSlot';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { ensureGround, roofsLayer } from '../../model/layers';
-import type { RoofMaterial } from '../../model/roofs';
-
+import { roofCode, withRoofs, type RoofMaterial } from '../../model/roofs';
+import { pickedAfter } from '../../model/wholeRooms';
 
 const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
   if (a.length !== b.length) return false;
@@ -168,14 +168,24 @@ export class RoomTool implements Tool, CaveSettings {
     return { paint };
   }
 
-  /** One undo step: floor, slot and room change together. Nothing is recorded when nothing changes. */
+  /** The rooms with the chosen roof on `squares` and nothing else changed, when all of them on the map are in rooms already; null otherwise. */
+  private roofed(squares: Square[]): RoomState | null {
+    const doc = this.ctx.doc, on = squares.filter((s) => inMap(doc, s)).map((s) => s.y * doc.width + s.x);
+    return this.roof && doc.rooms && on.every((i) => doc.rooms!.ids[i]) ? withRoofs(doc.rooms, on, roofCode(this.roof)) : null;
+  }
+
+  /**
+   * One undo step: floor, slot and room change together. Nothing is recorded when nothing changes. With a roof chosen,
+   * finished rooms get that roof and stay as they are.
+   */
   private apply(squares: Square[], mode: 'add' | 'erase'): void {
     const doc = this.ctx.doc;
     if (!squares.some((s) => inMap(doc, s))) return;
     const layers = this.layers();
     if (!layers) return;
     const { paint } = layers;
-    const { next, added, removed } = planRoomChange(doc, squares, mode, this.roof);
+    const roofed = mode === 'add' ? this.roofed(squares) : null;
+    const { next, added, removed } = roofed ? { next: roofed, added: [], removed: [] } : planRoomChange(doc, squares, mode, this.roof);
     const old = roomsOf(doc);
     const roofsChanged = !same(next.roofs ?? new Uint8Array(next.ids.length), old.roofs ?? new Uint8Array(old.ids.length));
     const roomsChanged = roofsChanged || !same(next.ids, old.ids) || !same(next.h, old.h) || !same(next.v, old.v);
@@ -187,7 +197,7 @@ export class RoomTool implements Tool, CaveSettings {
     }
     const cmds: Command[] = [];
     let rect: GroundRect | null = null;
-    if (mode === 'add') {
+    if (mode === 'add' && !roofed) {
       const ground = this.floor ? ensureGround(doc, paint) : null;
       const f = this.floor && ground ? floorSlotFor(doc, this.floor, ground) : null;
       if (this.floor && ground && f) {
@@ -209,14 +219,18 @@ export class RoomTool implements Tool, CaveSettings {
       }
     }
     if (!roomsChanged && cmds.length === 0) return;
-    cmds.push(setRooms(next, applyEdgeChanges(doc.walls, added, removed, newId, this.look)));
+    const walls = roofed ? doc.walls : applyEdgeChanges(doc.walls, added, removed, newId, this.look);
+    cmds.push(setRooms(next, walls));
     // A room takes the place of any cave under it, for good: erasing the room leaves rock.
-    const cave = mode === 'add' ? caveWithout(doc, squares) : doc.cave;
+    const cave = mode === 'add' && !roofed ? caveWithout(doc, squares) : doc.cave;
     if (cave !== doc.cave) cmds.push(setCave(cave));
-    this.ctx.history.apply(batch(mode === 'add' ? 'Make room' : 'Erase rooms', cmds));
-    if (rect) this.ctx.markGroundDirty(rect, paint.id);
-    this.ctx.refresh();
-    if (roofs?.hidden) this.ctx.notify(`${roofs.name} is hidden`);
+    // A picked house stays picked whole, also where this room changes its walls.
+    this.ctx.applyPlaced({
+      command: batch(roofed ? 'Make roof' : mode === 'add' ? 'Make room' : 'Erase rooms', cmds),
+      ids: pickedAfter(doc, this.ctx.selected(), next, walls),
+      ground: rect ? [{ rect, layer: paint.id }] : [],
+      ...(roofs?.hidden && { roofsHidden: true as const }),
+    });
   }
 
   /** Mask area covering the in-map squares, or null if none. */

@@ -1,7 +1,8 @@
+import { edgeKey } from './roomClip';
 import { unitEdges } from './roomWalls';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
-import type { MapDoc } from './types';
+import type { MapDoc, RoomState, Wall } from './types';
 
 export interface WholeRooms {
   /** Room ids in `doc.rooms.ids`, ascending. */
@@ -39,4 +40,26 @@ export function wholeRooms(doc: MapDoc, ids: string[]): WholeRooms | null {
   const whole = new Set(rooms), squares: Square[] = [];
   roomAt.forEach((id, i) => { if (whole.has(id)) squares.push({ x: i % w, y: Math.floor(i / w) }); });
   return { rooms, squares, walls: doc.walls.filter((x) => rooms.some((id) => walls.get(id)!.has(x.id))).map((x) => x.id) };
+}
+
+/**
+ * What to select once `rooms` and `walls` take the place of the map's own, for `ids` selected before. Walls get other
+ * ids where a room changes them: rooms that were held whole, also those they are joined to, are held whole again, and
+ * another wall that was cut is held in its pieces.
+ */
+export function pickedAfter(doc: MapDoc, ids: string[], rooms: RoomState, walls: Wall[]): string[] {
+  if (!ids.length) return ids;
+  const now: MapDoc = { ...doc, rooms, walls }, whole = wholeRooms(doc, ids), around = new Set(whole?.walls), { width: w, height: h } = doc;
+  const held = new Set(whole?.squares.map((s) => rooms.ids[s.y * w + s.x]).filter((id) => id));
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : rooms.ids[y * w + x]);
+  const picked = new Set(ids), before = new Set(doc.walls.map((x) => x.id)), after = new Set(walls.map((x) => x.id));
+  const cut = new Set(doc.walls.filter((x) => x.room && picked.has(x.id) && !around.has(x.id) && !after.has(x.id)).flatMap((x) => unitEdges(x) ?? []).map(edgeKey));
+  const more = walls.filter((x) => {
+    const edges = x.room ? unitEdges(x) ?? [] : [];
+    return (!before.has(x.id) && edges.length > 0 && edges.every((e) => cut.has(edgeKey(e)))) || edges.some((e) => {
+      const a = at(e.x, e.y), b = e.dir === 'h' ? at(e.x, e.y - 1) : at(e.x - 1, e.y);
+      return a !== b && (held.has(a) || held.has(b));
+    });
+  });
+  return [...new Set([...pruneSelection(now, ids.filter((id) => !around.has(id))), ...more.map((x) => x.id)])];
 }

@@ -36,12 +36,18 @@ export class BrushTool implements Tool {
 
   constructor(private ctx: ToolContext) {}
 
+  /** Whether there is something to paint with on this layer: its slot holds a texture. Erasing needs none. */
+  hasTexture(layer: PaintLayer): boolean {
+    return (this.erase && layer !== baseLayer(this.ctx.doc)) || !!layer.ground?.slots[this.slot];
+  }
+
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
     const doc = this.ctx.doc;
     const layer = this.ctx.useLayer('paint');
     if (layer?.kind !== 'paint') return;
     this.layerId = layer.id;
+    if (!this.hasTexture(layer)) return this.ctx.needTexture();
     const ground = ensureGround(doc, layer);
     const w = ground.weights;
     this.stroke = { layer, ground, base: layer === baseLayer(doc), before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };

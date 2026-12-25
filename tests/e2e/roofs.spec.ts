@@ -181,3 +181,29 @@ test('roofs follow undo and redo', async ({ page }) => {
   await redo(); expect(await groups(page)).toEqual(b);
   await redo(); expect(await groups(page)).toEqual(c);
 });
+
+test('a roof drawn over a finished house keeps its rooms, walls and door; the hint says how, and undo takes it off', async ({ page }) => {
+  await grassMap(page);
+  await page.click('[data-tool="room"]');
+  await drag(page, [2.5, 2.5], [4.5, 4.5]);
+  await drag(page, [5.5, 2.5], [8.5, 4.5]);
+  await page.keyboard.press('w');
+  await page.click('[data-kind="door"]');
+  await click(page, 5, 3.5);
+  const house = () => page.evaluate(() => { const d = (window as any).__app.doc; return JSON.stringify([d.walls, [...d.rooms.ids], [...d.rooms.h], [...d.rooms.v], d.layers[0].ground.slots]); });
+  const before = await house();
+  expect(before).toContain('"door"');
+  await page.click('[data-tool="room"]');
+  const hint = page.locator('[data-roof-hint]');
+  await expect(hint).toBeHidden();
+  await page.selectOption('select[data-room-roof]', 'slate');
+  await expect(hint).toHaveText('Drag over a finished house to roof it. To join rooms, set Roof to None.');
+  await drag(page, [2.5, 2.5], [8.5, 4.5]);
+  expect(await house()).toBe(before);
+  expect((await groups(page)).map((g) => [g.material, g.squares.length])).toEqual([['slate', 21]]);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  await page.screenshot({ path: test.info().outputPath('roofed.png') });
+  await page.keyboard.press('Control+z');
+  expect(await groups(page)).toEqual([]);
+  expect(await house()).toBe(before);
+});

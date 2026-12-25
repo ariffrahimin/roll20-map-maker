@@ -9,10 +9,11 @@ import { ScatterTool, breakApart } from '../../../src/editor/tools/scatterTool';
 import { SelectTool, hitObject } from '../../../src/editor/tools/selectTool';
 import { WallTool } from '../../../src/editor/tools/wallTool';
 import { deleteLayer, setLayerHidden, setLayerLocked } from '../../../src/model/layerCommands';
+import { setGroundSlot } from '../../../src/model/commands';
 import { baseGround, layerById } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { pruneSelection } from '../../../src/model/selection';
-import type { Layer, MapDoc, PlacedObject } from '../../../src/model/types';
+import type { Layer, MapDoc, PaintLayer, PlacedObject } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
 /** base, Floor (paint), objects, Props (objects), lights, walls. */
@@ -116,11 +117,13 @@ describe('tools and layers', () => {
   test('the brush paints on the selected paint layer and remembers it', async () => {
     const ctx = await fakeCtx(layered());
     ctx.selectLayer('floor');
+    setGroundSlot(1, 'starter:dirt', 'floor').do(ctx.doc);
     const t = new BrushTool(ctx);
     t.mode = 'squares'; t.shape = 'pencil'; t.slot = 1;
     t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
     expect(t.layerId).toBe('floor');
-    expect(layerById(ctx.doc, 'floor')).toHaveProperty('ground');
+    expect(ctx.history.canUndo()).toBe(true);
+    expect((layerById(ctx.doc, 'floor') as PaintLayer).ground!.weights[0].some((v, i) => i % 4 === 1 && v > 0)).toBe(true);
   });
 
   test('placing an object on a non-object layer goes to the last object layer', async () => {

@@ -425,7 +425,9 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         h('option', { value: '' }, 'None'),
         ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
       roof.value = r.roof ?? '';
-      roof.addEventListener('change', () => { r.roof = (roof.value || null) as RoofMaterial | null; });
+      // Only with a roof chosen: without one, a box over a finished house joins its rooms.
+      const roofHint = h('p.hint', { hidden: !r.roof, dataset: { roofHint: '' } }, 'Drag over a finished house to roof it. To join rooms, set Roof to None.');
+      roof.addEventListener('change', () => { r.roof = (roof.value || null) as RoofMaterial | null; roofHint.hidden = !r.roof; });
       const hint = r.shape === 'box'
         ? 'Drag a box to make a room. Alt-drag to erase room area.'
         : 'Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish. Esc cancels.';
@@ -433,6 +435,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         shapes,
         h('label.field', {}, h('span', {}, 'Floor'), floor),
         h('label.field', {}, h('span', {}, 'Roof'), roof),
+        roofHint,
         ...wallLookRows(r.look, (patch) => (r.look = { ...r.look, ...patch })),
         h('p.hint', {}, hint),
         noSlot);

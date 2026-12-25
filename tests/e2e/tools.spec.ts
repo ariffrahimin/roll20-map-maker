@@ -141,6 +141,7 @@ for (const scheme of ['light', 'dark'] as const) test(`the rectangle being dragg
   await resetView(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
+    app.doc.layers[0].ground.slots[1] = 'starter:dirt';
     app.setTool('brush');
     Object.assign(app.tools.brush, { mode: 'squares', shape: 'rect', slot: 1 });
   });
@@ -172,4 +173,59 @@ test('the Borders checkbox switches texture borders and undo brings them back', 
   await expect(box).toBeChecked();
   await page.click('[data-paint-mode="soft"]');
   await expect(page.locator('[data-borders]')).toHaveCount(1);
+});
+
+test('Paint without a texture shows the textures and says so instead of painting white; the texture picked then paints', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  const tab = (t: string) => page.locator(`aside.library [data-tab-button="${t}"]`), notice = page.locator('footer.status-bar span.status-notice');
+  const canUndo = () => page.evaluate(() => (window as any).__app.history.canUndo());
+  const stroke = async () => {
+    const a = await screenOf(page, 3.5, 3.5), b = await screenOf(page, 6.5, 3.5);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 4 });
+    await page.mouse.up();
+  };
+  await expect(tab('object')).toHaveClass(/active/);
+  await page.keyboard.press('b');
+  await expect(tab('ground')).toHaveClass(/active/);
+  await expect(notice).toHaveText('');
+  // Back among the objects, with a search that no texture answers to.
+  await tab('object').click();
+  await page.fill('[data-library-search]', 'barrel');
+  const before = await pixelAtGrid(page, 5.5, 3.5);
+  await stroke();
+  await expect(notice).toHaveText('Choose a texture first');
+  await expect(tab('ground')).toHaveClass(/active/);
+  expect(await pixelAtGrid(page, 5.5, 3.5)).toEqual(before);
+  expect(await canUndo()).toBe(false);
+  // The one the map has already changes nothing on the map, but it is what paints now.
+  const panel = page.locator('aside.properties');
+  await page.locator('aside.library [data-asset="starter:grass"]').click();
+  await expect(panel).toContainText('Painting: Grass');
+  await page.locator('aside.library [data-asset="starter:dirt"]').click();
+  await expect(panel).toContainText('Painting: Dirt');
+  await stroke();
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const painted = await pixelAtGrid(page, 5.5, 3.5);
+  expect(painted).not.toEqual(before);
+  expect(Math.min(painted.r, painted.g, painted.b)).toBeLessThan(200);
+  // The button shows the textures as well, also when Paint is on; another layer or map only refuses the stroke.
+  const upper = await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.history.apply((window as any).__layerCommands.addLayer({ id: 'p2', kind: 'paint', name: 'Paint 2' }, 1));
+    return 'p2';
+  });
+  await tab('object').click();
+  await page.locator(`li.layer-row[data-layer="${upper}"]`).click();
+  await expect(tab('object')).toHaveClass(/active/);
+  await page.click('[data-tool="brush"]');
+  await expect(tab('ground')).toHaveClass(/active/);
+  await tab('object').click();
+  await page.evaluate(() => { const app = (window as any).__app; app.setDoc((window as any).__mapDoc.createMap({ width: 10, height: 10 })); });
+  await expect(tab('object')).toHaveClass(/active/);
+  await stroke();
+  await expect(tab('ground')).toHaveClass(/active/);
+  expect(await canUndo()).toBe(false);
 });
