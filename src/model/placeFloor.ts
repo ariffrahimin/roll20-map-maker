@@ -74,8 +74,19 @@ function around(doc: MapDoc, layer: PaintLayer, beside: Square[]): Around {
  * beside the rooms. A shore or a path that runs on under the house stays.
  */
 function lowestFloor(doc: MapDoc, layers: Around[], squares: Square[], shown: number): number {
-  const i = layers.slice(0, shown).findIndex(({ layer: { ground: g }, slots }) => g && squares.some((s) => !slots.includes(dominantSlot(doc, s, g))));
+  const i = layers.slice(0, shown).findIndex((l) => hasOwn(doc, l, squares));
   return i < 0 ? shown : i;
+}
+
+/** Whether one of the squares has a main texture that the layer has nowhere beside them. */
+const hasOwn = (doc: MapDoc, { layer: { ground: g }, slots }: Around, squares: Square[]): boolean => !!g && squares.some((s) => !slots.includes(dominantSlot(doc, s, g)));
+
+/** The hidden layers with paint of their own in `squares`, which `placeFloor` leaves behind. An open square is no paint. */
+export function hiddenFloors(doc: MapDoc, squares: Square[]): PaintLayer[] {
+  const hidden = paintLayers(doc).filter((l) => l.hidden && l.ground);
+  if (!hidden.length) return [];
+  const beside = outside(doc, squares);
+  return hidden.filter((layer) => { const l = around(doc, layer, beside); return hasOwn(doc, { ...l, slots: [EMPTY, ...l.slots] }, squares); });
 }
 
 /** Index of the highest layer that, with those above it, covers the squares fully: nothing below it shows. 0 when none does. */

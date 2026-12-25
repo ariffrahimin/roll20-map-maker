@@ -339,6 +339,38 @@ describe('layers', () => {
     // Without whole rooms nothing is left behind.
     expect(move(doc, ['table'], { x: 1, y: 1 }).stayed).toBeUndefined();
   });
+  test('a floor on a hidden paint layer stays and is told, but not paint that runs on past the house', () => {
+    const doc = house(), floors: PaintLayer = { id: 'floors', kind: 'paint', name: 'House floors' };
+    doc.layers.splice(1, 0, floors);
+    const g = ensureGround(doc, floors), before = () => structuredClone([...g.weights]);
+    g.slots[0] = 'starter:marble'; g.slots[1] = 'starter:sand';
+    const stayed = (d = { x: 8, y: 9 }) => { const was = before(), twin = structuredClone(doc), p = move(twin, inHouse(twin), d); expect([...(twin.layers[1] as PaintLayer).ground!.weights]).toEqual(was); return p.stayed; };
+    floors.hidden = true;
+    expect(stayed()).toBeUndefined();
+    // A beach all over, then with a floor of its own in one of the rooms, also when the house moves by a square.
+    fillSquares(doc, rectSquares({ x: 0, y: 0 }, { x: 23, y: 19 }), 1, g);
+    expect(stayed()).toBeUndefined();
+    fillSquares(doc, rectSquares({ x: 3, y: 3 }, { x: 5, y: 5 }), 0, g);
+    expect(stayed()).toEqual(['House floors']);
+    expect(stayed({ x: 1, y: 0 })).toEqual(['House floors']);
+    // Locked too, and with things on other layers: the lowest is named first.
+    floors.locked = true;
+    layer(doc, 'lights').hidden = true;
+    expect(stayed()).toEqual(['House floors', 'Lights']);
+    // The ground of the whole map hidden, with the floor of the left room on it.
+    floors.locked = floors.hidden = layer(doc, 'lights').hidden = false;
+    g.weights.forEach((w) => w.fill(0));
+    doc.layers[0].hidden = true;
+    expect(move(structuredClone(doc), inHouse(doc), { x: 8, y: 9 }).stayed).toEqual([doc.layers[0].name]);
+  });
+  test('a square that a hidden paint layer leaves open is no paint of its own', () => {
+    const doc = house(), floors: PaintLayer = { id: 'floors', kind: 'paint', name: 'House floors', hidden: true };
+    doc.layers.splice(1, 0, floors);
+    const g = ensureGround(doc, floors);
+    g.slots[0] = 'starter:marble';
+    fillSquares(doc, rectSquares({ x: 0, y: 0 }, { x: 23, y: 19 }).filter((s) => s.x !== 4 || s.y !== 4), 0, g);
+    expect(move(doc, inHouse(doc), { x: 8, y: 9 }).stayed).toBeUndefined();
+  });
   test('a hidden roof of another house that gives way is told', () => {
     const doc = new MapBuilder('B', 40, 30, 'grass').room(2, 2, 6, 6, { roof: 'slate' }).room(20, 10, 24, 14, { roof: 'slate' }).doc, ids = inHouse(doc);
     expect(move(structuredClone(doc), ids, { x: 18, y: 8 }).roofsHidden).toBeUndefined();

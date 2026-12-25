@@ -3,7 +3,7 @@ import type { Command } from './history';
 import { isOpen, itemLayer, lightsLayer, roofsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { clampPathPoint } from './pathStyles';
-import { placeFloor } from './placeFloor';
+import { hiddenFloors, placeFloor } from './placeFloor';
 import { putEdge, putObject, putPoint, putSquare, type Placement } from './placement';
 import { roofGroupById, roofGroups } from './roofs';
 import { edgeKey, landShape, putShape, roomShape } from './roomClip';
@@ -17,7 +17,7 @@ import { wholeRooms, type WholeRooms } from './wholeRooms';
 /**
  * A move ready to apply, or the reason there is none. `ids` is what to select after it, `ground` what it
  * paints; `roofsHidden` says that a roof that isn't being moved gives way on a hidden layer. `stayed` names the
- * hidden and locked layers with objects or lights in the moved rooms, which are left behind, bottom layer first.
+ * hidden and locked layers with objects, lights or a floor in the moved rooms, which are left behind, bottom layer first.
  */
 export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[] } | { notice: string };
 /** The same for whole rooms, before the things in them are added to the command. */
@@ -110,11 +110,11 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placemen
   };
 }
 
-/** Names of the hidden and locked layers with an object or light whose middle is in the squares, bottom layer first. */
+/** Names of the hidden and locked layers with an object or light whose middle is in the squares, or hidden with a floor there, bottom layer first. */
 function leftBehind(doc: MapDoc, squares: Square[]): string[] {
   const inside = new Set(squares.map((s) => s.y * doc.width + s.x));
   const within = ({ pos }: { pos: Vec2 }) => pos.x >= 0 && pos.x < doc.width && inside.has(Math.floor(pos.y) * doc.width + Math.floor(pos.x));
-  const holds = new Set<Layer | undefined>(doc.objects.filter(within).map((o) => itemLayer(doc, o)));
+  const holds = new Set<Layer | undefined>([...doc.objects.filter(within).map((o) => itemLayer(doc, o)), ...hiddenFloors(doc, squares)]);
   if (doc.lights.some(within)) holds.add(lightsLayer(doc));
   return doc.layers.filter((l) => holds.has(l) && !isOpen(l)).map((l) => l.name);
 }
