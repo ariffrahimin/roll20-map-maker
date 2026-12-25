@@ -43,6 +43,19 @@ interface Entry {
   problem?: string;
 }
 
+/** Runs `swap`, which puts another map in the host. If that throws, the host gets back the map, undo steps and view it had, after `restore`. */
+function orPutBack(host: EditorHost, swap: () => void, restore: () => void = () => {}): void {
+  const { doc, history } = host, view = host.currentView();
+  try {
+    swap();
+  } catch (e) {
+    restore();
+    // The App has put its own map back already.
+    if (host.doc !== doc || host.history !== history) host.setDoc(doc, history, view);
+    throw e;
+  }
+}
+
 export class ProjectSession {
   private entries: Entry[];
   private active: string;
@@ -85,7 +98,7 @@ export class ProjectSession {
     }));
     const first = entries.find((e) => e.doc);
     if (!first) throw new ProjectFormatError('None of the maps in this project can be read.');
-    host.setDoc(first.doc!, first.history!, null);
+    orPutBack(host, () => host.setDoc(first.doc!, first.history!, null));
     first.doc = null;
     first.history = null;
     return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
@@ -128,9 +141,28 @@ export class ProjectSession {
     const target = this.find(id);
     if (!target.doc) throw new Error('This map can’t be opened.');
     this.host.commitPending();
-    this.stash();
-    this.show(target);
+    this.swap(() => {
+      this.stash();
+      this.show(target);
+    });
     this.touch();
+  }
+
+  /** Runs a change to the list that opens another map. If that map can't be shown, the list, the open map and its undo steps stay as they were. */
+  private swap(change: () => void): void {
+    const { active, recency } = this, list = [...this.entries], held = list.map((e) => ({ ...e }));
+    try {
+      orPutBack(this.host, change, () => {
+        list.forEach((e, i) => Object.assign(e, held[i]));
+        this.entries = list;
+        this.active = active;
+        this.recency = recency;
+      });
+    } catch (e) {
+      // Who follows the list may have seen it half changed.
+      this.emit();
+      throw e;
+    }
   }
 
   /** Moves the host's open map into its entry. */
@@ -159,10 +191,12 @@ export class ProjectSession {
 
   private append(doc: MapDoc, index: number): string {
     this.host.commitPending();
-    this.stash();
     const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null };
-    this.entries.splice(index, 0, e);
-    this.show(e);
+    this.swap(() => {
+      this.stash();
+      this.entries.splice(index, 0, e);
+      this.show(e);
+    });
     this.touch(true);
     return e.id;
   }
@@ -194,9 +228,11 @@ export class ProjectSession {
       const after = this.entries.slice(index + 1).find((x) => x.doc);
       const before = this.entries.slice(0, index).reverse().find((x) => x.doc);
       this.host.commitPending();
-      this.entries.splice(index, 1);
-      this.recency = this.recency.filter((x) => x !== id);
-      this.show((after ?? before)!);
+      this.swap(() => {
+        this.entries.splice(index, 1);
+        this.recency = this.recency.filter((x) => x !== id);
+        this.show((after ?? before)!);
+      });
     } else {
       this.entries.splice(index, 1);
       this.recency = this.recency.filter((x) => x !== id);

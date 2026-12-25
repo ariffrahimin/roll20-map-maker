@@ -190,7 +190,7 @@ function withOldIds(walls: Wall[], old: Wall[], moved: Wall[], mine: (e: Edge) =
       if (!free.has(edgeKey(e))) { run = null; continue; }
       const end = e.dir === 'h' ? { x: e.x + 1, y: e.y } : { x: e.x, y: e.y + 1 };
       if (run && side === mine(e)) run.points[1] = end;
-      else out.push((run = { ...x, id: newId(), points: [{ x: e.x, y: e.y }, end] }));
+      else out.push((run = { ...x, id: newId(), points: [{ x: e.x, y: e.y }, end], kinds: [...x.kinds] }));
       side = mine(e);
     }
   }

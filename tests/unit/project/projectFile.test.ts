@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PRESET_LABELS } from '../../../src/model/scatterPresets';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { AssetMeta } from '../../../src/assets/types';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
 import { putOrigin } from '../../../src/model/origin';
@@ -9,6 +9,7 @@ import { emptyMask, writeCells } from '../../../src/model/scatterMask';
 import { packCells, stampCave } from '../../../src/model/caves';
 import type { MapPath, PaintLayer, PlacedObject, ScatterArea } from '../../../src/model/types';
 import { ProjectFormatError, loadProject, referencedUserAssets, saveProject } from '../../../src/project/projectFile';
+import { loadProjectArchive, saveProjectArchive } from '../../../src/project/projectArchive';
 import { baseGround, ensureGround, itemLayer } from '../../../src/model/layers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -549,4 +550,78 @@ test.each([[{ x: 1.5, y: 0 }], [{ x: 'a' }], [null], [{ x: 1e9, y: 0 }], [{ x: 0
   const files = unzipSync(saveProject(createMap({ width: 1, height: 1 }), new Map()));
   files['map.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files['map.json'])), origin }));
   expect('origin' in loadProject(zipSync(files)).doc).toBe(false);
+});
+
+// --- Damaged walls, objects, lights and ground ---
+
+describe('what a map can not do without', () => {
+  const full = () => {
+    const d = createMap({ width: 3, height: 2 });
+    d.objects.push(obj('o1', 'starter:crate'));
+    d.walls.push({ id: 'w', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], kinds: ['wall'] });
+    d.lights.push({ id: 'l', pos: { x: 1, y: 1 }, radius: 4, color: '#ffffff', intensity: 1 });
+    return saveProject(d, new Map());
+  };
+  const line = (n: number) => Array.from({ length: n }, (_, x) => ({ x, y: 1 }));
+  const kindsRead = (points: number, kinds: unknown) => loadProject(withMap(full(), (m) => { m.walls = [{ id: 'w', points: line(points), kinds }]; })).doc.walls[0].kinds;
+
+  test.each<[string, number, unknown, string[]]>([
+    ['a door in the middle that Undo left behind', 2, ['wall', 'door', 'wall'], ['wall']],
+    ['a door at the start', 2, ['door', 'wall'], ['wall']],
+    ['a door at the end', 2, ['wall', 'door'], ['wall']],
+    ['a door in the first part of a longer wall', 4, ['wall', 'door', 'wall', 'wall', 'wall'], ['wall', 'wall', 'wall']],
+    ['a window left behind in what was a door all along', 2, ['door', 'window', 'door'], ['door']],
+    ['too few', 4, ['door'], ['door', 'wall', 'wall']],
+    ['none', 3, undefined, ['wall', 'wall']],
+    ['no list', 3, 'door', ['wall', 'wall']],
+    ['unknown ones', 5, ['gate', null, 'opening', 'window'], ['wall', 'wall', 'opening', 'window']],
+  ])('kinds that do not fit the points are put right: %s', (_what, points, kinds, read) => {
+    expect(kindsRead(points, kinds)).toEqual(read);
+  });
+
+  test.each<[string, (m: any) => void]>([
+    ...(['walls', 'objects', 'lights'] as const).flatMap((k): [string, (m: any) => void][] => [
+      [`no ${k}`, (m) => { delete m[k]; }], [`${k} that are no list`, (m) => { m[k] = {}; }], [`null in ${k}`, (m) => { m[k].push(null); }], [`a number in ${k}`, (m) => { m[k].push(5); }],
+    ]),
+    ['a wall without points', (m) => { delete m.walls[0].points; }],
+    ['a wall with one point', (m) => { m.walls[0].points.pop(); }],
+    ['a wall with null for a point', (m) => { m.walls[0].points[1] = null; }],
+    ['a wall point without y', (m) => { delete m.walls[0].points[1].y; }],
+    ['a wall point that is text', (m) => { m.walls[0].points[1].x = '1'; }],
+    ['an object without a place', (m) => { delete m.objects[0].pos; }],
+    ['an object with half a place', (m) => { m.objects[0].pos.x = null; }],
+    ['an object without a scale', (m) => { delete m.objects[0].scale; }],
+    ['an object with a wild rotation', (m) => { m.objects[0].rotation = 'left'; }],
+    ['an object without a picture', (m) => { delete m.objects[0].asset; }],
+    ['a light without a place', (m) => { m.lights[0].pos = null; }],
+    ['a light without a radius', (m) => { m.lights[0].radius = null; }],
+    ['a ground without its list of textures', (m) => { delete m.layers[0].ground.slots; }],
+    ['a number for a texture', (m) => { m.layers[0].ground.slots[1] = 5; }],
+    ['a ground whose textures are no list', (m) => { m.layers[0].ground.slots = 'starter:grass'; }],
+  ])('damaged: %s', (_what, edit) => {
+    const read = () => loadProject(withMap(full(), edit));
+    expect(read).toThrow(ProjectFormatError);
+    expect(read).toThrow('The map data in this file is damaged.');
+  });
+
+  test('a number too large to be one is damaged', () => {
+    const files = unzipSync(full());
+    files['map.json'] = strToU8(strFromU8(files['map.json']).replace('"radius":4', '"radius":1e999'));
+    expect(() => loadProject(zipSync(files))).toThrow('The map data in this file is damaged.');
+  });
+
+  test('version 1 maps are checked too', () => {
+    const v1 = new Uint8Array(readFileSync(join(__dirname, '../../fixtures/v1-map.battlemap')));
+    for (const k of ['walls', 'objects', 'lights']) expect(() => loadProject(withMap(v1, (m) => { m[k] = null; })), k).toThrow('The map data in this file is damaged.');
+    expect(() => loadProject(withMap(v1, (m) => { delete m.ground.slots; }))).toThrow('The map data in this file is damaged.');
+  });
+
+  test('in a project, only the damaged map can not be read, and it is kept as it is', () => {
+    const bad = unzipSync(withMap(full(), (m) => { m.walls[0].points = []; }));
+    delete bad['assets/index.json'];
+    const p = loadProjectArchive(saveProjectArchive({ name: 'P', maps: [{ id: 'aaaaaaaa', name: 'Good', doc: createMap({ name: 'Good', width: 2, height: 2 }) }, { id: 'bbbbbbbb', name: 'Bad', doc: null, raw: bad }] }, new Map()));
+    expect(p.maps[0].doc?.name).toBe('Good');
+    expect(p.maps[1]).toMatchObject({ name: 'Bad', doc: null, problem: 'The map data in this file is damaged.' });
+    expect(p.maps[1].raw!['map.json']).toEqual(bad['map.json']);
+  });
 });

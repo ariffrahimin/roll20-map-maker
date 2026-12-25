@@ -458,7 +458,7 @@ export class SelectTool implements Tool {
         const idx = what.refs.filter((r) => r.wallId === orig.id).map((r) => r.index);
         if (idx.every((i) => orig.points[i].x === p.x && orig.points[i].y === p.y)) return orig;
         const { room: _room, ...rest } = orig;
-        return { ...rest, points: orig.points.map((q, i) => (idx.includes(i) ? { ...p } : q)) };
+        return { ...rest, points: orig.points.map((q, i) => (idx.includes(i) ? { ...p } : q)), kinds: [...orig.kinds] };
       });
     } else {
       this.putWalls(ed.orig, (orig) => {

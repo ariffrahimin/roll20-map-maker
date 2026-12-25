@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../m
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
 import { MAX_PAINT_LAYERS } from '../model/types';
-import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset } from '../model/types';
+import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {
@@ -182,6 +182,32 @@ function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
   });
 }
 
+const mapDamaged = () => new ProjectFormatError('The map data in this file is damaged.');
+const WALL_KINDS_KNOWN: WallKind[] = ['wall', 'door', 'window', 'opening'];
+
+/**
+ * A wall's kinds, one for each of its `n` segments: 'wall' where one is missing or unknown. Up to 0.7.0, Undo could
+ * leave those of a door that is gone in the list, which pushed the ones after it along. A segment then keeps its kind
+ * only where the list says the same counted from its start and from its end; where a door's place is unknown it is wall.
+ */
+function loadKinds(raw: unknown, n: number): WallKind[] {
+  const known = (Array.isArray(raw) ? raw : []).map((k): WallKind => (WALL_KINDS_KNOWN.includes(k) ? k : 'wall'));
+  const extra = Math.max(0, known.length - n);
+  return Array.from({ length: n }, (_, i) => (known[i] === known[i + extra] ? known[i] ?? 'wall' : 'wall'));
+}
+
+/** Throws unless the map's walls, objects and lights can be drawn and changed; walls get kinds that fit their points. */
+function checkItems(doc: MapDoc): void {
+  const isItem = (v: any) => !!v && typeof v === 'object';
+  const isPlace = (p: any) => isItem(p) && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const ok = [doc.walls, doc.objects, doc.lights].every((list) => Array.isArray(list) && list.every(isItem)) &&
+    doc.walls.every((w) => Array.isArray(w.points) && w.points.length >= 2 && w.points.every(isPlace)) &&
+    doc.objects.every((o) => typeof o.asset === 'string' && isPlace(o.pos) && Number.isFinite(o.rotation) && Number.isFinite(o.scale)) &&
+    doc.lights.every((l) => isPlace(l.pos) && Number.isFinite(l.radius));
+  if (!ok) throw mapDamaged();
+  for (const w of doc.walls) w.kinds = loadKinds(w.kinds, w.points.length - 1);
+}
+
 const layersDamaged = () => new ProjectFormatError('The layers in this file are damaged.');
 
 /** A version-2 layer list, with each paint layer's ground read by `ground` (index in the list). */
@@ -240,7 +266,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   try {
     raw = JSON.parse(strFromU8(files['map.json']));
   } catch {
-    throw new ProjectFormatError('The map data in this file is damaged.');
+    throw mapDamaged();
   }
   if (raw?.version !== 1 && raw?.version !== 2) throw new ProjectFormatError(`This map was made by a newer version of the app (format ${raw?.version}).`);
 
@@ -248,6 +274,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   // Same key order as createMap, so a saved and reopened map reads the same.
   const doc = { version: 2, name: rest.name, width: rest.width, height: rest.height, layers: [] as Layer[], ...rest } as MapDoc;
   doc.version = 2;
+  checkItems(doc);
   loadOrigin(doc, raw.origin);
   const { w, h } = maskSize(doc);
   const expected = w * h * 4;
@@ -260,6 +287,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
       // Copy: the doc must own its weights (painting edits them in place), and a view would pin the whole unzipped file.
       weights.push(new Uint8ClampedArray(bin.slice().buffer));
     }
+    if (!Array.isArray(meta.slots) || !meta.slots.every((s: unknown) => s === null || typeof s === 'string')) throw mapDamaged();
     const g: GroundState = { slots: meta.slots, weights: weights as [Uint8ClampedArray, Uint8ClampedArray] };
     if (typeof meta.borders === 'boolean') g.borders = meta.borders;
     return g;
