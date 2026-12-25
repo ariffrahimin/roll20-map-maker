@@ -1,6 +1,7 @@
 # Easier controls (0.8.0): design
 
-Date: 2026-12-25. Status: outline approved by the owner on 2026-12-25; this document waits for approval.
+Date: 2026-12-25. Status: approved by the owner on 2026-12-25. The rule about the Roofs layer was corrected the same
+day, while planning.
 
 ## Intent
 
@@ -34,7 +35,7 @@ The owner chose on 2026-12-25 that **a room grows when its side is dragged**. Th
 
 - **A door, window or opening is its own thing.** A click picks it, not its wall. The panel is headed Door, Window or
   Opening, can change it into one of the others, and has Delete. Deleting it leaves plain wall without leftover corners.
-  Dragging still slides it. Copy leaves it out, and says so when nothing else is picked.
+  Dragging still slides it, also after the walls around it changed. Copy leaves it out, and says so when nothing else is picked.
 - **Lights** can be picked, dragged and deleted with Select, by their dot. A light on top of an object is taken first; the
   object is taken anywhere else on it.
 - **What lies underneath:** Alt-click takes the next thing down. Alt-drag still places freely, except on a
@@ -142,7 +143,8 @@ Paint still paints with that room's floor, but now the GM sees it.
 - The file format stays version 2. Files go both ways between 0.7.1 and 0.8.0.
 - Each act is one undo step, and Undo brings back the selection that went with it.
 - Locked and hidden layers stay as they are; an act that needs one says which. Dragging a side needs the walls layer and the
-  floor's layer open, and the Roofs layer too when a roof changes.
+  floor's layer open. A visible roof takes the press, so a roofed room's side is dragged with the Roofs layer hidden: the
+  roof still goes along, and a notice says that the layer is hidden. A locked Roofs layer stops the drag when a roof would change.
 - What shows under the pointer keeps up with it on the largest finished map: at most 8 ms a move, measured with the speed tests.
 - Keys a GM changed stay. If one of them is now a first key of a new action, the GM's choice wins.
 - Nothing drawn under the pointer ever reaches an export or a saved file.
