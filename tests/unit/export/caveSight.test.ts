@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
+import { caveSightLines } from '../../../src/export/caveSight';
 import { buildUvtt } from '../../../src/export/uvtt';
 import { caveShape, distanceAt } from '../../../src/model/caveShape';
 import { stampCave } from '../../../src/model/caves';
@@ -149,6 +151,38 @@ test('with rock filling the map, a door onto bare rock is closed off, and one on
   expect(sees(lines(bare), { x: 17, y: 7.5 }, { x: 20, y: 7.5 })).toBe(false);
 });
 
+/** A room with a door or window at (7, 5)-(7, 6) facing solid rock, and `more` walls drawn by hand. */
+function facingRock(kind: 'door' | 'window' | 'opening', ...more: Pt[][]): MapDoc {
+  const b = new MapBuilder('Room', 16, 12, 'grass').room(2, 2, 6, 8).opening(kind, 7, 5.5);
+  for (const w of more) b.wall(w);
+  b.doc.cave = { mask: emptyMask(b.doc), fill: true };
+  return b.doc;
+}
+const across = (doc: MapDoc, y: number) => sees(lines(doc), { x: 6.5, y }, { x: 7.5, y });
+
+test.each(['door', 'window'] as const)('with rock filling the map, a %s on a wall drawn twice is closed off too', (kind) => {
+  // The second wall the one way, the other way, past the ends of the room, ending inside the door, and a hair beside it.
+  for (const second of [[[7, 2], [7, 9]], [[7, 9], [7, 2]], [[7, 1], [7, 11]], [[7, 2], [7, 5.4]], [[7.005, 3], [7.005, 8]]] as Pt[][]) {
+    const doc = facingRock(kind, second), u = buildUvtt(doc, '', 70);
+    expect(u.portals).toHaveLength(1);
+    for (const y of [3.5, 5.1, 5.5, 5.9, 7.5]) expect(across(doc, y), `${JSON.stringify(second)} at ${y}`).toBe(false);
+    // As without the second wall: one line right across the door.
+    expect(u.line_of_sight[u.line_of_sight.length - 1]).toEqual([{ x: 7, y: 5 }, { x: 7, y: 6 }]);
+  }
+});
+
+test('with rock filling the map, a door drawn by hand over a plain room wall is closed off too', () => {
+  const doc = new MapBuilder('Room', 16, 12, 'grass').room(2, 2, 6, 8).doc;
+  doc.walls.push({ id: 'hand', points: [2, 5, 6, 9].map((y) => ({ x: 7, y })), kinds: ['wall', 'door', 'wall'] });
+  doc.cave = { mask: emptyMask(doc), fill: true };
+  expect(buildUvtt(doc, '', 70).portals).toHaveLength(1);
+  expect(across(doc, 5.5)).toBe(false);
+});
+
+test('a wall drawn over an opening onto rock closes it by itself', () => {
+  expect(lines(facingRock('opening', [[7, 2], [7, 9]])).filter((l) => l.every((p) => p.x === 7 && p.y >= 5 && p.y <= 6))).toEqual([]);
+});
+
 test('a door between two rooms is never closed off', () => {
   const b = new MapBuilder('Rooms', 22, 16, 'grass').room(4, 5, 8, 10).room(9, 5, 14, 10).opening('door', 9, 7.5);
   const doc = dig(b, [{ pts: [[1, 13], [20, 13]], width: 2 }], true);
@@ -214,4 +248,10 @@ test('60 made-up maps: nobody sees into rock through a cave, a door, a window or
   }
   expect(looked).toBeGreaterThan(20000);
   expect(out).toEqual([]);
+});
+
+test('without walls that lie on each other the lines are exactly those of 0.7.0', () => {
+  const hash = createHash('sha256');
+  for (let seed = 1; seed <= 60; seed++) hash.update(JSON.stringify(caveSightLines(madeUp(seed))));
+  expect(hash.digest('hex')).toBe('4838e7e6b0b4188e1dcc549d48fd2f51ca6f8a48d2624eb9ea01b1d3a86ea6d9');
 });

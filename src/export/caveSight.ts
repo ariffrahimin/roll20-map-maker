@@ -1,6 +1,7 @@
 import { caveShape, distanceAt, type CaveShape } from '../model/caveShape';
 import { distToSegment, segmentsOf } from '../model/geometry';
 import type { MapDoc, Vec2 } from '../model/types';
+import { clearOf, doorsOf } from './wallCuts';
 
 /** Squares the simplified lines may stray from the edge; with drawing's own error this keeps them within 0.1. */
 const TOLERANCE = 0.06;
@@ -109,11 +110,14 @@ function without(whole: Span, parts: Span[]): Span[] {
  * Lines along the sides of rooms where a door, window or opening faces rock. With rock around caves only, that
  * is where the stone lip is drawn in front of it, on to the opening's end; an opening further from any cave
  * leads to open ground. With rock filling the map it is anywhere outside the cave, also where the wall is gone.
+ * A second wall over a door closes nothing: the file has it cut there.
  */
 function closedGaps(doc: MapDoc, shape: CaveShape | null, ends: Vec2[]): Vec2[][] {
   const out: Vec2[][] = [];
   const fill = !!doc.cave?.fill;
-  const segs = doc.walls.flatMap(segmentsOf);
+  const doors = doorsOf(doc);
+  // Each wall with the parts of it that the file keeps; a door, window or opening is one part.
+  const segs = doc.walls.flatMap(segmentsOf).map((g) => ({ ...g, parts: g.kind === 'wall' ? clearOf(g.a, g.b, doors) : [[g.a, g.b]] }));
   for (const along of ['x', 'y'] as const) {
     const across = along === 'x' ? 'y' : 'x';
     const length = along === 'x' ? doc.width : doc.height, lines = along === 'x' ? doc.height : doc.width;
@@ -132,7 +136,7 @@ function closedGaps(doc: MapDoc, shape: CaveShape | null, ends: Vec2[]): Vec2[][
         t0 = t1 - 1;
         const cuts = ends.filter((p) => p[across] === k && p[along] > run[0] - EPS && p[along] < run[1] + EPS).map((p) => p[along]).sort((a, b) => a - b);
         const on = (wall: boolean) => joined(segs.filter((g) => (g.kind === 'wall') === wall && Math.abs(g.a[across] - k) < EPS && Math.abs(g.b[across] - k) < EPS)
-          .map((g): Span => [Math.min(g.a[along], g.b[along]), Math.max(g.a[along], g.b[along])]));
+          .flatMap((g) => g.parts.map(([a, b]): Span => [Math.min(a[along], b[along]), Math.max(a[along], b[along])])));
         const gaps = fill ? without(run, on(true)) : on(false);
         if (!gaps.length) continue;
         const stops = [run[0], ...cuts, run[1]];

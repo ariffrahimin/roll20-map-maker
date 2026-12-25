@@ -3,7 +3,9 @@ import type { AssetLibrary } from '../assets/library';
 import type { MapDoc } from '../model/types';
 import { LayerStack } from '../render/layerStack';
 import type { MapRenderer } from '../render/mapRenderer';
-import { exportPixelSize } from './sizing';
+import { exportPixelSize, NO_PICTURE } from './sizing';
+
+export { base64Bytes } from './base64';
 
 /** GPU tile size for export rendering; the final image is stitched from tiles. */
 export const EXPORT_TILE_PX = 4096;
@@ -109,13 +111,7 @@ export type ImageFormat = 'png' | 'webp';
 export async function encodeImage(canvas: HTMLCanvasElement, format: ImageFormat, quality = 0.9): Promise<{ data: Uint8Array; format: ImageFormat }> {
   const mime = `image/${format}`;
   const blob: Blob = await new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The image could not be encoded.'))), mime, quality));
+    canvas.toBlob((b) => (b?.size ? resolve(b) : reject(new Error(NO_PICTURE))), mime, quality));
   const actual: ImageFormat = blob.type === 'image/webp' ? 'webp' : 'png';
   return { data: new Uint8Array(await blob.arrayBuffer()), format: actual };
-}
-
-export function toBase64(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
 }

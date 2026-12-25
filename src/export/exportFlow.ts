@@ -1,8 +1,8 @@
 import type { App } from '../app';
 import type { FileFilter } from '../platform/types';
-import { drawStack, encodeImage, loadStack, toBase64, type ImageFormat } from './imageExport';
+import { drawStack, encodeImage, loadStack, type ImageFormat } from './imageExport';
 import { checkDimensions, checkFileSize, exportPixelSize, type ExportIssue } from './sizing';
-import { buildUvtt, serializeUvtt } from './uvtt';
+import { buildUvtt, uvttBytes } from './uvtt';
 
 export interface ExportOptions {
   kind: 'uvtt' | 'image';
@@ -57,10 +57,16 @@ export async function prepareExport(app: App, opts: ExportOptions): Promise<Prep
   const canvas = drawStack(app.renderer, stack, doc, opts.ppg);
   const uvtt = opts.kind === 'uvtt' ? buildUvtt(doc, '', opts.ppg) : null;
 
-  const image = await encodeImage(canvas, opts.format);
+  let image: Awaited<ReturnType<typeof encodeImage>>;
+  try {
+    image = await encodeImage(canvas, opts.format);
+  } finally {
+    // Gives its memory back (up to 1 GB) before the file is built.
+    canvas.width = canvas.height = 0;
+  }
   let data: Uint8Array, filename: string, filter: FileFilter;
   if (uvtt) {
-    data = new TextEncoder().encode(serializeUvtt({ ...uvtt, image: toBase64(image.data) }));
+    data = uvttBytes(uvtt, image.data);
     filename = `${name}.uvtt`;
     filter = { name: 'Universal VTT map', extensions: ['uvtt'] };
   } else {

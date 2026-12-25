@@ -113,6 +113,75 @@ test('uvtt export embeds the same image and the walls in grid units', async ({ p
   expect(p.bytes).toBe(Buffer.from(p.base64!, 'base64').length);
 });
 
+test('a door on a wall drawn twice is free of walls in the exported file', async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 12, 8);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    const room = (id: string, x0: number, x1: number) => ({ id, points: [[x0, 1], [x1, 1], [x1, 7], [x0, 7], [x0, 1]].map(([x, y]) => ({ x, y })), kinds: ['wall', 'wall', 'wall', 'wall'] });
+    app.doc.walls.push(room('a', 1, 6), room('b', 6, 11));
+    app.refresh();
+    app.setTool('wall');
+  });
+  // Put the door in with the Walls tool, as a GM does.
+  await page.locator('[data-kind="door"]').click();
+  const at = await page.evaluate(() => {
+    const app = (window as any).__app, s = app.renderer.viewport.gridToScreen({ x: 6, y: 4.5 }), r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  });
+  await page.mouse.click(at.x, at.y);
+  const u = uvtt(await prepare(page, { kind: 'uvtt', ppg: 70 }));
+  expect(u.portals).toHaveLength(1);
+  const [lo, hi] = u.portals[0].bounds.map((p: any) => p.y).sort((a: number, b: number) => a - b);
+  expect([lo, hi]).toEqual([4, 5]);
+  const onSide = u.line_of_sight.flatMap((l: any[]) => l.slice(1).map((b, i) => [l[i], b])).filter(([a, b]: any) => a.x === 6 && b.x === 6)
+    .map(([a, b]: any) => [Math.min(a.y, b.y), Math.max(a.y, b.y)]).sort((a: number[], b: number[]) => a[0] - b[0]);
+  expect(onSide).toEqual([[1, 4], [1, 4], [5, 7], [5, 7]]);
+});
+
+test("the picture's canvas is given back before the file is built around it, also when encoding fails", async ({ page }) => {
+  await openApp(page);
+  await newMap(page, 6, 4);
+  const sizes = await page.evaluate(async () => {
+    const w = window as any, toBlob = HTMLCanvasElement.prototype.toBlob, encode = TextEncoder.prototype.encode;
+    let canvas: HTMLCanvasElement | null = null, building: number[] | null = null;
+    const size = () => [canvas!.width, canvas!.height];
+    const make = () => w.__export.prepareExport(w.__app, { kind: 'uvtt', ppg: 70, format: 'png' });
+    try {
+      HTMLCanvasElement.prototype.toBlob = function (...a) { canvas = this; return toBlob.apply(this, a); };
+      // The file's text is written while its bytes are put together.
+      TextEncoder.prototype.encode = function (...a) { building ??= canvas && size(); return encode.apply(this, a); };
+      await make();
+      HTMLCanvasElement.prototype.toBlob = function (done) { canvas = this; done(null); };
+      const failed = await make().then(() => null, (e: Error) => e.message);
+      return { building, failed, after: size() };
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      TextEncoder.prototype.encode = encode;
+    }
+  });
+  expect(sizes).toEqual({ building: [0, 0], failed: 'The picture could not be made. Try fewer pixels per square.', after: [0, 0] });
+});
+
+for (const kind of ['uvtt', 'image'] as const) {
+  test(`a picture that can't be made is an error, not a saved file (${kind})`, async ({ page }) => {
+    await openApp(page);
+    await newMap(page, 6, 4);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__saves = 0;
+      w.__app.platform.saveFile = async () => { w.__saves++; return 'x'; };
+      HTMLCanvasElement.prototype.toBlob = function (done, type) { done(new Blob([], { type })); };
+    });
+    await menuAction(page, 'export');
+    await page.check(`dialog input[value="${kind}"]`);
+    await page.click('dialog button[data-value="ok"]');
+    await expect(page.locator('dialog')).toContainText('The picture could not be made. Try fewer pixels per square.');
+    await expect(page.locator('dialog')).not.toContainText('Export complete');
+    expect(await page.evaluate(() => (window as any).__saves)).toBe(0);
+  });
+}
+
 test('the page size told after an export is that of the picture, also when the map has another size by then', async ({ page }) => {
   await openApp(page);
   await newMap(page, 6, 4);

@@ -11,6 +11,9 @@ export const ROLL20_SIDE_WARN_PX = 10000;
 /** Largest canvas side browsers reliably support. */
 export const CANVAS_SIDE_MAX_PX = 16384;
 
+/** Said when the browser hands over no picture, as it can for a very large one. */
+export const NO_PICTURE = 'The picture could not be made. Try fewer pixels per square.';
+
 export type ExportIssueKind = 'side-over-roll20-limit' | 'side-over-canvas-limit' | 'file-over-free-limit';
 
 export interface ExportIssue {
