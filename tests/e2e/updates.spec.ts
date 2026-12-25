@@ -87,3 +87,19 @@ test('Check for updates… says the app is up to date', async ({ page }) => {
   await menuAction(page, 'check-updates');
   await expect(page.locator('dialog[open]')).toContainText('is the latest version.');
 });
+
+test('Update and restart asks about a wall being drawn', async ({ page }) => {
+  await openApp(page);
+  await page.click('[data-tool="wall"]');
+  for (const [x, y] of [[2, 2], [6, 2]]) {
+    const p = await page.evaluate(([x, y]) => {
+      const a = (window as any).__app, s = a.renderer.viewport.gridToScreen({ x, y }), r = a.renderer.canvas.getBoundingClientRect();
+      return { x: r.left + s.x, y: r.top + s.y };
+    }, [x, y]);
+    await page.mouse.click(p.x, p.y);
+  }
+  await offer(page, { version: '9.9.9', notes: '' });
+  await notice(page).locator('[data-update="install"]').click();
+  await expect(page.locator('dialog[open] h2')).toHaveText('Unsaved changes');
+  expect(await page.evaluate(() => (window as any).__app.doc.walls.length)).toBe(1);
+});

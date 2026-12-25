@@ -79,6 +79,17 @@ test('saveFile writes to the chosen path, or returns null when cancelled', async
   expect(dialog.save).toHaveBeenLastCalledWith({ defaultPath: 'a.uvtt', filters: [{ name: 'UVTT', extensions: ['uvtt'] }] });
 });
 
+test('saveFile says when a place is chosen, before it writes, and not when cancelled', async () => {
+  const p = new TauriPlatform(), chosen = vi.fn(() => expect(invoke).not.toHaveBeenCalled());
+  dialog.save.mockResolvedValueOnce(null);
+  await p.saveFile('a', new Uint8Array([1]), { name: 'Map', extensions: ['mapproject'] }, chosen);
+  expect(chosen).not.toHaveBeenCalled();
+  dialog.save.mockResolvedValueOnce('/maps/a.mapproject');
+  await p.saveFile('a', new Uint8Array([1]), { name: 'Map', extensions: ['mapproject'] }, chosen);
+  expect(chosen).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
 test('openFile reads the chosen file', async () => {
   files.set('/maps/inn.battlemap', new Uint8Array([7]));
   dialog.open.mockResolvedValueOnce('/maps/inn.battlemap');

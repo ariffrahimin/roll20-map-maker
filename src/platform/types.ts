@@ -30,8 +30,8 @@ export interface Platform {
   pickFolder(): Promise<FolderRef | null>;
   listImages(f: FolderRef): Promise<ImageEntry[]>;
   readFile(path: string): Promise<Uint8Array>;
-  /** Returns where it was saved, or null if the user cancelled. */
-  saveFile(suggestedName: string, data: Uint8Array, filter: FileFilter): Promise<string | null>;
+  /** Returns where it was saved, or null if the user cancelled. On desktop `onChosen` runs once a place is chosen, before the writing. */
+  saveFile(suggestedName: string, data: Uint8Array, filter: FileFilter, onChosen?: () => void): Promise<string | null>;
   /** `path` is null where files have no path (the browser). */
   openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array; path: string | null } | null>;
   /** Writes to a known path without asking. The browser downloads it under the path's base name. */
@@ -44,6 +44,8 @@ export interface Platform {
   /**
    * Called once at startup: when the user tries to close the window or leave the page while
    * `isDirty()` is true, ask with `confirmClose()` (desktop) or the browser's own prompt (web).
+   * `confirmClose()` may take as long as a save takes; true lets the window close. Requests made meanwhile are ignored,
+   * so it must always come to a question the user can answer.
    */
   guardClose(isDirty: () => boolean, confirmClose: () => Promise<boolean>): void;
   /** A newer version, null if none, or throws if the check failed (offline, server error). Web: always null. */

@@ -7,7 +7,7 @@ import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, 
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
 import { rememberRecent } from '../project/recent';
 import { ProjectSession } from '../project/session';
-import { actionGuard, confirmDialog, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard } from './dialogs';
+import { actionGuard, askSave, askStillSaving, confirmDialog, dialogOpen, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard, type SaveAnswer } from './dialogs';
 
 /** An autosave found at startup, as `Autosaver.restore` returns it. */
 export type Restorable = { data: Uint8Array; path: string | null; legacy: boolean };
@@ -42,13 +42,20 @@ export interface ProjectActions {
   discardRestore(): Promise<void>;
   /** Test hook: a blank, unchanged project "Untitled project" with one map, no dialogs. */
   startBlank(): void;
+  /** Whether closing the project would lose work. What is half drawn becomes part of the map first, so it counts. */
+  unsaved(): boolean;
+  /** Before the window closes: asks about unsaved work and saves it if wanted. True when the window may close. */
+  readyToClose(): Promise<boolean>;
   /** Resolves once no action is running. */
   idle(): Promise<void>;
   /** Fires when the project is replaced or closed, and on every change to it. */
   onSessionChange(cb: () => void): () => void;
 }
 
-export const UNSAVED_MESSAGE = 'This project has changes that are not saved. Continue and lose them?';
+/** How long, in ms, closing the window waits without a word for a save or another action to end. */
+const CLOSE_WAIT = 2000;
+/** Settles as `p` does, or with undefined when that takes longer than closing may wait. */
+const soon = <T>(p: Promise<T>): Promise<T | undefined> => Promise.race([p, new Promise<undefined>((r) => setTimeout(() => r(undefined), CLOSE_WAIT))]);
 
 /** A single map file, as Import map… reads and Export as .battlemap… writes it. */
 export const MAP_FILTER = { name: 'Map', extensions: ['battlemap'] };
@@ -109,7 +116,28 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
   const images = (s: ProjectSession) => (s.fileImages.size ? new Map([...s.fileImages, ...app.library.userAssets()]) : app.library.userAssets());
   const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), images(s), s.keepAssets);
   const autosaver = new Autosaver(platform, () => snapshot(session!), () => session?.dirty ?? false, () => session?.path ?? null, () => session?.revision ?? 0);
-  const discardOk = async () => !session?.dirty || confirmDialog('Unsaved changes', UNSAVED_MESSAGE, 'Continue');
+  const unsaved = () => {
+    if (session) app.finishPending();
+    return session?.dirty ?? false;
+  };
+  /** The question about unsaved changes while it is open: closing the window then shares it, and both get the answer. */
+  let question: Promise<SaveAnswer> | null = null;
+  const ask = (busy = false) => (question ??= askSave(session!.name, busy).finally(() => (question = null)));
+  /** Saves, also beside an action that is running. False when nothing was written: cancelled, or failed and said so. */
+  const saveNow = async () => {
+    let written = false;
+    await guard.now('Could not save the project', async () => { written = await write(false); });
+    return written;
+  };
+  /** Asks before the open project goes. Asks again about a change made while it was written. */
+  const discardOk = async () => {
+    while (unsaved()) {
+      const answer = await ask();
+      if (answer !== 'save') return answer === 'discard';
+      if (!(await saveNow())) return false;
+    }
+    return true;
+  };
   /** On the start screen, asks before New project or opening a project throws away the autosave it offers to restore. */
   const restoreOk = async () => {
     if (session) return true;
@@ -148,27 +176,80 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
     await best(() => autosaver.clear());
   };
 
-  const write = async (ask: boolean) => {
+  /** The save that is running. `begun`: writing has begun, after the file window if there is one. `done`: whether the file was written. */
+  let saving: { begun: Promise<void>; done: Promise<boolean> } | null = null;
+  /** Saves the project. False when the file window was cancelled; throws when it fails. */
+  const write = async (askWhere: boolean): Promise<boolean> => {
+    let begin!: () => void, end!: (written: boolean) => void, written = false;
+    saving = { begun: new Promise((r) => (begin = r)), done: new Promise((r) => (end = r)) };
+    try {
+      written = await writeFile(askWhere, begin);
+      return written;
+    } finally {
+      saving = null;
+      end(written);
+    }
+  };
+  const writeFile = async (askWhere: boolean, begin: () => void): Promise<boolean> => {
     const s = session;
-    if (!s) return;
+    if (!s) return false;
     app.finishPending();
     // Edits made while the file is written are not in it, so only this point is marked saved.
     const at = s.savePoint();
     const bytes = snapshot(s);
     let where: string | null;
-    if (!ask && s.path && platform.remembersPaths) {
+    if (!askWhere && s.path && platform.remembersPaths) {
+      begin();
       await platform.writeFile(s.path, bytes);
       where = s.path;
     } else {
-      where = await platform.saveFile(`${s.name}.mapproject`, bytes, PROJECT_FILTER);
+      where = await platform.saveFile(`${s.name}.mapproject`, bytes, PROJECT_FILTER, begin);
     }
-    if (!where) return;
+    if (!where) return false;
     s.markSaved(platform.remembersPaths ? where : null, at);
     await remember(s);
     await best(() => autosaver.clear());
+    return true;
   };
 
-  const guard = actionGuard();
+  /**
+   * Another action may be running when the window is asked to close, and may never end: a save to a drive that is gone, or
+   * a window waiting for an answer. So this waits for it only a moment, and then asks beside it.
+   */
+  const readyToClose = async (): Promise<boolean> => {
+    let waited = false;
+    while (unsaved()) {
+      if (saving) {
+        const { begun, done } = saving;
+        // Its file window, in front of the app, is the question for now.
+        await Promise.race([begun, done]);
+        let written = await soon(done);
+        if (written === undefined) {
+          if ((await askStillSaving(session!.name, done)) === 'close') return true;
+          // Stay open; or the save has ended, and the question went away.
+          written = await Promise.race([done, Promise.resolve(false)]);
+        }
+        if (!written) return false;
+        continue;
+      }
+      const unseen = guard.busy() && !question && !dialogOpen();
+      if (unseen && !waited) {
+        waited = true;
+        await soon(guard.idle());
+        continue;
+      }
+      const shared = question !== null, about = session;
+      let answer: SaveAnswer = 'cancel';
+      if (shared) answer = await question!;
+      else await guard.now('Could not save the project', async () => { answer = await ask(unseen); });
+      if (answer !== 'save') return answer === 'discard';
+      // The save goes on by itself and is waited for above. Whoever asked a shared question also saves.
+      if (!shared && session === about) void saveNow();
+    }
+    return true;
+  };
+
+  const guard = actionGuard(messageDialog);
   /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
     if (session) await fn(session);
@@ -244,8 +325,8 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
       const f = await platform.openPath(path);
       await opened(await openBytes(f.data, f.name, f.path));
     })(),
-    save: guard('Could not save the project', () => write(false)),
-    saveAs: guard('Could not save the project', () => write(true)),
+    save: guard('Could not save the project', async () => void (await write(false))),
+    saveAs: guard('Could not save the project', async () => void (await write(true))),
     closeProject: guard('Could not close the project', async () => {
       if (!(await discardOk())) return;
       // No session first, so no autosave tick writes again; then clear, so the start screen
@@ -265,6 +346,8 @@ export function createProjectActions(app: App, ui: { showStart(): void; hideStar
       setSession(s);
       ui.hideStart();
     },
+    unsaved,
+    readyToClose,
     idle: () => guard.idle(),
     onSessionChange(cb) {
       listeners.add(cb);

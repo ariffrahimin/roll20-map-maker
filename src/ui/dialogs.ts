@@ -19,6 +19,10 @@ export function showDialog<T extends string>(opts: {
   wide?: boolean;
   /** A class of the window's own, for its styles. */
   className?: string;
+  /** Starts on the primary button, so Enter chooses it. */
+  enter?: boolean;
+  /** Closes the window by itself once this settles, as Esc would. */
+  until?: Promise<unknown>;
 }): Promise<T | null> {
   return new Promise((resolve) => {
     const error = h('div.error');
@@ -41,6 +45,7 @@ export function showDialog<T extends string>(opts: {
     );
     if (opts.className) dlg.classList.add(opts.className);
     const close = (v: T | null) => {
+      if (!dlg.isConnected) return;
       dlg.close();
       dlg.remove();
       resolve(v);
@@ -61,8 +66,13 @@ export function showDialog<T extends string>(opts: {
     document.body.append(dlg);
     dlg.showModal();
     (dlg.querySelector('input') as HTMLInputElement | null)?.select();
+    if (opts.enter) (dlg.querySelector('button.primary') as HTMLButtonElement | null)?.focus();
+    if (opts.until) void opts.until.then(() => close(null), () => close(null));
   });
 }
+
+/** Whether any window of the app is open over the page. */
+export const dialogOpen = (): boolean => document.querySelector('dialog[open]') !== null;
 
 export async function confirmDialog(title: string, message: string, ok = 'OK'): Promise<boolean> {
   return (await showDialog({ title, body: message, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: ok, value: 'ok', primary: true }] })) === 'ok';
@@ -70,6 +80,30 @@ export async function confirmDialog(title: string, message: string, ok = 'OK'): 
 
 export async function messageDialog(title: string, message: Node | string): Promise<void> {
   await showDialog({ title, body: message, buttons: [{ label: 'OK', value: 'ok', primary: true }] });
+}
+
+export type SaveAnswer = 'save' | 'discard' | 'cancel';
+
+/** Asks what to do with unsaved changes before the project goes. Esc is Cancel. `busy`: another action is running, unseen, and closing the app would stop it. */
+export async function askSave(name: string, busy = false): Promise<SaveAnswer> {
+  const ask = `Save the changes to “${name}” first?`;
+  return (await showDialog<SaveAnswer>({
+    title: 'Unsaved changes',
+    body: busy ? h('div', {}, h('p', {}, 'Map Maker is still busy with something else, such as an export. Closing stops it.'), h('p', {}, ask)) : ask,
+    buttons: [{ label: 'Cancel', value: 'cancel' }, { label: "Don't save", value: 'discard' }, { label: 'Save', value: 'save', primary: true }],
+    enter: true,
+  })) ?? 'cancel';
+}
+
+/** Asks whether to close the app although a save is still being written. Goes away when `over` settles; Esc and that count as 'stay'. */
+export async function askStillSaving(name: string, over: Promise<unknown>): Promise<'close' | 'stay'> {
+  return (await showDialog<'close' | 'stay'>({
+    title: 'Still saving',
+    body: `The changes to “${name}” are still being saved, and Map Maker closes when that is done. If you close it now, they may be lost.`,
+    buttons: [{ label: 'Close anyway', value: 'close' }, { label: 'Stay open', value: 'stay', primary: true }],
+    enter: true,
+    until: over,
+  })) ?? 'stay';
 }
 
 export function numberField(label: string, name: string, value: number, min: number, max: number, step = 1): HTMLLabelElement {
@@ -188,30 +222,33 @@ export async function showImportFolderDialog(label: string): Promise<{ category:
 /** Runs one user action at a time; `idle()` resolves once none is running. */
 export interface ActionGuard {
   (title: string, fn: () => Promise<void>): () => Promise<void>;
+  /** Runs `fn` at once, also beside an action that is running. No other starts until both are done. */
+  now(title: string, fn: () => Promise<void>): Promise<void>;
+  busy(): boolean;
   idle(): Promise<void>;
 }
 
 /**
  * Wraps user actions (save, open, export, import…) so that only one runs at a time —
- * a second click while one is running does nothing — and any failure is shown in a
- * dialog instead of being lost.
+ * a second click while one is running does nothing — and any failure is shown with `say`
+ * instead of being lost.
  */
-export function actionGuard(): ActionGuard {
-  let running: Promise<void> | null = null;
-  const guard = ((title: string, fn: () => Promise<void>) => async () => {
-    if (running) return;
-    let done!: () => void;
-    running = new Promise((r) => (done = r));
+export function actionGuard(say = messageDialog): ActionGuard {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  const now = async (title: string, fn: () => Promise<void>) => {
+    running++;
     try {
       await fn();
     } catch (e) {
       const why = e instanceof Error && e.message ? e.message : String(e);
-      await messageDialog(title, why);
+      await say(title, why);
     } finally {
-      running = null;
-      done();
+      if (!--running) for (const done of waiting.splice(0)) done();
     }
-  }) as ActionGuard;
-  guard.idle = () => running ?? Promise.resolve();
-  return guard;
+  };
+  const guard = (title: string, fn: () => Promise<void>) => async () => {
+    if (!running) await now(title, fn);
+  };
+  return Object.assign(guard, { now, busy: () => running > 0, idle: () => (running ? new Promise<void>((r) => waiting.push(r)) : Promise.resolve()) });
 }

@@ -23,9 +23,9 @@ async function askUnsaved(): Promise<UpdateChoice> {
 }
 
 /** One updater for the window: unsaved work is asked about, progress shows in the notice. */
-export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: Pick<ProjectActions, 'session' | 'save'>): Run {
+export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: Pick<ProjectActions, 'session' | 'save' | 'unsaved'>): Run {
   const updater = createUpdater({
-    isDirty: () => actions.session?.dirty ?? false,
+    isDirty: () => actions.unsaved(),
     save: async () => {
       await actions.save();
       return !(actions.session?.dirty ?? false);
