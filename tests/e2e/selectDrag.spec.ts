@@ -168,3 +168,68 @@ test('The Crossing Inn is dragged four squares with its floor, walls, furniture 
   expect(await state()).toBe(before);
   expect(await page.evaluate(() => (window as any).__app.history.canUndo())).toBe(false);
 });
+
+test('two rooms with a wall between them: dragged, undone and dragged again by the floor, the house goes whole', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const w = window as any, app = w.__app, t = app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    app.setDoc(w.__mapDoc.createMap({ width: 24, height: 16 }));
+    for (const [floor, x0, x1] of [['starter:wood-planks', 3.5, 6.5], ['starter:flagstone', 7.5, 11.5]] as const) {
+      Object.assign(t, { floor, roof: null });
+      t.onPointerDown(e(x0, 3.5)); t.onPointerMove(e(x1, 6.5)); t.onPointerUp(e(x1, 6.5));
+    }
+    app.doc.objects.push({ id: 'bed', asset: 'starter:chest', pos: { x: 4.5, y: 4.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.setTool('select');
+    app.refresh();
+    await app.renderer.settled();
+  });
+  const state = () => page.evaluate(() => {
+    const { doc: d } = (window as any).__app, on = (x: number, y: number) => d.rooms.ids[y * d.width + x] > 0;
+    /** The grid edges that have a wall. */
+    const edges = new Set(d.walls.flatMap((w: any) => w.points.slice(1).flatMap((b: any, i: number) => {
+      const a = w.points[i], n = Math.abs(b.x - a.x) + Math.abs(b.y - a.y), sx = Math.sign(b.x - a.x), sy = Math.sign(b.y - a.y);
+      return Array.from({ length: n }, (_, k) => [a.x + sx * (k + 0.5), a.y + sy * (k + 0.5)].join());
+    })));
+    const shut = (x: number, y: number, w: number, h: number) => Array.from({ length: h }, (_, i) => [`${x},${y + i + 0.5}`, `${x + w},${y + i + 0.5}`]).concat(Array.from({ length: w }, (_, i) => [`${x + i + 0.5},${y}`, `${x + i + 0.5},${y + h}`])).flat().every((k) => edges.has(k));
+    return { left: on(3, 3), right: on(7, 3) && shut(7, 3, 5, 4), lower: on(3, 9) && on(6, 12) && shut(3, 9, 4, 4), walls: edges.size, bed: [d.objects[0].pos.x, d.objects[0].pos.y] };
+  });
+  const selected = () => page.evaluate(() => (window as any).__app.selected());
+  const [oldFloor, newFloor, grass]: [number, number][] = [[5, 5], [5, 11], [15, 5]];
+  const was = await colours(page, [oldFloor, newFloor, grass]);
+  expect(apart(was[0], was[2])).toBeGreaterThan(25);
+
+  await drag(page, [2.4, 2.4], [7.4, 7.4]);
+  const picked = await selected();
+  await drag(page, [5.5, 5.5], [5.5, 11.5]);
+  const moved = { left: false, right: true, lower: true, walls: 34, bed: [4.5, 10.5] };
+  expect(await state()).toEqual(moved);
+  const after = await selected();
+  await page.keyboard.press('Control+z');
+  expect(await selected()).toEqual(picked);
+  await drag(page, [5.5, 5.5], [5.5, 11.5]);
+  expect(await state()).toEqual(moved);
+  await page.evaluate(() => (window as any).__app.select([]));
+  const now = await colours(page, [oldFloor, newFloor, grass]);
+  await page.screenshot({ path: test.info().outputPath('dragged-again.png') });
+  expect(apart(now[0], was[2])).toBeLessThan(15);
+  expect(apart(now[1], was[0])).toBeLessThan(25);
+
+  // Something picked since stays picked; and the steps of another map don't bring back anything of this one.
+  await page.evaluate(() => (window as any).__app.select(['bed']));
+  await page.keyboard.press('Control+z');
+  expect(await selected()).toEqual(['bed']);
+  await page.keyboard.press('Control+y');
+  expect(await selected()).toEqual(['bed']);
+  expect(after.length).toBe(picked.length);
+  const other = await page.evaluate(() => {
+    const app = (window as any).__app, { doc, history } = app;
+    app.undo(); app.redo();
+    app.setDoc((window as any).__mapDoc.createMap({ width: 10, height: 10 }));
+    app.undo(); app.redo();
+    const there = app.selected();
+    app.setDoc(doc, history);
+    app.undo();
+    return [there, app.selected()];
+  });
+  expect(other).toEqual([[], []]);
+});

@@ -5,6 +5,7 @@ import { OnePress, bindClipboardEvents, isField, isForPage } from './editor/clip
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { keyTable } from './editor/keyEdits';
 import { Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
+import { StepPicks } from './editor/stepPicks';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
@@ -62,6 +63,8 @@ export class App implements ToolContext {
   notice: string | null = null;
 
   private selection: string[] = [];
+  /** The selection before and after each placement, for Undo and Redo. */
+  private picks = new StepPicks();
   private mem: LayerMemory;
   /** The layer list as it was before the last history change: where a deleted selected layer sat. */
   private layersBefore: readonly Layer[];
@@ -326,13 +329,15 @@ export class App implements ToolContext {
     // Undo while drawing a wall drops that wall only; it doesn't also undo the step before it.
     // With a copied room still to be set down, it drops that.
     if (this.tools.select.stopSetDown() || this.activeTool.commitPending()) return;
-    if (this.history.undo()) this.afterHistory();
+    const step = this.history.top, now = this.selection;
+    if (this.history.undo()) this.afterHistory(this.picks.back(step, 'undo', now));
   }
 
   redo(): void {
     // An unfinished path stays unfinished: recording it as a step would wipe the redo history.
     this.activeTool.commitPending(true);
-    if (this.history.redo()) this.afterHistory();
+    const now = this.selection;
+    if (this.history.redo()) this.afterHistory(this.picks.back(this.history.top, 'redo', now));
   }
 
   /** Whether the selection holds anything that can be copied. */
@@ -437,10 +442,12 @@ export class App implements ToolContext {
       this.notify(p.notice);
       return false;
     }
+    const before = this.selection;
     this.history.apply(p.command);
     for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
     // What was there already stays picked, whatever layer was clicked since.
     this.setSelection(pruneSelection(this.doc, p.ids));
+    this.picks.note(p.command, before, this.selection);
     this.refresh();
     const says = placedNotice(this.doc, p);
     if (says) this.notify(says);
@@ -486,10 +493,11 @@ export class App implements ToolContext {
     if (layersChanged || movedAway) this.setSelection(kept);
   }
 
-  private afterHistory(): void {
+  /** Follows a step done, undone or redone. `ids` is what to select then; null leaves what is selected, as far as it is still there. */
+  private afterHistory(ids: string[] | null = null): void {
     if (this.followSize()) return;
-    const kept = pruneSelection(this.doc, this.selection);
-    if (kept.length !== this.selection.length) this.setSelection(kept);
+    const kept = pruneSelection(this.doc, ids ?? this.selection);
+    if (ids || kept.length !== this.selection.length) this.setSelection(kept);
     this.activeTool.sync?.();
     this.renderer.refresh();
     this.renderer.markGroundDirty();

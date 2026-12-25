@@ -1,10 +1,12 @@
 import { AssetLibrary } from '../../../src/assets/library';
 import { afterLayersChanged, claimLayer, initialMemory, remember } from '../../../src/editor/layerTargets';
+import { StepPicks } from '../../../src/editor/stepPicks';
 import { FIRST_KEYS, Keymap } from '../../../src/editor/keymap';
 import { placedNotice, type ToolContext } from '../../../src/editor/tools/tool';
 import { layerById } from '../../../src/model/layers';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import { pruneSelection } from '../../../src/model/selection';
 import type { Placement } from '../../../src/model/placement';
 import { placeArea } from '../../../src/model/scatterPlace';
 import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../../src/model/types';
@@ -25,11 +27,19 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     mem = afterLayersChanged(doc, mem, layersBefore);
     layersBefore = doc.layers;
   });
-  const ctx: ToolContext & { calls: typeof calls; layerId: () => string; selectLayer: (id: string) => void } = {
+  const picks = new StepPicks();
+  /** Undo and Redo as the App does them, with the selection. */
+  const step = (way: 'undo' | 'redo') => () => {
+    const now = calls.selected, last = history.top;
+    if (history[way]()) calls.selected = pruneSelection(doc, picks.back(way === 'undo' ? last : history.top, way, now) ?? now);
+  };
+  const ctx: ToolContext & { calls: typeof calls; undo: () => void; redo: () => void; layerId: () => string; selectLayer: (id: string) => void } = {
     doc,
     history,
     lib,
     calls,
+    undo: step('undo'),
+    redo: step('redo'),
     markGroundDirty: () => void calls.groundDirty++,
     refresh: () => void calls.refresh++,
     setPreviewWall: (pts: Vec2[] | null, _k: WallKind) => void (calls.preview = pts),
@@ -64,6 +74,7 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
         return false;
       }
       history.apply(p.command);
+      picks.note(p.command, calls.selected, p.ids);
       calls.groundDirty += p.ground.length;
       calls.selected = p.ids;
       calls.refresh++;

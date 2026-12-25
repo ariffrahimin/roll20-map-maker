@@ -51,6 +51,11 @@ export class History {
     this.emit();
   }
 
+  /** The last done step; null when there is none. */
+  get top(): Command | null {
+    return this.done.at(-1) ?? null;
+  }
+
   /** Memory held by the done steps. */
   get bytes(): number {
     return this.done.reduce((n, x) => n + (x.bytes ?? 0), 0);
@@ -110,7 +115,7 @@ export class History {
 
   /** The current state, to mark saved later once the file holding it is written. */
   savePoint(): SavePoint {
-    return { top: this.done.at(-1) ?? null, trimmed: this.trimmed };
+    return { top: this.top, trimmed: this.trimmed };
   }
 
   /** Marks the state at `at` (default: now) as the saved one; steps made since stay unsaved. */
