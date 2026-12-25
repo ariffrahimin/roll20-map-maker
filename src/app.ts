@@ -73,7 +73,7 @@ export class App implements ToolContext {
   /** The size and first corner of the map as it was last shown. */
   private shownGrid = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   /** The key (`KeyboardEvent.code`) held down to move the map. */
@@ -211,6 +211,11 @@ export class App implements ToolContext {
     this.emit('notice');
   }
 
+  needTexture(): void {
+    this.notify('Choose a texture first');
+    this.emit('need-texture');
+  }
+
   /** The selected layer's id. */
   get layerId(): string {
     return this.mem.selected;
@@ -234,6 +239,7 @@ export class App implements ToolContext {
   }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
+    if (id === 'brush') this.offerTextures();
     // Picking Select again while placing an object, or setting a copied room down, stops that.
     if (this.activeTool.id === id) {
       if (id !== 'select') return;
@@ -249,6 +255,12 @@ export class App implements ToolContext {
     if (layer) this.setMemory(remember(this.mem, layer));
     this.activeTool.sync?.();
     this.emit('tool');
+  }
+
+  /** Shows the textures when Paint is picked, also once more, and has none to paint with. */
+  private offerTextures(): void {
+    const layer = this.layerTarget('paint');
+    if (layer?.kind === 'paint' && !this.tools.brush.hasTexture(layer)) this.emit('need-texture');
   }
 
   /**
@@ -385,7 +397,9 @@ export class App implements ToolContext {
     if (!del) return;
     if ('notice' in del) return this.notify(del.notice);
     this.history.apply(del);
-    this.afterHistory();
+    // A wall that stays with the room next door is no longer picked: the next Delete would take it.
+    const cut = new Set(clipIds(clip));
+    this.afterHistory(this.selection.filter((id) => !cut.has(id)));
   }
 
   /** Remembers what can be copied of the selection, and says so when part of it can't. */

@@ -233,3 +233,59 @@ test('two rooms with a wall between them: dragged, undone and dragged again by t
   });
   expect(other).toEqual([[], []]);
 });
+
+for (const [where, a, b] of [['elsewhere', [15.5, 3.5], [18.5, 5.5]], ['against its side', [9.5, 4.5], [11.5, 4.5]]] as [string, [number, number], [number, number]][]) {
+  test(`a boxed house, then a room drawn ${where}: dragged without picking it again, the house arrives whole`, async ({ page }) => {
+    await openApp(page);
+    await page.evaluate(() => { const w = window as any; w.__app.setDoc(w.__mapDoc.createMap({ width: 24, height: 16 })); });
+    await page.click('[data-tool="room"]');
+    await drag(page, [3.5, 3.5], [5.5, 6.5]);
+    await drag(page, [6.5, 3.5], [8.5, 6.5]);
+    await page.keyboard.press('w');
+    await page.click('[data-kind="door"]');
+    await click(page, 6, 4.5);
+    await page.evaluate(() => {
+      const app = (window as any).__app;
+      app.doc.objects.push({ id: 'bed', asset: 'starter:chest', pos: { x: 4.5, y: 4.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+      app.refresh();
+    });
+    /** The house with its corner at (3, y): its rooms, wall edges with their kinds, floor and furniture. */
+    const house = (y: number) => page.evaluate((top) => {
+      const { doc: d } = (window as any).__app, w = d.width, kinds: string[] = [];
+      for (const wall of d.walls) wall.kinds.forEach((kind: string, i: number) => {
+        const p = wall.points[i], q = wall.points[i + 1], n = Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+        for (let k = 0; k < n; k++) {
+          const x = p.x + (Math.sign(q.x - p.x) * (k + 0.5)), y = p.y + (Math.sign(q.y - p.y) * (k + 0.5)) - top;
+          if (x >= 3 && x <= 9 && y >= 0 && y <= 4) kinds.push(`${x},${y} ${kind}`);
+        }
+      });
+      const squares = [0, 1, 2, 3].flatMap((y) => [3, 4, 5, 6, 7, 8].map((x) => [x, y + top]));
+      const ids = squares.map(([x, y]) => d.rooms.ids[y * w + x]), { slots, weights } = d.layers[0].ground;
+      return {
+        rooms: ids.map((id) => (id ? ids.indexOf(id) : null)), walls: kinds.sort(),
+        floor: squares.map(([x, y]) => slots[[0, 1, 2, 3].find((c) => weights[0][((y * 16 + 8) * w * 16 + x * 16 + 8) * 4 + c] === 255)!]),
+        bed: [d.objects[0].pos.x, d.objects[0].pos.y - top],
+      };
+    }, y);
+    const was = await house(3);
+    expect([was.walls.length, was.walls.filter((k) => k.endsWith('door')).length, new Set(was.rooms).size]).toEqual([24, 1, 2]);
+    await page.keyboard.press('v');
+    await drag(page, [2.4, 2.4], [9.6, 7.6]);
+    await page.click('[data-tool="room"]');
+    await drag(page, a, b);
+    await page.keyboard.press('v');
+    await drag(page, [4.5, 5.7], [4.5, 12.7]);
+    expect(await house(10)).toEqual(was);
+    const left = await house(3);
+    expect(left.rooms.every((id) => id === null)).toBe(true);
+    expect(left.floor.every((f) => f === 'starter:grass')).toBe(true);
+    // Only the wall it shares with the new room stays behind.
+    expect(left.walls).toEqual(where === 'elsewhere' ? [] : ['9,1.5 wall']);
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    expect(await house(3)).toEqual(was);
+    await drag(page, [4.5, 5.7], [4.5, 12.7]);
+    expect(await house(10)).toEqual(was);
+    await page.screenshot({ path: test.info().outputPath('dragged.png') });
+  });
+}

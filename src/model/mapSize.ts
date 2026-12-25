@@ -293,10 +293,14 @@ export function resizeMap(doc: MapDoc, c: SizeChange, newId: () => string): Comm
 
 /**
  * What stays selected of `ids` after a size change, where `walls` are the walls from before it. Cutting rooms gives
- * their walls other ids: with one of those selected nothing stays, or the furniture of a house would move without it.
+ * walls other ids and closes the cut with new ones: with a wall of such a room selected nothing stays, or the furniture
+ * of a house would move without it.
  */
 export function keptAfterSize(doc: MapDoc, walls: Wall[], ids: string[]): string[] {
   // A roof's id is a square's number, which may be another roof's.
   const kept = pruneSelection(doc, ids.filter((id) => !id.startsWith('roof:'))), picked = new Set(ids), still = new Set(kept);
-  return walls.some((w) => w.room && picked.has(w.id) && !still.has(w.id)) ? [] : kept;
+  if (walls.some((w) => w.room && picked.has(w.id) && !still.has(w.id))) return [];
+  const before = new Set(walls.map((w) => w.id)), roomsAt = (w: Wall) => (w.room && doc.rooms ? unitEdges(w) ?? [] : []).flatMap((e) => roomsBeside(doc, doc.rooms!.ids, e)).filter((id) => id);
+  const changed = new Set(doc.walls.filter((w) => !before.has(w.id)).flatMap(roomsAt));
+  return changed.size && doc.walls.some((w) => still.has(w.id) && roomsAt(w).some((id) => changed.has(id))) ? [] : kept;
 }

@@ -3,12 +3,20 @@ import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
-import type { GroundState, PaintLayer } from '../../../src/model/types';
+import type { AssetId, GroundState, PaintLayer } from '../../../src/model/types';
+import { setGroundSlot } from '../../../src/model/commands';
 
+/** A map with a texture in every slot of its base layer. */
+async function inked() {
+  const ctx = await fakeCtx();
+  baseGround(ctx.doc).slots = textures();
+  return ctx;
+}
+const textures = (): AssetId[] => Array.from({ length: 8 }, (_, i) => `starter:texture${i}`);
 const snapshot = (d: ReturnType<typeof createMap>) => [Array.from(baseGround(d).weights[0]), Array.from(baseGround(d).weights[1])];
 
 test('brush paints only within radius', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.mode = 'soft';
   t.slot = 2; t.radius = 1; t.strength = 1; t.hardness = 1;
@@ -20,7 +28,7 @@ test('brush paints only within radius', async () => {
 });
 
 test('soft brush fades toward the edge', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.mode = 'soft';
   t.slot = 1; t.radius = 2; t.strength = 1; t.hardness = 0;
@@ -32,7 +40,7 @@ test('soft brush fades toward the edge', async () => {
 });
 
 test('one stroke = one undo step', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const before = snapshot(ctx.doc);
   const t = new BrushTool(ctx);
   t.mode = 'soft';
@@ -47,7 +55,7 @@ test('one stroke = one undo step', async () => {
 });
 
 test('drag fills the gap between distant pointer events', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.mode = 'soft';
   t.slot = 1; t.radius = 0.5; t.strength = 1; t.hardness = 1;
@@ -58,7 +66,7 @@ test('drag fills the gap between distant pointer events', async () => {
 });
 
 test('commitPending mid-stroke commits so undo removes the stroke', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const before = snapshot(ctx.doc);
   const t = new BrushTool(ctx);
   t.mode = 'soft';
@@ -75,7 +83,7 @@ test('commitPending mid-stroke commits so undo removes the stroke', async () => 
 });
 
 test('weights at the map edge stay in range', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.mode = 'soft';
   t.slot = 1; t.radius = 3;
@@ -86,12 +94,12 @@ test('weights at the map edge stay in range', async () => {
 
 
 test('the Paint tool starts in Squares mode with the pencil at size 1', async () => {
-  const t = new BrushTool(await fakeCtx());
+  const t = new BrushTool(await inked());
   expect([t.mode, t.shape, t.squareSize]).toEqual(['squares', 'pencil', 1]);
 });
 
 test('pencil paints whole squares, one undo step per stroke', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 3;
   t.onPointerDown(ptr(2.5, 2.5));
@@ -106,7 +114,7 @@ test('pencil paints whole squares, one undo step per stroke', async () => {
 });
 
 test('pencil size 3 at the map edge paints only the squares inside the map', async () => {
-  const ctx = await fakeCtx();                     // 10 x 10
+  const ctx = await inked();                     // 10 x 10
   const t = new BrushTool(ctx);
   t.slot = 1; t.squareSize = 3;
   t.onPointerDown(ptr(9.5, 9.5));
@@ -120,7 +128,7 @@ test('pencil size 3 at the map edge paints only the squares inside the map', asy
 });
 
 test('shift-click draws a straight line of squares from the last square painted', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 1;
   t.onPointerDown(ptr(1.5, 1.5)); t.onPointerUp(ptr(1.5, 1.5));
@@ -129,7 +137,7 @@ test('shift-click draws a straight line of squares from the last square painted'
 });
 
 test('rectangle shows a preview while dragging and fills on release', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 2; t.shape = 'rect';
   t.onPointerDown(ptr(1.2, 1.2));
@@ -143,7 +151,7 @@ test('rectangle shows a preview while dragging and fills on release', async () =
 });
 
 test('Escape or undo during a rectangle drag drops it without recording anything', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 2; t.shape = 'rect';
   t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(3, 3));
@@ -157,7 +165,7 @@ test('Escape or undo during a rectangle drag drops it without recording anything
 });
 
 test('fill changes the connected area of the same texture in one step', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 1; t.shape = 'fill';
   t.onPointerDown(ptr(4.5, 4.5)); t.onPointerUp(ptr(4.5, 4.5));
@@ -168,7 +176,7 @@ test('fill changes the connected area of the same texture in one step', async ()
 });
 
 test('painting squares that already have the texture records no undo step', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 0;                                      // the map is already all slot 0
   t.onPointerDown(ptr(2.5, 2.5)); t.onPointerUp(ptr(2.5, 2.5));
@@ -179,7 +187,7 @@ test('painting squares that already have the texture records no undo step', asyn
 });
 
 test('a size 3 pencil click just outside the map paints nothing', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 1; t.squareSize = 3;
   t.onPointerDown(ptr(-0.5, 5.5)); t.onPointerUp(ptr(-0.5, 5.5));
@@ -190,7 +198,7 @@ test('a size 3 pencil click just outside the map paints nothing', async () => {
 });
 
 test('the Shift-click line starts from the last square actually painted, not a click outside the map', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.slot = 1;
   t.onPointerDown(ptr(1.5, 1.5)); t.onPointerUp(ptr(1.5, 1.5));
@@ -203,9 +211,10 @@ test('the Shift-click line starts from the last square actually painted, not a c
 // --- Upper paint layers ---
 
 async function upperLayer() {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const layer: PaintLayer = { id: 'p2', kind: 'paint', name: 'Paint layer 2' };
   ctx.doc.layers.splice(1, 0, layer);
+  textures().forEach((id, slot) => setGroundSlot(slot, id, 'p2').do(ctx.doc));
   const t = new BrushTool(ctx);
   ctx.selectLayer('p2');
   return { ctx, layer, t };
@@ -217,7 +226,7 @@ const total = (g: GroundState, mx: number, my: number, mw: number) => {
   return s;
 };
 
-test('a stroke on an upper layer creates its ground and is one undo step', async () => {
+test('a stroke on an upper layer is one undo step and leaves the base alone', async () => {
   const { ctx, layer, t } = await upperLayer();
   const base = snapshot(ctx.doc);
   t.mode = 'soft';
@@ -225,7 +234,6 @@ test('a stroke on an upper layer creates its ground and is one undo step', async
   t.onPointerDown(ptr(5, 5));
   t.onPointerMove(ptr(6, 5));
   t.onPointerUp(ptr(6, 5));
-  expect(layer.ground).toBeDefined();
   expect(getWeight(ctx.doc, 0, 80, 80, layer.ground)).toBe(255);
   expect(total(layer.ground!, 0, 0, 160)).toBe(0); // unpainted: see-through
   expect(snapshot(ctx.doc)).toEqual(base); // the base layer is untouched
@@ -260,10 +268,64 @@ test('soft erase lowers coverage', async () => {
 });
 
 test('erase is ignored on the base layer', async () => {
-  const ctx = await fakeCtx();
+  const ctx = await inked();
   const t = new BrushTool(ctx);
   t.erase = true;
   t.mode = 'squares'; t.slot = 2;
   t.onPointerDown(ptr(1.5, 1.5)); t.onPointerUp(ptr(1.5, 1.5));
   expect(getWeight(ctx.doc, 2, 24, 24)).toBe(255);
+});
+
+// --- No texture chosen ---
+
+const ways: [string, Partial<BrushTool>][] = [['pencil', { shape: 'pencil' }], ['rectangle', { shape: 'rect' }], ['fill', { shape: 'fill' }], ['soft brush', { mode: 'soft', strength: 1 }]];
+const stroke = (t: BrushTool) => { t.onPointerDown(ptr(2.5, 2.5)); t.onPointerMove(ptr(4.5, 4.5)); t.onPointerUp(ptr(4.5, 4.5)); };
+
+test.each(ways)('%s with an empty slot paints nothing, adds no step and asks for a texture; with one it paints', async (_name, way) => {
+  const ctx = await fakeCtx(), t = Object.assign(new BrushTool(ctx), way), before = snapshot(ctx.doc);
+  t.slot = 1;
+  t.onPointerDown(ptr(2.5, 2.5));
+  t.onPointerMove(ptr(4.5, 4.5));
+  expect(ctx.calls.previewRect).toBeNull();
+  t.onPointerUp(ptr(4.5, 4.5));
+  expect(snapshot(ctx.doc)).toEqual(before);
+  expect([ctx.history.canUndo(), ctx.history.dirty, ctx.calls.groundDirty]).toEqual([false, false, 0]);
+  expect(ctx.calls.needTexture).toBe(1);
+  expect(t.commitPending()).toBe(false);
+  setGroundSlot(1, 'starter:dirt').do(ctx.doc);
+  stroke(t);
+  expect(ctx.calls.needTexture).toBe(1);
+  expect(getWeight(ctx.doc, 1, 40, 40)).toBe(255);
+});
+
+test('erase on the base layer paints, so it asks for a texture too', async () => {
+  const ctx = await fakeCtx(), t = new BrushTool(ctx);
+  t.erase = true;
+  stroke(t);
+  expect([ctx.calls.needTexture, ctx.history.canUndo()]).toEqual([1, false]);
+});
+
+test.each(ways)('%s on an upper layer asks for its own texture, but erases without one', async (_name, way) => {
+  const { ctx, layer, t } = await upperLayer();
+  Object.assign(t, way);
+  t.slot = 3;
+  stroke(t);
+  expect(getWeight(ctx.doc, 3, 40, 40, layer.ground)).toBe(255);
+  t.slot = 1;
+  layer.ground!.slots[1] = null;
+  const painted = total(layer.ground!, 40, 40, 160);
+  stroke(t);
+  expect([ctx.calls.needTexture, total(layer.ground!, 40, 40, 160), getWeight(ctx.doc, 1, 40, 40, layer.ground)]).toEqual([1, painted, 0]);
+  t.erase = true;
+  stroke(t);
+  expect(ctx.calls.needTexture).toBe(1);
+  expect(total(layer.ground!, 40, 40, 160)).toBe(0);
+});
+
+test('a paint layer nothing was put on yet has no texture: nothing is painted, and the layer stays as it is', async () => {
+  const ctx = await inked(), layer: PaintLayer = { id: 'p2', kind: 'paint', name: 'Paint layer 2' };
+  ctx.doc.layers.splice(1, 0, layer);
+  ctx.selectLayer('p2');
+  stroke(new BrushTool(ctx));
+  expect([ctx.calls.needTexture, ctx.history.canUndo(), layer.ground]).toEqual([1, false, undefined]);
 });

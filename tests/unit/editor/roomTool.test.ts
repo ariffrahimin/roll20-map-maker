@@ -6,6 +6,11 @@ import { placeOpening } from '../../../src/model/commands';
 import type { MapDoc, Wall } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
+import { placeItems } from '../../../src/model/placeItems';
+import { deleteItems } from '../../../src/model/deleteItems';
+import { moveBy } from '../../../src/model/placement';
+import { wholeRooms } from '../../../src/model/wholeRooms';
+import { checkRooms, crate, edgeName, roomEdges } from '../model/items';
 import { roofGroups } from '../../../src/model/roofs';
 import { maskAt } from '../../../src/model/scatterMask';
 
@@ -342,4 +347,206 @@ test('a room over a cave fills those squares in, in the same step; erasing the r
   drag(t, [4.5, 3.5], [6.5, 6.5], { alt: true });
   expect(doc.rooms?.ids.some((v) => v) ?? false).toBe(false);
   expect(maskAt(doc, doc.cave!.mask, { x: 5, y: 5 })).toBe(false);
+});
+
+/** Two rooms side by side, squares 1..3 and 4..6 by 1..3, with a door between them. */
+async function twoRooms() {
+  const ctx = await fakeCtx(createMap({ width: 16, height: 16 })), t = new RoomTool(ctx);
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  drag(t, [4.5, 1.5], [6.5, 3.5]);
+  door(ctx, 'v 4 2');
+  return { ctx, t, doc: ctx.doc };
+}
+const roomCount = (d: MapDoc) => new Set(Array.from(d.rooms!.ids).filter((v) => v)).size;
+const codes = (d: MapDoc) => (d.rooms?.roofs ? Array.from(d.rooms.roofs).filter((c) => c).length : 0);
+
+test('a roof over a finished two-room house keeps its rooms, walls, door and floor, and Undo takes it off', async () => {
+  const { ctx, t, doc } = await twoRooms(), before = snapshot(doc);
+  t.roof = 'slate';
+  t.floor = 'starter:snow';
+  t.look = { style: 'wood', thickness: 'thin' };
+  drag(t, [1.5, 1.5], [6.5, 3.5]);
+  expect(snapshot(doc)).toEqual(before);
+  expect([roomCount(doc), kindOn(doc, 'v 4 2'), codes(doc)]).toEqual([2, ['door'], 18]);
+  expect(roofGroups(doc).map((g) => g.material)).toEqual(['slate']);
+  ctx.undo();
+  expect(snapshot(doc)).toEqual(before);
+  expect(doc.rooms!.roofs).toBeUndefined();
+  ctx.redo();
+  expect(codes(doc)).toBe(18);
+  // The same roof once more changes nothing.
+  const top = ctx.history.top;
+  drag(t, [1.5, 1.5], [6.5, 3.5]);
+  expect(ctx.history.top).toBe(top);
+  // Another roof over part of it takes only those squares.
+  t.roof = 'thatch';
+  drag(t, [2.5, 2.5], [5.5, 2.5]);
+  expect(snapshot(doc)).toEqual(before);
+  expect(roofGroups(doc).map((g) => [g.material, g.squares.length])).toEqual([['slate', 14], ['thatch', 4]]);
+});
+
+test('the same box one square wider, or without a roof, joins the rooms as before', async () => {
+  const { ctx, t, doc } = await twoRooms();
+  t.roof = 'slate';
+  drag(t, [1.5, 1.5], [7.5, 3.5]);
+  expect([roomCount(doc), kindOn(doc, 'v 4 2'), codes(doc)]).toEqual([1, [], 21]);
+  ctx.undo();
+  t.roof = null;
+  drag(t, [1.5, 1.5], [6.5, 3.5]);
+  expect([roomCount(doc), kindOn(doc, 'v 4 2'), codes(doc)]).toEqual([1, [], 0]);
+});
+
+test('what of the box lies off the map does not count, and an outline with corners roofs too', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  drag(t, [0.5, 0.5], [2.5, 2.5]);
+  drag(t, [3.5, 0.5], [5.5, 2.5]);
+  t.roof = 'wood';
+  drag(t, [-2.5, -2.5], [5.5, 2.5]);
+  expect([roomCount(ctx.doc), codes(ctx.doc)]).toEqual([2, 18]);
+  ctx.undo();
+  t.shape = 'shape';
+  for (const [x, y] of [[1, 0], [5, 0], [5, 2], [1, 2], [1, 0]]) t.onPointerDown(ptr(x, y));
+  expect([roomCount(ctx.doc), codes(ctx.doc)]).toEqual([2, 8]);
+});
+
+test('a roof on a finished house: refused while Roofs is locked, noted while it is hidden', async () => {
+  const { ctx, t, doc } = await twoRooms(), top = ctx.history.top;
+  t.roof = 'flat';
+  roofsOf(doc).locked = true;
+  drag(t, [1.5, 1.5], [6.5, 3.5]);
+  expect([ctx.history.top === top, codes(doc), ctx.calls.notices]).toEqual([true, 0, ['Roofs is locked']]);
+  delete roofsOf(doc).locked;
+  roofsOf(doc).hidden = true;
+  drag(t, [1.5, 1.5], [6.5, 3.5]);
+  expect([roomCount(doc), codes(doc), ctx.calls.notices]).toEqual([2, 18, ['Roofs is locked', 'Roofs is hidden']]);
+});
+
+/** Moves what is picked and checks that every room still has its walls. */
+function dragPicked(ctx: Awaited<ReturnType<typeof fakeCtx>>, dx: number, dy: number) {
+  const p = placeItems(ctx.doc, ctx.selected(), moveBy({ x: dx, y: dy }), () => crypto.randomUUID());
+  expect(p && ctx.applyPlaced(p)).toBe(true);
+  checkRooms(ctx.doc);
+}
+const wallIds = (d: MapDoc) => d.walls.map((w) => w.id);
+const edgesOf = (d: MapDoc, ids: string[]) => roomEdges({ ...d, walls: d.walls.filter((w) => ids.includes(w.id)) }).map((e) => `${edgeName(e)} ${e.kind}`).sort();
+
+test('a picked house stays picked, wall for wall, while a room is drawn elsewhere, and then moves whole', async () => {
+  const { ctx, t, doc } = await twoRooms(), house = [...doc.walls], ids = wallIds(doc);
+  ctx.select(ids);
+  drag(t, [9.5, 9.5], [11.5, 11.5]);
+  expect(doc.walls.filter((w) => ids.includes(w.id))).toEqual(house);
+  for (const w of house) expect(doc.walls).toContain(w);
+  expect(ctx.selected().slice().sort()).toEqual(ids.slice().sort());
+  dragPicked(ctx, 0, 5);
+  expect(wholeRooms(doc, ctx.selected())!.rooms).toHaveLength(2);
+  expect(kindOn(doc, 'v 4 7')).toEqual(['door']);
+  expect(edges(doc.walls).has('v 1 1')).toBe(false);
+});
+
+test.each([
+  ['as high as its side', [7.5, 1.5], [9.5, 3.5]], ['lower than its side', [7.5, 2.5], [9.5, 2.5]], ['higher than its side', [7.5, 0.5], [9.5, 5.5]],
+  ['below both its rooms', [2.5, 4.5], [5.5, 6.5]], ['over its corner', [6.5, 3.5], [8.5, 5.5]],
+] as [string, [number, number], [number, number]][])('a picked house stays whole when a room is drawn against it: %s', async (_name, a, b) => {
+  const { ctx, t, doc } = await twoRooms(), ids = wallIds(doc), old = new Map(doc.walls.map((w) => [w.id, edgesOf(doc, [w.id])]));
+  ctx.select(ids);
+  const rooms = roomCount(doc);
+  drag(t, a, b);
+  checkRooms(doc);
+  // Only the walls it touches are others now, and those that aren't are what they were.
+  for (const w of doc.walls) if (old.has(w.id)) expect(edgesOf(doc, [w.id])).toEqual(old.get(w.id));
+  for (const [id, was] of old) if (was.includes('v1,1 wall') || was.includes('h1,1 wall')) expect(wallIds(doc)).toContain(id);
+  const picked = ctx.selected();
+  expect(wholeRooms(doc, picked)?.rooms).toHaveLength(rooms);
+  // Undo and Redo keep it whole too.
+  ctx.undo();
+  expect(ctx.selected().slice().sort()).toEqual(ids.slice().sort());
+  ctx.redo();
+  expect(ctx.selected()).toEqual(picked);
+  dragPicked(ctx, 0, 8);
+  expect(kindOn(doc, 'v 4 10')).toEqual(['door']);
+});
+
+test('rubbing out part of a picked house, or all of it, leaves picked what is left of it', async () => {
+  const { ctx, t, doc } = await twoRooms();
+  drag(t, [7.5, 1.5], [9.5, 3.5]);
+  const all = wallIds(doc), right = doc.walls.filter((w) => w.points.every((p) => p.x >= 7)).map((w) => w.id);
+  // The two rooms on the left, with the wall they share with the third.
+  ctx.select(all.filter((id) => !right.includes(id) || doc.walls.find((w) => w.id === id)!.points.every((p) => p.x === 7)));
+  expect(wholeRooms(doc, ctx.selected())!.rooms).toHaveLength(2);
+  drag(t, [1.5, 3.5], [1.5, 3.5], { alt: true });
+  expect(wholeRooms(doc, ctx.selected())!.rooms).toHaveLength(2);
+  drag(t, [1.5, 1.5], [6.5, 3.5], { alt: true });
+  expect(ctx.selected()).toEqual([]);
+  expect(edges(doc.walls).size).toBe(12);
+});
+
+test('one picked wall that a new room cuts stays picked in its pieces', async () => {
+  const { ctx, t, doc } = await twoRooms(), side = doc.walls.find((w) => w.points.every((p) => p.x === 7))!.id;
+  ctx.select([side]);
+  drag(t, [7.5, 2.5], [9.5, 2.5]);
+  expect(edgesOf(doc, ctx.selected())).toEqual(['v7,1 wall', 'v7,2 wall', 'v7,3 wall']);
+});
+
+/** House A on squares 1..3, 1..3 with a chair, picked with it; house B on 8..10, 1..3 with a bed, not picked. */
+async function twoHouses() {
+  const ctx = await fakeCtx(createMap({ width: 16, height: 16 })), t = new RoomTool(ctx), { doc } = ctx;
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  const a = wallIds(doc);
+  drag(t, [8.5, 1.5], [10.5, 3.5]);
+  doc.objects.push(crate('chair', 2.5, 2.5), crate('bed', 9.5, 2.5));
+  ctx.select([...a, 'chair']);
+  return { ctx, t, doc, a, b: wallIds(doc).filter((id) => !a.includes(id)) };
+}
+const erasePicked = (ctx: Awaited<ReturnType<typeof fakeCtx>>) => { const c = deleteItems(ctx.doc, ctx.selected(), () => crypto.randomUUID()); if (c && !('notice' in c)) ctx.history.apply(c); return c; };
+const inRooms = (d: MapDoc, squares: [number, number][]) => squares.map(([x, y]) => d.rooms!.ids[y * d.width + x] > 0);
+
+test('a corridor that joins a picked house to one that is not picked leaves nothing picked: no Delete or drag takes the other', async () => {
+  const { ctx, t, doc, a } = await twoHouses(), before = ctx.selected();
+  drag(t, [3.5, 2.5], [8.5, 2.5]);
+  const joined = snapshot(doc);
+  expect(roomCount(doc)).toBe(1);
+  expect(ctx.selected()).toEqual([]);
+  expect(erasePicked(ctx)).toBeNull();
+  expect(placeItems(doc, ctx.selected(), moveBy({ x: 0, y: 5 }), () => crypto.randomUUID())).toBeNull();
+  expect(snapshot(doc)).toEqual(joined);
+  expect(doc.objects.map((o) => o.id)).toEqual(['chair', 'bed']);
+  // Undo brings the picked house back, and only that.
+  ctx.undo();
+  expect(ctx.selected()).toEqual(before);
+  dragPicked(ctx, 0, 5);
+  expect(inRooms(doc, [[2, 2], [2, 7], [9, 2], [9, 7]])).toEqual([false, true, true, false]);
+  expect(doc.objects.map((o) => [o.id, o.pos.y])).toEqual([['chair', 7.5], ['bed', 2.5]]);
+  expect(a.length).toBe(4);
+});
+
+test.each(['Delete', 'drag'])('a corridor from a picked house that only touches the other grows the picked one; %s leaves the other whole', async (what) => {
+  const { ctx, t, doc, b } = await twoHouses(), other = edgesOf(doc, b);
+  drag(t, [3.5, 2.5], [7.5, 2.5]);
+  expect(roomCount(doc)).toBe(2);
+  expect(wholeRooms(doc, ctx.selected())!.rooms).toHaveLength(1);
+  if (what === 'Delete') erasePicked(ctx); else dragPicked(ctx, 0, 6);
+  checkRooms(doc);
+  expect(inRooms(doc, [[2, 2], [6, 2], [8, 1], [10, 3]])).toEqual([false, false, true, true]);
+  expect(edgesOf(doc, wallIds(doc)).filter((e) => other.includes(e))).toEqual(other);
+  expect(doc.objects.find((o) => o.id === 'bed')!.pos).toEqual({ x: 9.5, y: 2.5 });
+  expect(doc.objects.some((o) => o.id === 'chair')).toBe(what === 'drag');
+});
+
+test('a picked house rubbed out across the middle stays picked in both halves, and nothing else is', async () => {
+  const { ctx, t, doc, b } = await twoHouses();
+  drag(t, [2.5, 0.5], [2.5, 4.5], { alt: true });
+  expect(inRooms(doc, [[1, 2], [2, 2], [3, 2]])).toEqual([true, false, true]);
+  expect(ctx.selected().filter((id) => b.includes(id) || id === 'bed')).toEqual([]);
+  dragPicked(ctx, 0, 6);
+  expect(inRooms(doc, [[1, 2], [3, 2], [1, 8], [2, 8], [3, 8], [9, 2]])).toEqual([false, false, true, false, true, true]);
+});
+
+test('a room whose only wall is picked is not picked whole because a new room cuts that wall', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx), { doc } = ctx;
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  doc.walls = doc.walls.filter((w) => w.points.every((p) => p.x === 4));
+  ctx.select(wallIds(doc));
+  expect(wholeRooms(doc, ctx.selected())).toBeNull();
+  drag(t, [4.5, 2.5], [6.5, 2.5]);
+  expect(ctx.selected()).toEqual([]);
 });

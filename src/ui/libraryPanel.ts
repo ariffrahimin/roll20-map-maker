@@ -67,7 +67,8 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   const chooseSlot = (slot: number) => {
     app.tools.brush.slot = slot;
-    app.setTool('brush');
+    if (app.activeTool.id === 'brush') app.settingsChanged(); // the Paint panel names the texture
+    else app.setTool('brush');
     render();
   };
 
@@ -205,6 +206,14 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   app.on('doc', render);
   app.on('tool', render);
+  // Paint has no texture: the objects, and what was searched for among them, give way to the textures. So does a search that hides them all.
+  app.on('need-texture', () => {
+    if (tab === 'ground' && noMatches.hidden) return;
+    tab = 'ground';
+    group = null;
+    query = search.value = '';
+    render();
+  });
   // Undo can swap a texture back, and layer changes move the target: the on-map row and footer follow.
   const follow = () => {
     if (tab === 'ground') {

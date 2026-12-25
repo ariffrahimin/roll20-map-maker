@@ -54,6 +54,8 @@ export interface ToolContext {
   keyAction(e: KeyboardEvent): ActionId | null;
   /** A short notice in the status bar. */
   notify(text: string): void;
+  /** Paint was asked for where no texture is chosen: says so and shows the textures. */
+  needTexture(): void;
   /** The props an area shows now (empty for an unknown area). */
   instancesOf(areaId: string): ScatterInstance[];
 }

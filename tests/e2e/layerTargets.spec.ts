@@ -83,6 +83,7 @@ test('tools never target a deleted layer', async ({ page }) => {
   expect(r.target).toBe('base');
   await page.evaluate(() => {
     const app = (window as any).__app;
+    app.doc.layers[0].ground.slots[2] = 'starter:dirt';
     app.setTool('brush');
     app.tools.brush.mode = 'squares';
     app.tools.brush.shape = 'pencil';

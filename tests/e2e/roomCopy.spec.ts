@@ -238,3 +238,13 @@ test('the copy exports its walls and doors to Roll20', async ({ page }) => {
   expect(two.los).toHaveLength(one.los.length * 2);
   expect([two.doors, two.lights]).toEqual([one.doors * 2, one.lights * 2]);
 });
+
+test('one room of two is cut: the wall it shared stays, and is not left picked for the next Delete', async ({ page }) => {
+  await village(page);
+  await box(page, [1.4, 1.4], [7.4, 7.4]);
+  await page.keyboard.press('Control+x');
+  expect(await facts(page)).toMatchObject({ squares: 20, walls: 18 });
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
+  await page.keyboard.press('Delete');
+  expect(await facts(page)).toMatchObject({ squares: 20, walls: 18 });
+});
