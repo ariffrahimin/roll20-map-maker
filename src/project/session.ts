@@ -11,7 +11,8 @@ export interface EditorHost {
   history: History;
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void;
   currentView(): MapView;
-  commitPending(): void;
+  /** Finishes what is half drawn, as far as it can stand on its own, into the open map's history. */
+  finishPending(): void;
   /**
    * Fires when the open map's undo history changes ('history'), or when another map is swapped in or the open one's
    * size changes ('doc').
@@ -140,7 +141,7 @@ export class ProjectSession {
     if (id === this.active) return;
     const target = this.find(id);
     if (!target.doc) throw new Error('This map can’t be opened.');
-    this.host.commitPending();
+    this.host.finishPending();
     this.swap(() => {
       this.stash();
       this.show(target);
@@ -190,7 +191,7 @@ export class ProjectSession {
   }
 
   private append(doc: MapDoc, index: number): string {
-    this.host.commitPending();
+    this.host.finishPending();
     const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null };
     this.swap(() => {
       this.stash();
@@ -204,7 +205,7 @@ export class ProjectSession {
   duplicateMap(id: string): string {
     const e = this.find(id);
     if (!this.isOpenable(e)) throw new Error('This map can’t be opened.');
-    if (id === this.active) this.host.commitPending();
+    if (id === this.active) this.host.finishPending();
     const src = id === this.active ? this.host.doc : e.doc!;
     const copy = readMapEntries(mapEntries(src));
     copy.name = `Copy of ${src.name}`;
@@ -227,7 +228,7 @@ export class ProjectSession {
     if (id === this.active) {
       const after = this.entries.slice(index + 1).find((x) => x.doc);
       const before = this.entries.slice(0, index).reverse().find((x) => x.doc);
-      this.host.commitPending();
+      this.host.finishPending();
       this.swap(() => {
         this.entries.splice(index, 1);
         this.recency = this.recency.filter((x) => x !== id);

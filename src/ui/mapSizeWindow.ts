@@ -27,8 +27,8 @@ const SPEAK_AFTER = 500;
  * Focus then goes to `from`, or to the panel's Map size button.
  */
 export async function showMapSizeWindow(app: App, from?: HTMLElement): Promise<void> {
-  // An unfinished road or stroke is part of what the window counts and shows.
-  app.commitPending();
+  // An unfinished road, wall or stroke is part of what the window counts and shows.
+  app.finishPending();
   const doc = app.doc;
   const fields = [numberField('Width (squares)', 'width', doc.width, MIN_MAP_SIDE, MAX_MAP_SIDE), numberField('Height (squares)', 'height', doc.height, MIN_MAP_SIDE, MAX_MAP_SIDE)];
   const [width, height] = fields.map((f) => f.querySelector('input') as HTMLInputElement);

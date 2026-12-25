@@ -49,7 +49,7 @@ class FakeHost implements EditorHost {
     this.unwatch?.();
     this.unwatch = this.history.onChange(() => this.subs.history.forEach((cb) => cb()));
   }
-  commitPending(): void {
+  finishPending(): void {
     const p = this.pending;
     this.pending = null;
     p?.();
@@ -95,7 +95,7 @@ test('switching keeps each map doc, undo history and view', () => {
   expect(s.activeId).toBe(b);
 });
 
-test('switching commits pending work into the map it belongs to', () => {
+test('switching finishes pending work into the map it belongs to', () => {
   const { host, s, ids } = project('A', 'B');
   const [a, b] = ids;
   s.switchTo(a);
@@ -415,4 +415,23 @@ describe('a map the editor can not show changes nothing', () => {
     host.history.undo();
     expect(s.dirty).toBe(false);
   });
+});
+
+test('adding, duplicating and deleting finish what is half drawn on the map it belongs to', () => {
+  const { host, s, ids } = project('A');
+  const draw = (id: string) => (host.pending = () => host.history.apply(addObject(obj(id))));
+  const on = () => host.doc.objects.map((o) => o.id);
+  draw('one');
+  s.addMap(named('B'));
+  expect(on()).toEqual([]);
+  s.switchTo(ids[0]);
+  expect(on()).toEqual(['one']);
+  draw('two');
+  const copy = s.duplicateMap(ids[0]);
+  expect(on()).toEqual(['one', 'two']);
+  draw('three');
+  s.deleteMap(copy);
+  expect(host.pending).toBeNull();
+  s.switchTo(ids[0]);
+  expect(on()).toEqual(['one', 'two']);
 });
