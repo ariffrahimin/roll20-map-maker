@@ -11,7 +11,7 @@ import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
 import { newId, placedNotice } from './editor/tools/tool';
-import type { PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
+import type { ObjectLook, PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
@@ -39,7 +39,7 @@ import { planRoomChange } from './model/rooms';
 import { setCave, setRooms } from './model/commands';
 import { stampCave } from './model/caves';
 import { caveShape, distanceAt } from './model/caveShape';
-import type { Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
+import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 import type { ThemeController } from './ui/theme';
@@ -74,7 +74,7 @@ export class App implements ToolContext {
   /** The size and first corner of the map as it was last shown. */
   private shownGrid = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>(), 'pick-tool': new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   /** The key (`KeyboardEvent.code`) held down to move the map. */
@@ -163,6 +163,9 @@ export class App implements ToolContext {
   setPreviewLabel(l: { text: string; at: Vec2 } | null): void {
     this.renderer.setPreviewLabel(l);
   }
+  setPreviewObject(o: ObjectLook[] | null): void {
+    this.renderer.setPreviewObject(o);
+  }
   settingsChanged(): void {
     this.emit('tool');
   }
@@ -250,9 +253,11 @@ export class App implements ToolContext {
     if (id === 'brush') this.offerTextures();
     // Picking Select again while placing an object, or setting a copied room down, stops that.
     if (this.activeTool.id === id) {
-      if (id !== 'select') return;
-      this.tools.select.stopPlacing();
-      this.tools.select.stopSetDown();
+      if (id === 'select') {
+        this.tools.select.stopPlacing();
+        this.tools.select.stopSetDown();
+      }
+      this.emit('pick-tool');
       return;
     }
     this.finishPending();
@@ -263,7 +268,18 @@ export class App implements ToolContext {
     const layer = kind && this.layerTarget(kind);
     if (layer) this.setMemory(remember(this.mem, layer));
     this.activeTool.sync?.();
+    this.emit('pick-tool');
     this.emit('tool');
+  }
+
+  /** Places an object once at a point of the window, as at the end of a drag from the Library: turned and sized as it is in the hand, if it is there. */
+  dropAsset(asset: AssetId, at: { x: number; y: number }): void {
+    const { select } = this.tools, r = this.renderer.canvas.getBoundingClientRect();
+    if (select.placeAsset !== asset) {
+      this.setTool('select');
+      select.startPlacing(asset);
+    }
+    select.drop(this.renderer.viewport.screenToGrid({ x: at.x - r.left, y: at.y - r.top }));
   }
 
   /** Shows the textures when Paint is picked, also once more, and has none to paint with. */
@@ -646,7 +662,10 @@ export class App implements ToolContext {
       }
       this.activeTool.onPointerDown(this.pointer(e));
     });
-    canvas.addEventListener('pointerleave', () => { this.hover = null; });
+    canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.activeTool.onPointerLeave?.();
+    });
     canvas.addEventListener('pointermove', (e) => {
       this.hover = this.pointer(e).screen;
       if (this.panning) {

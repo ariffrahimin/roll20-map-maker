@@ -1,0 +1,185 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addSolidAsset, decodePng, openApp, pixelAtGrid, resetView } from './helpers';
+
+const CHEST = 'aside.library [data-asset="starter:chest"]';
+const picture = (page: Page) => page.locator('img.drag-picture');
+const objects = (page: Page) => page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => ({ asset: o.asset, x: o.pos.x, y: o.pos.y, rotation: o.rotation })));
+const inHand = (page: Page) => page.evaluate(() => (window as any).__app.tools.select.placeAsset);
+const picked = (page: Page) => page.evaluate(() => { const app = (window as any).__app; return app.selected().map((id: string) => app.doc.objects.findIndex((o: any) => o.id === id)); });
+
+async function screenOf(page: Page, gx: number, gy: number) {
+  return page.evaluate(([x, y]) => {
+    const app = (window as any).__app, s = app.renderer.viewport.gridToScreen({ x, y }), r = app.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + s.x, y: r.top + s.y };
+  }, [gx, gy]);
+}
+async function moveTo(page: Page, gx: number, gy: number) {
+  const p = await screenOf(page, gx, gy);
+  await page.mouse.move(p.x, p.y, { steps: 6 });
+}
+async function middleOf(page: Page, selector: string) {
+  const b = (await page.locator(selector).boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+/** Presses the mouse on a tile and moves it `dx` pixels to the right. */
+async function pull(page: Page, dx: number, selector = CHEST) {
+  const p = await middleOf(page, selector);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x + dx, p.y);
+  return p;
+}
+const isRed = (c: { r: number; g: number; b: number }) => c.r > c.g + 60 && c.r > c.b + 60;
+
+async function start(page: Page) {
+  await openApp(page);
+  await resetView(page);
+}
+
+test('an object chosen in the Library is seen under the pointer, half see-through, and never in an export', async ({ page }) => {
+  await start(page);
+  await addSolidAsset(page, 'user:red', '#ff0000');
+  await page.click('[data-tab-button="ground"]');
+  await page.click('[data-tab-button="object"]');
+  await page.locator('aside.library [data-asset="user:red"]').click();
+  await expect(page.locator('aside.properties')).toContainText('Click the map to place the object');
+  const ground = await pixelAtGrid(page, 5.3, 5.3);
+  await moveTo(page, 5.5, 5.5);
+  await expect.poll(async () => isRed(await pixelAtGrid(page, 5.3, 5.3))).toBe(true);
+  const seen = await pixelAtGrid(page, 5.3, 5.3);
+  // Half the red, half the ground.
+  expect(Math.abs(seen.r - (255 + ground.r) / 2)).toBeLessThan(12);
+  expect(Math.abs(seen.g - ground.g / 2)).toBeLessThan(12);
+  const png = decodePng(Buffer.from(await page.evaluate(async () => {
+    const r = await (window as any).__export.prepareExport((window as any).__app, { kind: 'image', ppg: 70, format: 'png' });
+    let s = '';
+    for (let i = 0; i < r.data.length; i += 0x8000) s += String.fromCharCode(...r.data.subarray(i, i + 0x8000));
+    return btoa(s);
+  }), 'base64'));
+  const i = (Math.round(5.5 * 70) * png.width + Math.round(5.5 * 70)) * 4;
+  expect(isRed({ r: png.data[i], g: png.data[i + 1], b: png.data[i + 2] })).toBe(false);
+  // It goes when the pointer leaves the map, and comes back with it.
+  const p = await middleOf(page, 'aside.properties');
+  await page.mouse.move(p.x, p.y);
+  await expect.poll(async () => isRed(await pixelAtGrid(page, 5.3, 5.3))).toBe(false);
+  await moveTo(page, 5.5, 5.5);
+  await expect.poll(async () => isRed(await pixelAtGrid(page, 5.3, 5.3))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => isRed(await pixelAtGrid(page, 5.3, 5.3))).toBe(false);
+  await expect(page.locator('aside.properties')).not.toContainText('Click the map to place the object');
+});
+
+test('a tile dragged onto the map is placed there once, turned on the way, and picked', async ({ page }) => {
+  await start(page);
+  await pull(page, 6);
+  await expect(picture(page)).toBeVisible();
+  expect(await inHand(page)).toBe('starter:chest');
+  await moveTo(page, 5.5, 4);
+  await expect(picture(page)).toBeHidden();
+  await page.keyboard.press('r');
+  // Undo has nothing to undo, and the drag goes on.
+  await page.keyboard.press('Control+z');
+  await page.mouse.up();
+  expect(await objects(page)).toEqual([{ asset: 'starter:chest', x: 5.5, y: 4, rotation: 15 }]);
+  expect(await picked(page)).toEqual([0]);
+  expect(await inHand(page)).toBe(null);
+  await expect(picture(page)).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  expect(await objects(page)).toEqual([]);
+});
+
+test('let go anywhere else, or after Esc, a dragged tile adds nothing; the same tile then still arms with a click', async ({ page }) => {
+  await start(page);
+  const nothing = async () => {
+    await expect(picture(page)).toHaveCount(0);
+    expect(await objects(page)).toEqual([]);
+    expect(await inHand(page)).toBe(null);
+  };
+  await pull(page, 30);
+  const layers = await middleOf(page, 'li.layer-row[data-layer="walls"]');
+  await page.mouse.move(layers.x, layers.y, { steps: 8 });
+  await expect(picture(page)).toBeVisible();
+  await page.mouse.up();
+  await nothing();
+  // Back on the tile it came from: that isn't a click.
+  const p = await pull(page, 30);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.up();
+  await nothing();
+  await pull(page, 30);
+  await moveTo(page, 5, 5);
+  await page.keyboard.press('Escape');
+  expect(await inHand(page)).toBe(null);
+  await page.mouse.up();
+  await nothing();
+  await page.click(CHEST);
+  expect(await inHand(page)).toBe('starter:chest');
+  await expect(page.locator(CHEST)).toHaveClass(/active/);
+});
+
+test('a press that moves 2 pixels is a click, and textures are not dragged', async ({ page }) => {
+  await start(page);
+  await pull(page, 2);
+  await expect(picture(page)).toHaveCount(0);
+  await page.mouse.up();
+  expect(await inHand(page)).toBe('starter:chest');
+  await page.keyboard.press('Escape');
+  await page.click('[data-tab-button="ground"]');
+  await pull(page, 30, 'aside.library [data-asset="starter:dirt"]');
+  await moveTo(page, 5, 5);
+  await expect(picture(page)).toHaveCount(0);
+  expect(await inHand(page)).toBe(null);
+  await page.mouse.up();
+  expect(await objects(page)).toEqual([]);
+});
+
+test('a finger on a tile scrolls the list and drags nothing', async ({ page }) => {
+  await start(page);
+  const touch = (type: string, dx: number) => page.locator(CHEST).evaluate((el, [type, dx]) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent(type as string, { bubbles: true, pointerId: 7, isPrimary: true, pointerType: 'touch', button: 0, buttons: 1, clientX: r.left + 9 + (dx as number), clientY: r.top + 9 }));
+  }, [type, dx] as const);
+  await touch('pointerdown', 0);
+  await touch('pointermove', 40);
+  await expect(picture(page)).toHaveCount(0);
+  expect(await inHand(page)).toBe(null);
+});
+
+test('another map, another size, another tool or a window that opens ends a drag from the Library, and nothing lands', async ({ page }) => {
+  await start(page);
+  const over = async (act: () => Promise<unknown>) => {
+    await pull(page, 30);
+    await moveTo(page, 5, 5);
+    await act();
+    await moveTo(page, 6, 5);
+    await page.mouse.up();
+    await expect(picture(page)).toHaveCount(0);
+    expect(await objects(page)).toEqual([]);
+    expect(await inHand(page)).toBe(null);
+    expect(await page.evaluate(() => (window as any).__app.doc.walls.length)).toBe(0);
+  };
+  await over(() => page.keyboard.press('Control+,'));
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await over(() => page.evaluate(() => { const app = (window as any).__app; app.changeMapSize({ width: app.doc.width + 4, height: app.doc.height, keepX: 0, keepY: 0 }); }));
+  // The step back to the old size ends one as well.
+  await over(() => page.keyboard.press('Control+z'));
+  await over(() => page.keyboard.press('w'));
+  await over(() => page.evaluate(() => (window as any).__app.setDoc((window as any).__mapDoc.createMap({ width: 10, height: 10 }))));
+});
+
+test('a tile dropped on a locked layer adds nothing, says why and is put away', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.layers.find((l: any) => l.kind === 'objects').locked = true;
+    app.refresh();
+  });
+  await pull(page, 30);
+  await moveTo(page, 5, 5);
+  await page.mouse.up();
+  await expect(page.locator('footer.status-bar span.status-notice')).toHaveText('Objects is locked');
+  expect(await objects(page)).toEqual([]);
+  expect(await inHand(page)).toBe(null);
+});

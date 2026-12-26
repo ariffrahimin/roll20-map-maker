@@ -47,7 +47,7 @@ export function putEdge<E extends Edge>(p: Placement, e: E): E {
 /** An angle from 0 up to 360, without the last-digit noise that would keep turns from cancelling. */
 export const tidyAngle = (degrees: number): number => plain((Math.round((((degrees % 360) + 360) % 360) * 1e9) / 1e9) % 360);
 
-export function putObject(p: Placement, o: PlacedObject): Pick<PlacedObject, 'pos' | 'rotation' | 'flipX'> {
+export function putObject(p: Placement, o: Pick<PlacedObject, 'pos' | 'rotation' | 'flipX'>): Pick<PlacedObject, 'pos' | 'rotation' | 'flipX'> {
   const turns = p.mirror || p.quarters > 0;
   return {
     pos: putPoint(p, o.pos),

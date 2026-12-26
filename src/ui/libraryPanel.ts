@@ -8,6 +8,7 @@ import { GROUND_SLOTS, type AssetId, type PaintLayer } from '../model/types';
 import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
 import { h } from './dom';
 import { icon } from './icons';
+import { bindLibraryDrag } from './libraryDrag';
 import { chooseSlotFor, filterAssets } from './libraryFilter';
 import { showMenu } from './menu';
 import { thumbnailUrl } from './thumbnails';
@@ -47,14 +48,15 @@ export function buildLibraryPanel(app: App): HTMLElement {
   let swapSlot: number | null = null;
 
   const tabButtons = (['object', 'ground'] as Tab[]).map((c) => h('button.tab', {
-    type: 'button', dataset: { tabButton: c }, onclick: () => {
-      if (tab === c) return;
-      tab = c;
-      group = null;
-      swapSlot = null;
-      render();
-    },
+    type: 'button', dataset: { tabButton: c }, onclick: () => showTab(c),
   }, c === 'object' ? 'Objects' : 'Textures'));
+  const showTab = (c: Tab) => {
+    if (tab === c) return;
+    tab = c;
+    group = null;
+    swapSlot = null;
+    render();
+  };
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search the library', dataset: { librarySearch: '' },
     oninput: () => { query = search.value; renderTiles(); } });
   const chips = h('div.chips', { role: 'group', 'aria-label': 'Sources' });
@@ -112,8 +114,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     // Clicking the armed thumbnail again stops placing.
     if (app.activeTool.id === 'select' && app.tools.select.placeAsset === id) return void app.tools.select.stopPlacing();
     app.setTool('select');
-    app.tools.select.placeAsset = id;
-    render();
+    app.tools.select.startPlacing(id);
   };
 
   const slotMenu = (i: number, at: { x: number; y: number }) => showMenu(at, [{ label: 'Swap texture…', action: () => { swapSlot = i; render(); } }]);
@@ -206,6 +207,12 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   app.on('doc', render);
   app.on('tool', render);
+  // Paint is about textures, Select about objects; what was searched for among the others goes.
+  app.on('pick-tool', () => {
+    const { id } = app.activeTool, to = id === 'brush' ? 'ground' : id === 'select' ? 'object' : tab;
+    if (to !== tab) query = search.value = '';
+    showTab(to);
+  });
   // Paint has no texture: the objects, and what was searched for among them, give way to the textures. So does a search that hides them all.
   app.on('need-texture', () => {
     if (tab === 'ground' && noMatches.hidden) return;
@@ -225,6 +232,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   app.on('history', follow);
   app.on('layer', follow);
   app.library.onChange(render);
+  bindLibraryDrag(app, lists.object);
   render();
   return h('aside.panel.library', {},
     h('div.library-head', {},

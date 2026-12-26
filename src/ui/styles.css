@@ -129,6 +129,11 @@ button.danger { color: var(--danger); }
 .asset-list { padding: 10px 12px; flex: 1; }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .asset-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; min-width: 0; background: var(--raised); }
+/* Sideways, towards the map, a pen drags a tile; up and down it scrolls the list, as a finger does. */
+.asset-list[data-tab="object"] .asset-tile { touch-action: pan-y; }
+/* The picture that goes with the pointer on the way to the map. */
+.drag-picture { position: fixed; left: 14px; top: 14px; z-index: 30; width: 56px; height: 56px; object-fit: contain; pointer-events: none; }
+body.dragging-tile { -webkit-user-select: none; user-select: none; }
 .asset-tile img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--field); border-radius: calc(var(--radius) - 1px); }
 .asset-tile span { font-size: calc(11px * var(--text-scale)); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-tile.active { background: var(--selected); border-color: var(--accent); color: var(--text); }

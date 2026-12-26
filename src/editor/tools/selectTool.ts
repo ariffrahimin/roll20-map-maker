@@ -1,6 +1,5 @@
-import { STARTER_COMPANIONS, STARTER_UNDER } from '../../assets/starterArt';
 import { boxBetween, itemsInBox, type Box } from '../../model/boxSelect';
-import { addObject, batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
+import { batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
 import { landing, outlineOf, turnClip, type Clip } from '../../model/clipboard';
 import { deleteItems } from '../../model/deleteItems';
 import { clampToMap, movedBy, partOnMap, segmentsOf, snapPoint } from '../../model/geometry';
@@ -16,20 +15,17 @@ import { ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { pickRooms, roomsAt, roomsBeside } from '../../model/roomPick';
 import { unitEdges } from '../../model/roomWalls';
-import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
-import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
+import { blockBox, NO_ROOM, onMap, resized, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import { hitAt, hitsAt, type Hit } from '../hit';
-import type { ActionId } from '../keymap';
+import { Placing, TURNS } from './placing';
 import { SideDrag } from './sideDrag';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
 /** Pointer travel, in screen pixels, below which a press is a click and nothing moves. */
-const DRAG_MIN = 4;
-/** The keys that turn and mirror. */
-const TURNS: Partial<Record<ActionId, TurnWay>> = { rotate: 'right', 'rotate-back': 'left', flip: 'mirror' };
+export const DRAG_MIN = 4;
 
 /** The dragged things as they were at some moment, by id. */
 interface Held { objects: Map<string, PlacedObject>; lights: Map<string, Light>; paths: Map<string, MapPath>; walls: Map<string, Wall> }
@@ -59,8 +55,8 @@ const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i)
 /** Place objects from the asset panel, or select, move, turn, mirror, scale, reorder and delete them. */
 export class SelectTool implements Tool {
   readonly id = 'select';
-  /** When set, a click places this asset; Shift+click keeps placing it. */
-  placeAsset: AssetId | null = null;
+  /** The object in the hand. */
+  private placing: Placing;
   /** Copied rooms, turned as they will land, waiting for a click that says where. `land` puts them there, or returns false. */
   setDown: { clip: Clip; at: Vec2; land: (clip: Clip, at: Vec2) => boolean } | null = null;
   /** Whole rooms being dragged, with everything picked along with them. The map stays as it is until they land. */
@@ -81,7 +77,7 @@ export class SelectTool implements Tool {
     at: Vec2;
     start: Vec2;
   } | null = null;
-  /** Called when place mode ends on its own (after placing, or Escape), and when setting rooms down starts or ends. */
+  /** Called when place mode starts, or ends on its own (after placing, or Escape), and when setting rooms down starts or ends. */
   onPlacingChange: () => void = () => {};
   private drag: {
     ids: string[];
@@ -125,6 +121,15 @@ export class SelectTool implements Tool {
 
   constructor(private ctx: ToolContext) {
     this.side = new SideDrag(ctx);
+    this.placing = new Placing(ctx);
+  }
+
+  /** When set, a click places this asset; Shift+click keeps placing it. */
+  get placeAsset(): AssetId | null {
+    return this.placing.asset;
+  }
+  set placeAsset(asset: AssetId | null) {
+    this.placing.arm(asset);
   }
 
   onPointerDown(e: ToolPointer): void {
@@ -138,21 +143,7 @@ export class SelectTool implements Tool {
       if (this.setDown.land(this.setDown.clip, e.grid)) this.stopSetDown();
       return;
     }
-    if (this.placeAsset) {
-      const pos = this.ctx.free(e.alt) ? e.grid : { x: snapHalf(e.grid.x), y: snapHalf(e.grid.y) };
-      const layer = this.ctx.useLayer('objects');
-      if (!layer) return;
-      const z = STARTER_UNDER.has(this.placeAsset) ? rugZ(this.ctx.doc, layer.id) : topZ(this.ctx.doc);
-      const o: PlacedObject = { id: newId(), asset: this.placeAsset, pos, rotation: 0, scale: 1, flipX: false, z, layer: layer.id };
-      // A piece with a companion (the windmill's sails) brings it along on top, in the same step.
-      const companion = STARTER_COMPANIONS[o.asset];
-      const placed = companion ? [o, { ...o, id: newId(), asset: companion, z: z + 1 }] : [o];
-      this.ctx.history.apply(placed.length > 1 ? batch('Place', placed.map(addObject)) : addObject(o));
-      if (!e.shift) this.stopPlacing();
-      this.ctx.select(placed.map((p) => p.id));
-      this.ctx.refresh();
-      return;
-    }
+    if (this.placeAsset) return this.place(e, e.shift);
     this.down = { at: e, under: e.alt && !e.shift ? this.ctx.selected() : null, moved: false };
     if (!e.shift && this.onPickedRooms(e.grid)) {
       this.grab(this.ctx.selected(), e);
@@ -268,6 +259,7 @@ export class SelectTool implements Tool {
       this.clicks = 0;
     }
     if (this.setDown) return this.moveSetDown(e.grid);
+    if (this.placeAsset) return this.placing.move(e);
     if (this.carry) return this.moveCarry(e.grid);
     if (this.edit) return this.moveEdit(e);
     if (this.box) return this.moveBox(e);
@@ -449,6 +441,10 @@ export class SelectTool implements Tool {
     }
   }
 
+  onPointerLeave(): void {
+    this.placing.hide();
+  }
+
   onPointerUp(_e: ToolPointer): void {
     const { down } = this, click = this.drag?.click;
     if (click) {
@@ -583,6 +579,7 @@ export class SelectTool implements Tool {
     const action = this.ctx.keyAction(k), way = action && TURNS[action];
     // What a key acted on stays picked when it is let go.
     if (action && this.down) this.down.under = null;
+    if (action && this.placing.act(action, k.repeat)) return true;
     // A key held down goes on turning things by 15 degrees. A house would spin, one undo step for each quarter.
     if (way) return (k.repeat && this.turnsOnce(way)) || this.turn(way);
     // The panel is about the rooms being set down, not about what is still selected. What is being carried only turns.
@@ -606,9 +603,9 @@ export class SelectTool implements Tool {
       case 'backward':
         return this.reorder(objs, 'down');
       case 'bigger':
-        return each('Scale', (o) => ({ scale: Math.min(20, o.scale * 1.1) }));
+        return each('Scale', (o) => ({ scale: resized(o.scale, 'bigger') }));
       case 'smaller':
-        return each('Scale', (o) => ({ scale: Math.max(0.1, o.scale * 0.9) }));
+        return each('Scale', (o) => ({ scale: resized(o.scale, 'smaller') }));
       case 'delete': {
         const del = deleteItems(this.ctx.doc, ids, newId);
         if (!del) return false;
@@ -671,6 +668,27 @@ export class SelectTool implements Tool {
     d.delta = { x: 0, y: 0 };
     d.rest = this.dragStep({ x: d.at.x - d.start.x, y: d.at.y - d.start.y }, this.ctx.free(d.alt));
     this.ctx.refresh();
+  }
+
+  /** Takes `asset` in the hand, upright and at its own size, until a click places it. */
+  startPlacing(asset: AssetId): void {
+    this.placeAsset = asset;
+    this.onPlacingChange();
+  }
+
+  /** Places what is in the hand at `at`. It stays in the hand with `keep`, or, after a notice, when its layer takes nothing. */
+  private place(at: Pick<ToolPointer, 'grid' | 'alt'>, keep: boolean): void {
+    const ids = this.placing.place(at);
+    if (!ids) return;
+    if (!keep) this.stopPlacing();
+    this.ctx.select(ids);
+    this.ctx.refresh();
+  }
+
+  /** Lets go of what is in the hand at `grid`: it is placed there once, snapped as its preview was. */
+  drop(grid: Vec2): void {
+    this.place({ grid, alt: this.placing.alt }, false);
+    this.stopPlacing();
   }
 
   /** Ends place mode and tells the app, so the art panel and hint update. */

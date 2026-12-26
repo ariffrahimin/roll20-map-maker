@@ -12,6 +12,13 @@ import { wholeRooms } from './wholeRooms';
 /** Degrees a turn takes things that needn't stay on the grid. */
 const STEP = 15;
 
+/** What a turn or mirror changes of an object that stays where it is. */
+export const turnOne = (o: Pick<PlacedObject, 'rotation' | 'flipX'>, way: TurnWay): Partial<PlacedObject> => (
+  way === 'mirror' ? { flipX: !o.flipX } : { rotation: tidyAngle(o.rotation + (way === 'right' ? STEP : -STEP)) });
+
+/** An object's scale after one step bigger or smaller. */
+export const resized = (scale: number, way: 'bigger' | 'smaller'): number => (way === 'bigger' ? Math.min(20, scale * 1.1) : Math.max(0.1, scale * 0.9));
+
 /** A turn ready to apply, or the reason there is none. `pushed` is the step that brought it back onto the map, 0, 0 when it fitted. */
 export type Turned = (Extract<Placed, { command: Command }> & { pushed: Vec2 }) | Extract<Placed, { notice: string }>;
 export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
@@ -38,10 +45,8 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
     return p ? place(p, { x: p.d.x - d.x, y: p.d.y - d.y }) : NO_ROOM;
   }
 
-  const angle = way === 'right' ? STEP : -STEP;
-  const turnOne = (o: PlacedObject) => ({ rotation: tidyAngle(o.rotation + angle) });
   if (objects.length + lights.length + paths.length < 2) {
-    return objects.length ? turned(objects.map((o) => updateObject(o.id, way === 'mirror' ? { flipX: !o.flipX } : turnOne(o))), { x: 0, y: 0 }) : null;
+    return objects.length ? turned(objects.map((o) => updateObject(o.id, turnOne(o, way))), { x: 0, y: 0 }) : null;
   }
 
   const kept = onMap(doc, middles), mean = meanOf([...middles, ...paths.flatMap((x) => x.points)]);
@@ -50,6 +55,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
     const d = pushBack(doc, kept.map((q) => putPoint(p, q)), false);
     return d ? place(andThen(p, moveBy(d)), d) : NO_ROOM;
   }
+  const angle = way === 'right' ? STEP : -STEP;
   const cos = Math.cos((angle * Math.PI) / 180), sin = Math.sin((angle * Math.PI) / 180);
   const about = (q: Vec2): Vec2 => ({ x: mean.x + (q.x - mean.x) * cos - (q.y - mean.y) * sin, y: mean.y + (q.x - mean.x) * sin + (q.y - mean.y) * cos });
   const d = pushBack(doc, kept.map(about), false);
@@ -57,7 +63,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   // Finer than places are rounded elsewhere, so that 24 turns come out where they began.
   const fine = (v: number) => Math.round(v * 1e12) / 1e12 + 0;
   const to = (q: Vec2): Vec2 => { const { x, y } = about(q); return { x: fine(x + d.x), y: fine(y + d.y) }; };
-  return turned(placeLoose(doc, has, to, (o) => ({ pos: to(o.pos), ...turnOne(o) })), d);
+  return turned(placeLoose(doc, has, to, (o) => ({ pos: to(o.pos), ...turnOne(o, way) })), d);
 }
 
 /** What was off the map already doesn't hold the rest back. */

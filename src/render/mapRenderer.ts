@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, type Renderer } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
@@ -8,10 +8,10 @@ import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
-import type { PreviewLook } from '../editor/tools/tool';
+import type { ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
-import { objectFootprint } from './objectLayer';
+import { dressSprite, objectFootprint } from './objectLayer';
 import { PreviewLabel } from './previewLabel';
 import { TextureCache } from './textures';
 import type { WallLayer } from './wallLayer';
@@ -28,6 +28,8 @@ export class MapRenderer {
   /** Scatter area props, for tools that need the placed instances. */
   readonly scatter: { instancesOf(areaId: string): ScatterInstance[] };
   private selection = new Graphics();
+  private previewObject = new Container({ alpha: 0.5 });
+  private previewObjectShape: ObjectLook[] | null = null;
   private previewRect = new Graphics();
   private previewCircle = new Graphics();
   private previewCells = new Graphics();
@@ -61,7 +63,7 @@ export class MapRenderer {
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     this.previewLabel = new PreviewLabel(app.canvas.parentElement!);
     app.stage.addChild(this.world);
-    this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
+    this.world.addChild(this.stack, this.previewObject, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
     this.setDoc(doc);
     app.ticker.add(() => this.tick());
   }
@@ -140,6 +142,18 @@ export class MapRenderer {
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.preview = points ? { points, kind } : null;
     this.stack.drawWalls(this.doc, this.preview);
+  }
+
+  /** Show objects about to be placed, half see-through above the map's own, or null to clear them. */
+  setPreviewObject(o: ObjectLook[] | null): void {
+    const g = this.previewObject, looks = o ?? [];
+    this.previewObjectShape = o;
+    while (g.children.length > looks.length) g.children[g.children.length - 1].destroy();
+    looks.forEach((look, i) => {
+      const s = (g.children[i] as Sprite | undefined) ?? g.addChild(new Sprite({ anchor: 0.5 }));
+      // A picture not loaded yet shows once it is, if this is still what to show.
+      void dressSprite(s, look, this.lib, this.textures)?.then(() => { if (this.previewObjectShape === o) this.setPreviewObject(o); });
+    });
   }
 
   /** Show an unfinished path, drawn exactly as a real one on top of the others (or null to clear it). */

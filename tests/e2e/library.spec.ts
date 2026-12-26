@@ -101,3 +101,48 @@ test('search and source chips filter the tiles; no match says so', async ({ page
   await page.locator('[data-group-chip="Outdoors"]').click();
   await expect(tiles).toHaveCount(26);
 });
+
+test('Paint shows the textures with the current one marked, Select the objects; other tools leave the tab alone', async ({ page }) => {
+  await openApp(page);
+  const tab = (t: string) => page.locator(`aside.library [data-tab-button="${t}"]`), search = page.locator('[data-library-search]');
+  await tab('ground').click();
+  await page.click('aside.library [data-asset="starter:dirt"]');
+  await page.click('[data-tool="select"]');
+  await search.fill('barr');
+  await page.click('[data-tool="wall"]');
+  await expect(tab('object')).toHaveClass(/active/);
+  await expect(search).toHaveValue('barr');
+  await page.click('[data-tool="brush"]');
+  await expect(tab('ground')).toHaveClass(/active/);
+  await expect(search).toHaveValue('');
+  await expect(page.locator('aside.library .asset-tile.active')).toHaveAttribute('data-asset', 'starter:dirt');
+  await search.fill('dirt');
+  await page.click('[data-tool="room"]');
+  await expect(tab('ground')).toHaveClass(/active/);
+  await expect(search).toHaveValue('dirt');
+  // The tab doesn't change, so what was searched for stays.
+  await page.click('[data-tool="brush"]');
+  await expect(search).toHaveValue('dirt');
+  await search.blur();
+  await page.keyboard.press('v');
+  await expect(tab('object')).toHaveClass(/active/);
+  await expect(search).toHaveValue('');
+  // Also when the tool is on already.
+  await tab('ground').click();
+  await page.keyboard.press('v');
+  await expect(tab('object')).toHaveClass(/active/);
+  await page.keyboard.press('b');
+  await tab('object').click();
+  await page.keyboard.press('b');
+  await expect(tab('ground')).toHaveClass(/active/);
+});
+
+test('an object picked among the search results leaves the search as it was', async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press('b');
+  await page.click('[data-tab-button="object"]');
+  await page.locator('[data-library-search]').fill('barr');
+  await page.locator('aside.library [data-asset="starter:barrel"]').click();
+  await expect(page.locator('[data-library-search]')).toHaveValue('barr');
+  await expect(page.locator('aside.library [data-asset="starter:barrel"]')).toHaveClass(/active/);
+});

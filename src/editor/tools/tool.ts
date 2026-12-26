@@ -7,10 +7,13 @@ import type { Placed } from '../../model/placeItems';
 import type { Placement } from '../../model/placement';
 import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
-import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../model/types';
+import type { Layer, LayerKind, MapDoc, MapPath, PlacedObject, Vec2, WallKind } from '../../model/types';
 
 /** How a dragged rectangle looks: about to be painted or built, or picking what is inside. */
 export type PreviewLook = 'paint' | 'select';
+
+/** How an object looks before it is on the map. */
+export type ObjectLook = Pick<PlacedObject, 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>;
 
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {
@@ -33,6 +36,8 @@ export interface ToolContext {
   movePreviewCopy(d: Vec2): void;
   /** A small box of text beside grid point `at`, the same size at every zoom (or null to clear it). */
   setPreviewLabel(l: { text: string; at: Vec2 } | null): void;
+  /** Objects about to be placed, half see-through above the map's own (or null to clear them). */
+  setPreviewObject(o: ObjectLook[] | null): void;
   /** A tool's setting changed from the keyboard: the panel shows it. */
   settingsChanged(): void;
   /** An unfinished path, drawn as a real one on top of the others (or null to clear it). */
@@ -80,6 +85,8 @@ export interface Tool {
   onPointerUp(e: ToolPointer): void;
   /** Arrives after both of its clicks. */
   onDoubleClick?(e: ToolPointer): void;
+  /** The pointer left the map: what follows it goes. */
+  onPointerLeave?(): void;
   /** Returns true when the key was handled. */
   onKey?(k: KeyboardEvent): boolean;
   /** The map or the selection changed outside the tool (undo, redo, a panel, a tool switch): update what it shows. */

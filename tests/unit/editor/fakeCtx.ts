@@ -2,7 +2,7 @@ import { AssetLibrary } from '../../../src/assets/library';
 import { afterLayersChanged, claimLayer, initialMemory, remember } from '../../../src/editor/layerTargets';
 import { StepPicks } from '../../../src/editor/stepPicks';
 import { FIRST_KEYS, Keymap } from '../../../src/editor/keymap';
-import { placedNotice, type ToolContext } from '../../../src/editor/tools/tool';
+import { placedNotice, type ObjectLook, type ToolContext } from '../../../src/editor/tools/tool';
 import { layerById } from '../../../src/model/layers';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
@@ -19,7 +19,7 @@ const keys = new Keymap(FIRST_KEYS, false);
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { snap: true, groundDirty: 0, needTexture: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewLabel: null as { text: string; at: Vec2 } | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
+  const calls = { snap: true, groundDirty: 0, needTexture: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewLabel: null as { text: string; at: Vec2 } | null, previewObject: null as ObjectLook[] | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, notices: [] as string[] };
   const history = new History(doc);
   // The selected and last-used layers, kept as the App keeps them.
   let mem = initialMemory(doc);
@@ -50,6 +50,7 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     setPreviewCopy: (o, marks) => { calls.previewCopy = o; calls.copyAt = null; calls.marksMove = !!marks; calls.marks = marks ?? null; },
     movePreviewCopy: (d) => void (calls.copyAt = d),
     setPreviewLabel: (l) => void (calls.previewLabel = l),
+    setPreviewObject: (o) => void (calls.previewObject = o),
     settingsChanged: () => void calls.settings++,
     setPreviewPath: (p) => void (calls.previewPath = p),
     setPathHandles: (pts) => void (calls.pathHandles = pts),
