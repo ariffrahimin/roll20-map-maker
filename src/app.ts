@@ -168,6 +168,9 @@ export class App implements ToolContext {
   setPreviewObject(o: ObjectLook[] | null): void {
     this.renderer.setPreviewObject(o);
   }
+  setPreviewDot(p: Vec2 | null): void {
+    this.renderer.setPreviewDot(p);
+  }
   settingsChanged(): void {
     this.emit('tool');
   }
@@ -400,9 +403,9 @@ export class App implements ToolContext {
   }
 
   undo(): void {
-    // Undo while drawing a wall drops that wall only; it doesn't also undo the step before it.
-    // With a copied room still to be set down, it drops that.
-    if (this.tools.select.stopSetDown() || this.activeTool.commitPending()) return;
+    // Undo while a wall, road or room outline is being drawn takes back its last point only; it doesn't also undo the step
+    // before it. With a copied room still to be set down, or a box being dragged, it drops that.
+    if (this.tools.select.stopSetDown() || this.activeTool.takeBack?.() || this.activeTool.commitPending()) return;
     this.takeStep('undo');
   }
 

@@ -775,3 +775,54 @@ test('dragging a 40x40 house on a 100x100 map feels immediate', async ({ page })
   }
   expectMoveAdds(r);
 });
+
+test('the door shown under the pointer on a full 100x100 map keeps up with it', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const app = (window as any).__app, w = 100, doc = (window as any).__mapDoc.createMap({ width: w, height: w });
+    // 400 rooms of 5x5 squares, each with four walls of its own on two sides, a door in every fifth one, and 500 objects.
+    const ids = new Uint16Array(w * w).map((_, i) => 1 + Math.floor((i % w) / 5) + 20 * Math.floor(Math.floor(i / w) / 5));
+    const h = new Uint8Array(w * (w + 1)).map((_, i) => (Math.floor(i / w) % 5 ? 0 : 1)), v = new Uint8Array((w + 1) * w).map((_, i) => ((i % (w + 1)) % 5 ? 0 : 1));
+    doc.rooms = { ids, h, v };
+    for (let a = 0; a <= w; a += 5) for (let b = 0; b < w; b += 5) for (const across of [true, false]) {
+      const p = (t: number) => (across ? { x: b + t, y: a } : { x: a, y: b + t }), door = (a + b) % 25 === 0;
+      doc.walls.push({ id: `${across ? 'h' : 'v'}${a},${b}`, room: true, style: 'masonry', thickness: 'standard', points: door ? [p(0), p(2), p(3), p(5)] : [p(0), p(5)], kinds: door ? ['wall', 'door', 'wall'] : ['wall'] });
+    }
+    const kinds = ['table', 'chair', 'bed', 'chest', 'barrel'];
+    for (let i = 0; i < 500; i++) doc.objects.push({ id: `o${i}`, asset: `starter:${kinds[i % 5]}`, pos: { x: 2.5 + (i % 25) * 4, y: 2.5 + Math.floor(i / 25) * 5 }, rotation: 0, scale: 1, flipX: false, z: i });
+    app.setDoc(doc);
+    await app.renderer.settled();
+    app.setTool('wall');
+    app.tools.wall.kind = 'door';
+  });
+  // Every second move comes to another square of the wall: the door is drawn anew.
+  const r = await page.evaluate(async () => {
+    const app = (window as any).__app, { renderer } = app, { canvas } = renderer, gl: WebGL2RenderingContext = renderer.pixi.gl, px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res)), box = canvas.getBoundingClientRect(), seen = new Set<string>();
+    const time = (x: number | null) => {
+      const t0 = performance.now();
+      if (x !== null) {
+        const s = renderer.viewport.gridToScreen({ x, y: 40.1 });
+        canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + s.x, clientY: box.top + s.y, pointerId: 1, bubbles: true }));
+      }
+      const handled = performance.now() - t0;
+      renderer.tick();
+      renderer.app.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (x !== null && renderer.preview) seen.add(renderer.preview.points[0].x);
+      return { handled, all: performance.now() - t0 };
+    };
+    await frame();
+    renderer.app.ticker.stop();
+    const moves = [], idle = [];
+    for (let i = 0; i < 160; i++) { moves.push(time(5.2 + i * 0.5)); await frame(); }
+    for (let i = 0; i < 40; i++) { idle.push(time(null)); await frame(); }
+    renderer.app.ticker.start();
+    const at = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)];
+    return { doors: seen.size, handled: at(moves.map((m) => m.handled), 0.95), move: at(moves.map((m) => m.all), 0.5), slow: at(moves.map((m) => m.all), 0.75), idle: at(idle.map((m) => m.all), 0.5) };
+  });
+  console.log(`door under the pointer 100x100: handling p95 ${r.handled.toFixed(1)} ms, move median ${r.move.toFixed(1)} ms, p75 ${r.slow.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expect(r.doors).toBeGreaterThan(50);
+  test.info().annotations.push({ type: 'door under the pointer', description: `+${(r.move - r.idle).toFixed(1)} ms` });
+  if (TIMING_CHECKED) expect(r.slow - r.idle, 'time a move adds to an idle frame').toBeLessThan(8);
+});

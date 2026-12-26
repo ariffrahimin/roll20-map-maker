@@ -143,9 +143,10 @@ test('rectangle shows a preview while dragging and fills on release', async () =
   t.onPointerDown(ptr(1.2, 1.2));
   t.onPointerMove(ptr(3.7, 2.4));
   expect(ctx.calls.previewRect).toEqual({ x: 1, y: 1, w: 3, h: 2 });
+  expect(ctx.calls.previewLabel).toEqual({ text: '3 × 2', at: { x: 3.7, y: 2.4 } });
   expect(getWeight(ctx.doc, 2, 24, 24)).toBe(0);  // nothing painted until release
   t.onPointerUp(ptr(3.7, 2.4));
-  expect(ctx.calls.previewRect).toBeNull();
+  expect([ctx.calls.previewRect, ctx.calls.previewLabel]).toEqual([null, null]);
   for (const [x, y] of [[1, 1], [3, 1], [1, 2], [3, 2]]) expect(getWeight(ctx.doc, 2, x * 16 + 8, y * 16 + 8)).toBe(255);
   expect(getWeight(ctx.doc, 2, 4 * 16 + 8, 24)).toBe(0);
 });
@@ -156,7 +157,7 @@ test('Escape or undo during a rectangle drag drops it without recording anything
   t.slot = 2; t.shape = 'rect';
   t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(3, 3));
   expect(t.onKey!(key('Escape'))).toBe(true);
-  expect(ctx.calls.previewRect).toBeNull();
+  expect([ctx.calls.previewRect, ctx.calls.previewLabel]).toEqual([null, null]);
   t.onPointerUp(ptr(3, 3));
   expect(ctx.history.canUndo()).toBe(false);
   t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(3, 3));

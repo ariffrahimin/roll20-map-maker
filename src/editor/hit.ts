@@ -1,14 +1,12 @@
-import { segmentsOf } from '../model/geometry';
 import { isOpen, itemLayer, layerIndex, lightsLayer, openInOrder, roofsLayer, wallsLayer } from '../model/layers';
-import { openingId } from '../model/openings';
+import { openingId, segmentsNear } from '../model/openings';
 import { buildPathIndex, type PathIndex } from '../model/pathGeometry';
 import { roofAt } from '../model/roofs';
 import type { ScatterInstance } from '../model/scatterPlace';
 import type { Light, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../model/types';
 import { cornerAt } from '../model/wallEdit';
-import { lookOf, wallWidth } from '../model/wallLook';
 import type { ToolContext } from './tools/tool';
-import { SEGMENT_HIT, distToSegment } from './tools/wallTool';
+import { SEGMENT_HIT } from './tools/wallTool';
 
 /** One thing under the pointer. An opening is a door, window or opening; a corner's `id` is its first wall's. */
 export type Hit =
@@ -74,25 +72,6 @@ function pathsAt(ctx: ToolContext, p: Vec2): Generator<MapPath> {
 /** The topmost path under `p` on a visible, unlocked layer, or null. */
 export const hitPath = (ctx: ToolContext, p: Vec2): MapPath | null => pathsAt(ctx, p).next().value ?? null;
 
-/** The wall segments within reach of `p`, nearest first, a door or window winning a tie (at its end dots). */
-function segmentsAt(ctx: ToolContext, p: Vec2): { wall: Wall; index: number; d: number }[] {
-  if (!isOpen(wallsLayer(ctx.doc))) return [];
-  const near: { wall: Wall; index: number; d: number }[] = [];
-  for (const wall of ctx.doc.walls) {
-    // Anywhere on the drawn wall counts, however thick it is.
-    const reach = Math.max(SEGMENT_HIT, wallWidth(lookOf(wall)) / 2 + 0.04);
-    segmentsOf(wall).forEach((s, index) => {
-      const d = distToSegment(p, s.a, s.b);
-      if (d <= reach) near.push({ wall, index, d: Math.round(d * 1e9) });
-    });
-  }
-  const plain = (s: { wall: Wall; index: number }) => (s.wall.kinds[s.index] === 'wall' ? 1 : 0);
-  return near.sort((a, b) => a.d - b.d || plain(a) - plain(b));
-}
-
-/** The wall segment under `p`: the nearest within reach, a door or window winning a tie. */
-export const hitSegment = (ctx: ToolContext, p: Vec2): { wall: Wall; index: number } | null => segmentsAt(ctx, p)[0] ?? null;
-
 /**
  * What lies under `p` on visible, unlocked layers, topmost first, worked out only as far as it is asked for. Roofs
  * cover everything under them; scatter areas and paths draw below everything else. Beside a door it is the wall that
@@ -103,9 +82,9 @@ export function* hitsAt(ctx: ToolContext, p: Vec2): Generator<Hit> {
   if (roof) yield { kind: 'roof', id: roof.id };
   for (const l of lightsAt(ctx, p)) yield { kind: 'light', id: l.id };
   for (const o of objectsAt(ctx, p)) yield { kind: 'object', id: o.id };
-  const corner = isOpen(wallsLayer(doc)) ? cornerAt(doc.walls, p, Math.max(0.12, 8 / ctx.pxPerSquare())) : null;
+  const open = isOpen(wallsLayer(doc)), corner = open ? cornerAt(doc.walls, p, Math.max(0.12, 8 / ctx.pxPerSquare())) : null;
   if (corner) yield { kind: 'corner', id: corner.refs[0].wallId, refs: corner.refs };
-  const segments = segmentsAt(ctx, p), walls = new Set<Wall>();
+  const segments = open ? segmentsNear(doc.walls, p, SEGMENT_HIT) : [], walls = new Set<Wall>();
   for (const { wall, index, d } of segments) if (d === segments[0].d && wall.kinds[index] !== 'wall') yield { kind: 'opening', id: openingId(wall, index) };
   for (const { wall, index } of segments) {
     if (walls.has(wall)) continue;

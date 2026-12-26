@@ -1,19 +1,22 @@
-import { distToSegment } from './geometry';
+import { distToSegment, openingSpan, segmentsOf } from './geometry';
 import type { Command } from './history';
 import { applyEdgeChanges, sameLook, underHandDrawn, unitEdges } from './roomWalls';
 import type { MapDoc, Vec2, Wall, WallKind } from './types';
 import { slideOpening } from './wallEdit';
+import { lookOf, wallWidth } from './wallLook';
 
 /** A door, window or opening, found by its wall and its place: it isn't stored as an item of its own. */
 export interface Opening { id: string; wallId: string; index: number; kind: Exclude<WallKind, 'wall'>; a: Vec2; b: Vec2 }
 
 const EPS = 1e-6;
+/** Squares from an opening's end within which a click starts a wall there instead of closing the opening. */
+const OPENING_END = 0.25;
 const samePoint = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < EPS && Math.abs(p.y - q.y) < EPS;
 
 export const isOpeningId = (id: string): boolean => id.startsWith('opening:');
 
 /** `opening:<wall id>@<x>,<y>`: the middle of the door, window or opening, rounded to 6 places. */
-export function openingId(w: Wall, index: number): string {
+export function openingId(w: Pick<Wall, 'id' | 'points'>, index: number): string {
   const a = w.points[index], b = w.points[index + 1], middle = (p: number, q: number) => Math.round(((p + q) / 2) * 1e6) / 1e6;
   return `opening:${w.id}@${middle(a.x, b.x)},${middle(a.y, b.y)}`;
 }
@@ -23,6 +26,41 @@ export function openingById(doc: MapDoc, id: string): Opening | null {
   const wallId = id.slice('opening:'.length, id.lastIndexOf('@')), w = doc.walls.find((x) => x.id === wallId);
   const index = w ? w.kinds.findIndex((kind, i) => kind !== 'wall' && openingId(w, i) === id) : -1;
   return w && index >= 0 ? { id, wallId, index, kind: w.kinds[index] as Opening['kind'], a: w.points[index], b: w.points[index + 1] } : null;
+}
+
+/**
+ * The pieces of wall within `reach` squares of `p`, nearest first, a door or window winning a tie (at its end dots).
+ * Anywhere on the drawn wall counts, however thick it is.
+ */
+export function segmentsNear(walls: Wall[], p: Vec2, reach: number): { wall: Wall; index: number; d: number }[] {
+  const near: { wall: Wall; index: number; d: number }[] = [];
+  for (const wall of walls) {
+    const far = Math.max(reach, wallWidth(lookOf(wall)) / 2 + 0.04);
+    segmentsOf(wall).forEach((s, index) => {
+      const d = distToSegment(p, s.a, s.b);
+      if (d <= far) near.push({ wall, index, d: Math.round(d * 1e9) });
+    });
+  }
+  const plain = (s: { wall: Wall; index: number }) => (s.wall.kinds[s.index] === 'wall' ? 1 : 0);
+  return near.sort((a, b) => a.d - b.d || plain(a) - plain(b));
+}
+
+/**
+ * The stretch of the wall nearest to `p` that a click there makes `kind`: one square, or the whole piece when it is
+ * shorter. With 'wall' it is the door, window or opening to close, but not near its ends. Null when no wall is within
+ * `reach` squares, or it is of that kind already.
+ */
+export function openingSpot(doc: MapDoc, p: Vec2, reach: number, kind: WallKind): { wallId: string; index: number; a: Vec2; b: Vec2 } | null {
+  const [near] = segmentsNear(doc.walls, p, reach);
+  if (!near || near.wall.kinds[near.index] === kind) return null;
+  const { wall, index } = near, a = wall.points[index], b = wall.points[index + 1];
+  if (kind === 'wall') {
+    const len = Math.hypot(b.x - a.x, b.y - a.y), along = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len;
+    return along >= OPENING_END && along <= len - OPENING_END ? { wallId: wall.id, index, a, b } : null;
+  }
+  const span = openingSpan(a, b, p);
+  // The wall's own points where it reaches them: a rounded one beside them would leave a sliver of wall.
+  return { wallId: wall.id, index, a: !span || samePoint(span.start, a) ? a : span.start, b: !span || samePoint(span.end, b) ? b : span.end };
 }
 
 /**

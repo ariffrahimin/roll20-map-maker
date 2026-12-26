@@ -70,9 +70,10 @@ async function blank(page: Page, width: number, height: number) {
 /** Drags the Rooms tool from one square to another. */
 const room = (page: Page, from: [number, number], to: [number, number], look: { floor?: string | null; roof?: string | null }) => page.evaluate(([from, to, look]) => {
   const app = (window as any).__app, t = app.tools.room;
-  const e = ([x, y]: number[]) => ({ grid: { x: x + 0.5, y: y + 0.5 }, screen: { x: 0, y: 0 }, button: 0 });
+  // A little way inside one square too: a click makes no room.
+  const e = ([x, y]: number[], in_: number) => ({ grid: { x: x + in_, y: y + in_ }, screen: { x: 0, y: 0 }, button: 0 });
   Object.assign(t, { shape: 'box', floor: null, roof: null, ...look });
-  t.onPointerDown(e(from)); t.onPointerMove(e(to)); t.onPointerUp(e(to));
+  t.onPointerDown(e(from, 0.42)); t.onPointerMove(e(to, 0.58)); t.onPointerUp(e(to, 0.58));
 }, [from, to, look] as const);
 
 /** Clicks with the Roads & rivers tool. */
@@ -210,13 +211,15 @@ test('one-square roofs are drawn on their own squares when the map gets wider', 
   expect(await roofed()).toEqual([true, true, false, false]);
 });
 
-test('Undo with an unfinished road drops the road, and the size only with the next Undo', async ({ page }) => {
+test('Undo with an unfinished road takes back its points, and the size only after the last of them', async ({ page }) => {
   await blank(page, 14, 10);
   for (const points of [[[2, 2]], [[2, 2], [8, 6], [11, 3]]] as [number, number][][]) {
     await resize(page, { width: 20, height: 10, keepX: RIGHT, keepY: LEFT });
     await roadPoints(page, points);
-    await undo(page);
-    expect(await facts(page)).toMatchObject({ size: [20, 10], origin: { x: 6, y: 0 }, paths: 0 });
+    for (let i = 0; i < points.length; i++) {
+      await undo(page);
+      expect(await facts(page)).toMatchObject({ size: [20, 10], origin: { x: 6, y: 0 }, paths: 0 });
+    }
     await undo(page);
     expect(await facts(page)).toMatchObject({ size: [14, 10], origin: null, paths: 0, canUndo: false });
     expect(await page.evaluate(() => (window as any).__app.renderer.previewPath)).toBe(null);

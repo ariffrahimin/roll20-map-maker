@@ -3,7 +3,7 @@ import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
 import { gridKey } from '../../model/origin';
 import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
-import type { Tool, ToolContext, ToolPointer } from './tool';
+import { showBox, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { baseLayer, ensureGround } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
@@ -62,7 +62,7 @@ export class BrushTool implements Tool {
       if (inMap(this.ctx.doc, sq)) this.pencilLine(e.shift && last ? last : sq, sq);
     } else if (this.shape === 'rect') {
       this.rectStart = sq;
-      this.showRect(sq);
+      showBox(this.ctx, { from: sq, to: sq }, e.grid);
     } else {
       this.paintSquares(floodSquares(this.ctx.doc, sq, this.stroke.ground));
       this.commitPending();
@@ -78,7 +78,7 @@ export class BrushTool implements Tool {
         if (from.x !== sq.x || from.y !== sq.y) this.pencilLine(from, sq);
         this.stroke.last = e.grid;
       } else if (this.shape === 'rect' && this.rectStart) {
-        this.showRect(sq);
+        showBox(this.ctx, { from: this.rectStart, to: sq }, e.grid);
       }
       return;
     }
@@ -97,7 +97,7 @@ export class BrushTool implements Tool {
     if (this.rectStart && this.stroke) {
       this.paintSquares(rectSquares(this.rectStart, squareAt(e.grid)));
       this.rectStart = null;
-      this.ctx.setPreviewRect(null);
+      showBox(this.ctx, null);
     }
     this.commitPending();
   }
@@ -146,18 +146,10 @@ export class BrushTool implements Tool {
     this.ctx.markGroundDirty(r, s.layer.id);
   }
 
-  /** Shows the rectangle from the start square to `end`, clipped to the map. */
-  private showRect(end: Square): void {
-    const doc = this.ctx.doc, a = this.rectStart!;
-    const x0 = Math.max(0, Math.min(a.x, end.x)), y0 = Math.max(0, Math.min(a.y, end.y));
-    const x1 = Math.min(doc.width - 1, Math.max(a.x, end.x)), y1 = Math.min(doc.height - 1, Math.max(a.y, end.y));
-    this.ctx.setPreviewRect(x0 > x1 || y0 > y1 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
-  }
-
   private dropRect(): void {
     this.rectStart = null;
     this.stroke = null; // a rectangle paints nothing until release
-    this.ctx.setPreviewRect(null);
+    showBox(this.ctx, null);
   }
 
   private growBounds(r: GroundRect): void {

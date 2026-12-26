@@ -4,7 +4,7 @@ import { isBase, itemLayer, layerContents } from '../model/layers';
 import type { GroundRect } from '../model/mapDoc';
 import { gridKey } from '../model/origin';
 import type { ScatterInstance } from '../model/scatterPlace';
-import type { Layer, MapDoc, MapPath, PaintLayer, Vec2, WallKind } from '../model/types';
+import type { Layer, MapDoc, MapPath, PaintLayer } from '../model/types';
 import { CaveLayer } from './caveLayer';
 import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
@@ -14,8 +14,6 @@ import { RoofLayer } from './roofLayer';
 import { ScatterLayer } from './scatterLayer';
 import type { TextureCache } from './textures';
 import { WallLayer } from './wallLayer';
-
-type WallPreview = { points: Vec2[]; kind: WallKind } | null;
 
 /** What one layer draws, inside a holder that is hidden with the layer. */
 type View =
@@ -41,7 +39,6 @@ export class LayerStack extends Container {
   private doc: MapDoc | null = null;
   /** The map's size and first corner when the views were made. */
   private grid = '';
-  private wallPreview: WallPreview = null;
   private lodBias: number;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache, private opts: { editor: boolean; lodBias?: number; onWallsLoaded?: () => void }) {
@@ -52,13 +49,12 @@ export class LayerStack extends Container {
     this.roofs = new RoofLayer(textures);
   }
 
-  /** Re-read the layers and everything on them; `preview` is an unfinished path or wall drawn as a real one. */
-  sync(doc: MapDoc, preview: { path?: MapPath | null; wall?: WallPreview } = {}): void {
+  /** Re-read the layers and everything on them; `preview` is an unfinished path drawn as a real one. */
+  sync(doc: MapDoc, preview: MapPath | null = null): void {
     const grid = gridKey(doc);
     if (this.doc !== doc || this.grid !== grid) this.clearViews();
     this.doc = doc;
     this.grid = grid;
-    this.wallPreview = preview.wall ?? null;
     const live = new Set<string>();
     doc.layers.forEach((layer, i) => {
       live.add(layer.id);
@@ -73,7 +69,7 @@ export class LayerStack extends Container {
       }
       if (this.children[i] !== v.holder) this.addChildAt(v.holder, Math.min(i, this.children.length));
       v.holder.visible = !layer.hidden && (layer.kind !== 'lights' || this.opts.editor);
-      this.fill(doc, layer, v, preview.path ?? null);
+      this.fill(doc, layer, v, preview);
     });
     for (const id of [...this.views.keys()]) if (!live.has(id)) this.dropView(id);
   }
@@ -86,10 +82,9 @@ export class LayerStack extends Container {
     }
   }
 
-  /** Re-draw the walls, with an unfinished one (or null). */
-  drawWalls(doc: MapDoc, preview: WallPreview): void {
-    this.wallPreview = preview;
-    this.walls.draw(doc, preview, { editor: this.opts.editor });
+  /** Re-draw the walls. */
+  drawWalls(doc: MapDoc): void {
+    this.walls.draw(doc, { editor: this.opts.editor });
   }
 
   /** A paint layer's weights changed (no id: every paint layer). Re-checks borders inside `rect` (everywhere without it). */
@@ -191,7 +186,7 @@ export class LayerStack extends Container {
     } else if (v.kind === 'walls') {
       if (this.walls.parent !== v.holder) v.holder.addChild(this.cave, this.walls);
       this.cave.sync(doc);
-      this.walls.draw(doc, this.wallPreview, { editor: this.opts.editor });
+      this.walls.draw(doc, { editor: this.opts.editor });
     } else if (v.kind === 'lights' && this.opts.editor) {
       if (this.lights.parent !== v.holder) v.holder.addChild(this.lights);
       this.lights.sync(doc);

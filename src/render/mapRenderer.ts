@@ -19,6 +19,7 @@ import { PreviewLabel } from './previewLabel';
 import { TextureCache } from './textures';
 import type { WallLayer } from './wallLayer';
 import { Viewport, type MapView } from './viewport';
+import { drawWallPreview } from './wallPreview';
 
 /** The most pixels drawn for each one on the page, each way: more would cost much and show little. */
 const MAX_RESOLUTION = 2;
@@ -45,7 +46,9 @@ export class MapRenderer {
   private previewCircle = new Graphics();
   private previewCells = new Graphics();
   private previewCopy = new Graphics();
+  private previewWall = new Graphics();
   private previewLabel: PreviewLabel;
+  private previewDot = new Graphics();
   private copyOutline: RoomOutline | null = null;
   /** How the marks of what is selected are turned, to move with the copy's outline; null while they stay where they are. */
   private marks: Placement | null = null;
@@ -66,6 +69,7 @@ export class MapRenderer {
   private previewRectLook: PreviewLook = 'paint';
   /** The edges of the cells outlined, as `outlineRuns` gives them. */
   private previewCellRuns: Float32Array | null = null;
+  private previewDotAt: Vec2 | null = null;
   private previewCircleShape: { x: number; y: number; r: number } | null = null;
   private awake = new Awake();
   /** The view the last frame showed. */
@@ -83,12 +87,12 @@ export class MapRenderer {
     this.size = { w: host.clientWidth || app.screen.width, h: host.clientHeight || app.screen.height };
     this.textures = new TextureCache(lib, () => this.wake());
     // Styled walls draw in flat colours until their textures arrive, then again with them.
-    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => { this.stack.drawWalls(this.doc, this.preview); this.wake(); } });
+    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => { this.stack.drawWalls(this.doc); this.wake(); } });
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
     // The marks go over the grid: walls and whole-square objects lie right on its lines.
-    this.world.addChild(this.stack, this.previewObject, this.grid, this.selection, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
+    this.world.addChild(this.stack, this.previewObject, this.grid, this.selection, this.previewWall, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.previewDot, this.handles);
     this.setDoc(doc);
     // PixiJS would draw every frame; `frame` draws those that are due.
     app.ticker.remove(app.render, app);
@@ -161,6 +165,8 @@ export class MapRenderer {
     this.drawPreviewRect();
     this.drawPreviewCircle();
     this.drawPreviewCells();
+    drawWallPreview(this.previewWall, this.preview, this.accent);
+    this.drawPreviewDot();
     this.drawCopy();
   }
 
@@ -201,7 +207,7 @@ export class MapRenderer {
 
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
-    this.stack.sync(this.doc, { path: this.previewPath, wall: this.preview });
+    this.stack.sync(this.doc, this.previewPath);
     this.grid.draw(this.doc);
     this.drawSelection();
     this.wake();
@@ -220,9 +226,11 @@ export class MapRenderer {
 
   /** Show an in-progress wall (or null to clear it). */
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
-    this.preview = points ? { points, kind } : null;
-    this.stack.drawWalls(this.doc, this.preview);
-    this.wake();
+    // Tools say it on every move.
+    const was = this.preview, stays = points && was ? was.kind === kind && was.points.length === points.length && points.every((p, i) => p.x === was.points[i].x && p.y === was.points[i].y) : !points && !was;
+    if (stays) return;
+    this.preview = points ? { points: [...points], kind } : null;
+    drawWallPreview(this.previewWall, this.preview, this.accent);
   }
 
   /** Show objects about to be placed, half see-through above the map's own, or null to clear them. */
@@ -351,6 +359,20 @@ export class MapRenderer {
     this.previewLabel.set(l);
     this.previewLabel.place(this.viewport, this.screenSize);
     this.wake();
+  }
+
+  /** Show a dot on a grid point, or null to clear it. */
+  setPreviewDot(p: Vec2 | null): void {
+    const was = this.previewDotAt;
+    if (p?.x === was?.x && p?.y === was?.y) return;
+    this.previewDotAt = p;
+    this.drawPreviewDot();
+  }
+
+  private drawPreviewDot(): void {
+    this.previewDot.clear();
+    const p = this.previewDotAt, px = this.screenPx;
+    if (p) this.previewDot.circle(p.x, p.y, 5 * px).fill(this.mark).stroke({ width: 2 * px, color: this.markEdge });
   }
 
   setLightsVisible(v: boolean): void {

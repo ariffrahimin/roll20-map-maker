@@ -8,13 +8,15 @@ test('snaps near a vertex to the vertex', () => {
   expect(snapPoint({ x: 2.85, y: 4.9 }, { free: false })).toEqual({ x: 3, y: 5 });
 });
 
-test('snaps elsewhere to nearest grid line', () => {
-  expect(snapPoint({ x: 3.5, y: 4.3 }, { free: false })).toEqual({ x: 3.5, y: 4 });
-  expect(snapPoint({ x: 6.6, y: 2.5 }, { free: false })).toEqual({ x: 7, y: 2.5 });
+test('snaps to the nearest grid crossing from anywhere', () => {
+  expect(snapPoint({ x: 2.4, y: 3.6 }, { free: false })).toEqual({ x: 2, y: 4 });
+  expect(snapPoint({ x: 3.4, y: 4.3 }, { free: false })).toEqual({ x: 3, y: 4 });
+  expect(snapPoint({ x: 6.6, y: 2.45 }, { free: false })).toEqual({ x: 7, y: 2 });
 });
 
 test('free mode leaves point alone', () => {
   expect(snapPoint({ x: 3.5, y: 4.3 }, { free: true })).toEqual({ x: 3.5, y: 4.3 });
+  expect(snapPoint({ x: 2.4, y: 3.6 }, { free: true })).toEqual({ x: 2.4, y: 3.6 });
 });
 
 test('clampToMap clamps outside points to the edge', () => {

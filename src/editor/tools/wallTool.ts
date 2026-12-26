@@ -1,55 +1,72 @@
-import { addWall, placeOpening, setSegmentKind } from '../../model/commands';
-import { clampToMap, distToSegment, openingSpan, segmentsOf, snapPoint } from '../../model/geometry';
+import { addWall, placeOpening } from '../../model/commands';
+import { clampToMap, snapPoint } from '../../model/geometry';
+import { isOpen, wallsLayer } from '../../model/layers';
+import { closeOpening, openingId, openingSpot, segmentsNear } from '../../model/openings';
 import type { Vec2, WallKind } from '../../model/types';
 import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
-/** Squares: how close a click must be to a segment to convert it. */
+/** Squares: how close a click must be to a wall, at any zoom. */
 export const SEGMENT_HIT = 0.2;
-/** Squares from an opening's end within which a click starts a wall there instead of closing the opening. */
-const OPENING_END = 0.25;
+/** Screen pixels a click may be away from a wall to put a door in it, but never more than so many squares. */
+const DOOR_HIT = 10, DOOR_HIT_MAX = 0.45;
+/** Screen pixels: how close a click must be to the first point to close the wall there, but never more than so many squares. */
+const FIRST_HIT = 8, FIRST_HIT_MAX = 0.45;
 
-export { distToSegment };
+/** What to do with a door, window or opening chosen. */
+export const CLICK_A_WALL: Record<Exclude<WallKind, 'wall'>, string> = {
+  door: 'Click a wall to put a door in it', window: 'Click a wall to put a window in it', opening: 'Click a wall to make an opening',
+};
 
-/** Click to add points, Enter or double-click to finish, Esc to cancel. */
+const same = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9;
+
+/**
+ * Click to add points; Enter, a double-click or a click on the first point finishes, Esc cancels. With Door, Window or
+ * Opening chosen, a click puts one in the wall under it instead; with Wall, a click on one closes it.
+ */
 export class WallTool implements Tool {
   readonly id = 'wall';
+  /** May change while a wall is being drawn: that one stays plain wall. */
   kind: WallKind = 'wall';
   /** Style and thickness of the walls drawn next. */
   look: WallLook = { ...DEFAULT_WALL_LOOK };
   private points: Vec2[] = [];
+  /** The pointer, for what a click there would do; null when it isn't over the map. */
+  private at: ToolPointer | null = null;
 
   constructor(private ctx: ToolContext) {}
 
-  /** What a new wall is made of. Opening may be chosen while a wall is being drawn; the wall stays a wall. */
-  private get drawKind(): WallKind {
-    return this.kind === 'opening' ? 'wall' : this.kind;
-  }
-
   onPointerDown(e: ToolPointer): void {
+    this.at = e;
     if (e.button !== 0) return;
-    if (this.points.length === 0 && !this.ctx.useLayer('walls')) return;
-    if (this.points.length === 0 && this.kind !== 'wall' && this.convertSegment(e.grid)) return;
-    if (this.points.length === 0 && this.kind === 'wall' && this.closeOpening(e.grid)) return;
-    if (this.points.length === 0 && this.kind === 'opening') {
-      // On its own an opening would be an invisible wall.
-      this.ctx.notify('Click a wall to make an opening');
-      return;
+    if (!this.points.length) {
+      if (!this.ctx.useLayer('walls')) return;
+      if (this.convert()) return;
+      if (this.kind !== 'wall') {
+        if (!segmentsNear(this.ctx.doc.walls, e.grid, this.reach).length) this.ctx.notify(CLICK_A_WALL[this.kind]);
+        return;
+      }
+      this.ctx.select([]);
     }
-    const p = clampToMap(snapPoint(e.grid, { free: this.ctx.free(e.alt) }), this.ctx.doc);
-    const last = this.points[this.points.length - 1];
-    if (last && Math.abs(last.x - p.x) < 1e-9 && Math.abs(last.y - p.y) < 1e-9) return;
+    const p = this.next()!, last = this.points[this.points.length - 1];
+    if (last && same(last, p)) return;
+    const closes = this.points.length >= 3 && same(this.points[0], p);
     this.points.push(p);
-    this.ctx.setPreviewWall(this.points, this.drawKind);
+    if (closes) this.finish();
+    else this.show();
   }
 
   onPointerMove(e: ToolPointer): void {
-    if (this.points.length === 0) return;
-    const p = clampToMap(snapPoint(e.grid, { free: this.ctx.free(e.alt) }), this.ctx.doc);
-    this.ctx.setPreviewWall([...this.points, p], this.drawKind);
+    this.at = e;
+    this.show();
   }
 
   onPointerUp(_e: ToolPointer): void {}
+
+  onPointerLeave(): void {
+    this.at = null;
+    this.show();
+  }
 
   onDoubleClick(): void {
     this.finish();
@@ -61,20 +78,32 @@ export class WallTool implements Tool {
       return true;
     }
     if (k.key === 'Escape') {
-      this.cancel();
+      this.commitPending();
       return true;
     }
-    return false;
+    return this.ctx.keyAction(k) === 'delete' && this.takeBack();
+  }
+
+  takeBack(): boolean {
+    if (!this.points.length) return false;
+    this.points.pop();
+    this.show();
+    return true;
+  }
+
+  sync(): void {
+    this.show();
   }
 
   cancel(): void {
-    this.points = [];
-    this.ctx.setPreviewWall(null, this.kind);
+    this.at = null;
+    this.commitPending();
   }
 
   commitPending(): boolean {
     const dropped = this.points.length > 0;
-    this.cancel();
+    this.points = [];
+    this.show();
     return dropped;
   }
 
@@ -85,42 +114,49 @@ export class WallTool implements Tool {
 
   private finish(): void {
     const pts = this.points;
-    this.cancel();
+    this.commitPending();
     if (pts.length < 2) return;
-    this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill(this.drawKind), style: this.look.style, thickness: this.look.thickness }));
+    this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill('wall'), style: this.look.style, thickness: this.look.thickness }));
     this.ctx.refresh();
   }
 
-  /** Turns the opening under `p` back into wall; near its ends a new wall starts instead. */
-  private closeOpening(p: Vec2): boolean {
-    for (const w of this.ctx.doc.walls) {
-      const segs = segmentsOf(w);
-      for (let i = 0; i < segs.length; i++) {
-        const { a, b, kind } = segs[i];
-        if (kind !== 'opening' || distToSegment(p, a, b) > SEGMENT_HIT) continue;
-        if (Math.min(Math.hypot(p.x - a.x, p.y - a.y), Math.hypot(p.x - b.x, p.y - b.y)) < OPENING_END) continue;
-        this.ctx.history.apply(setSegmentKind(w.id, i, 'wall'));
-        this.ctx.refresh();
-        return true;
-      }
-    }
-    return false;
+  /** Squares: how far from a wall a click still finds it. */
+  private get reach(): number {
+    return Math.min(DOOR_HIT_MAX, Math.max(SEGMENT_HIT, DOOR_HIT / this.ctx.pxPerSquare()));
   }
 
-  private convertSegment(p: Vec2): boolean {
-    for (const w of this.ctx.doc.walls) {
-      const segs = segmentsOf(w);
-      for (let i = 0; i < segs.length; i++) {
-        if (distToSegment(p, segs[i].a, segs[i].b) <= SEGMENT_HIT) {
-          if (segs[i].kind !== this.kind) {
-            const span = openingSpan(segs[i].a, segs[i].b, p);
-            this.ctx.history.apply(span ? placeOpening(w.id, i, span.start, span.end, this.kind) : setSegmentKind(w.id, i, this.kind));
-          }
-          this.ctx.refresh();
-          return true;
-        }
-      }
-    }
-    return false;
+  /** Where a click at the pointer puts the next point; null when the pointer isn't over the map. */
+  private next(): Vec2 | null {
+    if (!this.at) return null;
+    const { grid, alt } = this.at, [first] = this.points;
+    if (this.points.length >= 3 && Math.hypot(grid.x - first.x, grid.y - first.y) <= Math.min(FIRST_HIT_MAX, FIRST_HIT / this.ctx.pxPerSquare())) return { ...first };
+    return clampToMap(snapPoint(grid, { free: this.ctx.free(alt) }), this.ctx.doc);
+  }
+
+  /** The stretch of wall that a click at the pointer changes. */
+  private spot(): ReturnType<typeof openingSpot> {
+    return this.at && !this.points.length && isOpen(wallsLayer(this.ctx.doc)) ? openingSpot(this.ctx.doc, this.at.grid, this.reach, this.kind) : null;
+  }
+
+  /** Shows what a click at the pointer does: a wall's next point, or the wall, door, window or opening it makes. */
+  private show(): void {
+    const { points, ctx } = this, next = this.next(), spot = this.spot();
+    if (points.length) ctx.setPreviewWall(next && !same(points[points.length - 1], next) ? [...points, next] : [...points], 'wall');
+    else ctx.setPreviewWall(spot && [spot.a, spot.b], this.kind);
+    ctx.setPreviewDot(points.length || (this.kind === 'wall' && !spot && isOpen(wallsLayer(ctx.doc))) ? next : null);
+  }
+
+  /** Does what is shown where the pointer is over a wall; false when a click there changes none. */
+  private convert(): boolean {
+    const spot = this.spot(), { ctx, kind } = this;
+    if (!spot) return false;
+    const { wallId, index, a, b } = spot, id = openingId({ id: wallId, points: [a, b] }, 0);
+    ctx.applyPlaced({
+      command: kind === 'wall' ? closeOpening(ctx.doc, id, newId)! : placeOpening(wallId, index, a, b, kind),
+      ids: kind === 'wall' ? [] : [id],
+      ground: [],
+    });
+    this.show();
+    return true;
   }
 }

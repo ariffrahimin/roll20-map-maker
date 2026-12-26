@@ -16,7 +16,7 @@ async function clickGrid(page: Page, gx: number, gy: number) {
   await page.mouse.click(p.x, p.y);
 }
 
-test('undo while drawing a wall only cancels that wall', async ({ page }) => {
+test('undo while drawing a wall takes back its points one by one, before the step before it', async ({ page }) => {
   await openApp(page);
   await page.click('[data-tool="wall"]');
   await clickGrid(page, 2, 2);
@@ -24,8 +24,10 @@ test('undo while drawing a wall only cancels that wall', async ({ page }) => {
   await page.keyboard.press('Enter');
   await clickGrid(page, 2, 5);
   await clickGrid(page, 6, 5);
-  await page.keyboard.press('ControlOrMeta+z');
-  expect((await app(page)).walls).toBe(1);
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('ControlOrMeta+z');
+    expect((await app(page)).walls).toBe(1);
+  }
   await page.keyboard.press('ControlOrMeta+z');
   expect((await app(page)).walls).toBe(0);
 });
@@ -948,6 +950,8 @@ test('a road that Ctrl+S finishes from a light’s box is safe from the next Bac
   await page.click('[data-tool="path"]');
   await clickGrid(page, 2, 8);
   await clickGrid(page, 6, 8);
+  // The road's first point let go of the light.
+  await page.evaluate((id) => (window as any).__app.select([id]), id);
   await box(page, 'Radius').fill('12');
   const [map] = Object.values(await savedMaps(page, ctrlS(page)));
   expect([map.paths.length, map.lights[0].radius]).toEqual([1, 12]);

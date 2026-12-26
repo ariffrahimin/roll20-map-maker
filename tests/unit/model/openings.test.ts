@@ -5,7 +5,7 @@ import { History, type Command } from '../../../src/model/history';
 import { layerOfItem, wallsLayer } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { keptAfterSize } from '../../../src/model/mapSize';
-import { closeOpening, openingById, openingId, slideOpeningTo, watchOpenings } from '../../../src/model/openings';
+import { closeOpening, openingById, openingId, openingSpot, slideOpeningTo, watchOpenings } from '../../../src/model/openings';
 import { placeItems } from '../../../src/model/placeItems';
 import { moveBy } from '../../../src/model/placement';
 import { applyEdgeChanges } from '../../../src/model/roomWalls';
@@ -255,4 +255,71 @@ test('a door among other things to delete is not closed: it is only ever picked 
   doc.objects.push(crate('o', 5, 5));
   done(doc, deleteItems(doc, ['w', 'opening:w@3.5,2', 'o'], nextId));
   expect([doc.walls, doc.objects]).toEqual([[], []]);
+});
+
+describe('where a click puts a door, window or opening', () => {
+  const at = (x: number, y: number) => ({ x, y });
+  const spot = (doc: MapDoc, x: number, y: number, kind: WallKind = 'door', reach = 0.2) => openingSpot(doc, at(x, y), reach, kind);
+
+  test('is the square of the wall under it, measured from the wall’s first point; a short piece is taken whole', () => {
+    const doc = mapOf(row('w', [1, 6], ['wall']), row('back', [11, 7.5], ['wall']), { ...wall('short', [3, 8], [3.6, 8]) });
+    expect(spot(doc, 3.4, 2.1)).toEqual({ wallId: 'w', index: 0, a: at(3, 2), b: at(4, 2) });
+    expect(spot(doc, 5.99, 2)).toEqual({ wallId: 'w', index: 0, a: at(5, 2), b: at(6, 2) });
+    expect(spot(doc, 9.7, 2)).toEqual({ wallId: 'back', index: 0, a: at(10, 2), b: at(9, 2) });
+    expect(spot(doc, 3.1, 8)).toEqual({ wallId: 'short', index: 0, a: at(3, 8), b: at(3.6, 8) });
+  });
+
+  test('is found within reach only, and anywhere on a thick wall', () => {
+    const doc = mapOf(row('w', [1, 6], ['wall']), { ...wall('thick', [1, 8], [6, 8]), style: 'masonry', thickness: 'thick' });
+    expect(spot(doc, 3.5, 2.3)).toBeNull();
+    expect(spot(doc, 3.5, 2.3, 'door', 0.33)).toMatchObject({ wallId: 'w' });
+    expect(spot(doc, 3.5, 2.5, 'door', 0.33)).toBeNull();
+    expect(spot(doc, 3.5, 8.26)).toMatchObject({ wallId: 'thick' });
+    expect(spot(doc, 3.5, 5)).toBeNull();
+  });
+
+  test('is on the nearest wall, not the first one within reach', () => {
+    const doc = mapOf(wall('far', [1, 2], [6, 2]), wall('near', [1, 2.5], [6, 2.5]));
+    expect(spot(doc, 3.5, 2.3, 'door', 0.45)).toMatchObject({ wallId: 'near' });
+    expect(spot(doc, 3.5, 2.2, 'door', 0.45)).toMatchObject({ wallId: 'far' });
+  });
+
+  test('is nowhere where the wall is of that kind already; another kind takes its place', () => {
+    const doc = mapOf(row('w', [1, 3, 4, 8], ['wall', 'door', 'wall']));
+    expect(spot(doc, 3.5, 2)).toBeNull();
+    expect(spot(doc, 5.5, 2, 'wall')).toBeNull();
+    for (const kind of ['window', 'opening'] as const) expect(spot(doc, 3.5, 2, kind)).toEqual({ wallId: 'w', index: 1, a: at(3, 2), b: at(4, 2) });
+  });
+
+  test('to make wall again, is the whole door, but not near its ends, where a new wall starts', () => {
+    const doc = mapOf(row('w', [1, 3, 4, 6, 8], ['wall', 'door', 'wall', 'window']));
+    expect(spot(doc, 3.5, 2.1, 'wall')).toEqual({ wallId: 'w', index: 1, a: at(3, 2), b: at(4, 2) });
+    expect(spot(doc, 7.6, 2, 'wall')).toEqual({ wallId: 'w', index: 3, a: at(6, 2), b: at(8, 2) });
+    for (const x of [3, 3.2, 3.8, 4, 6.2, 7.8, 8.1]) expect(spot(doc, x, 2.1, 'wall'), `${x}`).toBeNull();
+    expect(spot(doc, 3.1, 2.4, 'wall', 0.45)).toBeNull();
+  });
+
+  test('ends on the wall’s own points, however they were placed, so that no sliver of wall is left', () => {
+    const third = 1 / 3, doc = mapOf(wall('w', [third, 2], [2 + third, 2]));
+    const s = spot(doc, 2.2, 2)!;
+    expect(s.b).toBe(doc.walls[0].points[1]);
+    done(doc, placeOpening('w', s.index, s.a, s.b, 'door'));
+    expect(doc.walls[0].kinds).toEqual(['wall', 'door']);
+  });
+
+  test('in a room wall that is in several pieces keeps the rooms closed and the other doors where they are', () => {
+    // The wall between the rooms is wall, door, wall; more rooms against it cut it into more pieces.
+    const doc = house(), h = new History(doc);
+    const doors = () => doc.walls.flatMap((w) => w.kinds.flatMap((k, i) => (k === 'wall' ? [] : [`${k} ${openingId(w, i).split('@')[1]}`]))).sort();
+    const before = doors();
+    let n = 0;
+    for (const [x, y, kind] of [[7.1, 2.4, 'door'], [6.9, 6.6, 'window'], [7, 3.5, 'opening'], [4.6, 2, 'window'], [2, 5.5, 'door']] as const) {
+      const s = openingSpot(doc, at(x, y), 0.2, kind)!;
+      done(doc, placeOpening(s.wallId, s.index, s.a, s.b, kind), h);
+      checkRooms(doc);
+      expect(doors()).toHaveLength(before.length + ++n);
+      for (const d of before) expect(doors()).toContain(d);
+    }
+    expect(doors()).toEqual(['door 2,5.5', 'door 4.5,7', 'door 7,2.5', 'door 7,4.5', 'opening 7,3.5', 'window 4.5,2', 'window 7,6.5']);
+  });
 });

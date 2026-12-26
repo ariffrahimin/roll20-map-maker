@@ -389,7 +389,7 @@ export class SelectTool implements Tool {
     const ed = this.edit!;
     const d = { x: e.grid.x - ed.start.x, y: e.grid.y - ed.start.y }, what = ed.what, free = this.ctx.free(e.alt);
     if (what.kind === 'corner') {
-      // Snapped, it goes to the line or grid corner by the pointer; free, it keeps the pointer's distance from the press.
+      // Snapped, it goes to the grid corner nearest to the pointer; free, it keeps the pointer's distance from the press.
       const [{ wallId, index }] = what.refs, p = clampToMap(free ? movedBy(what.orig.get(wallId)!.points[index], d) : snapPoint(e.grid, { free }), this.ctx.doc);
       this.putWalls(what.orig, (orig) => {
         const idx = what.refs.filter((r) => r.wallId === orig.id).map((r) => r.index);

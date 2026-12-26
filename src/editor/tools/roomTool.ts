@@ -1,7 +1,8 @@
 import { caveWithout } from '../../model/caves';
 import { batch, paintGround, setCave, setGroundSlot, setRooms } from '../../model/commands';
-import { clampToMap } from '../../model/geometry';
+import { clampToMap, snapPoint } from '../../model/geometry';
 import { readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
+import { roomBox } from '../../model/roomBox';
 import { planRoomChange, roomsOf } from '../../model/rooms';
 import { applyEdgeChanges } from '../../model/roomWalls';
 import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
@@ -10,7 +11,7 @@ import type { Command } from '../../model/history';
 import { MASK_PX_PER_SQUARE, type AssetId, type PaintLayer, type RoomState, type Vec2 } from '../../model/types';
 import { CaveBrush, type CaveSettings } from './caveBrush';
 import { floorSlotFor } from '../../model/floorSlot';
-import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { CLICK_SLOP, newId, showBox, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { ensureGround, roofsLayer } from '../../model/layers';
 import { roofCode, withRoofs, type RoofMaterial } from '../../model/roofs';
 import { pickedAfter } from '../../model/wholeRooms';
@@ -39,8 +40,10 @@ export class RoomTool implements Tool, CaveSettings {
 
   private shown: RoomShape = 'box';
   private cave: CaveBrush;
-  private box: { start: Square; erase: boolean } | null = null;
+  private box: { start: Vec2; erase: boolean } | null = null;
   private points: Vec2[] = [];
+  /** Where the pointer last was while drawing an outline. */
+  private at: Vec2 = { x: 0, y: 0 };
 
   constructor(private ctx: ToolContext) {
     this.cave = new CaveBrush(ctx, this);
@@ -68,36 +71,40 @@ export class RoomTool implements Tool, CaveSettings {
     if (!this.box && this.points.length === 0 && !this.layers()) return;
     if (this.shape === 'box' || e.alt) {
       this.cancel();
-      this.box = { start: squareAt(e.grid), erase: e.alt };
-      this.showBox(this.box.start);
+      this.box = { start: e.grid, erase: e.alt };
+      showBox(this.ctx, this.boxTo(e.grid), e.grid);
       return;
     }
-    const p = this.snap(e.grid);
+    this.at = e.grid;
     const first = this.points[0];
-    const q = this.orthogonal(p);
+    const q = this.next();
     if (this.points.length >= 3 && first && q.x === first.x && q.y === first.y) {
       this.finish();
       return;
     }
     const last = this.points[this.points.length - 1];
     if (last && last.x === q.x && last.y === q.y) return;
+    if (!last) this.ctx.select([]);
     this.points.push(q);
-    this.ctx.setPreviewWall(this.points, 'wall');
+    this.showOutline();
   }
 
   onPointerMove(e: ToolPointer): void {
     if (this.shape === 'cave') this.cave.onPointerMove(e);
-    else if (this.box) this.showBox(squareAt(e.grid));
-    else if (this.points.length) this.ctx.setPreviewWall([...this.points, this.orthogonal(this.snap(e.grid))], 'wall');
+    else if (this.box) showBox(this.ctx, this.boxTo(e.grid), e.grid);
+    else if (this.points.length) {
+      this.at = e.grid;
+      this.showOutline();
+    }
   }
 
   onPointerUp(e: ToolPointer): void {
     if (this.shape === 'cave') return this.cave.onPointerUp();
-    const b = this.box;
+    const b = this.box, squares = b && this.boxTo(e.grid);
     if (!b) return;
     this.box = null;
-    this.ctx.setPreviewRect(null);
-    this.apply(rectSquares(b.start, squareAt(e.grid)), b.erase ? 'erase' : 'add');
+    showBox(this.ctx, null);
+    if (squares) this.apply(rectSquares(squares.from, squares.to), b.erase ? 'erase' : 'add');
   }
 
   onDoubleClick(): void {
@@ -114,14 +121,21 @@ export class RoomTool implements Tool, CaveSettings {
       this.cancel();
       return true;
     }
-    return false;
+    return this.ctx.keyAction(k) === 'delete' && this.takeBack();
+  }
+
+  takeBack(): boolean {
+    if (!this.points.length) return false;
+    this.points.pop();
+    this.showOutline();
+    return true;
   }
 
   cancel(): void {
     this.cave.cancel();
     this.box = null;
     this.points = [];
-    this.ctx.setPreviewRect(null);
+    showBox(this.ctx, null);
     this.ctx.setPreviewWall(null, 'wall');
   }
 
@@ -138,22 +152,24 @@ export class RoomTool implements Tool, CaveSettings {
     if (!this.points.length) this.commitPending();
   }
 
-  private snap(p: Vec2): Vec2 {
-    return clampToMap({ x: Math.round(p.x), y: Math.round(p.y) }, this.ctx.doc);
-  }
-
-  /** From the second corner on, keeps only the axis with the larger movement. */
-  private orthogonal(p: Vec2): Vec2 {
+  /** The corner a click at the pointer adds: from the second one on, only along the axis with the larger movement. */
+  private next(): Vec2 {
+    const p = clampToMap(snapPoint(this.at, { free: false }), this.ctx.doc);
     const last = this.points[this.points.length - 1];
     if (!last) return p;
     return Math.abs(p.x - last.x) >= Math.abs(p.y - last.y) ? { x: p.x, y: last.y } : { x: last.x, y: p.y };
   }
 
-  private showBox(end: Square): void {
-    const doc = this.ctx.doc, a = this.box!.start;
-    const x0 = Math.max(0, Math.min(a.x, end.x)), y0 = Math.max(0, Math.min(a.y, end.y));
-    const x1 = Math.min(doc.width - 1, Math.max(a.x, end.x)), y1 = Math.min(doc.height - 1, Math.max(a.y, end.y));
-    this.ctx.setPreviewRect(x0 > x1 || y0 > y1 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  private showOutline(): void {
+    const next = this.next(), last = this.points[this.points.length - 1];
+    this.ctx.setPreviewWall(!last ? null : last.x === next.x && last.y === next.y ? [...this.points] : [...this.points, next], 'wall');
+  }
+
+  /** The box dragged to `end`: what is shown, and what letting go there makes or erases. Null for a click, which makes nothing. */
+  private boxTo(end: Vec2): { from: Square; to: Square } | null {
+    const { start, erase } = this.box!;
+    if (erase) return { from: squareAt(start), to: squareAt(end) };
+    return Math.hypot(end.x - start.x, end.y - start.y) * this.ctx.pxPerSquare() < CLICK_SLOP ? null : roomBox(this.ctx.doc, start, end);
   }
 
   private finish(): void {

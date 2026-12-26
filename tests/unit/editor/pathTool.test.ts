@@ -248,7 +248,7 @@ test('a press after a lost release commits the drag first', async () => {
   expect(ctx.doc.paths![0].points).toEqual(pts([1, 5], [5, 5], [9, 5]));
 });
 
-test('pressing another path selects it; empty ground deselects, then the next clicks draw', async () => {
+test('pressing another path selects it; the click on empty ground that deselects it starts the next one', async () => {
   const { ctx, t } = await withPath();
   ctx.doc.paths!.push({ id: 'q', points: pts([1, 12], [9, 12]), ...defaultPathSettings() });
   click(t, 4, 12.5);
@@ -258,7 +258,6 @@ test('pressing another path selects it; empty ground deselects, then the next cl
   expect(ctx.selected()).toEqual([]);
   expect(ctx.calls.pathHandles).toBe(null);
   expect(ctx.doc.paths).toHaveLength(2);
-  click(t, 15, 15);
   click(t, 17, 17);
   t.onKey(key('Enter'));
   expect(ctx.doc.paths).toHaveLength(3);
@@ -371,4 +370,43 @@ test('Delete removes every selected path as one step', async () => {
   expect(ctx.doc.paths ?? []).toEqual([]);
   expect(undoAll(ctx)).toBe(1);
   expect(ctx.doc.paths!.map((p) => p.id).sort()).toEqual(['p', 'q']);
+});
+
+test('after a road is finished the next two clicks and Enter make another', async () => {
+  const ctx = await fakeCtx(createMap({ width: 20, height: 20 })), t = new PathTool(ctx);
+  for (const y of [2, 8]) {
+    click(t, 2, y);
+    click(t, 6, y);
+    t.onKey(key('Enter'));
+  }
+  expect(ctx.doc.paths!.map((p) => p.points)).toEqual([pts([2, 2], [6, 2]), pts([2, 8], [6, 8])]);
+  expect(undoAll(ctx)).toBe(2);
+});
+
+test('a press on empty ground that is dragged starts no road', async () => {
+  const { ctx, t } = await withPath();
+  drag(t, [15, 15], [17, 17]);
+  expect(ctx.calls.previewPath).toBeNull();
+  expect(t.takeBack()).toBe(false);
+});
+
+test('drawing clears the selection; Delete and Undo take points back, the last one drops the road, and one more deletes nothing', async () => {
+  const ctx = await fakeCtx(createMap({ width: 20, height: 20 })), t = new PathTool(ctx);
+  ctx.select(['crate']);
+  expect(t.takeBack()).toBe(false);
+  click(t, 1, 1);
+  expect(ctx.selected()).toEqual([]);
+  click(t, 4, 2);
+  t.onPointerMove(ptr(6, 6));
+  expect(t.takeBack()).toBe(true);
+  expect(ctx.calls.previewPath!.points).toEqual(pts([1, 1], [6, 6]));
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(ctx.calls.previewPath).toBeNull();
+  expect([t.takeBack(), t.onKey(key('Delete'))]).toEqual([false, false]);
+  expect(ctx.history.canUndo()).toBe(false);
+  // A point of a finished road being dragged is not one being drawn.
+  const { t: other } = await withPath();
+  other.onPointerDown(ptr(5, 5));
+  other.onPointerMove(ptr(5, 7));
+  expect(other.takeBack()).toBe(false);
 });

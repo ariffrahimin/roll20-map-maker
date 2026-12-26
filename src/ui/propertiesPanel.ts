@@ -12,6 +12,7 @@ import { openingById, type Opening } from '../model/openings';
 import { CAVE_WIDTH } from '../editor/tools/caveBrush';
 import { newId } from '../editor/tools/tool';
 import type { RoomShape } from '../editor/tools/roomTool';
+import { CLICK_A_WALL } from '../editor/tools/wallTool';
 import { floorSlotFor } from '../model/floorSlot';
 import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
@@ -394,6 +395,10 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'wall') {
       const w = app.tools.wall;
+      const back = hints('delete').map((k) => `, ${k} to take back the last point`).join('');
+      const hint = w.kind === 'wall'
+        ? `Click to add points, double-click or Enter to finish${back}, Esc to cancel. Click the first point again to close the wall. Hold Alt to ${app.settings.get().snap ? 'place freely' : 'snap to the grid'}. Click a door, window or opening to make it wall again.`
+        : `${CLICK_A_WALL[w.kind]}.`;
       const kinds: [WallKind, string][] = [['wall', 'Wall'], ['door', 'Door'], ['window', 'Window'], ['opening', 'Opening']];
       return h('section', {}, h('h2', {}, 'Walls'),
         h('div.segmented', {}, ...kinds.map(([k, label]) => h('button', {
@@ -401,7 +406,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
           onclick: () => { w.kind = k; render(); },
         }, label))),
         ...wallLookRows(w.look, (patch) => (w.look = { ...w.look, ...patch })),
-        h('p.hint', {}, `Click to add points, double-click or Enter to finish, Esc to cancel. Hold Alt to ${app.settings.get().snap ? 'place freely' : 'snap to the grid'}. With Door, Window or Opening chosen, click an existing wall to put one there. With Wall chosen, click an opening to close it.`));
+        h('p.hint', {}, hint));
     }
     if (t === 'room') {
       const r = app.tools.room;
@@ -435,8 +440,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       const roofHint = h('p.hint', { hidden: !r.roof, dataset: { roofHint: '' } }, 'Drag over a finished house to roof it. To join rooms, set Roof to None.');
       roof.addEventListener('change', () => { r.roof = (roof.value || null) as RoofMaterial | null; roofHint.hidden = !r.roof; });
       const hint = r.shape === 'box'
-        ? 'Drag a box to make a room. Alt-drag to erase room area.'
-        : 'Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish. Esc cancels.';
+        ? "Drag a box to make a room. Start at another room's wall to put them side by side, or inside that room to make it larger. Alt-drag to erase room area."
+        : `Click the corners; walls run straight across or down. Enter, double-click or click the first corner to finish.${hints('delete').map((k) => ` ${k} takes back the last corner.`).join('')} Esc cancels.`;
       return h('section', {}, h('h2', {}, 'Rooms'),
         shapes,
         h('label.field', {}, h('span', {}, 'Floor'), floor),

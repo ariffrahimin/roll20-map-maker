@@ -7,6 +7,7 @@ import type { Placed } from '../../model/placeItems';
 import type { Placement } from '../../model/placement';
 import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
+import type { Square } from '../../model/squares';
 import type { Layer, LayerKind, MapDoc, MapPath, PlacedObject, Vec2, WallKind } from '../../model/types';
 
 /** How a dragged rectangle looks: about to be painted or built, or picking what is inside. */
@@ -38,6 +39,8 @@ export interface ToolContext {
   setPreviewLabel(l: { text: string; at: Vec2 } | null): void;
   /** Objects about to be placed, half see-through above the map's own (or null to clear them). */
   setPreviewObject(o: ObjectLook[] | null): void;
+  /** A dot on grid point `p`, the same size at every zoom: where the next point of a wall lands (or null to clear it). */
+  setPreviewDot(p: Vec2 | null): void;
   /** A tool's setting changed from the keyboard: the panel shows it. */
   settingsChanged(): void;
   /** An unfinished path, drawn as a real one on top of the others (or null to clear it). */
@@ -95,10 +98,27 @@ export interface Tool {
   sync?(): void;
   /** Abandon any in-progress action without touching history. */
   cancel(): void;
+  /** Drops the last point being drawn, and with the only one the drawing; false when nothing is being drawn. */
+  takeBack?(): boolean;
   /** Finish (brush) or drop (wall) in-progress work before undo or redo. Returns true if it dropped unfinished work. `forRedo`: the paths tool then leaves an unfinished path alone, as finishing it would clear the redo history. */
   commitPending(forRedo?: boolean): boolean;
   /** Before a save, an export, or another tool, map or size: finish what can stand on its own and leave the rest as it is. Tools without it do what `commitPending` does. */
   finishPending?(): void;
+}
+
+/** Screen pixels a press may move and still count as a click. */
+export const CLICK_SLOP = 4;
+
+/** Shows the box of squares between two corners, as far as it lies on the map, with its size beside the pointer at `at`; null clears both. */
+export function showBox(ctx: ToolContext, box: { from: Square; to: Square } | null, at?: Vec2): void {
+  let r: { x: number; y: number; w: number; h: number } | null = null;
+  if (box) {
+    const { from: a, to: b } = box, x = Math.max(0, Math.min(a.x, b.x)), y = Math.max(0, Math.min(a.y, b.y));
+    const w = Math.min(ctx.doc.width, Math.max(a.x, b.x) + 1) - x, h = Math.min(ctx.doc.height, Math.max(a.y, b.y) + 1) - y;
+    if (w > 0 && h > 0) r = { x, y, w, h };
+  }
+  ctx.setPreviewRect(r);
+  ctx.setPreviewLabel(r && at ? { text: `${r.w} × ${r.h}`, at } : null);
 }
 
 /** What to say once `p` is applied, or null: a hidden roof that changed, and layers whose things didn't come along. */

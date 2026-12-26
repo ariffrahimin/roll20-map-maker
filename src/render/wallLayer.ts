@@ -66,14 +66,14 @@ export class WallLayer extends Graphics {
     return this.loading;
   }
 
-  draw(doc: MapDoc, preview: { points: Vec2[]; kind: WallKind } | null = null, opts: { editor?: boolean } = {}): void {
+  draw(doc: MapDoc, opts: { editor?: boolean } = {}): void {
     this.clear();
     const plain = doc.walls.filter((w) => lookOf(w).style === 'plain');
     const textured = doc.walls.filter((w) => lookOf(w).style !== 'plain');
     // Plain walls: stone first so doors and windows sit on top of the wall ends they meet.
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) + 0.04, STONE_EDGE, 1, 'round');
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) - 0.04, STONE, 1, 'round');
-    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'door' || s.kind === 'window') this.opening(s, wallWidth(lookOf(w)), 1);
+    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'door' || s.kind === 'window') this.opening(s, wallWidth(lookOf(w)));
     // Textured walls: every shadow, then every outline, then bodies, so walls that meet join cleanly.
     // Walls of one look whose ends meet are stroked as one line, so their corners are mitred, not notched.
     const chains = this.chains(textured);
@@ -85,13 +85,6 @@ export class WallLayer extends Graphics {
     for (const w of textured) if (w.style === 'wood') this.posts(w);
     for (const w of textured) if (w.style === 'battlement') this.merlons(w);
     for (const w of textured) this.openings(w);
-    if (preview && preview.points.length > 1) {
-      for (let i = 0; i < preview.points.length - 1; i++) {
-        const s = { a: preview.points[i], b: preview.points[i + 1], kind: preview.kind };
-        if (s.kind === 'wall') this.stone(s, 0.6);
-        else this.opening(s, WALL_WIDTH, 0.6);
-      }
-    }
     if (opts.editor) {
       for (const w of doc.walls) for (const p of w.points) this.circle(p.x, p.y, 0.05).fill({ color: 0xffffff, alpha: 0.5 });
     }
@@ -106,22 +99,17 @@ export class WallLayer extends Graphics {
     return this;
   }
 
-  private stone({ a, b }: WallSegment, alpha: number): void {
-    this.line(a, b, WALL_WIDTH + 0.04, STONE_EDGE, alpha, 'round');
-    this.line(a, b, WALL_WIDTH - 0.04, STONE, alpha, 'round');
-  }
-
   /** A plain wall's door or window. */
-  private opening({ a, b, kind }: WallSegment, width: number, alpha: number): void {
+  private opening({ a, b, kind }: WallSegment, width: number): void {
     if (kind === 'door') {
-      this.line(a, b, width * 0.8, DOOR_EDGE, alpha, 'butt');
-      this.line(a, b, width * 0.55, DOOR, alpha, 'butt');
+      this.line(a, b, width * 0.8, DOOR_EDGE, 1, 'butt');
+      this.line(a, b, width * 0.55, DOOR, 1, 'butt');
     } else {
-      this.line(a, b, width * 0.8, STONE, alpha, 'butt');
-      this.line(a, b, width * 0.4, GLASS, alpha, 'butt');
+      this.line(a, b, width * 0.8, STONE, 1, 'butt');
+      this.line(a, b, width * 0.4, GLASS, 1, 'butt');
     }
     // Jambs at both ends.
-    for (const p of [a, b]) this.circle(p.x, p.y, width * 0.55).fill({ color: STONE, alpha });
+    for (const p of [a, b]) this.circle(p.x, p.y, width * 0.55).fill({ color: STONE });
   }
 
   /** A soft shadow cast down and to the right, faked with a few translucent strokes. */

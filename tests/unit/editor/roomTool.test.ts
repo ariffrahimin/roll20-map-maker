@@ -570,3 +570,101 @@ test('finishPending leaves an outline to go on with, and drops a box as before',
   t.onPointerUp(ptr(4.5, 4.5));
   expect(ctx.history.canUndo()).toBe(false);
 });
+
+test('a click makes no room, also when the hand shakes a little; Alt-click erases its square', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  t.onPointerDown(ptr(2.5, 2.5));
+  // Nothing would be made here, so nothing is shown.
+  expect([ctx.calls.previewRect, ctx.calls.previewLabel]).toEqual([null, null]);
+  t.onPointerMove(ptr(2.53, 2.53));
+  t.onPointerUp(ptr(2.53, 2.53));
+  expect(ctx.history.canUndo()).toBe(false);
+  // Out and back again is a way to change one's mind.
+  t.onPointerDown(ptr(2.5, 2.5));
+  t.onPointerMove(ptr(5.5, 5.5));
+  t.onPointerMove(ptr(2.52, 2.5));
+  expect([ctx.calls.previewRect, ctx.calls.previewLabel]).toEqual([null, null]);
+  t.onPointerUp(ptr(2.52, 2.5));
+  expect(ctx.history.canUndo()).toBe(false);
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  t.onPointerDown(ptr(2.5, 2.5, { alt: true }));
+  expect(ctx.calls.previewRect).toEqual({ x: 2, y: 2, w: 1, h: 1 });
+  t.onPointerUp(ptr(2.5, 2.5, { alt: true }));
+  expect(Array.from(ctx.doc.rooms!.ids).filter((v) => v)).toHaveLength(8);
+  expect(ctx.doc.rooms!.ids[22]).toBe(0);
+});
+
+test('a box that starts or ends at another room’s wall makes a neighbour: preview, size and room are the same squares', async () => {
+  for (const [a, b] of [[[3.7, 1.6], [6.5, 3.5]], [[4.3, 0.7], [6.5, 3.5]], [[6.5, 1.5], [3.7, 4.2]]] as [[number, number], [number, number]][]) {
+    const ctx = await fakeCtx(), t = new RoomTool(ctx);
+    drag(t, [1.5, 1.5], [3.5, 3.5]);
+    t.onPointerDown(ptr(...a));
+    t.onPointerMove(ptr(...b));
+    expect(ctx.calls.previewRect).toEqual({ x: 4, y: 1, w: 3, h: 3 });
+    expect(ctx.calls.previewLabel).toEqual({ text: '3 × 3', at: { x: b[0], y: b[1] } });
+    t.onPointerUp(ptr(...b));
+    expect([ctx.calls.previewRect, ctx.calls.previewLabel]).toEqual([null, null]);
+    checkRooms(ctx.doc);
+    const ids = ctx.doc.rooms!.ids, squares = (id: number) => Array.from(ids).flatMap((v, i) => (v === id ? [i] : []));
+    expect(squares(1)).toEqual([11, 12, 13, 21, 22, 23, 31, 32, 33]);
+    expect(squares(2)).toEqual([14, 15, 16, 24, 25, 26, 34, 35, 36]);
+  }
+});
+
+test('Alt-drag erases the squares under the pointer, also beside a wall', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  t.onPointerDown(ptr(3.7, 1.5, { alt: true }));
+  t.onPointerMove(ptr(5.5, 2.5, { alt: true }));
+  expect(ctx.calls.previewRect).toEqual({ x: 3, y: 1, w: 3, h: 2 });
+  expect(ctx.calls.previewLabel!.text).toBe('3 × 2');
+  t.onPointerUp(ptr(5.5, 2.5, { alt: true }));
+  expect(inRooms(ctx.doc, [[3, 1], [3, 2], [3, 3], [2, 1]])).toEqual([false, false, true, true]);
+});
+
+test('a roof drawn from just outside a finished house to just outside covers the house and joins nothing', async () => {
+  const { t, doc } = await twoRooms(), before = snapshot(doc);
+  t.roof = 'slate';
+  drag(t, [0.7, 0.7], [7.3, 4.3]);
+  expect(snapshot(doc)).toEqual(before);
+  expect([roomCount(doc), codes(doc)]).toEqual([2, 18]);
+});
+
+test('the size shown is of what lies on the map, and goes with Escape, Undo and another tool', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  for (const end of [() => t.onKey(key('Escape')), () => t.commitPending(), () => t.cancel()]) {
+    t.onPointerDown(ptr(7.5, 7.5));
+    t.onPointerMove(ptr(14.5, 9.5));
+    expect(ctx.calls.previewLabel!.text).toBe('3 × 3');
+    t.onPointerMove(ptr(14.5, 14.5));
+    end();
+    expect([ctx.calls.previewRect, ctx.calls.previewLabel]).toEqual([null, null]);
+  }
+});
+
+test('drawing a shape clears the selection; Delete and Undo take its corners back one by one, and the last one drops it', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  ctx.select(['x']);
+  expect(t.takeBack()).toBe(false);
+  t.shape = 'shape';
+  expect(t.onKey(key('Delete'))).toBe(false);
+  expect(ctx.selected()).toEqual(['x']);
+  for (const [x, y] of [[1, 1], [4, 1], [4, 4]]) t.onPointerDown(ptr(x, y));
+  expect(ctx.selected()).toEqual([]);
+  t.onPointerMove(ptr(2, 4));
+  expect(t.onKey(key('Backspace'))).toBe(true);
+  expect(ctx.calls.preview).toEqual([{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 4 }]);
+  expect(t.takeBack()).toBe(true);
+  expect(ctx.calls.preview).toEqual([{ x: 1, y: 1 }, { x: 1, y: 4 }]);
+  expect(t.takeBack()).toBe(true);
+  expect(ctx.calls.preview).toBeNull();
+  expect(t.takeBack()).toBe(false);
+  expect(t.onKey(key('Delete'))).toBe(false);
+  expect(ctx.history.canUndo()).toBe(false);
+  // A box is no drawing of points: it is dropped whole, as before.
+  t.shape = 'box';
+  t.onPointerDown(ptr(1.5, 1.5));
+  t.onPointerMove(ptr(3.5, 3.5));
+  expect(t.takeBack()).toBe(false);
+  expect(t.commitPending()).toBe(true);
+});

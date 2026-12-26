@@ -4,10 +4,8 @@ import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, pathHitExtent } f
 import { pruneSelection } from '../../model/selection';
 import type { MapPath, PathSettings, Vec2 } from '../../model/types';
 import { hitPath } from '../hit';
-import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { CLICK_SLOP, newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
-/** Screen pixels a press may move and still count as a click. */
-const CLICK_SLOP = 4;
 /** Screen pixels: how close a press must be to a handle to grab it. */
 const HANDLE_HIT = 8;
 /** Screen pixels: a path is hit anywhere on its drawn extent, but never less than this. */
@@ -42,7 +40,7 @@ function closest(p: Vec2, a: Vec2, b: Vec2): Vec2 {
 
 /**
  * Draws and edits paths. With no path selected, clicks add points (double-click or Enter
- * finishes, Backspace removes the last point, Esc cancels). With a path selected, its handles
+ * finishes, Delete or Undo takes back the last point, Esc cancels). With a path selected, its handles
  * drag points, pressing on its line inserts a point and drags it, Alt-click removes a point, and
  * Delete removes the path. Each finished path or edit is one undo step.
  */
@@ -90,10 +88,9 @@ export class PathTool implements Tool {
       return;
     }
     if (sel) {
-      // Empty ground deselects; the next click starts a new path.
+      // Empty ground deselects, and a click there starts the next path.
       this.ctx.select([]);
       this.showHandles();
-      return;
     }
     this.press = press;
   }
@@ -129,7 +126,10 @@ export class PathTool implements Tool {
     if (!p || Math.hypot(e.screen.x - p.screen.x, e.screen.y - p.screen.y) >= CLICK_SLOP) return;
     if (this.draft.length >= MAX_PATH_POINTS) return;
     // A new path needs its object layer visible and unlocked.
-    if (this.draft.length === 0 && !this.ctx.useLayer('objects')) return;
+    if (this.draft.length === 0) {
+      if (!this.ctx.useLayer('objects')) return;
+      this.ctx.select([]);
+    }
     this.draft.push(this.clamp(p.grid));
     this.hover = p.grid;
     this.showDraft();
@@ -144,10 +144,7 @@ export class PathTool implements Tool {
     if (this.draft.length) {
       if (k.key === 'Enter') this.finish();
       else if (k.key === 'Escape') this.dropDraft();
-      else if (this.ctx.keyAction(k) === 'delete') {
-        this.draft.pop();
-        this.showDraft();
-      } else return false;
+      else if (this.ctx.keyAction(k) !== 'delete' || !this.takeBack()) return false;
       return true;
     }
     if (this.drag) {
@@ -177,6 +174,16 @@ export class PathTool implements Tool {
 
   sync(): void {
     this.showHandles();
+  }
+
+  takeBack(): boolean {
+    if (!this.draft.length) return false;
+    if (this.draft.length === 1) this.dropDraft();
+    else {
+      this.draft.pop();
+      this.showDraft();
+    }
+    return true;
   }
 
   /** Finishes an unfinished path (dropped if it has fewer than 2 points) or a drag, then hides the handles. */
