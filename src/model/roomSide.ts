@@ -18,8 +18,9 @@ const PX = MASK_PX_PER_SQUARE;
 type Owner = (s: Square) => number;
 /** The room of a square; 0 is the ground outside, also beyond the map. */
 const ownerIn = (doc: MapDoc, ids: Uint16Array): Owner => (s) => (inMap(doc, s) ? ids[s.y * doc.width + s.x] : 0);
-/** Whether the edge has different owners on its two sides. */
-const isOutline = (owner: Owner, { dir, x, y }: Edge) => owner({ x, y }) !== owner(dir === 'h' ? { x, y: y - 1 } : { x: x - 1, y });
+/** The owners on the two sides of an edge. */
+const ownersOf = (owner: Owner, { dir, x, y }: Edge): [number, number] => [owner(dir === 'h' ? { x, y: y - 1 } : { x: x - 1, y }), owner({ x, y })];
+const isOutline = (owner: Owner, e: Edge): boolean => { const [a, b] = ownersOf(owner, e); return a !== b; };
 
 /**
  * The map as seen from a side that moves: `row` counts along it, `step` the squares across it, with 0 the first
@@ -184,9 +185,10 @@ function change(doc: MapDoc, side: RoomSide, by: number, newId: () => string): {
     for (const step of steps) {
       const e = flank(row, step), behind = flank(row, step - 1);
       if (!isOutline(now, e) || isOutline(was, e) || wallOn(e)) continue;
-      const like = isOutline(now, behind) ? wallOn(behind)?.look : look;
-      if (!like) continue;
-      const wall: WallEdge = { ...e, kind: 'wall', look: like };
+      const [a, b] = ownersOf(now, e), [c, d] = ownersOf(now, behind), last = c !== d ? wallOn(behind) : undefined;
+      // A gap runs on only between the same two owners: one between two rooms makes no hole to the outside.
+      if (!last && a === c && b === d) continue;
+      const wall: WallEdge = { ...e, kind: 'wall', look: last?.look ?? look };
       added.push(wall);
       stands.set(edgeKey(e), wall);
     }

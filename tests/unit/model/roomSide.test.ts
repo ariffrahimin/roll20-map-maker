@@ -365,6 +365,19 @@ describe('what the walls are', () => {
     expect(edgeAt(doc, 'v', 5, 2)).toBeUndefined();
     expect([3, 4].map((x) => [!!edgeAt(doc, 'h', x, 1), !!edgeAt(doc, 'h', x, 3)])).toEqual([[true, false], [true, false]]);
   });
+  test('an open edge between two rooms does not run on as a hole to the outside', () => {
+    const doc = drawn('C.', 'A.');
+    doc.walls = applyEdgeChanges(doc.walls, [{ dir: 'v', x: 1, y: 1, kind: 'door', look: WOOD }], [{ dir: 'h', x: 0, y: 1 }], id);
+    move(doc, 'v', 1, 1, 1);
+    expect(picture(doc)).toEqual(['C.', 'AA']);
+    expect(edgeAt(doc, 'h', 0, 1)).toBeUndefined();
+    expect(edgeAt(doc, 'h', 1, 1)).toMatchObject({ kind: 'wall', look: WOOD });
+    // Where the same two rooms meet further on, it stays open.
+    const on = drawn('CCC', 'ACC');
+    gap(on, 'h', 0, 1);
+    move(on, 'v', 1, 1, 1);
+    expect([0, 1].map((x) => edgeAt(on, 'h', x, 1))).toEqual([undefined, undefined]);
+  });
   test('against another room a door takes the place of plain wall, and nothing takes the place of a door', () => {
     const doc = drawn('A.B', 'A.B', 'A.B');
     doc.walls.find((w) => w.id === wallAt(doc, 'v', 2, 0).id)!.style = 'rough';
@@ -545,17 +558,19 @@ function checkMove(old: MapDoc, doc: MapDoc, side: RoomSide, by: number): void {
   if (far) for (let r = side.from; r < side.to; r++) newLine.set(edgeName(line(r, far)), line(r, 0));
   for (const e of allEdges(doc)) {
     const name = edgeName(e), was = newLine.get(name), a = had.get(name), b = now.get(name);
+    const back = v ? { ...e, x: e.x - step } : { ...e, y: e.y - step }, open = (d: MapDoc, x: Edge) => isOutline(d, x) && !hand.has(edgeName(x)) && !(d === doc ? now : had).has(edgeName(x));
+    /** The edge one step behind is open and parts the same two owners. */
+    const runsOn = () => open(doc, back) && sides(doc, back).join() === sides(doc, e).join();
     if (!isOutline(doc, e)) { if (b) expect.fail(`wall inside at ${name}`); continue; }
     if (was) {
       const m = had.get(edgeName(was));
       if (m && m.kind !== 'wall' && !hand.has(name) && (!a || a.kind === 'wall')) expect(b, `moved to ${name}`).toMatchObject({ kind: m.kind, look: m.look });
       else if (a) expect(b, `stays at ${name}`).toEqual(a);
     } else if (isOutline(old, e)) { if (a || b) expect(b, `kept at ${name}`).toEqual(a); }
-    else if (b) expect(b.kind).toBe('wall');
+    else if (b) { expect(b.kind).toBe('wall'); expect(runsOn(), `left open at ${name}`).toBe(false); }
     if (b || hand.has(name)) continue;
-    // Open: as it was before, as the old side was in this row, or as the edge one step behind it is.
-    const back = v ? { ...e, x: e.x - step } : { ...e, y: e.y - step }, open = (d: MapDoc, x: Edge) => isOutline(d, x) && !hand.has(edgeName(x)) && !(d === doc ? now : had).has(edgeName(x));
-    expect((isOutline(old, e) && !a) || (was ? open(old, was) : open(doc, back)), `closed at ${name}`).toBe(true);
+    // Open: as it was before, as the old side was in this row, or as the edge one step behind it is between the same two.
+    expect((isOutline(old, e) && !a) || (was ? open(old, was) : runsOn()), `closed at ${name}`).toBe(true);
   }
 }
 
