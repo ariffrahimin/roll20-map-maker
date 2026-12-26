@@ -5,24 +5,22 @@ import { landing, outlineOf, turnClip, type Clip } from '../../model/clipboard';
 import { deleteItems } from '../../model/deleteItems';
 import { clampToMap, movedBy, partOnMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
-import { buildPathIndex, type PathIndex } from '../../model/pathGeometry';
+import { isOpeningId, openingById, setWalls, slideOpeningTo } from '../../model/openings';
 import { clampPathPoint } from '../../model/pathStyles';
-import type { ScatterInstance } from '../../model/scatterPlace';
-import type { AssetId, Light, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
-import { clampDelta, cornerAt, slideOpening } from '../../model/wallEdit';
-import { blockedReason, isOpen, itemLayer, layerIndex, openInOrder, roofsLayer, wallsLayer } from '../../model/layers';
+import type { AssetId, Light, MapPath, PlacedObject, Vec2, Wall } from '../../model/types';
+import { clampDelta } from '../../model/wallEdit';
+import { blockedReason, isOpen, roofsLayer, wallsLayer } from '../../model/layers';
 import { movedWall, placeItems } from '../../model/placeItems';
 import { andThen, moveBy, putBox, putOutline, putPoint, turnBox, type Placement, type TurnWay } from '../../model/placement';
-import { roofAt, ROOF_OVERHANG } from '../../model/roofs';
+import { ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
 import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
-import { lookOf, wallWidth } from '../../model/wallLook';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
+import { hitAt, hitsAt } from '../hit';
 import type { ActionId } from '../keymap';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
-import { SEGMENT_HIT, distToSegment } from './wallTool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
 /** Pointer travel, in screen pixels, below which a press on empty ground or on picked rooms is a click. */
@@ -30,75 +28,16 @@ const DRAG_MIN = 4;
 /** The keys that turn and mirror. */
 const TURNS: Partial<Record<ActionId, TurnWay>> = { rotate: 'right', 'rotate-back': 'left', flip: 'mirror' };
 
-/** Size in squares of an object, from its asset metadata (1 square if unknown). */
-function footprint(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale'>): { w: number; h: number } {
-  const m = ctx.lib.get(o.asset);
-  return m ? { w: (m.width / m.pxPerSquare) * o.scale, h: (m.height / m.pxPerSquare) * o.scale } : { w: o.scale, h: o.scale };
-}
-
-/** True when `p` lies inside the object's rotated footprint. */
-function covers(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale' | 'pos' | 'rotation'>, p: Vec2): boolean {
-  const { w, h } = footprint(ctx, o);
-  const a = (-o.rotation * Math.PI) / 180;
-  const dx = p.x - o.pos.x, dy = p.y - o.pos.y;
-  const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
-  return Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2;
-}
-
-/** The topmost object under `p` on a visible, unlocked layer: the higher layer wins, then the higher z. */
-export function hitObject(ctx: ToolContext, p: Vec2): PlacedObject | null {
-  let best: PlacedObject | null = null, bestLayer = -1;
-  for (const o of ctx.doc.objects) {
-    const l = itemLayer(ctx.doc, o);
-    if (!isOpen(l) || !covers(ctx, o, p)) continue;
-    const li = layerIndex(ctx.doc, l!.id);
-    if (!best || li > bestLayer || (li === bestLayer && o.z >= best.z)) { best = o; bestLayer = li; }
-  }
-  return best;
-}
-
-/** The area owning a prop under `p` (higher layers, then later areas, draw on top, so they win), or null. */
-export function hitAreaProp(ctx: ToolContext, p: Vec2, instancesOf: (areaId: string) => ScatterInstance[]): ScatterArea | null {
-  const areas = openInOrder(ctx.doc, ctx.doc.scatter ?? []);
-  for (let i = areas.length - 1; i >= 0; i--) {
-    if (instancesOf(areas[i].id).some((inst) => covers(ctx, inst, p))) return areas[i];
-  }
-  return null;
-}
-
-const hitIndexes = new WeakMap<MapDoc, { list: MapPath[]; index: PathIndex }>();
-
-/** The topmost path under `p` on a visible, unlocked layer: anywhere on the drawn path (ragged edge included), and never less than 4 screen pixels. */
-export function hitPath(ctx: ToolContext, p: Vec2): MapPath | null {
-  const list = openInOrder(ctx.doc, ctx.doc.paths ?? []);
-  let c = hitIndexes.get(ctx.doc);
-  if (!c || c.list.length !== list.length || !c.list.every((x, i) => x === list[i])) {
-    c = { list, index: buildPathIndex(list) };
-    hitIndexes.set(ctx.doc, c);
-  }
-  return c.index.hit(p, 4 / ctx.pxPerSquare());
-}
-
-/** The wall segment under `p`: the nearest within reach, a door or window winning a tie (at its end dots). */
-export function hitSegment(ctx: ToolContext, p: Vec2): { wall: Wall; index: number } | null {
-  if (!isOpen(wallsLayer(ctx.doc))) return null;
-  let best: { wall: Wall; index: number } | null = null, bestD = Infinity;
-  for (const wall of ctx.doc.walls) {
-    // Anywhere on the drawn wall counts, however thick it is.
-    const reach = Math.max(SEGMENT_HIT, wallWidth(lookOf(wall)) / 2 + 0.04);
-    segmentsOf(wall).forEach((s, index) => {
-      const d = distToSegment(p, s.a, s.b);
-      if (d > reach) return;
-      if (d < bestD - 1e-9 || (d <= bestD + 1e-9 && s.kind !== 'wall' && best && best.wall.kinds[best.index] === 'wall')) { best = { wall, index }; bestD = d; }
-    });
-  }
-  return best;
-}
-
 /** The dragged things as they were at some moment, by id. */
 interface Held { objects: Map<string, PlacedObject>; lights: Map<string, Light>; paths: Map<string, MapPath>; walls: Map<string, Wall> }
 
 const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
+
+/** The walls that meet at a corner being dragged, as stored when that began. */
+interface Reshape { kind: 'corner'; refs: { wallId: string; index: number }[]; orig: Map<string, Wall> }
+
+/** A door, window or opening being slid: its id and the map's walls when that began, and as they are now. */
+interface Slide { kind: 'slide'; id: string; walls: Wall[]; now: { walls: Wall[]; id: string } }
 
 /** How an object lies on the map: all that a drag changes. */
 const lying = ({ pos, rotation, flipX }: PlacedObject) => ({ pos, rotation, flipX });
@@ -158,13 +97,8 @@ export class SelectTool implements Tool {
     /** A press on rooms picked whole: without a drag it is an ordinary click. */
     click?: ToolPointer;
   } | null = null;
-  /** Reshaping walls at a corner, or sliding a door or window. Walls as stored when it began. */
-  private edit: {
-    start: Vec2;
-    orig: Map<string, Wall>;
-    moved: boolean;
-    what: { kind: 'corner'; refs: { wallId: string; index: number }[] } | { kind: 'slide'; wallId: string; seg: number };
-  } | null = null;
+  /** Reshaping walls at a corner, or sliding a door or window. */
+  private edit: { start: Vec2; moved: boolean; what: Reshape | Slide } | null = null;
 
   /** A press on empty ground, which becomes a selection box once it moves. */
   private box: {
@@ -216,14 +150,14 @@ export class SelectTool implements Tool {
   private onPickedRooms(p: Vec2): boolean {
     const doc = this.ctx.doc, cur = this.ctx.selected(), whole = wholeRooms(doc, cur);
     if (!whole) return false;
-    const roofs = isOpen(roofsLayer(doc)) ? doc.rooms!.roofs : undefined;
-    if (!roofs || !roofAt(doc, p)) {
-      const o = hitObject(this.ctx, p);
-      if (o) return cur.includes(o.id);
-      if (this.cornerUnder(p)?.refs.every((r) => cur.includes(r.wallId))) return true;
-      const seg = hitSegment(this.ctx, p);
-      if (seg) return cur.includes(seg.wall.id);
+    for (const hit of hitsAt(this.ctx, p)) {
+      // Under a roof, and on a road or a scatter area, it is the room that counts.
+      if (hit.kind === 'roof' || hit.kind === 'area' || hit.kind === 'path') break;
+      if (hit.kind === 'corner') {
+        if (hit.refs.every((r) => cur.includes(r.wallId))) return true;
+      } else return cur.includes(hit.kind === 'opening' ? openingById(doc, hit.id)!.wallId : hit.id);
     }
+    const roofs = isOpen(roofsLayer(doc)) ? doc.rooms!.roofs : undefined;
     const x = Math.floor(p.x), y = Math.floor(p.y);
     const under = x < 0 || y < 0 || x >= doc.width || y >= doc.height ? 0 : doc.rooms!.ids[y * doc.width + x];
     if (under) return whole.rooms.includes(under);
@@ -232,57 +166,36 @@ export class SelectTool implements Tool {
     return !!roofs && whole.squares.some((s) => roofs[s.y * doc.width + s.x] && near(p.x, s.x) && near(p.y, s.y));
   }
 
-  /** The wall corner a press at `p` takes hold of, or null. */
-  private cornerUnder(p: Vec2): ReturnType<typeof cornerAt> {
-    return isOpen(wallsLayer(this.ctx.doc)) ? cornerAt(this.ctx.doc.walls, p, Math.max(0.12, 8 / this.ctx.pxPerSquare())) : null;
-  }
-
   /** Selects what is under a press, and starts what a drag from there does. */
   private press(e: ToolPointer): void {
-    const cur = this.ctx.selected();
-    // Roofs cover everything under them, so they are hit first. A roof moves only with its whole house (see `onPickedRooms`).
-    const roof = isOpen(roofsLayer(this.ctx.doc)) ? roofAt(this.ctx.doc, e.grid) : null;
-    if (roof) {
-      this.ctx.select(e.shift ? toggle(cur, roof.id) : [roof.id]);
-      return;
+    const { doc } = this.ctx, cur = this.ctx.selected(), hit = hitAt(this.ctx, e.grid);
+    // A door is only ever picked alone: with Shift it makes way for what is added, and it is its wall that is added.
+    const others = cur.filter((id) => !isOpeningId(id));
+    /** Picks `id` as well with Shift, alone without, and drags it along with what was picked if it was itself. */
+    const take = (id: string) => this.grab(e.shift ? toggle(others, id) : cur.includes(id) ? cur : [id], e);
+    switch (hit?.kind) {
+      // A roof moves only with its whole house (see `onPickedRooms`), a scatter area never.
+      case 'roof':
+      case 'area':
+        return this.ctx.select(e.shift ? toggle(others, hit.id) : [hit.id]);
+      case 'corner': {
+        const { refs } = hit;
+        this.ctx.select([hit.id]);
+        this.edit = { start: e.grid, moved: false, what: { kind: 'corner', refs, orig: new Map(doc.walls.filter((w) => refs.some((r) => r.wallId === w.id)).map((w) => [w.id, w])) } };
+        return;
+      }
+      case 'opening':
+        if (e.shift) return take(openingById(doc, hit.id)!.wallId);
+        this.ctx.select([hit.id]);
+        this.edit = { start: e.grid, moved: false, what: { kind: 'slide', id: hit.id, walls: doc.walls, now: { walls: doc.walls, id: hit.id } } };
+        return;
+      case 'light':
+      case 'object':
+      case 'wall':
+      case 'path':
+        return take(hit.id);
     }
-    const hit = hitObject(this.ctx, e.grid);
-    if (hit) {
-      this.grab(e.shift ? toggle(cur, hit.id) : cur.includes(hit.id) ? cur : [hit.id], e);
-      return;
-    }
-    const walls = this.ctx.doc.walls;
-    const corner = this.cornerUnder(e.grid);
-    if (corner) {
-      this.ctx.select([corner.refs[0].wallId]);
-      const orig = new Map<string, Wall>();
-      for (const r of corner.refs) orig.set(r.wallId, walls.find((w) => w.id === r.wallId)!);
-      this.edit = { start: e.grid, orig, moved: false, what: { kind: 'corner', refs: corner.refs } };
-      return;
-    }
-    const seg = hitSegment(this.ctx, e.grid);
-    if (seg && seg.wall.kinds[seg.index] !== 'wall') {
-      this.ctx.select([seg.wall.id]);
-      this.edit = { start: e.grid, orig: new Map([[seg.wall.id, seg.wall]]), moved: false, what: { kind: 'slide', wallId: seg.wall.id, seg: seg.index } };
-      return;
-    }
-    if (seg) {
-      this.grab(e.shift ? toggle(cur, seg.wall.id) : cur.includes(seg.wall.id) ? cur : [seg.wall.id], e);
-      return;
-    }
-    // Area props draw below objects and walls, so they are hit last. Areas never move.
-    const area = hitAreaProp(this.ctx, e.grid, (id) => this.ctx.instancesOf(id));
-    if (area) {
-      this.ctx.select(e.shift ? toggle(cur, area.id) : [area.id]);
-      return;
-    }
-    // Paths draw below everything else, so they are hit last.
-    const path = hitPath(this.ctx, e.grid);
-    if (path) {
-      this.grab(e.shift ? toggle(cur, path.id) : cur.includes(path.id) ? cur : [path.id], e);
-      return;
-    }
-    this.box = { start: e.grid, to: e.grid, screen: e.screen, before: cur, base: e.shift ? cur : [], moved: false };
+    this.box = { start: e.grid, to: e.grid, screen: e.screen, before: cur, base: e.shift ? others : [], moved: false };
     if (!e.shift) this.ctx.select([]);
   }
 
@@ -451,22 +364,26 @@ export class SelectTool implements Tool {
     const dx = e.grid.x - ed.start.x, dy = e.grid.y - ed.start.y;
     if (!ed.moved && Math.hypot(dx, dy) < 0.05) return;
     ed.moved = true;
-    const what = ed.what;
+    const what = ed.what, free = this.ctx.free(e.alt);
     if (what.kind === 'corner') {
-      const p = clampToMap(snapPoint(e.grid, { free: this.ctx.free(e.alt) }), this.ctx.doc);
-      this.putWalls(ed.orig, (orig) => {
+      const p = clampToMap(snapPoint(e.grid, { free }), this.ctx.doc);
+      this.putWalls(what.orig, (orig) => {
         const idx = what.refs.filter((r) => r.wallId === orig.id).map((r) => r.index);
         if (idx.every((i) => orig.points[i].x === p.x && orig.points[i].y === p.y)) return orig;
         const { room: _room, ...rest } = orig;
         return { ...rest, points: orig.points.map((q, i) => (idx.includes(i) ? { ...p } : q)), kinds: [...orig.kinds] };
       });
-    } else {
-      this.putWalls(ed.orig, (orig) => {
-        const next = slideOpening(orig, what.seg, { x: dx, y: dy }, this.ctx.free(e.alt));
-        return samePoints(next.points, orig.points) ? orig : { ...orig, ...next };
-      });
-    }
+    } else this.putSlide(what, slideOpeningTo({ ...this.ctx.doc, walls: what.walls }, what.id, { x: dx, y: dy }, free)!);
     this.ctx.refresh();
+  }
+
+  /** Shows a door, window or opening where it is slid to, still picked: its id names its place. False when something else changed the walls meanwhile, which then stay. */
+  private putSlide(what: Slide, to: Slide['now']): boolean {
+    if (this.ctx.doc.walls !== what.now.walls) return false;
+    this.ctx.doc.walls = to.walls;
+    if (to.id !== what.now.id) this.ctx.select([to.id]);
+    what.now = to;
+    return true;
   }
 
   /** Replaces each wall in `stored` with `f` of its stored version. */
@@ -523,10 +440,14 @@ export class SelectTool implements Tool {
     const ed = this.edit;
     this.edit = null;
     if (ed) {
-      const label = ed.what.kind === 'corner' ? 'Reshape wall'
-        : `Move ${ed.orig.get(ed.what.wallId)!.kinds[ed.what.seg]}`;
-      const cmds = this.restoreWalls(ed.orig, label);
-      if (cmds.length) this.ctx.history.apply(batch(label, cmds));
+      const { what } = ed;
+      if (what.kind === 'corner') {
+        const cmds = this.restoreWalls(what.orig, 'Reshape wall');
+        if (cmds.length) this.ctx.history.apply(batch('Reshape wall', cmds));
+      } else {
+        const { now } = what;
+        if (this.putSlide(what, what) && now.id !== what.id) this.ctx.applyPlaced({ command: setWalls(now.walls, `Move ${openingById(this.ctx.doc, what.id)!.kind}`), ids: [now.id], ground: [] });
+      }
       this.ctx.refresh();
       return false;
     }
@@ -588,7 +509,9 @@ export class SelectTool implements Tool {
       this.putPaths(before.paths, (orig) => orig);
       this.putWalls(before.walls, (orig) => orig);
     }
-    if (this.edit) this.putWalls(this.edit.orig, (orig) => orig);
+    const what = this.edit?.what;
+    if (what?.kind === 'corner') this.putWalls(what.orig, (orig) => orig);
+    else if (what) this.putSlide(what, what);
     this.drag = this.edit = null;
     this.ctx.refresh();
     return true;
@@ -638,10 +561,7 @@ export class SelectTool implements Tool {
           this.ctx.notify(del.notice);
           return true;
         }
-        this.ctx.history.apply(del);
-        this.ctx.select([]);
-        this.ctx.refresh();
-        return true;
+        return this.ctx.applyPlaced({ command: del, ids: [], ground: [] });
       }
     }
     return false;
@@ -663,7 +583,7 @@ export class SelectTool implements Tool {
           this.turnDrag(turned);
           return true;
         }
-        // A corner or a door being moved ends here, as its own step.
+        // A corner being moved ends here, as its own step.
         if (this.edit) {
           this.commitPending();
           turned = plan() ?? turned;

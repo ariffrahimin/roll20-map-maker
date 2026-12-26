@@ -4,6 +4,7 @@ import { distToSegment, movedBy } from './geometry';
 import type { Command } from './history';
 import { paintLayers } from './layers';
 import { checkSide } from './mapDoc';
+import { isOpeningId } from './openings';
 import { originOf, putOrigin } from './origin';
 import { smoothPath } from './pathGeometry';
 import { clampPathPoint } from './pathStyles';
@@ -297,8 +298,8 @@ export function resizeMap(doc: MapDoc, c: SizeChange, newId: () => string): Comm
  * of a house would move without it.
  */
 export function keptAfterSize(doc: MapDoc, walls: Wall[], ids: string[]): string[] {
-  // A roof's id is a square's number, which may be another roof's.
-  const kept = pruneSelection(doc, ids.filter((id) => !id.startsWith('roof:'))), picked = new Set(ids), still = new Set(kept);
+  // A roof's id is a square's number, which may be another roof's; a door's says where it was.
+  const kept = pruneSelection(doc, ids.filter((id) => !id.startsWith('roof:') && !isOpeningId(id))), picked = new Set(ids), still = new Set(kept);
   if (walls.some((w) => w.room && picked.has(w.id) && !still.has(w.id))) return [];
   const before = new Set(walls.map((w) => w.id)), roomsAt = (w: Wall) => (w.room && doc.rooms ? unitEdges(w) ?? [] : []).flatMap((e) => roomsBeside(doc, doc.rooms!.ids, e)).filter((id) => id);
   const changed = new Set(doc.walls.filter((w) => !before.has(w.id)).flatMap(roomsAt));

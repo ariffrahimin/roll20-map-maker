@@ -6,6 +6,7 @@ import { placedNotice, type ToolContext } from '../../../src/editor/tools/tool';
 import { layerById } from '../../../src/model/layers';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import { watchOpenings } from '../../../src/model/openings';
 import { pruneSelection } from '../../../src/model/selection';
 import type { Placement } from '../../../src/model/placement';
 import { placeArea } from '../../../src/model/scatterPlace';
@@ -30,8 +31,8 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
   const picks = new StepPicks();
   /** Undo and Redo as the App does them, with the selection. */
   const step = (way: 'undo' | 'redo') => () => {
-    const now = calls.selected, last = history.top;
-    if (history[way]()) calls.selected = pruneSelection(doc, picks.back(way === 'undo' ? last : history.top, way, now) ?? now);
+    const now = calls.selected, last = history.top, still = watchOpenings(doc, now);
+    if (history[way]()) calls.selected = pruneSelection(doc, picks.back(way === 'undo' ? last : history.top, way, now) ?? still(now));
   };
   const ctx: ToolContext & { calls: typeof calls; undo: () => void; redo: () => void; layerId: () => string; selectLayer: (id: string) => void } = {
     doc,

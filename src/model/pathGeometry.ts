@@ -108,8 +108,8 @@ export class PathIndex {
     });
   }
 
-  /** `reach(path)` is how far from the line counts as a hit; `minHalf` is the least reach. */
-  private topmost(pos: Vec2, extra: number, minHalf: number, reach: (p: MapPath) => number): number {
+  /** `reach(path)` is how far from the line counts as a hit; `minHalf` is the least reach. Only paths before number `under` count. */
+  private topmost(pos: Vec2, extra: number, minHalf: number, reach: (p: MapPath) => number, under = Infinity): number {
     const x0 = Math.floor(pos.x - extra), x1 = Math.floor(pos.x + extra);
     const y0 = Math.floor(pos.y - extra), y1 = Math.floor(pos.y + extra);
     let best = -1;
@@ -119,7 +119,7 @@ export class PathIndex {
       if (!list) continue;
       for (const s of list) {
         const pi = this.pi[s];
-        if (pi <= best) continue;
+        if (pi <= best || pi >= under) continue;
         a.x = this.ax[s]; a.y = this.ay[s]; b.x = this.bx[s]; b.y = this.by[s];
         if (distToSegment(pos, a, b) <= Math.max(reach(this.paths[pi]), minHalf)) best = pi;
       }
@@ -132,10 +132,15 @@ export class PathIndex {
     return this.topmost(pos, 0, 0, (p) => p.width / 2) >= 0;
   }
 
-  /** The topmost path whose centre line is within max(its drawn extent, minHalfWidth) of `pos`: anywhere on the drawn path, ragged edge included. */
+  /** The paths whose centre line is within max(its drawn extent, minHalfWidth) of `pos`, topmost first: anywhere on the drawn path, ragged edge included. */
+  *hits(pos: Vec2, minHalfWidth: number): Generator<MapPath> {
+    const next = (under?: number) => this.topmost(pos, Math.max(0, minHalfWidth), minHalfWidth, pathHitExtent, under);
+    for (let i = next(); i >= 0; i = next(i)) yield this.paths[i];
+  }
+
+  /** The topmost of `hits`, or null. */
   hit(pos: Vec2, minHalfWidth: number): MapPath | null {
-    const i = this.topmost(pos, Math.max(0, minHalfWidth), minHalfWidth, pathHitExtent);
-    return i < 0 ? null : this.paths[i];
+    return this.hits(pos, minHalfWidth).next().value ?? null;
   }
 }
 

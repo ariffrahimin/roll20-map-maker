@@ -1,4 +1,5 @@
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, type Layer, type LightsLayer, type MapDoc, type MapPath, type ObjectsLayer, type PaintLayer, type PlacedObject, type RoofsLayer, type ScatterArea, type WallsLayer } from './types';
+import { openingById } from './openings';
 import { roofGroupById, roofGroups } from './roofs';
 import { isEmpty } from './scatterMask';
 
@@ -63,11 +64,11 @@ export function itemLayer(doc: Pick<MapDoc, 'layers'>, item: { layer?: string })
   return doc.layers.find((l): l is ObjectsLayer => l.kind === 'objects');
 }
 
-/** The layer that holds the object, scatter area, path, wall, light or roof with this id. */
+/** The layer that holds the object, scatter area, path, wall, opening, light or roof with this id. */
 export function layerOfItem(doc: MapDoc, id: string): Layer | undefined {
   const item = doc.objects.find((o) => o.id === id) ?? doc.scatter?.find((a) => a.id === id) ?? doc.paths?.find((p) => p.id === id);
   if (item) return itemLayer(doc, item);
-  if (doc.walls.some((w) => w.id === id)) return wallsLayer(doc);
+  if (doc.walls.some((w) => w.id === id) || openingById(doc, id)) return wallsLayer(doc);
   if (doc.lights.some((l) => l.id === id)) return lightsLayer(doc);
   if (roofGroupById(doc, id)) return roofsLayer(doc);
   return undefined;

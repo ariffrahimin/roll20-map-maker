@@ -2,9 +2,10 @@ import { deleteItems } from '../model/deleteItems';
 import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { batch, deleteArea, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setSegmentKind, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../model/roofs';
 import { bordersOn } from '../model/mapDoc';
+import { openingById, type Opening } from '../model/openings';
 import { CAVE_WIDTH } from '../editor/tools/caveBrush';
 import { newId } from '../editor/tools/tool';
 import type { RoomShape } from '../editor/tools/roomTool';
@@ -447,7 +448,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       return by.length ? [`${by.join(between)} ${what}`] : [];
     });
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object or wall to select it, or drag a box over empty ground to select several. Drag to move, also a whole house once a box has picked it; drag a wall corner to reshape, or a door or window to slide it.' + (keys.length ? ` ${keys.join(', ')}.` : '')));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Drag to move, also a whole house once a box has picked it; drag a wall corner to reshape, or a door or window to slide it.' + (keys.length ? ` ${keys.join(', ')}.` : '')));
   }
 
   function selectionSection(): HTMLElement | null {
@@ -459,6 +460,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     if (area) return scatterAreaSection(area);
     const path = selectedPath();
     if (path) return pathSection(path);
+    const opening = openingById(app.doc, ids[0]);
+    if (opening) return openingSection(opening);
     const objs = app.doc.objects.filter((o) => ids.includes(o.id));
     const lights = app.doc.lights.filter((l) => ids.includes(l.id));
     const walls = app.doc.walls.filter((w) => ids.includes(w.id));
@@ -505,6 +508,15 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     return null;
   }
 
+  /** A picked door, window or opening. */
+  function openingSection(o: Opening): HTMLElement {
+    const kinds: [Opening['kind'], string][] = [['door', 'Door'], ['window', 'Window'], ['opening', 'Opening']];
+    const row = segmented('openingKind', kinds, o.kind, (v) => { if (v !== o.kind) apply(setSegmentKind(o.wallId, o.index, v)); });
+    row.classList.add('cols-3');
+    return h('section', {}, h('h2', {}, kinds.find(([k]) => k === o.kind)![1]), row,
+      h('button.danger', { type: 'button', onclick: () => remove([o.id]) }, 'Delete'));
+  }
+
   function trapNote(objs: PlacedObject[]): HTMLElement | null {
     return objs.some((x) => STARTER_TRAPS.has(x.asset))
       ? h('p.hint', { dataset: { trapNote: '' } }, 'Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.') : null;
@@ -514,8 +526,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   function remove(ids: string[]): void {
     const c = deleteItems(app.doc, ids, newId);
     if (c && 'notice' in c) return app.notify(c.notice);
-    if (c) apply(c);
-    app.select([]);
+    if (c) app.applyPlaced({ command: c, ids: [], ground: [] });
+    else app.select([]);
   }
 
   /** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */

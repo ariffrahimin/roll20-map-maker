@@ -2,6 +2,7 @@ import { Application, Container, Graphics, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
+import { openingById } from '../model/openings';
 import type { Placement } from '../model/placement';
 import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
@@ -269,6 +270,8 @@ export class MapRenderer {
       if (l) this.selection.circle(l.pos.x, l.pos.y, 0.3).stroke({ width: 2, color: this.accent, pixelLine: true });
       const w = this.doc.walls.find((x) => x.id === id);
       if (w) this.selection.poly(w.points.flatMap((p) => [p.x, p.y]), false).stroke({ width: 0.2, color: this.accent, alpha: 0.6 });
+      const door = openingById(this.doc, id);
+      if (door) this.selection.moveTo(door.a.x, door.a.y).lineTo(door.b.x, door.b.y).stroke({ width: 0.2, color: this.accent, alpha: 0.6 });
     }
   }
 

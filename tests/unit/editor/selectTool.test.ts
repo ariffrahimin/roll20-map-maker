@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { SelectTool, hitAreaProp, hitPath } from '../../../src/editor/tools/selectTool';
+import { hitAreaProp, hitPath } from '../../../src/editor/hit';
+import { SelectTool } from '../../../src/editor/tools/selectTool';
 import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { PRESETS } from '../../../src/model/scatterPresets';
@@ -731,7 +732,7 @@ test('a click on a picked house picks what is under it', async () => {
   expect(click(5.5, 5.5)).toEqual([]);
   expect(click(3.5, 3.5)).toEqual(ids);
   const door = doc.walls.find((w) => w.points.some((p) => p.y === 7) && w.kinds.includes('door'))!;
-  expect(click(4.5, 7)).toEqual([door.id]);
+  expect(click(4.5, 7)).toEqual([`opening:${door.id}@4.5,7`]);
   doc.rooms!.roofs = house().rooms!.roofs;
   expect(click(5.5, 5.5)).toEqual([expect.stringMatching(/^roof:/)]);
   doc.rooms!.roofs = undefined;
@@ -1489,11 +1490,7 @@ test('Delete before the drag is let go ends the drag first: two Undos bring each
   for (const [what, put, from, to] of kinds) {
     const ctx = await fakeCtx(), t = new SelectTool(ctx);
     put(ctx.doc);
-    const first = snapshot(ctx.doc);
-    // A light alone is picked up by its selection only in the Lights tool; here it goes along with what is selected.
-    if (what === 'light') ctx.doc.objects.push(crate('with', 2.5, 2.5));
-    const before = what === 'light' ? snapshot(ctx.doc) : first;
-    if (what === 'light') ctx.select(['with', 'x']);
+    const before = snapshot(ctx.doc);
     t.onPointerDown(ptr(from.x, from.y));
     t.onPointerMove(ptr(to.x, to.y));
     const there = snapshot(ctx.doc);
@@ -1509,4 +1506,150 @@ test('Delete before the drag is let go ends the drag first: two Undos bring each
     expect(snapshot(ctx.doc), what).toEqual(before);
     expect(ctx.history.canUndo(), what).toBe(false);
   }
+});
+
+describe('a door is a thing of its own', () => {
+  const A = 'opening:w@2.5,2', B = 'opening:w@6.5,2';
+  /** A wall with a door at 2.5 and a window at 6.5. */
+  async function doors() {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.walls.push({ ...wall('w', [0, 2], [2, 2], [3, 2], [6, 2], [7, 2], [9, 2]), kinds: ['wall', 'door', 'wall', 'window', 'wall'] });
+    const click = (x: number, y: number, mods = {}) => { t.onPointerDown(ptr(x, y, mods)); t.onPointerUp(ptr(x, y, mods)); return ctx.calls.selected; };
+    return { ctx, t, click, before: snapshot(ctx.doc), xs: () => ctx.doc.walls[0].points.map((p) => p.x) };
+  }
+
+  test('a click picks only the door, also when its wall was picked; a click beside it the wall', async () => {
+    const { ctx, click } = await doors();
+    expect(click(2.5, 2.05)).toEqual([A]);
+    expect(click(4.5, 2)).toEqual(['w']);
+    expect(click(6.5, 2)).toEqual([B]);
+    expect(ctx.history.canUndo()).toBe(false);
+  });
+
+  test('Delete leaves wall there; Undo brings the door back, picked, and Redo takes both away again', async () => {
+    const { ctx, t, click, before, xs } = await doors();
+    click(2.5, 2);
+    expect(t.onKey(key('Delete'))).toBe(true);
+    expect([xs(), ctx.doc.walls[0].kinds, ctx.calls.selected]).toEqual([[0, 6, 7, 9], ['wall', 'window', 'wall'], []]);
+    ctx.undo();
+    expect([snapshot(ctx.doc), ctx.calls.selected]).toEqual([before, [A]]);
+    ctx.redo();
+    expect([xs(), ctx.calls.selected]).toEqual([[0, 6, 7, 9], []]);
+  });
+
+  test('a drag slides it, picked all the way; after Undo it is picked at its old place, after Redo at the new one', async () => {
+    const { ctx, t, click, before, xs } = await doors();
+    click(2.5, 2);
+    t.onPointerDown(ptr(2.5, 2)); t.onPointerMove(ptr(3.6, 2.4));
+    expect([xs(), ctx.calls.selected]).toEqual([[0, 3, 4, 6, 7, 9], ['opening:w@3.5,2']]);
+    t.onPointerMove(ptr(9, 2)); t.onPointerUp(ptr(9, 2));
+    expect([xs(), ctx.calls.selected]).toEqual([[0, 5, 6, 7, 9], ['opening:w@5.5,2']]);
+    ctx.undo();
+    expect([snapshot(ctx.doc), ctx.calls.selected]).toEqual([before, [A]]);
+    expect(ctx.history.canUndo()).toBe(false);
+    ctx.redo();
+    expect([xs(), ctx.calls.selected]).toEqual([[0, 5, 6, 7, 9], ['opening:w@5.5,2']]);
+  });
+
+  test('a slide in a room wall that came in pieces joins them, and Undo or Escape brings the pieces back', async () => {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx), id = 'opening:b@3.5,2';
+    ctx.doc.walls.push({ ...wall('a', [0, 2], [3, 2]), room: true }, { ...wall('b', [3, 2], [4, 2]), kinds: ['door'], room: true }, { ...wall('c', [4, 2], [8, 2]), room: true });
+    const before = snapshot(ctx.doc);
+    t.onPointerDown(ptr(3.5, 2)); t.onPointerMove(ptr(5.5, 2)); t.onPointerMove(ptr(6.5, 2));
+    expect(ctx.doc.walls).toEqual([{ ...wall('b', [0, 2], [6, 2], [7, 2], [8, 2]), kinds: ['wall', 'door', 'wall'], room: true }]);
+    t.onKey(key('Escape')); t.onPointerUp(ptr(6.5, 2));
+    expect([snapshot(ctx.doc), ctx.calls.selected, ctx.history.canUndo()]).toEqual([before, [id], false]);
+    drag(t, [3.5, 2], [1.5, 2]);
+    expect([ctx.doc.walls.length, ctx.calls.selected]).toEqual([1, ['opening:b@1.5,2']]);
+    ctx.undo();
+    expect([snapshot(ctx.doc), ctx.calls.selected]).toEqual([before, [id]]);
+    // Back where it began: no step, and the walls as they were.
+    t.onPointerDown(ptr(3.5, 2)); t.onPointerMove(ptr(5.5, 2)); t.onPointerMove(ptr(3.6, 2)); t.onPointerUp(ptr(3.6, 2));
+    expect([snapshot(ctx.doc), ctx.calls.selected, ctx.history.canUndo()]).toEqual([before, [id], false]);
+  });
+
+  test('a Shift-click adds or takes away its wall, and leaves no door picked beside other things', async () => {
+    const { ctx, t, click } = await doors();
+    ctx.doc.objects.push(crate('o', 5, 6));
+    expect(click(2.5, 2, { shift: true })).toEqual(['w']);
+    expect(click(6.5, 2, { shift: true })).toEqual([]);
+    click(5, 6);
+    expect(click(2.5, 2, { shift: true })).toEqual(['o', 'w']);
+    click(2.5, 2);
+    expect(click(2.5, 2, { shift: true })).toEqual(['w']);
+    click(2.5, 2);
+    expect(click(5, 6, { shift: true })).toEqual(['o']);
+    click(2.5, 2);
+    drag(t, [3, 4], [7, 8], { shift: true });
+    expect(ctx.calls.selected).toEqual(['o']);
+  });
+
+  test('picking A and undoing the placement of B keeps A picked; undoing its own picks nothing', async () => {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.walls.push(wall('w', [0, 2], [9, 2]));
+    ctx.history.apply(placeOpening('w', 0, { x: 6, y: 2 }, { x: 7, y: 2 }, 'door'));
+    ctx.history.apply(placeOpening('w', 0, { x: 2, y: 2 }, { x: 3, y: 2 }, 'door'));
+    t.onPointerDown(ptr(6.5, 2)); t.onPointerUp(ptr(6.5, 2));
+    expect(ctx.calls.selected).toEqual([B]);
+    ctx.undo();
+    expect(ctx.calls.selected).toEqual([B]);
+    ctx.undo();
+    expect(ctx.calls.selected).toEqual([]);
+  });
+
+  test('undoing the move of a wall never leaves its other door picked', async () => {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.walls.push({ ...wall('w', [0, 2], [2, 2], [3, 2], [4, 2], [5, 2], [7, 2]), kinds: ['wall', 'door', 'wall', 'door', 'wall'] });
+    drag(t, [1, 2], [3, 2]);
+    t.onPointerDown(ptr(4.5, 2)); t.onPointerUp(ptr(4.5, 2));
+    expect(ctx.calls.selected).toEqual(['opening:w@4.5,2']);
+    ctx.undo();
+    expect(ctx.doc.walls[0].points[3]).toEqual({ x: 4, y: 2 });
+    expect(ctx.calls.selected).toEqual([]);
+  });
+
+  test('a slide whose release never came does not bring back walls that were replaced since', async () => {
+    const { ctx, t, click } = await doors();
+    t.onPointerDown(ptr(2.5, 2)); t.onPointerMove(ptr(3.5, 2));
+    ctx.history.apply(setRooms(undefined, [wall('new', [0, 8], [9, 8])]));
+    click(5, 5);
+    expect(ctx.doc.walls.map((w) => w.id)).toEqual(['new']);
+  });
+
+  test('the turn and size keys leave a door alone', async () => {
+    const { ctx, t, click, before } = await doors();
+    click(2.5, 2);
+    for (const k of ['r', 'f', ']', '[', 'PageUp']) t.onKey(key(k));
+    expect([snapshot(ctx.doc), ctx.calls.selected, ctx.history.canUndo()]).toEqual([before, [A], false]);
+  });
+});
+
+test('a light on a table is taken at its dot, the table beside it; a locked lights layer lets the table through', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx);
+  ctx.doc.objects.push(crate('table', 4.5, 4.5));
+  ctx.doc.lights.push(light('lamp', 4.5, 4.5));
+  drag(t, [4.55, 4.5], [6.55, 5.5]);
+  expect([ctx.calls.selected, ctx.doc.lights[0].pos, ctx.doc.objects[0].pos]).toEqual([['lamp'], { x: 6.5, y: 5.5 }, { x: 4.5, y: 4.5 }]);
+  ctx.undo();
+  expect(ctx.doc.lights[0].pos).toEqual({ x: 4.5, y: 4.5 });
+  t.onPointerDown(ptr(4.8, 4.5)); t.onPointerUp(ptr(4.8, 4.5));
+  expect(ctx.calls.selected).toEqual(['table']);
+  t.onPointerDown(ptr(4.5, 4.5)); t.onPointerUp(ptr(4.5, 4.5));
+  expect(ctx.calls.selected).toEqual(['lamp']);
+  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(ctx.doc.lights).toEqual([]);
+  ctx.undo();
+  ctx.doc.layers.find((l) => l.kind === 'lights')!.locked = true;
+  t.onPointerDown(ptr(4.5, 4.5)); t.onPointerUp(ptr(4.5, 4.5));
+  expect(ctx.calls.selected).toEqual(['table']);
+});
+
+test('a lamp in a picked house carries the house; one that is not picked is taken alone', async () => {
+  const one = await picked();
+  drag(one.t, [8.5, 4], [11.5, 6]);
+  expect(corner(one.doc)).toEqual([5, 4]);
+  const two = await picked();
+  two.ctx.select(two.ids.filter((id) => id !== 'l'));
+  drag(two.t, [8.5, 4], [9.5, 4]);
+  expect([corner(two.doc), two.doc.lights[0].pos, two.ctx.calls.selected]).toEqual([[2, 2], { x: 9.5, y: 4 }, ['l']]);
 });

@@ -28,6 +28,7 @@ import { keptAfterSize, resizeMap, type SizeChange } from './model/mapSize';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem } from './model/layers';
+import { openingById, watchOpenings } from './model/openings';
 import { gridKey } from './model/origin';
 import type { Placement } from './model/placement';
 import type { RoomOutline } from './model/roomClip';
@@ -377,9 +378,10 @@ export class App implements ToolContext {
   }
 
   private takeStep(way: 'undo' | 'redo'): void {
-    const { top } = this.history, now = this.selection, { walls } = this.doc;
+    const { top } = this.history, now = this.selection, { walls } = this.doc, still = watchOpenings(this.doc, now);
     if (!this.history[way]()) return;
-    this.afterHistory(this.picks.back(way === 'undo' ? top : this.history.top, way, now), walls);
+    const kept = still(now);
+    this.afterHistory(this.picks.back(way === 'undo' ? top : this.history.top, way, now) ?? (kept.length < now.length ? kept : null), walls);
   }
 
   /** Whether the selection holds anything that can be copied. */
@@ -423,8 +425,14 @@ export class App implements ToolContext {
     this.tools.select.commitPending();
     const { clip, leftOut } = copyItems(this.doc, this.selection);
     if (clip) this.clip = clip;
-    if (leftOut) this.notify(!clip ? cantCopy(clip) : `${done}. ${cantCopy(clip)}${done === 'Cut' ? ', so they stay' : ''}.`);
+    if (leftOut) this.notify(!clip ? this.cantCopyAny() : `${done}. ${cantCopy(clip)}${done === 'Cut' ? ', so they stay' : ''}.`);
     return clip;
+  }
+
+  /** Why nothing that is selected can be copied. */
+  private cantCopyAny(): string {
+    const o = openingById(this.doc, this.selection[0]);
+    return o ? `${o.kind === 'opening' ? 'An' : 'A'} ${o.kind} can't be copied without its wall` : cantCopy(null);
   }
 
   /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */
@@ -468,7 +476,7 @@ export class App implements ToolContext {
     this.tools.select.commitPending();
     const { clip, leftOut } = copyItems(this.doc, this.selection);
     if (!clip) {
-      if (leftOut) this.notify(cantCopy(clip));
+      if (leftOut) this.notify(this.cantCopyAny());
       return;
     }
     this.finishPending();
@@ -725,5 +733,5 @@ const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l
 
 function itemExists(doc: MapDoc, id: string): boolean {
   const lists: { id: string }[][] = [doc.objects, doc.scatter ?? [], doc.paths ?? [], doc.walls, doc.lights];
-  return lists.some((list) => list.some((item) => item.id === id)) || roofGroupById(doc, id) !== null;
+  return lists.some((list) => list.some((item) => item.id === id)) || roofGroupById(doc, id) !== null || openingById(doc, id) !== null;
 }

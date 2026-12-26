@@ -1,6 +1,7 @@
 import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, setRoofMaterial, setRooms } from './commands';
 import type { Command } from './history';
 import { roofsLayer } from './layers';
+import { closeOpening } from './openings';
 import { roofGroupById, withRoofs } from './roofs';
 import { planRoomChange } from './rooms';
 import { applyEdgeChanges, unitEdges } from './roomWalls';
@@ -11,10 +12,13 @@ import { wholeRooms, type WholeRooms } from './wholeRooms';
 /**
  * Deletes everything named in `ids` (roofs included) as one step, except on hidden or locked layers.
  * A whole room goes with its roof, also when that is hidden; walls it shares with a room that stays
- * are kept. Null when there is nothing to delete, a notice when a locked roof stops all of it.
+ * are kept. A door, window or opening, which is only ever picked alone, leaves plain wall. Null when there
+ * is nothing to delete, a notice when a locked roof stops all of it.
  */
 export function deleteItems(doc: MapDoc, ids: string[], newId: () => string): Command | { notice: string } | null {
   const gone = new Set(pruneSelection(doc, ids));
+  const closed = gone.size === 1 ? closeOpening(doc, [...gone][0], newId) : null;
+  if (closed) return closed;
   const roofIds = [...gone].filter((id) => id.startsWith('roof:'));
   const cmds: Command[] = [];
   // First: it records the walls as they are, so it must run before any wall is deleted.

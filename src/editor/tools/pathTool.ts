@@ -3,7 +3,7 @@ import { smoothPath } from '../../model/pathGeometry';
 import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, pathHitExtent } from '../../model/pathStyles';
 import { pruneSelection } from '../../model/selection';
 import type { MapPath, PathSettings, Vec2 } from '../../model/types';
-import { hitPath } from './selectTool';
+import { hitPath } from '../hit';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 /** Screen pixels a press may move and still count as a click. */
