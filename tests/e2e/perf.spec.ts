@@ -816,19 +816,20 @@ async function pointerOver(page: import('@playwright/test').Page, start: [number
     await frame();
     renderer.app.ticker.stop();
     // After every fourth move, a frame of the same picture without one: a preview that fills the map takes time by itself.
-    const moves = [], idle = [];
+    const moves = [], idle = [], bare = [];
+    for (let i = 0; i < 20; i++) { bare.push(time(null)); await frame(); }
     for (let i = 0; i < 160; i++) {
       moves.push(time([x0 + i * 0.5, y0 + (i % 7) * 0.05])); await frame();
       if (i % 4 === 3) { idle.push(time(null)); await frame(); }
     }
     renderer.app.ticker.start();
     const at = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)];
-    return { seen: seen.size, handled: at(moves.map((m) => m.handled), 0.95), move: at(moves.map((m) => m.all), 0.5), p75: at(moves.map((m) => m.all), 0.75), idle: at(idle.map((m) => m.all), 0.5) };
+    return { seen: seen.size, handled: at(moves.map((m) => m.handled), 0.95), move: at(moves.map((m) => m.all), 0.5), p75: at(moves.map((m) => m.all), 0.75), idle: at(idle.map((m) => m.all), 0.5), bare: at(bare.map((m) => m.all), 0.5) };
   }, [start, shown, mods] as const);
 }
 /** What shows under the pointer keeps up with it: at most 8 ms a move. */
 function expectKeepsUp(what: string, r: Awaited<ReturnType<typeof pointerOver>>, atLeast: number) {
-  console.log(`${what}: handling p95 ${r.handled.toFixed(1)} ms, move median ${r.move.toFixed(1)} ms, p75 ${r.p75.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, ${r.seen} shown`);
+  console.log(`${what}: handling p95 ${r.handled.toFixed(1)} ms, move median ${r.move.toFixed(1)} ms, p75 ${r.p75.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, ${r.bare.toFixed(1)} ms before the first move, ${r.seen} shown`);
   expect(r.seen, 'different things shown').toBeGreaterThan(atLeast);
   test.info().annotations.push({ type: what, description: `+${(r.move - r.idle).toFixed(1)} ms` });
   if (TIMING_CHECKED) expect(r.p75 - r.idle, `${what}: time a move adds to an idle frame`).toBeLessThan(8);
@@ -882,4 +883,21 @@ test('dragging the side of a room that fills a 100x100 map keeps up with the poi
   });
   // Every second move comes to another square: the room's outline and its size are worked out anew.
   expectKeepsUp('room side dragged', await pointerOver(page, [2.2, 50.5], 'renderer.copyOutline && document.querySelector(".preview-label").textContent', { buttons: 1 }), 70);
+  /*
+   * The event alone. Its time in ms is the machine's as much as the code's, so a long way is compared with a short one, taken in turns: a busy
+   * machine slows both. The long one took 1.3 times as long when this was written, and 2.3 times while every edge on the way was looked up by name.
+   */
+  const way = await page.evaluate(() => {
+    const { renderer } = (window as any).__app, { canvas } = renderer, box = canvas.getBoundingClientRect(), near: number[] = [], far: number[] = [];
+    const time = (x: number) => {
+      const s = renderer.viewport.gridToScreen({ x, y: 50.5 }), t0 = performance.now();
+      canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + s.x, clientY: box.top + s.y, pointerId: 1, bubbles: true, buttons: 1 }));
+      return performance.now() - t0;
+    };
+    for (let i = 0; i < 60; i++) { near.push(time(2 + (i % 3))); far.push(time(90 + (i % 3))); }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+    return { near: median(near), far: median(far) };
+  });
+  console.log(`room side dragged, the event alone: ${way.near.toFixed(1)} ms after 3 squares, ${way.far.toFixed(1)} ms after 91, ${(way.far / way.near).toFixed(2)} times`);
+  if (TIMING_CHECKED) expect(way.far / way.near, 'the event after 91 squares, against 3').toBeLessThan(1.75);
 });

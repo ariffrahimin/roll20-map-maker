@@ -441,10 +441,11 @@ export class App implements ToolContext {
     if (this.hover) this.hover = { ...this.hover, grid: this.renderer.viewport.screenToGrid(this.hover.screen) };
   }
 
-  /** The pointer looks as the active tool says, or as a hand while the map is being moved: then a click takes nothing. */
+  /** The pointer looks as the active tool says, or as a hand while the map is being moved: then a click takes nothing, and no brush paints. */
   private follow(): void {
     const hand = this.panning ? 'grabbing' : this.panKey !== null ? 'grab' : null;
     if (hand) this.setHover(null);
+    this.renderer.setBrushShown(!hand);
     this.renderer.canvas.style.cursor = hand ?? this.activeTool.cursor?.() ?? 'crosshair';
   }
 
@@ -760,10 +761,11 @@ export class App implements ToolContext {
     canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
+      this.hover = this.pointer(e);
       if (e.button === 1 || this.panKey !== null) {
         e.preventDefault();
         this.panning = { last: { x: e.clientX, y: e.clientY } };
-      } else this.activeTool.onPointerDown(this.pointer(e));
+      } else this.activeTool.onPointerDown(this.hover);
       this.follow();
     });
     canvas.addEventListener('pointerleave', () => this.leaveMap());
@@ -779,14 +781,14 @@ export class App implements ToolContext {
       this.follow();
     });
     const up = (e: PointerEvent) => {
-      const at = this.pointer(e);
-      // A cancelled press reports no usable place.
-      if (e.type === 'pointerup') this.hover = at;
+      // A cancelled press reports no usable place: it ends where the pointer was last.
+      if (e.type === 'pointerup') this.hover = this.pointer(e);
+      else if (this.hover) this.hover = { ...this.hover, held: false };
       if (this.panning) {
         this.panning = null;
         return this.pointAgain();
       }
-      this.activeTool.onPointerUp(at);
+      this.activeTool.onPointerUp(this.hover ?? this.pointer(e));
       this.follow();
     };
     canvas.addEventListener('pointerup', up);

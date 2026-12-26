@@ -76,6 +76,7 @@ export class MapRenderer {
   private previewCellRuns: Float32Array | null = null;
   private previewDotAt: Vec2 | null = null;
   private previewCircleShape: { x: number; y: number; r: number } | null = null;
+  private brushShown = true;
   private awake = new Awake();
   /** The view the last frame showed. */
   private shownView: MapView | null = null;
@@ -303,6 +304,7 @@ export class MapRenderer {
     const r = this.previewRectShape;
     if (!r) return;
     if (this.previewRectLook === 'brush') {
+      if (!this.brushShown) return;
       strokeMarked(this.previewRect, (g) => g.rect(r.x, r.y, r.w, r.h), this.screenPx, this.mark, this.markEdge, HOVER_PX);
       return;
     }
@@ -328,7 +330,16 @@ export class MapRenderer {
   private drawPreviewCircle(): void {
     this.previewCircle.clear();
     const c = this.previewCircleShape;
-    if (c) roundIn(this.previewCircle, c.x, c.y, c.r, this.screenPx).stroke({ width: this.screenPx, color: this.accent });
+    if (c && this.brushShown) roundIn(this.previewCircle, c.x, c.y, c.r, this.screenPx).stroke({ width: this.screenPx, color: this.accent });
+  }
+
+  /** Whether the brush shows: its circle, and the squares of Pencil. What was asked for meanwhile shows when it is back. */
+  setBrushShown(shown: boolean): void {
+    if (shown === this.brushShown) return;
+    this.brushShown = shown;
+    this.drawPreviewRect();
+    this.drawPreviewCircle();
+    this.wake();
   }
 
   /** Show the outline of a mask's cells, or null to clear it. */

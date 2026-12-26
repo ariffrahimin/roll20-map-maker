@@ -390,6 +390,15 @@ test('every change shows at once while it rests', async ({ page }) => {
     }
   }
 
+  // The brush hides while the map is moved, and comes back.
+  await thin('the circle of Soft brush', 3);
+  for (const shown of [false, true]) {
+    await rest(page);
+    await page.evaluate((on) => (window as any).__app.renderer.setBrushShown(on), shown);
+    expect.soft(await changed(), `the brush ${shown ? 'back' : 'hidden'}`).toEqual([shown, false]);
+  }
+  await thin('the circle of Soft brush', null);
+
   // The size beside the pointer: what it shows on the very next frame, and where it is from its point (5, 5).
   const label = (act: string, now?: { text: string; at: { x: number; y: number } } | null) => page.evaluate(async ([act, now]) => {
     const { renderer } = (window as any).__app, { viewport } = renderer, n = renderer.framesDrawn, el = document.querySelector<HTMLElement>('.preview-label')!;

@@ -231,6 +231,72 @@ test('the key that moves the map shows the hand and takes the outline away until
   expect(await now(page)).toEqual([null, 'move']);
 });
 
+test('a brush hides while the map is moved, and is back without a move of the pointer', async ({ page }) => {
+  await furnished(page);
+  const spot: At = [3.5, 8], half = 112;
+  /** How many pixels around the spot aren't bare ground. */
+  const ink = async () => {
+    const p = await at(page, spot);
+    await frames(page);
+    const png = decodePng(await page.screenshot({ clip: { x: p.x - half, y: p.y - half, width: 2 * half, height: 2 * half } }));
+    let n = 0;
+    for (let i = 0; i < png.data.length; i += 4) if (dist({ r: png.data[i], g: png.data[i + 1], b: png.data[i + 2] }, { r: 128, g: 128, b: 128 }) > 20) n++;
+    return n;
+  };
+  for (const [what, key, tool, settings] of [
+    ['Pencil', 'b', 'brush', { mode: 'squares', shape: 'pencil', squareSize: 2 }], ['Soft brush', 'b', 'brush', { mode: 'soft', radius: 1 }],
+    ['Scatter', 't', 'scatter', { brush: 2 }], ['Cave', 'o', 'room', { shape: 'cave', caveWidth: 2 }],
+  ] as const) {
+    await page.keyboard.press(key);
+    await page.evaluate(([tool, settings]) => Object.assign((window as any).__app.tools[tool as string], settings), [tool, settings] as const);
+    await go(page, spot);
+    const shown = await ink();
+    expect(shown, what).toBeGreaterThan(100);
+    await page.keyboard.down('Space');
+    expect(await ink(), `${what}, key held`).toBe(0);
+    await page.keyboard.up('Space');
+    expect(await ink(), `${what}, key let go`).toBe(shown);
+    await page.mouse.down({ button: 'middle' });
+    expect(await ink(), `${what}, middle button held`).toBe(0);
+    await page.mouse.up({ button: 'middle' });
+    expect(await ink(), `${what}, middle button let go`).toBe(shown);
+  }
+});
+
+test('a press that is cancelled ends where the pointer was last, not where the browser says', async ({ page }) => {
+  await furnished(page);
+  // As the browser sends it: with no usable place.
+  const cancel = () => page.evaluate(() => { (window as any).__app.renderer.canvas.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, clientX: 0, clientY: 0, bubbles: true })); });
+  await go(page, CHEST);
+  await page.mouse.down();
+  await cancel();
+  expect(await picked(page)).toEqual(['chest']);
+  expect(await now(page)).toEqual([null, 'move']);
+  await page.evaluate(() => (window as any).__app.select([]));
+  expect(await now(page)).toEqual(['chest', 'pointer']);
+  await page.mouse.up();
+  // A press without a move before it, as a finger's.
+  const tap = await at(page, TABLE);
+  await page.evaluate(({ x, y }) => {
+    const app = (window as any).__app, { canvas } = app.renderer;
+    app.leaveMap();
+    canvas.setPointerCapture = () => {};
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: x, clientY: y, button: 0, buttons: 1, bubbles: true }));
+  }, tap);
+  await cancel();
+  await page.evaluate(() => (window as any).__app.select([]));
+  expect(await now(page)).toEqual(['table', 'pointer']);
+  // A room being drawn is made as it was shown.
+  await page.keyboard.press('o');
+  await go(page, [2.5, 6.5]);
+  await page.mouse.down();
+  await go(page, [4.5, 8.5]);
+  await cancel();
+  await page.mouse.up();
+  expect(await page.evaluate(() => { const { doc } = (window as any).__app; return [...doc.rooms.ids].flatMap((id: number, i: number) => (id ? [`${i % doc.width},${Math.floor(i / doc.width)}`] : [])); }))
+    .toEqual([6, 7, 8].flatMap((y) => [2, 3, 4].map((x) => `${x},${y}`)));
+});
+
 test('with Alt held the outline goes to what is beneath, and back', async ({ page }) => {
   await furnished(page);
   await go(page, CHEST);
