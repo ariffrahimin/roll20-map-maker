@@ -120,7 +120,7 @@ test('reorder up/down works when objects share the same z', () => {
 
 test('reorderObjects: one place or all the way, a group in its own order, and null when nothing moves', () => {
   const to = (zs: number[], ids: string, way: 'up' | 'down' | 'top' | 'bottom') => {
-    const d = createMap({});
+    const d = createMap({ width: 5, height: 5 });
     d.objects.push(...zs.map((z, i) => obj('abcde'[i], z)));
     const was = snapshot(d), c = reorderObjects(d, ids, way), h = new History(d);
     if (!c) return null;
