@@ -135,9 +135,6 @@ export function reorderObjects(doc: MapDoc, ids: Iterable<string>, way: OrderWay
   return { label: 'Reorder objects', do: put(after), undo: put(before) };
 }
 
-/** Whether there is anything over (`up`) or under the object, on its layer, that it could change places with. */
-export const canReorder = (doc: MapDoc, id: string, dir: 'up' | 'down'): boolean => reorderObjects(doc, [id], dir) !== null;
-
 export function addWall(w: Wall): Command {
   return {
     label: 'Draw wall',

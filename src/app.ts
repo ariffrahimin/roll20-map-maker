@@ -5,7 +5,7 @@ import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isF
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { keyTable } from './editor/keyEdits';
 import { Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
-import { keyOnMap } from './editor/picked';
+import { keyOnMap, landTool } from './editor/picked';
 import { StepPicks } from './editor/stepPicks';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
@@ -392,10 +392,10 @@ export class App implements ToolContext {
     return this.renderer.viewport.view();
   }
 
-  /** Finishes a half-drawn wall, path, stroke or drag into the open map's history. What can't stand on its own yet, such as a room outline, stays as it is. With `keepPath` a path being drawn stays too. */
-  finishPending(keepPath = false): void {
+  /** Finishes a half-drawn wall, path, stroke or drag into the open map's history. What can't stand on its own yet, such as a room outline, stays as it is. */
+  finishPending(): void {
     if (this.activeTool.finishPending) this.activeTool.finishPending();
-    else this.activeTool.commitPending(keepPath);
+    else this.activeTool.commitPending();
   }
 
   /** Zooms in (factor > 1) or out about the centre of the canvas. */
@@ -479,9 +479,6 @@ export class App implements ToolContext {
   /** Copies the selection, then deletes what was copied and nothing else. */
   cutSelection(): void {
     if (!this.selection.length) return;
-    // Any tool may be in the middle of a drag, and that ends first. Not with `commitPending`, which drops a wall being
-    // drawn; and a finished path would be selected, and cut in place of what is selected now.
-    this.finishPending(true);
     const clip = this.take('Cut');
     const del = clip && deleteItems(this.doc, clipIds(clip), newId);
     if (!del) return;
@@ -495,12 +492,18 @@ export class App implements ToolContext {
   /** Remembers what can be copied of the selection, and says so when part of it can't. */
   private take(done: 'Copied' | 'Cut'): Clip | null {
     if (!this.selection.length) return null;
-    // A drag that hasn't ended yet ends here, so the copy and the map agree.
-    this.tools.select.commitPending();
-    const { clip, leftOut } = copyItems(this.doc, this.selection);
+    const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
     if (clip) this.clip = clip;
     if (leftOut) this.notify(!clip ? this.cantCopyAny() : `${done}. ${cantCopy(clip)}${done === 'Cut' ? ', so they stay' : ''}.`);
     return clip;
+  }
+
+  /** Ends a stroke or drag first when there is something to copy, so that the copy and the map agree; with nothing to copy it goes on. */
+  private landAndCopy(copied: ReturnType<typeof copyItems>): ReturnType<typeof copyItems> {
+    if (!copied.clip) return copied;
+    const was = this.history.revision;
+    landTool(this.activeTool);
+    return this.history.revision === was ? copied : copyItems(this.doc, this.selection);
   }
 
   /** Why nothing that is selected can be copied. */
@@ -511,23 +514,22 @@ export class App implements ToolContext {
 
   /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */
   pasteCopy(): void {
-    if (!this.clip) return;
+    if (!this.clip || !this.fits(pasteAt(this.doc, this.clip, this.pastePoint(), this.pasteTargets(), newId))) return;
     this.finishPending();
     if (this.clip.rooms) this.setRoomsDown(this.clip);
     else this.paste(this.clip, this.pastePoint());
   }
 
-  /** Lets the pointer choose where the clip's rooms go: they replace the floor there. False, after a notice, when they can't be pasted. */
-  private setRoomsDown(clip: Clip): boolean {
-    const at = this.pastePoint();
-    const trial = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
-    if ('notice' in trial) {
-      this.notify(trial.notice);
-      return false;
-    }
+  /** Whether a paste can be done; if not, a notice says why. Asked first, so that a stroke or drag goes on when nothing will come of it. */
+  private fits(p: Paste): boolean {
+    if ('notice' in p) this.notify(p.notice);
+    return !('notice' in p);
+  }
+
+  /** Lets the pointer choose where the clip's rooms go: they replace the floor there. */
+  private setRoomsDown(clip: Clip): void {
     this.setTool('select');
-    this.tools.select.startSetDown(clip, at, (turned, to) => this.paste(turned, to));
-    return true;
+    this.tools.select.startSetDown(clip, this.pastePoint(), (turned, to) => this.paste(turned, to));
   }
 
   private pasteTargets(): Targets {
@@ -547,15 +549,19 @@ export class App implements ToolContext {
   /** Adds a copy of the selection beside it, or lets the pointer choose the place when it holds rooms; what Paste adds stays as it was. */
   duplicateSelection(): void {
     if (!this.selection.length) return;
-    this.tools.select.commitPending();
-    const { clip, leftOut } = copyItems(this.doc, this.selection);
-    if (!clip) {
-      if (leftOut) this.notify(this.cantCopyAny());
+    const first = copyItems(this.doc, this.selection);
+    if (!first.clip) {
+      if (first.leftOut) this.notify(this.cantCopyAny());
       return;
     }
+    if (!this.fits(first.clip.rooms ? pasteAt(this.doc, first.clip, this.pastePoint(), this.pasteTargets(), newId) : duplicateItems(this.doc, first.clip, newId))) return;
+    const { clip, leftOut } = this.landAndCopy(first);
+    if (!clip) return;
+    // What is only being drawn ends as when another tool is picked. After the copy: a finished road is selected.
     this.finishPending();
     if (clip.rooms) {
-      if (this.setRoomsDown(clip) && leftOut) this.notify(cantCopy(clip));
+      this.setRoomsDown(clip);
+      if (leftOut) this.notify(cantCopy(clip));
     } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantCopy(clip)}.`);
   }
 

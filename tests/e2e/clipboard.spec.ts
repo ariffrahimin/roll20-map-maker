@@ -210,3 +210,78 @@ test('Ctrl+C with nothing selected leaves a half-drawn wall alone', async ({ pag
   const walls = await page.evaluate(() => (window as any).__app.doc.walls.map((w: any) => w.points.length));
   expect(walls).toEqual([3]);
 });
+
+/** What the map holds: its objects, the squares of row 14 that are cave, its rooms' squares, and whether there is a step to undo. */
+const holds = (page: Page) => page.evaluate(() => {
+  const { doc, history } = (window as any).__app, w = doc.width * 8;
+  const cave = [4, 6, 8, 10, 12].filter((x) => doc.cave?.mask[14 * 8 * w + x * 8]);
+  return { objects: doc.objects.length, cave, rooms: doc.rooms ? doc.rooms.ids.filter((v: number) => v).length : 0, undo: history.canUndo() };
+});
+/** A crate picked with something copied before, and the Rooms tool dragging from (4, 14) to (8, 14), or to (8, 17) for a box. */
+async function dragging(page: Page, shape: 'cave' | 'box', copied: boolean) {
+  await dining(page);
+  await select(page, ['table']);
+  if (copied) await page.evaluate(() => (window as any).__app.copySelection());
+  await page.evaluate((shape) => { const a = (window as any).__app; a.setTool('room'); a.tools.room.shape = shape; }, shape);
+  await hover(page, 4, 14);
+  await page.mouse.down();
+  await hover(page, 6, 14);
+  await hover(page, 8, shape === 'box' ? 17 : 14);
+}
+
+for (const [k, objects] of [['c', 3], ['x', 2], ['v', 4], ['d', 4]] as const) {
+  test(`Ctrl+${k.toUpperCase()} in the middle of a cave stroke makes the cave first, as its own step`, async ({ page }) => {
+    await dragging(page, 'cave', true);
+    await page.keyboard.press(`Control+${k}`);
+    expect(await holds(page)).toEqual({ objects, cave: [4, 6, 8], rooms: 0, undo: true });
+    await hover(page, 12, 14);
+    await page.mouse.up();
+    expect((await holds(page)).cave).toEqual([4, 6, 8]);
+    if (k !== 'c') {
+      await undo(page);
+      expect(await holds(page)).toEqual({ objects: 3, cave: [4, 6, 8], rooms: 0, undo: true });
+    }
+    await undo(page);
+    expect(await holds(page)).toEqual({ objects: 3, cave: [], rooms: 0, undo: false });
+  });
+}
+
+test('a copy key with nothing to do, or only a notice to give, leaves a cave stroke going on', async ({ page }) => {
+  const goesOn = async (keys: string[], set: () => Promise<unknown>, copied: boolean) => {
+    await dragging(page, 'cave', copied);
+    await set();
+    for (const k of keys) {
+      await page.keyboard.press(k);
+      expect(await holds(page), k).toEqual({ objects: 3, cave: [], rooms: 0, undo: false });
+    }
+    await hover(page, 12, 14);
+    await page.mouse.up();
+    expect((await holds(page)).cave, keys.join()).toEqual([4, 6, 8, 10, 12]);
+  };
+  // Nothing picked and nothing copied.
+  await goesOn(['Control+c', 'Control+x', 'Control+v', 'Control+d'], () => select(page, []), false);
+  // A door alone can't be copied.
+  await goesOn(['Control+c', 'Control+x', 'Control+d'], () => page.evaluate(() => {
+    const a = (window as any).__app;
+    a.doc.walls.push({ id: 'w', points: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], kinds: ['door', 'wall'] });
+    a.select(['opening:w@1.5,1']);
+    if (!a.selected().length) throw new Error('no door picked');
+  }), false);
+  // The layer it would go on is locked.
+  await goesOn(['Control+v'], () => page.evaluate(() => { const a = (window as any).__app; a.doc.layers.filter((l: any) => l.kind === 'objects').forEach((l: any) => (l.locked = true)); }), true);
+  expect(await notice(page)).toBe('Objects is locked');
+});
+
+test('Ctrl+C and Ctrl+X leave a room box being dragged going on', async ({ page }) => {
+  for (const [k, objects] of [['c', 3], ['x', 2]] as const) {
+    await dragging(page, 'box', false);
+    await page.keyboard.press(`Control+${k}`);
+    expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: k === 'x' });
+    await hover(page, 10, 17);
+    await page.mouse.up();
+    expect(await holds(page), k).toMatchObject({ objects, cave: [], undo: true });
+    expect((await holds(page)).rooms, k).toBeGreaterThan(0);
+    await undo(page);
+    expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: k === 'x' });
+  }
+});

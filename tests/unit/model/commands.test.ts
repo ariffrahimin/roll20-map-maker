@@ -5,7 +5,7 @@ import {
   replaceWall,
   addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
-  canReorder, placeOpening, reorderObjects, setRooms, setSegmentKind, updateLight, updateObject,
+  placeOpening, reorderObjects, setRooms, setSegmentKind, updateLight, updateObject,
 } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
@@ -118,24 +118,6 @@ test('reorder up/down works when objects share the same z', () => {
   expect(d.objects.find((o) => o.id === 'a')!.z).toBeLessThan(d.objects.find((o) => o.id === 'b')!.z);
 });
 
-test('canReorder: whether forward or back would change anything', () => {
-  const d = createMap({});
-  expect(canReorder(d, 'a', 'up')).toBe(false);
-  // b and c share a z: the later one is on top.
-  d.objects.push(obj('c', 5), obj('a', 0), obj('b', 5));
-  const can = (dir: 'up' | 'down') => ['a', 'b', 'c'].filter((id) => canReorder(d, id, dir)).join('');
-  expect([can('up'), can('down')]).toEqual(['ac', 'bc']);
-  for (const id of ['a', 'b', 'c']) for (const dir of ['up', 'down'] as const) {
-    const h = new History(d), was = order(d), c = reorderObjects(d, [id], dir);
-    expect(c !== null, `${id} ${dir}`).toBe(canReorder(d, id, dir));
-    if (!c) continue;
-    h.apply(c);
-    expect(order(d), `${id} ${dir}`).not.toBe(was);
-    h.undo();
-    expect(order(d)).toBe(was);
-  }
-});
-
 test('reorderObjects: one place or all the way, a group in its own order, and null when nothing moves', () => {
   const to = (zs: number[], ids: string, way: 'up' | 'down' | 'top' | 'bottom') => {
     const d = createMap({});
@@ -168,6 +150,8 @@ test('reorderObjects: one place or all the way, a group in its own order, and nu
   expect(to([0, 0, 0, 0], 'a', 'up')).toBe('bacd');
   expect(to([0, 0, 0, 0], 'd', 'down')).toBe('abdc');
   expect(to([3, 0, 0, 7], 'b', 'top')).toBe('cadb');
+  expect([to([5, 0, 5], 'c', 'up'), to([5, 0, 5], 'a', 'up'), to([5, 0, 5], 'b', 'down')]).toEqual([null, 'bca', null]);
+  expect(to(five, 'q', 'up')).toBeNull();
 });
 
 test('an order step keeps to the layer of each object: what lies on another layer neither counts nor changes', () => {
@@ -178,7 +162,6 @@ test('an order step keeps to the layer of each object: what lies on another laye
   d.objects.push(obj('a', 0), { ...obj('b', 1), layer: 'o2' }, { ...obj('x', 2), layer: first.id }, { ...obj('c', 3), layer: 'o2' }, { ...obj('y', 9), layer: first.id });
   for (const way of ['down', 'bottom'] as const) expect(reorderObjects(d, ['b'], way), way).toBeNull();
   for (const way of ['up', 'top'] as const) expect(reorderObjects(d, ['c'], way), way).toBeNull();
-  expect([canReorder(d, 'b', 'down'), canReorder(d, 'b', 'up'), canReorder(d, 'c', 'up'), canReorder(d, 'c', 'down')]).toEqual([false, true, false, true]);
   const z = (id: string) => d.objects.find((o) => o.id === id)!.z;
   for (const [id, way] of [['b', 'up'], ['b', 'down'], ['b', 'top'], ['b', 'bottom']] as const) {
     new History(d).apply(reorderObjects(d, [id], way)!);

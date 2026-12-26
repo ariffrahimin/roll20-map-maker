@@ -231,7 +231,9 @@ test.each(STROKES)('%s being drawn goes on when a key has nothing to act on', as
   }
 });
 
-test.each(STROKES)('%s being drawn lands as its own step when a key acts, and what was picked is what it acts on', async (_name, start) => {
+/** Nothing of these two is on the map until the button is let go. */
+const BOXES = ['a room', 'paint, rect'];
+test.each(STROKES.filter(([n]) => !BOXES.includes(n)))('%s being drawn lands as its own step when a key acts, and what was picked is what it acts on', async (_name, start) => {
   for (const k of ['Delete', 'r', 'f']) {
     const ctx = await fakeCtx();
     ctx.doc.objects.push(crate('c', 1, 1));
@@ -249,6 +251,44 @@ test.each(STROKES)('%s being drawn lands as its own step when a key acts, and wh
     ctx.undo();
     expect([seen(), ctx.history.canUndo()], k).toEqual([0, false]);
   }
+});
+
+test.each(STROKES.filter(([n]) => BOXES.includes(n)))('%s: a box being dragged goes on when a key acts, and stays a step of its own', async (_name, start) => {
+  const plain = await fakeCtx(), as = start(plain);
+  as.more();
+  const whole = as.seen();
+  for (const k of ['Delete', 'r', 'f']) {
+    const ctx = await fakeCtx();
+    ctx.doc.objects.push(crate('c', 1, 1));
+    ctx.select(['c']);
+    const { t, more, seen } = start(ctx), box = ctx.calls.previewRect;
+    expect(press(ctx, t, k)).toBe(true);
+    expect([ctx.calls.previewRect, seen()], k).toEqual([box, 0]);
+    const now = () => ctx.doc.objects.map((o) => [o.rotation, o.flipX]), after = now();
+    expect(after, k).not.toEqual([[0, false]]);
+    more();
+    expect([seen(), now()], k).toEqual([whole, after]);
+    ctx.undo();
+    expect([seen(), now()], k).toEqual([0, after]);
+    ctx.undo();
+    expect([now(), ctx.history.canUndo()], k).toEqual([[[0, false]], false]);
+  }
+});
+
+test('a rectangle dragged while a house turns undoes to the floor the turn left', async () => {
+  const ctx = await fakeCtx(house()), t = Object.assign(new BrushTool(ctx), { shape: 'rect' as const });
+  baseGround(ctx.doc).slots[1] ??= 'starter:dirt';
+  ctx.select(pickRooms(ctx.doc, roomsAt(ctx.doc, { x: 4.5, y: 4.5 })));
+  const before = snapshot(ctx.doc);
+  t.onPointerDown(ptr(0.5, 0.5)); t.onPointerMove(ptr(9.5, 9.5));
+  expect(press(ctx, t, 'r')).toBe(true);
+  const turned = snapshot(ctx.doc);
+  t.onPointerMove(ptr(12.5, 12.5)); t.onPointerUp(ptr(12.5, 12.5));
+  expect(snapshot(ctx.doc)).not.toEqual(turned);
+  ctx.undo();
+  expect(snapshot(ctx.doc)).toEqual(turned);
+  ctx.undo();
+  expect(snapshot(ctx.doc)).toEqual(before);
 });
 
 test('a light or a road handle being dragged goes on when a key has nothing to act on', async () => {

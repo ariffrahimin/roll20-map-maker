@@ -560,6 +560,50 @@ test('Save and Export leave a room outline on the screen to go on with', async (
   expect(await walls(page)).toHaveLength(4);
 });
 
+/** Starts digging a cave from (6, 10) to (9, 10) and holds the button. */
+async function startCave(page: Page) {
+  await page.click('[data-tool="room"]');
+  await page.locator('[data-room-shape="cave"]').click();
+  await page.mouse.move(...(await gridAt(page, 6, 10)));
+  await page.mouse.down();
+  await page.mouse.move(...(await gridAt(page, 9, 10)), { steps: 5 });
+}
+
+test('Save, Export and another tool in the middle of a cave stroke make the cave first, as its own step', async ({ page }) => {
+  await openApp(page);
+  const cave = () => page.evaluate(() => !!(window as any).__app.doc.cave);
+  await startCave(page);
+  const [map] = Object.values(await savedMaps(page, ctrlS(page)));
+  expect(map.cave ?? null).not.toBeNull();
+  expect(await dirtyNow(page)).toBe(false);
+  // Letting go adds nothing more.
+  await page.mouse.up();
+  expect([await cave(), await dirtyNow(page)]).toEqual([true, false]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect([await cave(), await page.evaluate(() => (window as any).__app.history.canUndo())]).toEqual([false, false]);
+  await startCave(page);
+  await page.keyboard.press('ControlOrMeta+e');
+  await expect(page.locator('dialog [data-value="cancel"]')).toBeVisible();
+  expect(await cave()).toBe(true);
+  await page.mouse.up();
+  await page.locator('dialog [data-value="cancel"]').click();
+  await actionsIdle(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await startCave(page);
+  await page.keyboard.press('v');
+  expect(await cave()).toBe(true);
+  await page.mouse.up();
+  await page.keyboard.press('ControlOrMeta+z');
+  // Undo, Redo and Esc drop what isn't finished.
+  for (const k of ['ControlOrMeta+z', 'ControlOrMeta+y', 'Escape']) {
+    await makeDirty(page);
+    await startCave(page);
+    await page.keyboard.press(k);
+    await page.mouse.up();
+    expect(await cave(), k).toBe(false);
+  }
+});
+
 test('Delete and Ctrl+X during a drag end the drag first: Undo brings the light back, one more takes it home', async ({ page }) => {
   await openApp(page);
   await page.click('[data-tool="light"]');

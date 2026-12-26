@@ -571,6 +571,31 @@ test('finishPending leaves an outline to go on with, and drops a box as before',
   expect(ctx.history.canUndo()).toBe(false);
 });
 
+test('finishPending makes the cave being dug, as one step; Esc, Undo and Redo drop it', async () => {
+  const dig = async () => {
+    const ctx = await fakeCtx(), t = Object.assign(new RoomTool(ctx), { shape: 'cave' as const });
+    t.onPointerDown(ptr(3, 5)); t.onPointerMove(ptr(6, 5));
+    return { ctx, t };
+  };
+  const { ctx, t } = await dig();
+  t.finishPending();
+  expect([!!ctx.doc.cave, ctx.calls.previewCells]).toEqual([true, null]);
+  // The rest of the drag digs no further.
+  const dug = ctx.doc.cave;
+  t.onPointerMove(ptr(9, 5)); t.onPointerUp(ptr(9, 5));
+  expect(ctx.doc.cave).toBe(dug);
+  ctx.undo();
+  expect([ctx.doc.cave, ctx.history.canUndo()]).toEqual([undefined, false]);
+  t.finishPending();
+  expect(ctx.history.canUndo()).toBe(false);
+  for (const drop of [(r: RoomTool) => r.onKey(key('Escape')), (r: RoomTool) => r.commitPending(), (r: RoomTool) => r.commitPending(true)]) {
+    const again = await dig();
+    expect(drop(again.t)).toBe(true);
+    again.t.onPointerUp(ptr(6, 5));
+    expect([again.ctx.doc.cave, again.ctx.history.canUndo()]).toEqual([undefined, false]);
+  }
+});
+
 test('a click makes no room, also when the hand shakes a little; Alt-click erases its square', async () => {
   const ctx = await fakeCtx(), t = new RoomTool(ctx);
   t.onPointerDown(ptr(2.5, 2.5));

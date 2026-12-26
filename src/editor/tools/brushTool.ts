@@ -51,8 +51,7 @@ export class BrushTool implements Tool {
     this.layerId = layer.id;
     if (!this.hasTexture(layer)) return this.ctx.needTexture();
     const ground = ensureGround(doc, layer);
-    const w = ground.weights;
-    this.stroke = { layer, ground, base: layer === baseLayer(doc), before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid, lastSquare: this.lastSquare };
+    this.stroke = { layer, ground, base: layer === baseLayer(doc), before: copyWeights(ground), bounds: null, last: e.grid, lastSquare: this.lastSquare };
     if (this.mode === 'soft') {
       this.dab(e.grid);
       return;
@@ -80,7 +79,6 @@ export class BrushTool implements Tool {
         if (from.x !== sq.x || from.y !== sq.y) this.pencilLine(from, sq);
         this.stroke.last = e.grid;
       } else if (this.shape === 'rect' && this.rectStart) {
-        this.stroke.last = e.grid;
         showBox(this.ctx, { from: this.rectStart, to: sq }, e.grid);
       }
       return;
@@ -97,17 +95,18 @@ export class BrushTool implements Tool {
   }
 
   onPointerUp(e: ToolPointer): void {
-    if (this.rectStart && this.stroke) this.stroke.last = e.grid;
-    this.land();
-  }
-
-  land(): void {
     if (this.rectStart && this.stroke) {
-      this.paintSquares(rectSquares(this.rectStart, squareAt(this.stroke.last)));
+      // A key may have changed the floor since the press, say by turning a house.
+      this.stroke.before = copyWeights(this.stroke.ground);
+      this.paintSquares(rectSquares(this.rectStart, squareAt(e.grid)));
       this.rectStart = null;
       showBox(this.ctx, null);
     }
     this.commitPending();
+  }
+
+  land(): void {
+    if (!this.rectStart) this.commitPending();
   }
 
   onKey(k: KeyboardEvent): boolean {
@@ -226,6 +225,8 @@ export class BrushTool implements Tool {
     this.ctx.markGroundDirty(area, s.layer.id);
   }
 }
+
+const copyWeights = ({ weights: [a, b] }: GroundState): [Uint8ClampedArray, Uint8ClampedArray] => [a.slice(), b.slice()];
 
 function sameBytes(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
   if (a.length !== b.length) return false;

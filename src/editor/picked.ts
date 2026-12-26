@@ -69,6 +69,12 @@ export function actOnPicked(ctx: ToolContext, action: ActionId, repeat = false, 
   return true;
 }
 
+/** Ends the stroke or drag a tool is in the middle of, before a key acts. What isn't on the map yet goes on. */
+export function landTool(tool: Tool): void {
+  if (tool.land) tool.land();
+  else tool.commitPending(true);
+}
+
 /** What a key means on the map: first to the active tool, then for what is picked. False when it means nothing. */
 export function keyOnMap(ctx: ToolContext, tool: Tool, e: KeyboardEvent): boolean {
   if (tool.onKey?.(e)) return true;
@@ -81,8 +87,7 @@ export function keyOnMap(ctx: ToolContext, tool: Tool, e: KeyboardEvent): boolea
   const action = ctx.keyAction(e);
   if (!action || !TOOL_ACTIONS.has(action)) return false;
   return actOnPicked(ctx, action, e.repeat, () => {
-    if (tool.land) tool.land();
-    else tool.commitPending(true);
+    landTool(tool);
     return true;
   });
 }
