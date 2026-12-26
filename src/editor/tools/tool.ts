@@ -31,6 +31,8 @@ export interface ToolContext {
   setPreviewCopy(o: RoomOutline | null, marks?: Placement): void;
   /** Shows that outline moved by `d` squares. */
   movePreviewCopy(d: Vec2): void;
+  /** A small box of text beside grid point `at`, the same size at every zoom (or null to clear it). */
+  setPreviewLabel(l: { text: string; at: Vec2 } | null): void;
   /** A tool's setting changed from the keyboard: the panel shows it. */
   settingsChanged(): void;
   /** An unfinished path, drawn as a real one on top of the others (or null to clear it). */

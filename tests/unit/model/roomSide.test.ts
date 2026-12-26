@@ -471,6 +471,18 @@ describe('what the walls are', () => {
     expect(edgeAt(doc, 'v', 3, 0)).toBeUndefined();
     expect(p.ids).toEqual([]);
   });
+  test('all the walls on the new line are named, or only the one in a given row', () => {
+    const doc = drawn('AA.', 'AA.', 'AA.');
+    open(doc, 'v', 2, 1);
+    const side = sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, ids = (row?: number) => {
+      const copy = { ...doc, rooms: { ...doc.rooms! } }, p = moveSide(copy, side, 1, id, row) as Done;
+      p.command.do(copy);
+      return [p.ids, [0, 1, 2].map((y) => wallAt(copy, 'v', 3, y).id)];
+    };
+    const [all, want] = ids(), [one, walls] = ids(2);
+    expect(all).toEqual([...new Set(want)]);
+    expect(one).toEqual([walls[2]]);
+  });
   test('walls elsewhere stay the same objects', () => {
     const doc = drawn('AA...', 'AA...', '.....', 'CCC..'), far = [wallAt(doc, 'h', 0, 3), wallAt(doc, 'v', 0, 0)];
     move(doc, 'v', 2, 0, 1);

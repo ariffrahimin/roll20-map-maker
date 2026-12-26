@@ -12,6 +12,7 @@ import type { PreviewLook } from '../editor/tools/tool';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
 import { objectFootprint } from './objectLayer';
+import { PreviewLabel } from './previewLabel';
 import { TextureCache } from './textures';
 import type { WallLayer } from './wallLayer';
 import { Viewport } from './viewport';
@@ -31,6 +32,7 @@ export class MapRenderer {
   private previewCircle = new Graphics();
   private previewCells = new Graphics();
   private previewCopy = new Graphics();
+  private previewLabel: PreviewLabel;
   private copyOutline: RoomOutline | null = null;
   /** How the marks of what is selected are turned, to move with the copy's outline; null while they stay where they are. */
   private marks: Placement | null = null;
@@ -57,6 +59,7 @@ export class MapRenderer {
     // Styled walls draw in flat colours until their textures arrive, then again with them.
     this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => this.stack.drawWalls(this.doc, this.preview) });
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
+    this.previewLabel = new PreviewLabel(app.canvas.parentElement!);
     app.stage.addChild(this.world);
     this.world.addChild(this.stack, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
     this.setDoc(doc);
@@ -230,6 +233,12 @@ export class MapRenderer {
     }
   }
 
+  /** Show a small box of text beside a grid point, or null to clear it. */
+  setPreviewLabel(l: { text: string; at: Vec2 } | null): void {
+    this.previewLabel.set(l);
+    this.previewLabel.place(this.viewport, this.screenSize);
+  }
+
   setLightsVisible(v: boolean): void {
     this.stack.lights.visible = v;
   }
@@ -284,6 +293,7 @@ export class MapRenderer {
   }
 
   destroy(): void {
+    this.previewLabel.remove();
     this.app.destroy(true, { children: true });
   }
 
@@ -302,6 +312,7 @@ export class MapRenderer {
     }
     if (this.handlePoints && this.handlesZoom !== this.viewport.pxPerSquare) this.drawHandles();
     if (this.copyOutline && this.copyZoom !== this.viewport.pxPerSquare) this.drawCopy();
+    this.previewLabel.place(this.viewport, this.screenSize);
     this.stack.flush();
     this.stack.prepare(this.app.renderer, {
       scale: this.viewport.pxPerSquare, x: this.viewport.offset.x, y: this.viewport.offset.y,

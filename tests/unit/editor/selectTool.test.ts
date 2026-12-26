@@ -789,16 +789,17 @@ test('Escape puts back a reshaped corner and a slid door', async () => {
   }
 });
 
-test('one wall of a room, or all but one, still drag alone', async () => {
+test('one wall of a room with Alt, or all but one, drag alone', async () => {
   const doc = new MapBuilder('R', 24, 20, 'grass').room(2, 2, 6, 6, { floor: 'wood-planks' }).doc;
   expect(doc.walls).toHaveLength(4);
   for (const n of [1, 3]) {
     const ctx = await fakeCtx(structuredClone(doc)), t = new SelectTool(ctx), left = ctx.doc.walls.findIndex((w) => w.points.every((p) => p.x === 2));
     const ids = [left, ...[0, 1, 2, 3].filter((i) => i !== left)].slice(0, n).map((i) => ctx.doc.walls[i].id);
     ctx.select(ids);
-    t.onPointerDown(ptr(2, 4.5)); t.onPointerMove(ptr(5, 5.5));
+    const mods = { alt: n === 1 };
+    t.onPointerDown(ptr(2, 4.5, mods)); t.onPointerMove(ptr(5, 5.5, mods));
     expect([t.carry, ctx.calls.previewCopy]).toEqual([null, null]);
-    t.onPointerUp(ptr(5, 5.5));
+    t.onPointerUp(ptr(5, 5.5, mods));
     const moved = ctx.doc.walls.filter((w, i) => JSON.stringify(w.points) !== JSON.stringify(doc.walls[i].points));
     expect(moved.map((w) => w.id).sort()).toEqual([...ids].sort());
     expect(ctx.doc.rooms).toEqual(doc.rooms);

@@ -15,12 +15,14 @@ import { andThen, moveBy, putBox, putOutline, putPoint, turnBox, type Placement,
 import { ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { pickRooms, roomsAt, roomsBeside } from '../../model/roomPick';
+import { unitEdges } from '../../model/roomWalls';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
 import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import { hitAt, hitsAt, type Hit } from '../hit';
 import type { ActionId } from '../keymap';
+import { SideDrag } from './sideDrag';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
@@ -118,11 +120,16 @@ export class SelectTool implements Tool {
   /** How many presses in a row were plain clicks: a double-click counts only after two. */
   private clicks = 0;
 
-  constructor(private ctx: ToolContext) {}
+  /** A room's side being dragged by its wall. */
+  readonly side: SideDrag;
+
+  constructor(private ctx: ToolContext) {
+    this.side = new SideDrag(ctx);
+  }
 
   onPointerDown(e: ToolPointer): void {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
-    if (this.carry || this.drag || this.edit || this.box) this.commitPending();
+    if (this.carry || this.drag || this.edit || this.box || this.side.active) this.commitPending();
     this.down = null;
     if (e.button !== 0) return;
     this.clicks = this.setDown || this.placeAsset ? 0 : this.clicks + 1;
@@ -198,9 +205,12 @@ export class SelectTool implements Tool {
         this.ctx.select([hit.id]);
         this.edit = { start: e.grid, what: { kind: 'slide', id: hit.id, walls: doc.walls, now: { walls: doc.walls, id: hit.id } } };
         return;
+      case 'wall':
+        // A room's wall takes its whole side along, unless it goes with other things or Alt asks for the wall alone.
+        if (!e.shift && !e.alt && !(cur.includes(hit.id) && cur.length > 1) && this.side.start(e, hit.id)) return this.ctx.select([hit.id]);
+        return take(hit.id);
       case 'light':
       case 'object':
-      case 'wall':
         return take(hit.id);
       case 'path':
         if (cur.includes(hit.id)) return take(hit.id);
@@ -261,6 +271,7 @@ export class SelectTool implements Tool {
     if (this.carry) return this.moveCarry(e.grid);
     if (this.edit) return this.moveEdit(e);
     if (this.box) return this.moveBox(e);
+    if (this.side.active) return this.side.move(e);
     if (!this.drag) return;
     this.drag.at = e.grid;
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
@@ -363,12 +374,14 @@ export class SelectTool implements Tool {
   /**
    * The step everything dragged moves by for the pointer movement `d`: one step for all, so a group
    * keeps its arrangement. Walls go by whole squares and stay on the map; anything else by half
-   * squares, except that one object alone lands on the half-square grid. `free` doesn't snap.
+   * squares, except that one object alone lands on the half-square grid. `free` doesn't snap, but for a room's
+   * wall alone, which stays on the squares.
    */
   private dragStep(d: Vec2, free: boolean): Vec2 {
     const { objects, lights, paths, walls } = this.drag!.from;
     if (walls.size) {
-      const raw = free ? d : { x: Math.round(d.x), y: Math.round(d.y) };
+      const [wall] = walls.values(), alone = walls.size + objects.size + lights.size + paths.size === 1;
+      const raw = free && !(alone && wall.room && unitEdges(wall)) ? d : { x: Math.round(d.x), y: Math.round(d.y) };
       return clampDelta([...walls.values()].flatMap((w) => w.points), raw, this.ctx.doc.width, this.ctx.doc.height);
     }
     if (free) return d;
@@ -473,6 +486,7 @@ export class SelectTool implements Tool {
     this.dropBox();
     const carried = this.endCarry();
     if (carried) return !this.landCarry(carried);
+    if (this.side.active) return !this.side.land();
     const ed = this.edit;
     this.edit = null;
     if (ed) {
@@ -531,7 +545,7 @@ export class SelectTool implements Tool {
 
   /** Puts everything being dragged or reshaped back where it was; false when there was nothing. */
   private putBack(): boolean {
-    if (this.endCarry()) return true;
+    if (this.endCarry() || this.side.drop()) return true;
     if (!this.drag && !this.edit) return false;
     if (this.drag) {
       const { before } = this.drag;
@@ -612,6 +626,8 @@ export class SelectTool implements Tool {
    * afterwards. False when there is nothing to turn.
    */
   turn(way: TurnWay): boolean {
+    // A room's side being dragged ends here, as its own step.
+    if (!this.side.land()) return true;
     if (this.setDown) this.turnSetDown(way);
     else if (this.carry) this.turnCarry(way);
     else {

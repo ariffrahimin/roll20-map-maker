@@ -448,7 +448,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       return by.length ? [`${by.join(between)} ${what}`] : [];
     });
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Drag to move, also a whole house once a box has picked it; drag a wall corner to reshape, or a door or window to slide it.' + (keys.length ? ` ${keys.join(', ')}.` : '')));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Drag to move, also a whole house once a box has picked it; drag a wall corner to reshape, or a door or window to slide it. ' + "Drag a room's wall to make the room larger or smaller." + (keys.length ? ` ${keys.join(', ')}.` : '')));
   }
 
   function selectionSection(): HTMLElement | null {

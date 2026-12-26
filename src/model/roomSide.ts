@@ -219,11 +219,11 @@ function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, n
 
 /**
  * Moves the side by `by` squares, cut to its range: rooms, walls, floor, roof and cave in one step. `ids` names the
- * walls that stand where the moved side is now.
+ * walls that stand where the moved side is now; with `row`, only the one there.
  */
-export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => string): Placed {
+export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => string, row?: number): Placed {
   const go = cut(doc, side, by), n = Math.abs(go), { square, front } = viewFrom(side, go < 0), rows = rowsOf(side);
-  const line = new Set(rows.map((row) => edgeKey(front(row, n))));
+  const line = new Set((row === undefined ? rows : [row]).map((r) => edgeKey(front(r, n))));
   const standing = (walls: Wall[]) => walls.filter((w) => w.room && unitEdges(w)?.some((e) => line.has(edgeKey(e)))).map((w) => w.id);
   if (!go) return { command: batch('Move side', []), ids: standing(doc.walls), ground: [] };
 

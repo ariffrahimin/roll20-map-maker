@@ -160,6 +160,9 @@ export class App implements ToolContext {
   movePreviewCopy(d: Vec2): void {
     this.renderer.movePreviewCopy(d);
   }
+  setPreviewLabel(l: { text: string; at: Vec2 } | null): void {
+    this.renderer.setPreviewLabel(l);
+  }
   settingsChanged(): void {
     this.emit('tool');
   }
@@ -307,8 +310,9 @@ export class App implements ToolContext {
     this.emit('view');
   }
 
-  /** Gives the open map another size, as one undo step; an unfinished road or wall is finished first. False when the size stays as it is. */
+  /** Gives the open map another size, as one undo step; an unfinished road or wall is finished first, and a room's side being dragged is dropped. False when the size stays as it is. */
   changeMapSize(c: SizeChange): boolean {
+    this.tools.select.side.drop();
     this.finishPending();
     const change = resizeMap(this.doc, c, newId);
     if (!change) return false;
