@@ -1680,6 +1680,17 @@ describe('a double-click picks a whole room', () => {
     expect([doc.objects[0].pos, wholeRooms(doc, ctx.calls.selected)!.rooms]).toEqual([{ x: 3.5, y: 11.5 }, [expect.any(Number)]]);
   });
 
+  test('a house dragged after it takes its partition along, and leaves the fence outside', async () => {
+    const { ctx, t, doc } = await furnished((d) => void d.walls.push(wall('partition', [3, 5], [5, 5]), wall('fence', [2, 4], [0, 4])));
+    doubleClick(t, 5.5, 5.5);
+    drag(t, [5.5, 5.5], [5.5, 13.5]);
+    const at = (id: string) => doc.walls.find((w) => w.id === id)!.points;
+    expect([at('partition'), at('fence')]).toEqual([[{ x: 3, y: 13 }, { x: 5, y: 13 }], [{ x: 2, y: 4 }, { x: 0, y: 4 }]]);
+    expect(wholeRooms(doc, ctx.calls.selected)!.rooms).toHaveLength(1);
+    ctx.undo();
+    expect(at('partition')).toEqual([{ x: 3, y: 5 }, { x: 5, y: 5 }]);
+  });
+
   test('on a wall: the room on the side of the pointer, else the one behind the wall', async () => {
     const { ctx, t, doc } = await furnished();
     for (const [x, y, room] of [[6.9, 3.5, 1], [7.1, 3.5, 2], [1.9, 4, 1], [2.1, 4, 1], [11.1, 4, 2], [9, 7.15, 2], [1.95, 1.95, 1], [2.05, 2.05, 1]] as const) {

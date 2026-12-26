@@ -3,7 +3,7 @@ import { segmentsOf } from './geometry';
 import { isOpen, roofsLayer } from './layers';
 import { roofAt } from './roofs';
 import { inMap, squareAt, type Square } from './squares';
-import type { MapDoc, Vec2 } from './types';
+import type { MapDoc, Vec2, Wall } from './types';
 import { wholeRooms } from './wholeRooms';
 
 const EPS = 1e-6;
@@ -48,13 +48,14 @@ function middles(a: Vec2, b: Vec2): Vec2[] {
 
 /**
  * What stands for `rooms` when they are picked whole, on visible, unlocked layers: the room walls on their outlines, the
- * objects and lights whose middle is on their squares, and the paths that lie on them whole. A line between two squares
- * belongs to both.
+ * objects and lights whose middle is on their squares, and the paths and hand-drawn walls that lie on them whole. A line
+ * between two squares belongs to both.
  */
 export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
   const of = new Set(rooms), inside = (p: Vec2) => [...touching(doc, p)].some((id) => of.has(id));
-  const ids = itemsWithin(doc, inside, (line) => line.every((b, i) => !i || middles(line[i - 1], b).every(inside)),
-    (w) => !!w.room && segmentsOf(w).some(({ a, b }) => middles(a, b).some((m) => inside(m) && touching(doc, m).size > 1)));
+  const holds = (line: Vec2[]) => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
+  const onOutline = (w: Wall) => segmentsOf(w).some(({ a, b }) => middles(a, b).some((m) => inside(m) && touching(doc, m).size > 1));
+  const ids = itemsWithin(doc, inside, holds, (w) => (w.room ? onOutline(w) : holds(w.points)));
   // A room that stands wholly inside has all its walls among these, so it goes wherever they go: with what is in it.
   const more = (wholeRooms(doc, ids)?.rooms ?? []).filter((id) => !of.has(id));
   return more.length ? pickRooms(doc, [...rooms, ...more]) : ids;

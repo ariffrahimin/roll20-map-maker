@@ -79,11 +79,34 @@ test('a room that stands wholly inside another comes along with what is in it', 
   expect(wholeRooms(doc, pickRooms(doc, [inner]))!.rooms).toEqual([inner]);
 });
 
-test('a room wall with a door off the grid is picked; hand-drawn walls, roofs and scatter areas are not', () => {
+test('a room wall with a door off the grid is picked; a roof is not', () => {
   const doc = plain().room(2, 2, 6, 6, { roof: 'slate' }).doc, top = doc.walls.find((w) => w.points.every((p) => p.y === 2))!;
   Object.assign(top, { points: [2, 3.3, 4.3, 7].map((x) => ({ x, y: 2 })), kinds: ['wall', 'door', 'wall'] });
-  doc.walls.push(wall('bench', [3, 4], [5, 4]));
-  expect(pickRooms(doc, [1]).sort()).toEqual(doc.walls.filter((w) => w.room).map((w) => w.id).sort());
+  expect(pickRooms(doc, [1]).sort()).toEqual(doc.walls.map((w) => w.id).sort());
+});
+
+test('hand-drawn walls that lie wholly on the room come along: a partition, one from wall to wall, one in place of a side', () => {
+  const doc = house(), before = doc.walls.length;
+  doc.walls.push(wall('partition', [3, 4], [5, 4], [5, 5.5]), wall('across', [2, 5], [7, 5]), wall('slanted', [2, 2], [5, 6]), wall('side', [2, 2], [7, 2]), wall('round', [2, 2], [7, 2], [7, 7], [2, 7], [2, 2]));
+  // From the house outwards, along its front and on, touching a corner only, in the other room, and through both.
+  doc.walls.push(wall('fence', [2, 4], [0, 4]), wall('on', [2, 7], [14, 7]), wall('corner', [2, 2], [0, 0]), wall('far', [8, 3], [9, 3]), wall('through', [3, 3], [9, 3]));
+  const hand = (rooms: number[]) => pickRooms(doc, rooms).filter((id) => doc.walls.findIndex((w) => w.id === id) >= before);
+  expect(hand([1])).toEqual(['partition', 'across', 'slanted', 'side', 'round']);
+  expect(hand([2])).toEqual(['far']);
+  expect(hand([1, 2])).toEqual(['partition', 'across', 'slanted', 'side', 'round', 'far', 'through']);
+  expect(wholeRooms(doc, pickRooms(doc, [1]))!.rooms).toEqual([1]);
+  // The room's own wall there is gone, as where a wall was drawn first and the room along it.
+  doc.walls = doc.walls.filter((w) => !w.room || !w.points.every((p) => p.y === 2 && p.x <= 7));
+  expect(hand([1])).toContain('side');
+  expect(wholeRooms(doc, pickRooms(doc, [1]))!.rooms).toEqual([1]);
+});
+
+test('a hand-drawn wall round the corner of an L-shaped room, outside it, stays', () => {
+  const doc = plain().room(2, 2, 3, 9).room(2, 8, 9, 9).doc;
+  doc.walls.push(wall('shortcut', [3, 3], [9, 9]), wall('inside', [3, 3], [3, 9], [9, 9]));
+  const ids = pickRooms(doc, [1]);
+  expect(ids).toContain('inside');
+  expect(ids).not.toContain('shortcut');
 });
 
 test('what is on hidden or locked layers stays unpicked', () => {
