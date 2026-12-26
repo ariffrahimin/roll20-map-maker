@@ -212,7 +212,7 @@ test('an action without keys says so, and shows none elsewhere', async ({ page }
   await expect(page.locator('[data-tool="brush"]')).toHaveAttribute('title', 'Paint');
   await expect(page.locator('[data-action="undo-button"]')).toHaveAttribute('title', 'Undo');
   await expect(page.locator('.maps-buttons [data-action="new"]')).toHaveAttribute('title', 'New map');
-  await expect(page.locator('aside.properties')).toContainText('slide it. K mirror.');
+  await expect(page.locator('aside.properties')).toContainText('larger or smaller. K mirror.');
   await page.locator('[data-menu="edit"]').click();
   await expect(page.locator('div.menu [data-action="undo"] .hint')).toHaveCount(0);
   await page.keyboard.press('Escape');
