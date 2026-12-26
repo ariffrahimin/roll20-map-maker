@@ -14,16 +14,17 @@ import { movedWall, placeItems } from '../../model/placeItems';
 import { andThen, moveBy, putBox, putOutline, putPoint, turnBox, type Placement, type TurnWay } from '../../model/placement';
 import { ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
+import { pickRooms, roomsAt, roomsBeside } from '../../model/roomPick';
 import { rugZ, topZ } from '../../model/rugs';
 import { pruneSelection } from '../../model/selection';
 import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
-import { hitAt, hitsAt } from '../hit';
+import { hitAt, hitsAt, type Hit } from '../hit';
 import type { ActionId } from '../keymap';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
-/** Pointer travel, in screen pixels, below which a press on empty ground or on picked rooms is a click. */
+/** Pointer travel, in screen pixels, below which a press that can become a box, a carried house or an Alt-drag is a click. */
 const DRAG_MIN = 4;
 /** The keys that turn and mirror. */
 const TURNS: Partial<Record<ActionId, TurnWay>> = { rotate: 'right', 'rotate-back': 'left', flip: 'mirror' };
@@ -100,7 +101,7 @@ export class SelectTool implements Tool {
   /** Reshaping walls at a corner, or sliding a door or window. */
   private edit: { start: Vec2; moved: boolean; what: Reshape | Slide } | null = null;
 
-  /** A press on empty ground, which becomes a selection box once it moves. */
+  /** A press on empty ground, or on what doesn't move until it is picked, which becomes a selection box once it moves. */
   private box: {
     start: Vec2;
     /** Where the pointer last was; a cancelled press reports no usable place of its own. */
@@ -109,15 +110,23 @@ export class SelectTool implements Tool {
     /** The selection before the press, and what the box adds to (nothing without Shift). */
     before: string[];
     base: string[];
+    /** The path or scatter area that was pressed: a click picks it. */
+    on: string | null;
     moved: boolean;
   } | null = null;
+  /** The press that is held, unless it set something down: where it began, and with Alt what was picked before it. */
+  private down: { at: ToolPointer; under: string[] | null; moved: boolean } | null = null;
+  /** How many presses in a row were plain clicks: a double-click counts only after two. */
+  private clicks = 0;
 
   constructor(private ctx: ToolContext) {}
 
   onPointerDown(e: ToolPointer): void {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
     if (this.carry || this.drag || this.edit || this.box) this.commitPending();
+    this.down = null;
     if (e.button !== 0) return;
+    this.clicks = this.setDown || this.placeAsset ? 0 : this.clicks + 1;
     if (this.setDown) {
       this.moveSetDown(e.grid);
       if (this.setDown.land(this.setDown.clip, e.grid)) this.stopSetDown();
@@ -138,6 +147,7 @@ export class SelectTool implements Tool {
       this.ctx.refresh();
       return;
     }
+    this.down = { at: e, under: e.alt && !e.shift ? this.ctx.selected() : null, moved: false };
     if (!e.shift && this.onPickedRooms(e.grid)) {
       this.grab(this.ctx.selected(), e);
       this.drag!.click = e;
@@ -174,9 +184,8 @@ export class SelectTool implements Tool {
     /** Picks `id` as well with Shift, alone without, and drags it along with what was picked if it was itself. */
     const take = (id: string) => this.grab(e.shift ? toggle(others, id) : cur.includes(id) ? cur : [id], e);
     switch (hit?.kind) {
-      // A roof moves only with its whole house (see `onPickedRooms`), a scatter area never.
+      // A roof moves only with its whole house (see `onPickedRooms`).
       case 'roof':
-      case 'area':
         return this.ctx.select(e.shift ? toggle(others, hit.id) : [hit.id]);
       case 'corner': {
         const { refs } = hit;
@@ -192,10 +201,12 @@ export class SelectTool implements Tool {
       case 'light':
       case 'object':
       case 'wall':
-      case 'path':
         return take(hit.id);
+      case 'path':
+        if (cur.includes(hit.id)) return take(hit.id);
     }
-    this.box = { start: e.grid, to: e.grid, screen: e.screen, before: cur, base: e.shift ? others : [], moved: false };
+    // Rivers and scatter areas cover a lot of ground: a drag from one is a box, unless it is a river to be moved.
+    this.box = { start: e.grid, to: e.grid, screen: e.screen, before: cur, base: e.shift ? others : [], on: hit?.id ?? null, moved: false };
     if (!e.shift) this.ctx.select([]);
   }
 
@@ -205,6 +216,13 @@ export class SelectTool implements Tool {
     b.moved = true;
     b.to = e.grid;
     this.ctx.setPreviewRect(boxBetween(b.start, b.to), 'select');
+  }
+
+  /** Selects what the box holds, or what was clicked when it never became one. */
+  private endBox({ base, on, moved, start, to }: NonNullable<SelectTool['box']>): void {
+    this.dropBox();
+    if (moved) this.ctx.select([...new Set([...base, ...itemsInBox(this.ctx.doc, boxBetween(start, to))])]);
+    else if (on) this.ctx.select(toggle(base, on));
   }
 
   /** Forgets the box without selecting anything. */
@@ -234,6 +252,12 @@ export class SelectTool implements Tool {
   }
 
   onPointerMove(e: ToolPointer): void {
+    const { down } = this;
+    if (down && !down.moved) {
+      down.moved = Math.hypot(e.screen.x - down.at.screen.x, e.screen.y - down.at.screen.y) >= DRAG_MIN;
+      if (down.moved) this.clicks = 0;
+      else if (down.under) return;
+    }
     if (this.setDown) return this.moveSetDown(e.grid);
     if (this.carry) return this.moveCarry(e.grid);
     if (this.edit) return this.moveEdit(e);
@@ -418,22 +442,39 @@ export class SelectTool implements Tool {
   }
 
   onPointerUp(_e: ToolPointer): void {
-    const b = this.box;
-    if (b) {
-      this.dropBox();
-      if (b.moved) this.ctx.select([...new Set([...b.base, ...itemsInBox(this.ctx.doc, boxBetween(b.start, b.to))])]);
-      return;
-    }
-    const click = this.drag?.click;
+    const { down } = this, click = this.drag?.click;
     if (click) {
       this.drag = null;
       this.press(click);
-      this.dropBox();
     }
+    if (this.box) this.endBox(this.box);
     this.commitPending();
+    if (down?.under && !down.moved) this.pickBeneath(down.at.grid, down.under);
+  }
+
+  /** Selects the next thing down at `p` after the topmost one that was picked `before`, and the top one after the last. */
+  private pickBeneath(p: Vec2, before: string[]): void {
+    const ids = [...new Set([...hitsAt(this.ctx, p)].map((hit) => hit.id))];
+    if (ids.length) this.ctx.select([ids[(Math.max(0, ids.findIndex((id) => before.includes(id))) + 1) % ids.length]]);
+  }
+
+  /** Picks the whole room under the pointer, or every room under a roof. Both clicks have done their own work by now. */
+  onDoubleClick(e: ToolPointer): void {
+    // Two quick Alt-clicks go two things down.
+    if (this.clicks < 2 || e.alt) return;
+    const { doc } = this.ctx, hit = hitAt(this.ctx, e.grid);
+    if (hit && hit.kind !== 'roof' && !this.isRoomWall(hit)) return;
+    const at = roomsAt(doc, e.grid), ids = pickRooms(doc, at.length || !hit ? at : roomsBeside(doc, e.grid));
+    if (ids.length) this.ctx.select([...new Set([...(e.shift ? this.ctx.selected().filter((id) => !isOpeningId(id)) : []), ...ids])]);
+  }
+
+  private isRoomWall(hit: Hit): boolean {
+    const ids = hit.kind === 'corner' ? hit.refs.map((r) => r.wallId) : hit.kind === 'wall' ? [hit.id] : [];
+    return this.ctx.doc.walls.some((w) => w.room && ids.includes(w.id));
   }
 
   commitPending(): boolean {
+    this.down = null;
     this.dropBox();
     const carried = this.endCarry();
     if (carried) return !this.landCarry(carried);
@@ -486,6 +527,7 @@ export class SelectTool implements Tool {
   }
 
   cancel(): void {
+    this.down = null;
     this.dropBox();
     this.putBack();
     this.placeAsset = null;
@@ -519,6 +561,7 @@ export class SelectTool implements Tool {
 
   onKey(k: KeyboardEvent): boolean {
     if (k.key === 'Escape') {
+      this.down = null;
       if (this.stopSetDown()) return true;
       if (this.placeAsset) this.stopPlacing();
       else if (this.box) {
@@ -529,6 +572,8 @@ export class SelectTool implements Tool {
       return true;
     }
     const action = this.ctx.keyAction(k), way = action && TURNS[action];
+    // What a key acted on stays picked when it is let go.
+    if (action && this.down) this.down.under = null;
     // A key held down goes on turning things by 15 degrees. A house would spin, one undo step for each quarter.
     if (way) return (k.repeat && this.turnsOnce(way)) || this.turn(way);
     // The panel is about the rooms being set down, not about what is still selected. What is being carried only turns.

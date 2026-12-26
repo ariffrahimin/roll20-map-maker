@@ -76,7 +76,8 @@ export interface Tool {
   onPointerDown(e: ToolPointer): void;
   onPointerMove(e: ToolPointer): void;
   onPointerUp(e: ToolPointer): void;
-  onDoubleClick?(): void;
+  /** Arrives after both of its clicks. */
+  onDoubleClick?(e: ToolPointer): void;
   /** Returns true when the key was handled. */
   onKey?(k: KeyboardEvent): boolean;
   /** The map or the selection changed outside the tool (undo, redo, a panel, a tool switch): update what it shows. */

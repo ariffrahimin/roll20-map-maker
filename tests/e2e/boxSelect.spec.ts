@@ -69,3 +69,90 @@ test('Escape drops a box; Shift adds one', async ({ page }) => {
   await page.keyboard.up('Shift');
   expect(await selected(page)).toEqual(['chair-1', 'chair-2', 'outside']);
 });
+
+/** Two rooms side by side, (3, 3) to (7, 7) and (7, 3) to (12, 7), with a table and a lamp in the left one and a chest in the right. */
+async function house(page: Page) {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const w = window as any, app = w.__app, t = app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    app.setDoc(w.__mapDoc.createMap({ width: 24, height: 16 }));
+    for (const [x0, x1] of [[3.5, 6.5], [7.5, 11.5]]) {
+      Object.assign(t, { floor: 'starter:wood-planks', roof: null });
+      t.onPointerDown(e(x0, 3.5)); t.onPointerMove(e(x1, 6.5)); t.onPointerUp(e(x1, 6.5));
+    }
+    const put = (id: string, asset: string, x: number, y: number) => app.doc.objects.push({ id, asset: `starter:${asset}`, pos: { x, y }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    put('table', 'table', 5, 4); put('chest', 'chest', 9.5, 4.5);
+    app.doc.lights.push({ id: 'lamp', pos: { x: 6.5, y: 5.5 }, radius: 4, color: '#ffcc88', intensity: 1 });
+    app.setTool('select');
+    app.refresh();
+    await app.renderer.settled();
+  });
+}
+const places = (page: Page) => page.evaluate(() => {
+  const { doc: d } = (window as any).__app, on = (x: number, y: number) => d.rooms.ids[y * d.width + x];
+  return { left: on(4, 5) > 0, right: on(9, 5) > 0, lower: on(4, 13) > 0, things: Object.fromEntries([...d.objects, ...d.lights].map((o: any) => [o.id, [o.pos.x, o.pos.y]])) };
+});
+
+test('a double-click on a floor picks the room, which then drags with its furniture; on the wall between, the side counts', async ({ page }) => {
+  await house(page);
+  const double = async (x: number, y: number) => { const p = await at(page, x, y); await page.mouse.dblclick(p.x, p.y); };
+  const furniture = async () => (await selected(page)).filter((id) => ['table', 'chest', 'lamp'].includes(id));
+  await double(7.15, 5.5);
+  expect(await furniture()).toEqual(['chest']);
+  await double(6.85, 5.5);
+  expect(await furniture()).toEqual(['lamp', 'table']);
+  await page.keyboard.press('Escape');
+
+  // With the hand key held a click belongs to the map's view.
+  await page.keyboard.down('Space');
+  await double(4.5, 6.2);
+  await page.keyboard.up('Space');
+  expect(await selected(page)).toEqual([]);
+
+  await double(4.5, 6.2);
+  expect(await furniture()).toEqual(['lamp', 'table']);
+  await drag(page, [4.5, 6.2], [4.5, 13.2]);
+  expect(await places(page)).toEqual({ left: false, right: true, lower: true, things: { table: [5, 11], chest: [9.5, 4.5], lamp: [6.5, 12.5] } });
+  await page.keyboard.press('Control+z');
+  expect(await places(page)).toEqual({ left: true, right: true, lower: false, things: { table: [5, 4], chest: [9.5, 4.5], lamp: [6.5, 5.5] } });
+});
+
+test('a click and at once a drag is a box, though the page calls it a double-click', async ({ page }) => {
+  await house(page);
+  const a = await at(page, 8, 6.2), b = await at(page, 10.5, 3.5);
+  await page.evaluate(() => { const w = window as any; w.doubles = 0; w.__app.renderer.canvas.addEventListener('dblclick', () => w.doubles++); });
+  await page.mouse.click(a.x, a.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up({ clickCount: 2 });
+  expect(await page.evaluate(() => (window as any).doubles)).toBe(1);
+  expect(await selected(page)).toEqual(['chest']);
+});
+
+test('a box starts on a river, and three quick Alt-clicks go down through a pile', async ({ page }) => {
+  await furnish(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.paths = [{ id: 'river', points: [{ x: 1, y: 11 }, { x: 16, y: 11 }], style: 'river', texture: 'starter:water', width: 3, edges: 0, bank: false }];
+    app.doc.objects.push({ id: 'rug', asset: 'starter:round-rug', pos: { x: 6, y: 11 }, rotation: 0, scale: 1, flipX: false, z: 20 }, { id: 'crate', asset: 'starter:crate', pos: { x: 6, y: 11 }, rotation: 0, scale: 1, flipX: false, z: 21 });
+    app.refresh();
+  });
+  await drag(page, [3, 10], [8, 12]);
+  expect(await selected(page)).toEqual(['crate', 'rug']);
+  const p = await at(page, 3, 11), q = await at(page, 6, 11);
+  await page.mouse.click(p.x, p.y);
+  expect(await selected(page)).toEqual(['river']);
+  await drag(page, [3, 11], [3, 12]);
+  expect(await page.evaluate(() => (window as any).__app.doc.paths[0].points)).toEqual([{ x: 1, y: 12 }, { x: 16, y: 12 }]);
+
+  await page.evaluate(() => (window as any).__app.select([]));
+  const got: string[][] = [];
+  await page.keyboard.down('Alt');
+  for (const clickCount of [1, 2, 3]) {
+    await page.mouse.move(q.x, q.y);
+    await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount });
+    got.push(await selected(page));
+  }
+  await page.keyboard.up('Alt');
+  expect(got).toEqual([['rug'], ['river'], ['crate']]);
+});

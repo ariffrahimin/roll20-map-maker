@@ -663,7 +663,7 @@ export class App implements ToolContext {
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('dblclick', () => this.activeTool.onDoubleClick?.());
+    canvas.addEventListener('dblclick', (e) => { if (this.panKey === null) this.activeTool.onDoubleClick?.(this.pointer(e)); });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();

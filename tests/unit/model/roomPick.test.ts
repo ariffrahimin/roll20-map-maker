@@ -1,0 +1,100 @@
+import { expect, test } from 'vitest';
+import { itemsInBox } from '../../../src/model/boxSelect';
+import { pickRooms, roomsAt, roomsBeside } from '../../../src/model/roomPick';
+import type { Layer, MapDoc } from '../../../src/model/types';
+import { wholeRooms } from '../../../src/model/wholeRooms';
+import { MapBuilder } from '../../../src/templates/builder';
+import { crate, house, light, path, wall } from './items';
+
+const plain = (width = 24, height = 20) => new MapBuilder('R', width, height, 'grass');
+const layer = (doc: MapDoc, kind: Layer['kind'], patch: Partial<Layer>) => { for (const l of doc.layers) if (l.kind === kind) Object.assign(l, patch); };
+/** The room at a square. */
+const roomOf = (doc: MapDoc, x: number, y: number) => doc.rooms!.ids[y * doc.width + x];
+
+test('the rooms at a place: all under one roof, else the one of the square, else none', () => {
+  const doc = house();
+  expect(roomsAt(doc, { x: 3, y: 3 })).toEqual([1, 2]);
+  // The roof reaches past the walls.
+  expect(roomsAt(doc, { x: 1.8, y: 3 })).toEqual([1, 2]);
+  expect(roomsAt(doc, { x: 15, y: 3 })).toEqual([]);
+  layer(doc, 'roofs', { hidden: true });
+  expect(roomsAt(doc, { x: 3, y: 3 })).toEqual([1]);
+  expect(roomsAt(doc, { x: 7.1, y: 3 })).toEqual([2]);
+  for (const p of [{ x: 1.8, y: 3 }, { x: -0.1, y: 3 }, { x: 24.1, y: 3 }, { x: 3, y: 20 }]) expect(roomsAt(doc, p)).toEqual([]);
+  expect(roomsAt(plain().doc, { x: 3, y: 3 })).toEqual([]);
+});
+
+test('beside a wall it is the room behind it, also past a corner and at the edge of the map', () => {
+  const doc = plain(10, 10).room(0, 0, 3, 3).room(6, 0, 9, 3).doc;
+  expect(roomsBeside(doc, { x: 4.15, y: 2 })).toEqual([1]);
+  expect(roomsBeside(doc, { x: 5.85, y: 2 })).toEqual([2]);
+  expect(roomsBeside(doc, { x: 4.1, y: 4.1 })).toEqual([1]);
+  expect(roomsBeside(doc, { x: -0.15, y: 2 })).toEqual([1]);
+  expect(roomsBeside(doc, { x: 10.15, y: 2 })).toEqual([2]);
+  expect(roomsBeside(doc, { x: 2, y: 8 })).toEqual([]);
+});
+
+test('a room is picked as a box round it would, less what lies outside', () => {
+  const doc = house();
+  // On a chair, on the walls, and on the line between the rooms; outside the room, but in the box.
+  doc.objects.push(crate('in', 3.5, 3.5), crate('on wall', 2, 4), crate('between', 7, 3), crate('out', 1.7, 4), crate('far', 8.5, 3.5));
+  doc.lights.push(light('lamp', 4.5, 4.5), light('torch', 4.5, 7), light('lantern', 4.5, 7.3));
+  doc.paths = [path('rug', [3, 3], [5, 5]), path('road', [4.5, 5], [4.5, 7.4])];
+  const box = { x: 1.5, y: 1.5, w: 6, h: 6 }, outside = ['out', 'lantern', 'road'];
+  expect(itemsInBox(doc, box)).toEqual(expect.arrayContaining(outside));
+  expect(pickRooms(doc, [1])).toEqual(itemsInBox(doc, box).filter((id) => !outside.includes(id)));
+  expect(pickRooms(doc, [1, 2])).toEqual(itemsInBox(doc, { ...box, w: 10 }).filter((id) => !outside.includes(id)));
+  expect(pickRooms(doc, [])).toEqual([]);
+  expect(wholeRooms(doc, pickRooms(doc, [1]))!.rooms).toEqual([1]);
+  expect(wholeRooms(doc, pickRooms(doc, [2]))!.rooms).toEqual([2]);
+  expect(wholeRooms(doc, pickRooms(doc, [1, 2]))!.rooms).toEqual([1, 2]);
+});
+
+test('a room that shares walls on three sides is picked alone', () => {
+  // Rooms to the left, above and to the right, wider or taller than the one in the middle.
+  const doc = plain().room(6, 6, 9, 9).room(2, 4, 5, 12).room(6, 2, 14, 5).room(10, 6, 13, 9).doc, middle = roomOf(doc, 6, 6);
+  expect(new Set([middle, roomOf(doc, 2, 4), roomOf(doc, 6, 2), roomOf(doc, 10, 6)]).size).toBe(4);
+  expect(wholeRooms(doc, pickRooms(doc, [middle]))!.rooms).toEqual([middle]);
+});
+
+test('an L-shaped room leaves what lies in its corner', () => {
+  const doc = plain().room(2, 2, 3, 9).room(2, 8, 9, 9).doc;
+  doc.objects.push(crate('in', 8.5, 8.5), crate('out', 7, 4));
+  doc.paths = [path('along', [3, 3], [3, 9], [9, 9]), path('across', [3, 3], [9, 9])];
+  const ids = pickRooms(doc, [1]);
+  expect(ids).toEqual(expect.arrayContaining(['in', 'along']));
+  expect(ids).not.toContain('out');
+  // Both its ends lie in the room, the way between them doesn't.
+  expect(ids).not.toContain('across');
+});
+
+test('a room that stands wholly inside another comes along with what is in it', () => {
+  // A ring two squares wide round a room of 4 by 4: all the walls of that one are the ring's, too.
+  const doc = plain().room(2, 2, 9, 3).room(2, 2, 3, 9).room(8, 2, 9, 9).room(2, 8, 9, 9).room(4, 4, 7, 7).doc;
+  const ring = roomOf(doc, 2, 2), inner = roomOf(doc, 5, 5);
+  doc.objects.push(crate('chair', 5.5, 5.5));
+  const ids = pickRooms(doc, [ring]);
+  expect(wholeRooms(doc, ids)!.rooms).toEqual([ring, inner].sort((a, b) => a - b));
+  expect(ids).toContain('chair');
+  expect(wholeRooms(doc, pickRooms(doc, [inner]))!.rooms).toEqual([inner]);
+});
+
+test('a room wall with a door off the grid is picked; hand-drawn walls, roofs and scatter areas are not', () => {
+  const doc = plain().room(2, 2, 6, 6, { roof: 'slate' }).doc, top = doc.walls.find((w) => w.points.every((p) => p.y === 2))!;
+  Object.assign(top, { points: [2, 3.3, 4.3, 7].map((x) => ({ x, y: 2 })), kinds: ['wall', 'door', 'wall'] });
+  doc.walls.push(wall('bench', [3, 4], [5, 4]));
+  expect(pickRooms(doc, [1]).sort()).toEqual(doc.walls.filter((w) => w.room).map((w) => w.id).sort());
+});
+
+test('what is on hidden or locked layers stays unpicked', () => {
+  const doc = house();
+  doc.objects.push(crate('in', 3.5, 3.5));
+  doc.lights.push(light('lamp', 4.5, 4.5));
+  doc.paths = [path('rug', [3, 3], [5, 5])];
+  layer(doc, 'walls', { locked: true });
+  expect(pickRooms(doc, [1])).toEqual(['in', 'rug', 'lamp']);
+  layer(doc, 'objects', { hidden: true });
+  expect(pickRooms(doc, [1])).toEqual(['lamp']);
+  layer(doc, 'lights', { locked: true });
+  expect(pickRooms(doc, [1])).toEqual([]);
+});

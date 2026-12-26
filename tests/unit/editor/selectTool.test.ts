@@ -20,6 +20,7 @@ import { planRoomChange } from '../../../src/model/rooms';
 import { turnItems } from '../../../src/model/turnItems';
 import { roomOutline, roomShape } from '../../../src/model/roomClip';
 import type { MapDoc, Vec2 } from '../../../src/model/types';
+import { pickRooms } from '../../../src/model/roomPick';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { MapBuilder } from '../../../src/templates/builder';
 
@@ -180,9 +181,6 @@ test('clicking an area prop selects the area', async () => {
   t.onPointerDown(ptr(p.x, p.y)); t.onPointerUp(ptr(p.x, p.y));
   expect(ctx.calls.selected).toEqual(['area']);
   // Areas don't move, rotate or flip.
-  t.onPointerDown(ptr(p.x, p.y));
-  t.onPointerMove(ptr(p.x + 2, p.y + 1));
-  t.onPointerUp(ptr(p.x + 2, p.y + 1));
   expect(t.onKey(key('r'))).toBe(false);
   expect(t.onKey(key('f'))).toBe(false);
   expect(ctx.doc.scatter![0]).toBe(area);
@@ -291,6 +289,7 @@ test('a press after a lost release commits the move first', async () => {
   ctx.doc.paths = [road('p', [{ x: 1, y: 5 }, { x: 5, y: 5 }])];
   ctx.doc.objects.push(crate('o', 8.5, 8.5));
   const t = new SelectTool(ctx);
+  ctx.select(['p']);
   t.onPointerDown(ptr(3, 5));
   t.onPointerMove(ptr(4, 6));
   // The release never arrives; the next press grabs a prop.
@@ -1490,6 +1489,7 @@ test('Delete before the drag is let go ends the drag first: two Undos bring each
   for (const [what, put, from, to] of kinds) {
     const ctx = await fakeCtx(), t = new SelectTool(ctx);
     put(ctx.doc);
+    if (what === 'path') ctx.select(['x']);
     const before = snapshot(ctx.doc);
     t.onPointerDown(ptr(from.x, from.y));
     t.onPointerMove(ptr(to.x, to.y));
@@ -1652,4 +1652,249 @@ test('a lamp in a picked house carries the house; one that is not picked is take
   two.ctx.select(two.ids.filter((id) => id !== 'l'));
   drag(two.t, [8.5, 4], [9.5, 4]);
   expect([corner(two.doc), two.doc.lights[0].pos, two.ctx.calls.selected]).toEqual([[2, 2], { x: 9.5, y: 4 }, ['l']]);
+});
+
+/** A press and its release, less than a pixel apart. */
+const click = (t: SelectTool, x: number, y: number, mods: Partial<{ shift: boolean; alt: boolean }> = {}) => { t.onPointerDown(ptr(x, y, mods)); t.onPointerMove(ptr(x + 0.01, y, mods)); t.onPointerUp(ptr(x + 0.01, y, mods)); };
+/** As it arrives from the page: after two full clicks. */
+const doubleClick = (t: SelectTool, x: number, y: number, mods: Partial<{ shift: boolean; alt: boolean }> = {}) => { click(t, x, y, mods); click(t, x, y, mods); t.onDoubleClick(ptr(x, y, mods)); };
+
+describe('a double-click picks a whole room', () => {
+  const same = (a: string[], b: string[]) => expect([...a].sort()).toEqual([...b].sort());
+  /** The house of `picked`, with nothing picked. */
+  async function furnished(change: (doc: MapDoc) => void = () => {}) {
+    const p = await picked(change);
+    p.ctx.select([]);
+    return p;
+  }
+
+  test('on its floor, also when it was picked already, and it then drags whole', async () => {
+    const { ctx, t, doc } = await furnished(), left = pickRooms(doc, [1]);
+    expect(left).toContain('c');
+    for (let i = 0; i < 2; i++) {
+      doubleClick(t, 5.5, 5.5);
+      same(ctx.calls.selected, left);
+    }
+    expect(ctx.history.canUndo()).toBe(false);
+    drag(t, [5.5, 5.5], [5.5, 13.5]);
+    expect([doc.objects[0].pos, wholeRooms(doc, ctx.calls.selected)!.rooms]).toEqual([{ x: 3.5, y: 11.5 }, [expect.any(Number)]]);
+  });
+
+  test('on a wall: the room on the side of the pointer, else the one behind the wall', async () => {
+    const { ctx, t, doc } = await furnished();
+    for (const [x, y, room] of [[6.9, 3.5, 1], [7.1, 3.5, 2], [1.9, 4, 1], [2.1, 4, 1], [11.1, 4, 2], [9, 7.15, 2], [1.95, 1.95, 1], [2.05, 2.05, 1]] as const) {
+      doubleClick(t, x, y);
+      same(ctx.calls.selected, pickRooms(doc, [room]));
+    }
+  });
+
+  test('on a roof: every room under it', async () => {
+    const { ctx, t, doc } = await furnished((d) => { d.rooms!.roofs = house().rooms!.roofs; });
+    for (const [x, y] of [[5.5, 5.5], [1.85, 4], [3.5, 3.5]]) {
+      doubleClick(t, x, y);
+      same(ctx.calls.selected, pickRooms(doc, [1, 2]));
+    }
+    // A hidden roof leaves the floor in reach.
+    doc.layers.find((l) => l.kind === 'roofs')!.hidden = true;
+    doubleClick(t, 5.5, 5.5);
+    same(ctx.calls.selected, pickRooms(doc, [1]));
+  });
+
+  test('on a thing, a door, a hand-drawn wall, a road or open ground it does no more than its clicks', async () => {
+    const { ctx, t, doc } = await furnished((d) => {
+      d.objects.push({ ...crate('bed', 5.5, 3.5), asset: 'starter:bed' });
+      d.walls.push(wall('bench', [3, 5.5], [5, 5.5]));
+      d.paths = [{ ...path('road', [8, 5], [10, 5]), width: 0.5 }];
+    });
+    const door = doc.walls.find((w) => w.points.some((p) => p.y === 7) && w.kinds.includes('door'))!.id;
+    for (const [x, y, ids] of [[5.5, 3.5, ['bed']], [8.5, 4, ['l']], [4.5, 7, [`opening:${door}@4.5,7`]], [4, 5.5, ['bench']], [9, 5, ['road']], [15, 12, []]] as [number, number, string[]][]) {
+      doubleClick(t, x, y);
+      expect(ctx.calls.selected).toEqual(ids);
+    }
+  });
+
+  test('with Shift it adds to what is picked, on floor, wall and roof, and lets go of a door', async () => {
+    const { ctx, t, doc } = await furnished(), left = pickRooms(doc, [1]), right = pickRooms(doc, [2]);
+    ctx.select(['far']);
+    doubleClick(t, 5.5, 5.5, { shift: true });
+    same(ctx.calls.selected, ['far', ...left]);
+    doubleClick(t, 11.05, 4, { shift: true });
+    same(ctx.calls.selected, [...new Set(['far', ...left, ...right])]);
+    // Once more: a double-click adds, and never takes away.
+    doubleClick(t, 11.05, 4, { shift: true });
+    same(ctx.calls.selected, [...new Set(['far', ...left, ...right])]);
+    click(t, 4.5, 7);
+    expect(ctx.calls.selected).toEqual([expect.stringMatching(/^opening:/)]);
+    doubleClick(t, 9, 5.5, { shift: true });
+    same(ctx.calls.selected, right);
+    doc.rooms!.roofs = house().rooms!.roofs;
+    ctx.select(['far']);
+    doubleClick(t, 5.5, 5.5, { shift: true });
+    same(ctx.calls.selected, ['far', ...pickRooms(doc, [1, 2])]);
+  });
+
+  test('not when one of the clicks set something down, or was a drag', async () => {
+    const { ctx, t, doc } = await furnished();
+    // The first click lands a copied room, the second is on a floor.
+    t.startSetDown(copyItems(doc, pickRooms(doc, [1])).clip!, { x: 5.5, y: 5.5 }, () => true);
+    doubleClick(t, 5.5, 5.5);
+    expect(ctx.calls.selected).toEqual([]);
+    click(t, 5.5, 5.5);
+    drag(t, [5.5, 5.5], [8.8, 3.8]);
+    t.onDoubleClick(ptr(8.8, 3.8));
+    expect(ctx.calls.selected).toEqual(['l']);
+  });
+
+  test('with the walls locked it takes the furniture; with nothing to take it leaves the clicks alone', async () => {
+    const { ctx, t, doc } = await furnished((d) => { d.rooms!.roofs = house().rooms!.roofs; });
+    for (const l of doc.layers) if (l.kind === 'walls') l.locked = true;
+    doubleClick(t, 5.5, 5.5);
+    same(ctx.calls.selected, ['c', 'l']);
+    for (const l of doc.layers) if (l.kind === 'objects' || l.kind === 'lights') l.locked = true;
+    doubleClick(t, 5.5, 5.5);
+    expect(ctx.calls.selected).toEqual([expect.stringMatching(/^roof:/)]);
+  });
+});
+
+describe('a river or a scatter area is no obstacle to a box', () => {
+  async function river() {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.paths = [{ ...path('river', [1, 5], [9, 5]), width: 3 }];
+    ctx.doc.objects.push(crate('a', 3.5, 5.5), crate('b', 5.5, 5.5), crate('c', 8.5, 8.5));
+    return { ctx, t, before: snapshot(ctx.doc) };
+  }
+
+  test('a drag from a river that is not picked is a box, a click picks it, and a drag then moves it', async () => {
+    const { ctx, t, before } = await river();
+    drag(t, [2.5, 4.5], [6.5, 6.4]);
+    expect([ctx.calls.selected, snapshot(ctx.doc), ctx.history.canUndo()]).toEqual([['a', 'b'], before, false]);
+    click(t, 2.5, 4.5);
+    expect([ctx.calls.selected, ctx.calls.previewRect]).toEqual([['river'], null]);
+    drag(t, [2.5, 4.5], [2.5, 6.5]);
+    expect(ctx.doc.paths![0].points).toEqual([{ x: 1, y: 7 }, { x: 9, y: 7 }]);
+  });
+
+  test('with Shift a click adds the river or takes it away, and a drag adds the box', async () => {
+    const { ctx, t } = await river();
+    ctx.select(['c']);
+    click(t, 2.5, 4.5, { shift: true });
+    expect(ctx.calls.selected).toEqual(['c', 'river']);
+    click(t, 2.5, 4.5, { shift: true });
+    expect(ctx.calls.selected).toEqual(['c']);
+    drag(t, [2.5, 4.5], [6.5, 6.4], { shift: true });
+    expect(ctx.calls.selected).toEqual(['c', 'a', 'b']);
+  });
+
+  test('Escape, or another tool, during the press leaves the river unpicked', async () => {
+    const { ctx, t } = await river();
+    ctx.select(['c']);
+    t.onPointerDown(ptr(2.5, 4.5));
+    t.onKey(key('Escape')); t.onPointerUp(ptr(2.5, 4.5));
+    expect(ctx.calls.selected).toEqual(['c']);
+    t.onPointerDown(ptr(2.5, 4.5));
+    t.cancel(); t.onPointerUp(ptr(2.5, 4.5));
+    expect(ctx.calls.selected).toEqual([]);
+  });
+
+  test('a scatter area starts a box, also when it is picked', async () => {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx), area = forestArea(ctx.doc);
+    ctx.doc.scatter = [area];
+    ctx.doc.objects.push(crate('a', 9.5, 9.5));
+    const { x, y } = ctx.instancesOf('area')[0].pos;
+    for (const from of [[], ['area']]) {
+      ctx.select(from);
+      drag(t, [x, y], [9.9, 9.9]);
+      expect(ctx.calls.selected).toEqual(['a']);
+    }
+    drag(t, [x, y], [9.9, 9.9], { shift: true });
+    expect(ctx.calls.selected).toEqual(['a']);
+    ctx.select(['area']);
+    click(t, x, y);
+    expect(ctx.calls.selected).toEqual(['area']);
+    click(t, x, y, { shift: true });
+    expect(ctx.calls.selected).toEqual([]);
+    expect([ctx.doc.scatter[0], ctx.history.canUndo()]).toEqual([area, false]);
+  });
+
+  test('a click on a road in a picked house picks the road; a drag from there moves the house', async () => {
+    const { ctx, t, doc, ids } = await picked((d) => { d.paths = [{ ...path('road', [4, 5.5], [6, 5.5]), width: 0.5 }]; });
+    expect(ids).toContain('road');
+    ctx.select(ids.filter((id) => id !== 'road'));
+    click(t, 5, 5.5);
+    expect(ctx.calls.selected).toEqual(['road']);
+    ctx.select(ids);
+    drag(t, [5, 5.5], [5, 9.5]);
+    expect([corner(doc), doc.paths![0].points[0]]).toEqual([[2, 6], { x: 4, y: 9.5 }]);
+  });
+});
+
+describe('Alt-click takes what lies beneath', () => {
+  /** A crate on a rug on a road, at 5, 5. */
+  async function pile() {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.objects.push({ ...crate('rug', 5, 5, -1), asset: 'starter:round-rug' }, crate('crate', 5, 5, 1), crate('other', 9, 9));
+    ctx.doc.paths = [path('road', [1, 5], [9, 5])];
+    const alt = (x = 5, y = 5) => { click(t, x, y, { alt: true }); return ctx.calls.selected; };
+    return { ctx, t, alt, before: snapshot(ctx.doc) };
+  }
+
+  test('one thing further down each time, then the top again', async () => {
+    const { ctx, alt, before } = await pile();
+    expect([alt(), alt(), alt(), alt()]).toEqual([['rug'], ['road'], ['crate'], ['rug']]);
+    ctx.select(['other']);
+    expect(alt()).toEqual(['rug']);
+    ctx.select(['crate', 'other']);
+    expect(alt()).toEqual(['rug']);
+    expect(alt(9, 9)).toEqual(['other']);
+    expect(alt(9, 2)).toEqual([]);
+    expect([snapshot(ctx.doc), ctx.history.canUndo()]).toEqual([before, false]);
+  });
+
+  test('two of them quickly are not a double-click', async () => {
+    const { ctx, t, doc } = await picked((d) => { d.rooms!.roofs = house().rooms!.roofs; });
+    ctx.select([]);
+    doubleClick(t, 3.5, 3.5, { alt: true });
+    expect(ctx.calls.selected).toHaveLength(1);
+    expect(doc.objects[0].id).toBe('c');
+  });
+
+  test('at a corner and on a door each wall comes once', async () => {
+    const ctx = await fakeCtx(), t = new SelectTool(ctx);
+    ctx.doc.walls.push(wall('a', [2, 2], [6, 2]), { ...wall('b', [2, 2], [2, 4], [2, 5], [2, 8]), kinds: ['wall', 'door', 'wall'] });
+    const round = (x: number, y: number, n: number) => { ctx.select([]); return Array.from({ length: n }, () => { click(t, x, y, { alt: true }); return ctx.calls.selected[0]; }); };
+    expect(round(2, 2, 3)).toEqual(['b', 'a', 'b']);
+    expect(round(2, 4.5, 3)).toEqual(['b', 'opening:b@2,4.5', 'b']);
+  });
+
+  test('Alt-drag places the topmost freely as before; a hand that shakes moves nothing', async () => {
+    const { ctx, t, alt } = await pile();
+    alt();
+    // Zoomed out, 3 pixels are a fifth of a square.
+    ctx.pxPerSquare = () => 15;
+    t.onPointerDown(ptr(5, 5, { alt: true }));
+    t.onPointerMove({ ...ptr(5.2, 5, { alt: true }), screen: { x: 353, y: 350 } });
+    t.onPointerUp({ ...ptr(5.2, 5, { alt: true }), screen: { x: 353, y: 350 } });
+    expect([ctx.calls.selected, ctx.history.canUndo()]).toEqual([['road'], false]);
+    drag(t, [5, 5], [6.3, 5.2], { alt: true });
+    expect(ctx.calls.selected).toEqual(['crate']);
+    expect(ctx.doc.objects.find((o) => o.id === 'crate')!.pos).toEqual({ x: 6.3, y: 5.2 });
+    // Out and back again is still a drag.
+    t.onPointerDown(ptr(6.3, 5.2, { alt: true })); t.onPointerMove(ptr(8, 8, { alt: true })); t.onPointerMove(ptr(6.3, 5.2, { alt: true })); t.onPointerUp(ptr(6.3, 5.2, { alt: true }));
+    expect(ctx.calls.selected).toEqual(['crate']);
+  });
+
+  test('a key that acts on what is held, or Escape, ends it; the repeats of Alt itself do not', async () => {
+    const { ctx, t } = await pile();
+    const held = (k: string) => { ctx.select([]); t.onPointerDown(ptr(5, 5, { alt: true })); t.onKey(key(k, { altKey: k === 'Alt' })); t.onPointerUp(ptr(5, 5, { alt: true })); return ctx.calls.selected; };
+    expect(held('Alt')).toEqual(['rug']);
+    expect(held('r')).toEqual(['crate']);
+    expect(held('Escape')).toEqual(['crate']);
+  });
+
+  test('with Shift it stays a Shift-click', async () => {
+    const { ctx, t } = await pile();
+    ctx.select(['other']);
+    click(t, 5, 5, { shift: true, alt: true });
+    expect(ctx.calls.selected).toEqual(['other', 'crate']);
+  });
 });
