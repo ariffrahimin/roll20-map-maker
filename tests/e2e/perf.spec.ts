@@ -848,24 +848,29 @@ test('the door shown under the pointer on a full 100x100 map keeps up with it', 
   expectKeepsUp('door under the pointer', await pointerOver(page, [5.2, 40], 'renderer.preview?.points[0].x'), 50);
 });
 
-test('the outline of what a click would take on a full 100x100 map keeps up with the pointer', async ({ page }) => {
-  await openApp(page);
-  await page.evaluate(([map, paths]) => {
-    const app = (window as any).__app;
-    new Function('app', map)(app);
-    new Function('app', paths)(app);
-    app.setTool('select');
-  }, [FULL_MAP, THIRTY_PATHS]);
-  await pushForest(page, 'forest', 0, 0, 100, 100);
-  const kinds = await page.evaluate(() => { const { doc, instancesOf } = (window as any).__app; return [doc.walls.length, doc.objects.length, doc.paths.length, instancesOf.call((window as any).__app, 'forest').length > 500]; });
-  expect(kinds).toEqual([840, 500, 30, true]);
-  // Along a row of objects, over walls, roads, props and bare floor.
-  expectKeepsUp('hover', await pointerOver(page, [5.2, 42.3], 'renderer.hoverId'), 30);
-  expectKeepsUp('hover with Alt', await pointerOver(page, [5.2, 42.3], 'renderer.hoverId', { altKey: true }), 20);
+// One test each: together they draw 660 frames, which took over 300 s on a slow GitHub machine.
+for (const [what, mods, atLeast, picked] of [
+  ['hover', {}, 30, []],
+  ['hover with Alt', { altKey: true }, 20, []],
   // A room picked whole can be taken anywhere on its floor.
-  await page.evaluate(() => { const app = (window as any).__app; app.select(['h0,0', 'h5,0', 'v0,0', 'v5,0']); });
-  expectKeepsUp('hover with a room picked', await pointerOver(page, [5.2, 42.3], 'renderer.hoverId'), 30);
-});
+  ['hover with a room picked', {}, 30, ['h0,0', 'h5,0', 'v0,0', 'v5,0']],
+] as [string, { altKey?: boolean }, number, string[]][]) {
+  test(`the outline of what a click would take on a full 100x100 map keeps up with the pointer: ${what}`, async ({ page }) => {
+    await openApp(page);
+    await page.evaluate(([map, paths]) => {
+      const app = (window as any).__app;
+      new Function('app', map)(app);
+      new Function('app', paths)(app);
+      app.setTool('select');
+    }, [FULL_MAP, THIRTY_PATHS]);
+    await pushForest(page, 'forest', 0, 0, 100, 100);
+    const kinds = await page.evaluate(() => { const { doc, instancesOf } = (window as any).__app; return [doc.walls.length, doc.objects.length, doc.paths.length, instancesOf.call((window as any).__app, 'forest').length > 500]; });
+    expect(kinds).toEqual([840, 500, 30, true]);
+    await page.evaluate((ids) => (window as any).__app.select(ids), picked);
+    // Along a row of objects, over walls, roads, props and bare floor.
+    expectKeepsUp(what, await pointerOver(page, [5.2, 42.3], 'renderer.hoverId', mods), atLeast);
+  });
+}
 
 test('dragging the side of a room that fills a 100x100 map keeps up with the pointer', async ({ page }) => {
   await openApp(page);
