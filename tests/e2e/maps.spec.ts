@@ -313,6 +313,8 @@ test('with the list of maps open, Delete and the other keys of the map leave it 
   const crate = () => page.evaluate(() => { const app = (window as any).__app; return [app.doc.objects.map((o: any) => [o.id, o.rotation, o.scale]), app.selected()]; });
   await openMapSwitcher(page);
   for (const key of ['Delete', 'Backspace', 'r', ']', 'Control+d', 'Control+x']) await page.keyboard.press(key);
+  // The Edit menu of a Mac sends these without a key.
+  await page.evaluate(() => { for (const type of ['cut', 'paste']) document.activeElement!.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true })); });
   await expect(page.locator('section.map-switcher')).toBeVisible();
   expect(await crate()).toEqual([[['crate', 0, 1]], ['crate']]);
   await page.evaluate(() => (window as any).__app.select([]));

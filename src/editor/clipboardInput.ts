@@ -73,7 +73,8 @@ export function watchButtonKeys(): (e: KeyboardEvent) => boolean {
 
 /** True when copy, cut, paste or duplicate is meant for the page and not for the map. */
 export function isForPage(action: ClipAction | 'duplicate', target: EventTarget | null): boolean {
-  if (isField(target) || document.querySelector('dialog[open], section.start-screen:not([hidden])')) return true;
+  // Behind the open list of maps the map is out of sight.
+  if (isField(target) || document.querySelector('dialog[open], section.start-screen:not([hidden]), section.map-switcher:not([hidden])')) return true;
   // Text selected on the page can be copied, but nothing can be pasted over it.
   return (action === 'copy' || action === 'cut') && !!getSelection()?.toString();
 }
