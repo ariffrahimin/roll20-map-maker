@@ -12,8 +12,8 @@ import type { Layer, LayerKind, MapDoc, MapPath, PlacedObject, Vec2, WallKind } 
 /** How a dragged rectangle looks: about to be painted or built, or picking what is inside. */
 export type PreviewLook = 'paint' | 'select';
 
-/** How an object looks before it is on the map. */
-export type ObjectLook = Pick<PlacedObject, 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>;
+/** How an object looks before it is on the map. The id is the one it will be placed with: its version comes from that. */
+export type ObjectLook = Pick<PlacedObject, 'id' | 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>;
 
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {

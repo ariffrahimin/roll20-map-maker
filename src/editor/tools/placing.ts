@@ -17,7 +17,9 @@ const snapHalf = (v: number) => Math.round(v * 2) / 2;
 
 /** The object in the GM's hand: how it is turned and sized, and its preview under the pointer. */
 export class Placing {
-  private held: Omit<ObjectLook, 'pos'> | null = null;
+  private held: Omit<ObjectLook, 'id' | 'pos'> | null = null;
+  /** The ids its one or two pieces will be placed with, so that the preview shows the versions they will have. */
+  private ids: string[] = [];
   /** Where the preview shows; null while the pointer isn't over the map. */
   private at: Spot | null = null;
 
@@ -36,6 +38,11 @@ export class Placing {
   arm(asset: AssetId | null): void {
     this.hide();
     this.held = asset ? { asset, rotation: 0, scale: 1, flipX: false } : null;
+    this.renew();
+  }
+
+  private renew(): void {
+    this.ids = [newId(), newId()];
   }
 
   move({ grid, alt }: Spot): void {
@@ -71,7 +78,7 @@ export class Placing {
   /** What a press at `at` adds: a piece with a companion (the windmill's sails) brings it along on top. */
   private pieces({ asset, ...how }: NonNullable<Placing['held']>, { grid, alt }: Spot): ObjectLook[] {
     const companion = STARTER_COMPANIONS[asset], pos = this.ctx.free(alt) ? grid : { x: snapHalf(grid.x), y: snapHalf(grid.y) };
-    return (companion ? [asset, companion] : [asset]).map((a) => ({ asset: a, pos: { ...pos }, ...how }));
+    return (companion ? [asset, companion] : [asset]).map((a, i) => ({ id: this.ids[i], asset: a, pos: { ...pos }, ...how }));
   }
 
   private show(): void {
@@ -86,8 +93,11 @@ export class Placing {
     const { doc } = this.ctx, layer = this.ctx.useLayer('objects');
     if (!layer) return null;
     const z = STARTER_UNDER.has(h.asset) ? rugZ(doc, layer.id) : topZ(doc);
-    const placed = this.pieces(h, at).map((o, i): PlacedObject => ({ id: newId(), ...o, z: z + i, layer: layer.id }));
+    const placed = this.pieces(h, at).map((o, i): PlacedObject => ({ ...o, z: z + i, layer: layer.id }));
     this.ctx.history.apply(placed.length > 1 ? batch('Place', placed.map(addObject)) : addObject(placed[0]));
+    // Another one is in the hand now.
+    this.renew();
+    this.show();
     return placed.map((o) => o.id);
   }
 }

@@ -5,7 +5,8 @@ import type { PlacedObject } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { house } from '../model/items';
 
-const look = ({ asset, pos, rotation, scale, flipX }: PlacedObject): ObjectLook => ({ asset, pos, rotation, scale, flipX });
+const look = ({ id, asset, pos, rotation, scale, flipX }: PlacedObject): ObjectLook => ({ id, asset, pos, rotation, scale, flipX });
+const unnamed = ({ id: _id, ...rest }: ObjectLook) => rest;
 const click = (t: SelectTool, x: number, y: number, mods: Parameters<typeof ptr>[2] = {}) => { t.onPointerDown(ptr(x, y, mods)); t.onPointerUp(ptr(x, y, mods)); };
 
 async function holding(asset = 'starter:chest') {
@@ -53,7 +54,7 @@ test.each(['starter:chest', 'starter:windmill'])('keys do to %s in the hand what
   click(a.t, 5, 5);
   click(b.t, 5, 5);
   press(b.t);
-  expect(a.ctx.doc.objects.map(look)).toEqual(b.ctx.doc.objects.map(look));
+  expect(a.ctx.doc.objects.map(look).map(unnamed)).toEqual(b.ctx.doc.objects.map(look).map(unnamed));
   expect(a.ctx.doc.objects[0].scale).toBe(20);
 });
 
@@ -87,7 +88,7 @@ test('with Shift the next one keeps the turn and size; another object, or the sa
     t.startPlacing(asset);
     expect(ctx.calls.previewObject).toBe(null);
     t.onPointerMove(ptr(6, 6));
-    expect(ctx.calls.previewObject).toEqual([{ asset, pos: { x: 6, y: 6 }, rotation: 0, scale: 1, flipX: false }]);
+    expect(ctx.calls.previewObject).toEqual([{ id: expect.any(String), asset, pos: { x: 6, y: 6 }, rotation: 0, scale: 1, flipX: false }]);
     t.onKey(key('r'));
   }
 });
@@ -186,4 +187,49 @@ test('two quick clicks that place objects on a room do not pick the room', async
   for (const _ of [1, 2]) click(t, 4, 4, { shift: true });
   t.onDoubleClick(ptr(4, 4, { shift: true }));
   expect(ctx.calls.selected).toEqual([ctx.doc.objects[ctx.doc.objects.length - 1].id]);
+});
+
+test.each(['starter:barrel', 'starter:windmill'])('%s is placed under the ids it had in the hand, and the next one has others', async (asset) => {
+  const { ctx, t } = await holding(asset), ids = () => ctx.calls.previewObject!.map((o) => o.id);
+  t.onPointerMove(ptr(2, 2));
+  const first = ids();
+  t.onPointerMove(ptr(3, 3));
+  t.onKey(key('r'));
+  expect(ids()).toEqual(first);
+  click(t, 3, 3, { shift: true });
+  expect(ctx.calls.selected).toEqual(first);
+  // Under the pointer at once, as it will be placed.
+  const second = ids();
+  t.onPointerMove(ptr(6, 6));
+  expect(ids()).toEqual(second);
+  click(t, 6, 6, { shift: true });
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual([...first, ...second]);
+  expect(new Set([...first, ...second, ...ids()]).size).toBe(3 * first.length);
+});
+
+test('no id comes twice: not after Undo and Redo, nor when an object is put away or taken again', async () => {
+  const { ctx, t } = await holding('starter:barrel'), id = () => ctx.calls.previewObject![0].id;
+  click(t, 2, 2, { shift: true });
+  const first = ctx.doc.objects[0].id;
+  ctx.undo();
+  const next = id();
+  expect(next).not.toBe(first);
+  ctx.redo();
+  click(t, 4, 4, { shift: true });
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual([first, next]);
+  const seen = [first, next, id()];
+  t.startPlacing('starter:barrel');
+  t.onPointerMove(ptr(6, 6));
+  expect(seen).not.toContain(id());
+});
+
+test('what a locked layer refused keeps its id for the next click', async () => {
+  const { ctx, t } = await holding('starter:barrel'), layer = ctx.doc.layers.find((l) => l.kind === 'objects')!;
+  t.onPointerMove(ptr(2, 2));
+  const { id } = ctx.calls.previewObject![0];
+  layer.locked = true;
+  click(t, 2, 2);
+  layer.locked = false;
+  click(t, 2, 2);
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual([id]);
 });

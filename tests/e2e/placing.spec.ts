@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, decodePng, openApp, pixelAtGrid, resetView } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, frames, openApp, pixelAtGrid, resetView } from './helpers';
 
 const CHEST = 'aside.library [data-asset="starter:chest"]';
 const picture = (page: Page) => page.locator('img.drag-picture');
@@ -182,4 +182,44 @@ test('a tile dropped on a locked layer adds nothing, says why and is put away', 
   await expect(page.locator('footer.status-bar span.status-notice')).toHaveText('Objects is locked');
   expect(await objects(page)).toEqual([]);
   expect(await inHand(page)).toBe(null);
+});
+
+test('a barrel in the hand shows the version that is then placed', async ({ page }) => {
+  await openApp(page);
+  await addSolidGrounds(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setDoc((window as any).__mapDoc.createMap({ width: 12, height: 8, baseTexture: 'user:grass' }));
+    app.renderer.setGridVisible(false);
+    // Each barrel takes two ids and uses the first: in pairs, so that both versions come up.
+    let n = 0;
+    (crypto as any).randomUUID = () => `barrel-${n >> 1}-${n++ & 1}`;
+  });
+  await resetView(page);
+  /** The colours in the middle of the barrel at (x, 3), clear of its edge and shadow. */
+  const middle = async (x: number) => {
+    await page.evaluate(() => (window as any).__app.renderer.settled());
+    await frames(page);
+    const p = await screenOf(page, x - 0.25, 2.75);
+    return [...decodePng(await page.screenshot({ clip: { x: Math.round(p.x), y: Math.round(p.y), width: 35, height: 35 } })).data];
+  };
+  const apart = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+  await page.locator('aside.library [data-asset="starter:barrel"]').click();
+  const ground = await middle(1.5), placed: number[][] = [];
+  await page.keyboard.down('Shift');
+  for (let x = 1.5; x < 9; x += 2) {
+    await moveTo(page, x, 3);
+    // Its picture may still be loading.
+    await expect.poll(async () => apart(await middle(x), ground)).toBeGreaterThan(4);
+    const shown = await middle(x);
+    await page.mouse.down();
+    await page.mouse.up();
+    await moveTo(page, x + 1, 6);
+    const now = await middle(x);
+    placed.push(now);
+    // Half the barrel, half the ground.
+    expect(apart(shown, now.map((v, i) => (v + ground[i]) / 2))).toBeLessThan(2);
+  }
+  await page.keyboard.up('Shift');
+  expect(Math.max(...placed.map((p) => apart(p, placed[0])))).toBeGreaterThan(8);
 });

@@ -8,6 +8,7 @@ import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
+import { versionOf } from '../model/variants';
 import type { ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
@@ -152,7 +153,7 @@ export class MapRenderer {
     looks.forEach((look, i) => {
       const s = (g.children[i] as Sprite | undefined) ?? g.addChild(new Sprite({ anchor: 0.5 }));
       // A picture not loaded yet shows once it is, if this is still what to show.
-      void dressSprite(s, look, this.lib, this.textures)?.then(() => { if (this.previewObjectShape === o) this.setPreviewObject(o); });
+      void dressSprite(s, look, this.lib, this.textures, versionOf(look.asset, look.id))?.then(() => { if (this.previewObjectShape === o) this.setPreviewObject(o); });
     });
   }
 
