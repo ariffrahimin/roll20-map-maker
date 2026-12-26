@@ -7,8 +7,8 @@ export type KeyOverrides = Readonly<Partial<Record<ActionId, readonly Combo[]>>>
 export type KeyEdit = { overrides: KeyOverrides } | { taken: ActionId } | { refused: string };
 
 const FIXED = ACTIONS.filter((a) => a.group === 'Fixed');
-/** Keys the computer or the window needs: quit, close, hide, minimise, select all, and Tab to move between controls. */
-const RESERVED = { mac: ['mod+q', 'mod+w', 'mod+h', 'mod+m', 'mod+a', 'tab', 'shift+tab'], other: ['mod+a', 'tab', 'shift+tab'] };
+/** Keys the computer or the window needs: quit, close, hide, minimise, and Tab to move between controls. */
+const RESERVED = { mac: ['mod+q', 'mod+w', 'mod+h', 'mod+m', 'tab', 'shift+tab'], other: ['tab', 'shift+tab'] };
 const PAN_NEEDS = 'Move the map is held down, so it needs a single key.';
 
 const same = (a: readonly Combo[], b: readonly Combo[]): boolean => a.length === b.length && a.every((c, i) => c === b[i]);

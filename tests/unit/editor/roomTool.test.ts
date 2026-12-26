@@ -668,3 +668,16 @@ test('drawing a shape clears the selection; Delete and Undo take its corners bac
   expect(t.takeBack()).toBe(false);
   expect(t.commitPending()).toBe(true);
 });
+
+test('Redo keeps the outline that is being drawn, and the box being dragged', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  t.shape = 'shape';
+  for (const [x, y] of [[1, 1], [4, 1], [4, 4]]) t.onPointerDown(ptr(x, y));
+  expect([t.commitPending(true), t.drawing]).toEqual([false, true]);
+  t.onKey(key('Enter'));
+  expect([!!ctx.doc.rooms, t.drawing]).toEqual([true, false]);
+  t.shape = 'box';
+  t.onPointerDown(ptr(5.5, 5.5)); t.onPointerMove(ptr(8.5, 8.5));
+  expect(t.commitPending(true)).toBe(false);
+  expect(ctx.calls.previewRect).not.toBeNull();
+});

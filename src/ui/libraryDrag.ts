@@ -54,7 +54,7 @@ export function bindLibraryDrag(app: App, list: HTMLElement): void {
     press.picture.hidden = overMap(e);
     // Beside the map's squares nothing would land, so the map shows nothing either.
     if (!press.picture.hidden && overCanvas(e)) {
-      select.onPointerLeave();
+      app.leaveMap();
       e.stopPropagation();
     }
   }, true);

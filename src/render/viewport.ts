@@ -2,6 +2,8 @@ import type { MapDoc, Vec2 } from '../model/types';
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 8;
+/** How much one step zooms in, by key, menu or button. */
+export const ZOOM_STEP = 1.25;
 
 export type MapView = { zoom: number; offset: Vec2 };
 
@@ -26,8 +28,13 @@ export class Viewport {
   }
 
   zoomAt(screen: Vec2, factor: number): void {
+    this.zoomTo(screen, this.zoom * factor);
+  }
+
+  /** Gives the view this zoom; what is at `screen` stays there. */
+  zoomTo(screen: Vec2, zoom: number): void {
     const g = this.screenToGrid(screen);
-    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
+    this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
     this.offset = { x: screen.x - g.x * this.pxPerSquare, y: screen.y - g.y * this.pxPerSquare };
   }
 

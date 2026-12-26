@@ -48,7 +48,8 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
   background: var(--bar); border-top: 1px solid var(--line); min-width: 0; white-space: nowrap; overflow: hidden; }
 .status-bar .status-size, .status-bar .status-dot, .status-bar .icon-button, .status-bar .zoom-value { flex: none; }
 .status-bar .status-ppg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.status-bar .zoom-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text); }
+.status-bar .zoom-value { min-width: 44px; padding: 2px 4px; text-align: center; font-size: inherit; font-variant-numeric: tabular-nums; background: none; border-color: transparent; }
+.status-bar .zoom-value:hover { border-color: var(--line); }
 .status-bar .minus { display: block; width: 16px; line-height: 16px; text-align: center; font-size: calc(16px * var(--text-scale)); }
 
 .stage { grid-area: stage; position: relative; overflow: hidden; min-width: 0; min-height: 0; }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { hitAreaProp, hitPath } from '../../../src/editor/hit';
+import { keyOnMap } from '../../../src/editor/picked';
 import { SelectTool } from '../../../src/editor/tools/selectTool';
 import { defaultPathSettings } from '../../../src/model/pathStyles';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
@@ -156,7 +157,7 @@ test('light tool adds, selects, drags and deletes lights', async () => {
   expect(ctx.doc.lights).toHaveLength(1);
   expect(ctx.doc.lights[0].pos.x).toBeCloseTo(5, 5);
   expect(ctx.doc.lights[0].pos.y).toBeCloseTo(4, 5);
-  t.onKey(key('Delete'));
+  keyOnMap(ctx, t, key('Delete'));
   expect(ctx.doc.lights).toEqual([]);
 });
 

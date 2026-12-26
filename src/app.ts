@@ -1,10 +1,11 @@
 import { decodeImageSize } from './assets/decode';
 import { TEMPLATES } from './templates/templates';
 import { AssetLibrary } from './assets/library';
-import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isForPage } from './editor/clipboardInput';
+import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isForPage, watchButtonKeys } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { keyTable } from './editor/keyEdits';
 import { Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
+import { keyOnMap } from './editor/picked';
 import { StepPicks } from './editor/stepPicks';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
@@ -17,6 +18,7 @@ import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
+import { itemsInBox } from './model/boxSelect';
 import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
@@ -43,7 +45,7 @@ import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind }
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 import type { ThemeController } from './ui/theme';
-import type { MapView } from './render/viewport';
+import { ZOOM_STEP, type MapView } from './render/viewport';
 
 type Listener = () => void;
 
@@ -81,8 +83,8 @@ export class App implements ToolContext {
   private panKey: string | null = null;
   /** What Copy or Cut last took. It outlives map switches, not the project. */
   private clip: Clip | null = null;
-  /** The pointer over the canvas, in canvas pixels; null when it is elsewhere. */
-  private hover: Vec2 | null = null;
+  /** The pointer over the canvas, as it last moved there; null when it is elsewhere. */
+  private hover: ToolPointer | null = null;
   private onePress = new OnePress();
   /** The slider being dragged: it has a new value, but hasn't said yet that this is the one to keep. */
   private sliding: HTMLInputElement | null = null;
@@ -339,7 +341,7 @@ export class App implements ToolContext {
     this.emit('layer');
     this.renderer.setDoc(doc);
     if (view) this.renderer.viewport.setView(view);
-    else this.fitMap();
+    else this.fitView();
     this.emit('doc');
     this.emit('view');
   }
@@ -357,9 +359,15 @@ export class App implements ToolContext {
     return true;
   }
 
-  private fitMap(): void {
+  private fitView(): void {
     const { width, height } = this.renderer.screenSize;
     this.renderer.viewport.fit(this.doc, width, height);
+  }
+
+  /** Shows the whole map in the middle of the view. */
+  fitMap(): void {
+    this.fitView();
+    this.viewJumped();
   }
 
   /** After a step that changed the map's size, done, undone or redone: shows the map anew. False when the size is as it was. For `ids` and `walls` see `afterHistory`. */
@@ -374,7 +382,7 @@ export class App implements ToolContext {
     this.activeTool.cancel();
     this.setSelection(ids ? pruneSelection(this.doc, ids) : keptAfterSize(this.doc, walls, this.selection));
     this.renderer.refresh();
-    this.fitMap();
+    this.fitView();
     this.emit('doc');
     this.emit('view');
     return true;
@@ -392,9 +400,28 @@ export class App implements ToolContext {
 
   /** Zooms in (factor > 1) or out about the centre of the canvas. */
   zoomBy(factor: number): void {
+    this.zoomTo(this.renderer.viewport.zoom * factor);
+  }
+
+  /** Shows the map at this zoom (1 is actual size), about the centre of the canvas. */
+  zoomTo(zoom: number): void {
     const { width, height } = this.renderer.screenSize;
-    this.renderer.viewport.zoomAt({ x: width / 2, y: height / 2 }, factor);
+    this.renderer.viewport.zoomTo({ x: width / 2, y: height / 2 }, zoom);
+    this.viewJumped();
+  }
+
+  /** After the map moved away under a pointer that stands still: what shows there is worked out for the place it is over now. */
+  private viewJumped(): void {
     this.emit('view');
+    if (!this.hover) return;
+    this.hover = { ...this.hover, grid: this.renderer.viewport.screenToGrid(this.hover.screen) };
+    this.activeTool.onPointerMove(this.hover);
+  }
+
+  /** The pointer left the map: nothing shows under it, and Paste goes to the middle of the view. */
+  leaveMap(): void {
+    this.hover = null;
+    this.activeTool.onPointerLeave?.();
   }
 
   setGridVisible(visible: boolean): void {
@@ -410,9 +437,11 @@ export class App implements ToolContext {
   }
 
   redo(): void {
-    // An unfinished path stays unfinished: recording it as a step would wipe the redo history.
+    // What is being drawn stays unfinished: recording it as a step would wipe the redo history.
     this.activeTool.commitPending(true);
     this.takeStep('redo');
+    // As when the drawing began: a Backspace too many must find nothing picked.
+    if (this.activeTool.drawing) this.select([]);
   }
 
   private takeStep(way: 'undo' | 'redo'): void {
@@ -434,6 +463,13 @@ export class App implements ToolContext {
   /** Forgets the copy (its images may not be in the next project). */
   clearCopy(): void {
     this.clip = null;
+  }
+
+  /** Picks what a box round the whole map would pick, with Select. What is being drawn, dragged or placed ends as when another tool is picked. */
+  selectAll(): void {
+    this.finishPending();
+    this.setTool('select');
+    this.select(itemsInBox(this.doc, { x: 0, y: 0, w: this.doc.width, h: this.doc.height }));
   }
 
   copySelection(): void {
@@ -550,7 +586,7 @@ export class App implements ToolContext {
 
   private pastePoint(): Vec2 {
     const { width, height } = this.renderer.screenSize;
-    const under = this.hover && this.renderer.viewport.screenToGrid(this.hover);
+    const under = this.hover && this.renderer.viewport.screenToGrid(this.hover.screen);
     if (under && under.x >= 0 && under.y >= 0 && under.x <= this.doc.width && under.y <= this.doc.height) return under;
     return clampToMap(this.renderer.viewport.screenToGrid({ x: width / 2, y: height / 2 }), this.doc);
   }
@@ -625,6 +661,11 @@ export class App implements ToolContext {
       case 'cut': return this.cutSelection();
       case 'paste': return this.pasteCopy();
       case 'duplicate': return this.duplicateSelection();
+      case 'select-all': return this.selectAll();
+      case 'fit': return this.fitMap();
+      case 'zoom-actual': return this.zoomTo(1);
+      case 'zoom-in': return this.zoomBy(ZOOM_STEP);
+      case 'zoom-out': return this.zoomBy(1 / ZOOM_STEP);
       default: this.actions[a]?.();
     }
   }
@@ -680,19 +721,16 @@ export class App implements ToolContext {
       }
       this.activeTool.onPointerDown(this.pointer(e));
     });
-    canvas.addEventListener('pointerleave', () => {
-      this.hover = null;
-      this.activeTool.onPointerLeave?.();
-    });
+    canvas.addEventListener('pointerleave', () => this.leaveMap());
     canvas.addEventListener('pointermove', (e) => {
-      this.hover = this.pointer(e).screen;
+      this.hover = this.pointer(e);
       if (this.panning) {
         this.renderer.viewport.panBy(e.clientX - this.panning.last.x, e.clientY - this.panning.last.y);
         this.panning.last = { x: e.clientX, y: e.clientY };
         this.emit('view');
         return;
       }
-      this.activeTool.onPointerMove(this.pointer(e));
+      this.activeTool.onPointerMove(this.hover);
     });
     const up = (e: PointerEvent) => {
       if (this.panning) {
@@ -723,13 +761,19 @@ export class App implements ToolContext {
       this.sliding = null;
       if (e.isTrusted && e.target === this.slid) e.stopImmediatePropagation();
     }, true);
+    const isForButton = watchButtonKeys();
+    const alt = (held: boolean) => {
+      if (this.hover) this.hover = { ...this.hover, alt: held };
+      this.activeTool.onAlt?.(held);
+    };
+    // Only a text box has something to select: elsewhere, also in a window, the browser would mark every word there is.
+    window.addEventListener('keydown', (e) => { if (this.keys.actionFor(e) === 'select-all' && fieldKind(e.target) !== 'text') e.preventDefault(); }, true);
     window.addEventListener('keydown', (e) => {
-      this.activeTool.onAlt?.(e.altKey);
-      const kind = fieldKind(e.target);
+      alt(e.altKey);
+      const kind = fieldKind(e.target), action = this.keys.actionFor(e);
       // A window over the map has the keyboard, also after a click on its plain background.
       if (document.querySelector('dialog[open]') || (kind && document.querySelector('section.start-screen:not([hidden])'))) return;
-      const action = this.keys.actionFor(e);
-      if (fieldKeeps(e.target, action, e, this.platform.isMac)) return;
+      if (fieldKeeps(e.target, action, e, this.platform.isMac) || isForButton(e)) return;
       if (action || e.key === 'Escape') this.endSlide();
       if (action === 'pan') {
         this.panKey ??= e.code;
@@ -755,13 +799,13 @@ export class App implements ToolContext {
         this.runAction(action);
         return;
       }
-      if (this.activeTool.onKey?.(e)) e.preventDefault();
+      if (keyOnMap(this, this.activeTool, e)) e.preventDefault();
     });
     bindClipboardEvents((a) => (a === 'paste' ? this.canPaste() : this.canCopy()), (a) => {
       if (this.onePress.takes(a, 'event', performance.now())) this.runAction(a);
     });
     window.addEventListener('keyup', (e) => {
-      this.activeTool.onAlt?.(e.altKey);
+      alt(e.altKey);
       if (e.code !== this.panKey) return;
       this.panKey = null;
       if (!this.panning) canvas.style.cursor = '';

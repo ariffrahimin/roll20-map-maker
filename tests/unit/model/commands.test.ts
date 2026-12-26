@@ -5,7 +5,7 @@ import {
   replaceWall,
   addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
-  placeOpening, reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
+  canReorder, placeOpening, reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
 } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
@@ -115,6 +115,22 @@ test('reorder up/down works when objects share the same z', () => {
   expect(d.objects.find((o) => o.id === 'a')!.z).toBeGreaterThan(d.objects.find((o) => o.id === 'b')!.z);
   h.apply(reorderObject('a', 'down'));
   expect(d.objects.find((o) => o.id === 'a')!.z).toBeLessThan(d.objects.find((o) => o.id === 'b')!.z);
+});
+
+test('canReorder: whether forward or back would change anything', () => {
+  const d = createMap({});
+  expect(canReorder(d, 'a', 'up')).toBe(false);
+  // b and c share a z: the later one is on top.
+  d.objects.push(obj('c', 5), obj('a', 0), obj('b', 5));
+  const can = (dir: 'up' | 'down') => ['a', 'b', 'c'].filter((id) => canReorder(d, id, dir)).join('');
+  expect([can('up'), can('down')]).toEqual(['ac', 'bc']);
+  for (const id of ['a', 'b', 'c']) for (const dir of ['up', 'down'] as const) {
+    const h = new History(d), order = () => [...d.objects].sort((p, q) => p.z - q.z).map((o) => o.id).join(''), was = order(), can = canReorder(d, id, dir);
+    h.apply(reorderObject(id, dir));
+    expect(order() !== was, `${id} ${dir}`).toBe(can);
+    h.undo();
+    expect(order()).toBe(was);
+  }
 });
 
 test('setGroundSlot assigns a texture and undo restores it', async () => {

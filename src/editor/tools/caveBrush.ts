@@ -9,7 +9,7 @@ import { emptyMask, isEmpty, maskBounds } from '../../model/scatterMask';
 import { inMap, squareAt } from '../../model/squares';
 import type { AssetId, PaintLayer, Vec2 } from '../../model/types';
 import { floorSlotFor } from '../../model/floorSlot';
-import type { ToolContext, ToolPointer } from './tool';
+import { stepped, type ToolContext, type ToolPointer } from './tool';
 
 /** What the Rooms tool's panel sets for caves. */
 export interface CaveSettings {
@@ -74,8 +74,7 @@ export class CaveBrush {
     if (k.key === 'Escape') return this.drop();
     const action = this.ctx.keyAction(k);
     if (action !== 'smaller' && action !== 'bigger') return false;
-    const { min, max, step } = CAVE_WIDTH;
-    this.settings.caveWidth = Math.min(max, Math.max(min, this.settings.caveWidth + (action === 'bigger' ? step : -step)));
+    this.settings.caveWidth = stepped(this.settings.caveWidth, action, CAVE_WIDTH);
     if (this.pointer) this.hover(this.pointer);
     this.ctx.settingsChanged();
     return true;

@@ -32,6 +32,21 @@ test('zoomAt keeps the grid point under the cursor fixed', () => {
   expect(v.zoom).toBeCloseTo(1.7, 10);
 });
 
+test('zoomTo gives exactly that zoom, about the same point', () => {
+  const v = new Viewport();
+  v.zoom = 0.7391;
+  v.offset = { x: 100, y: 50 };
+  const middle = { x: 400, y: 300 }, before = v.screenToGrid(middle);
+  for (const z of [2, 0.5, 1]) {
+    v.zoomTo(middle, z);
+    expect(v.zoom).toBe(z);
+    expect(v.screenToGrid(middle).x).toBeCloseTo(before.x, 10);
+    expect(v.screenToGrid(middle).y).toBeCloseTo(before.y, 10);
+  }
+  v.zoomTo(middle, 99);
+  expect(v.zoom).toBe(MAX_ZOOM);
+});
+
 test('zoom clamps to 0.1..8', () => {
   const v = new Viewport();
   v.zoomAt({ x: 0, y: 0 }, 1000);

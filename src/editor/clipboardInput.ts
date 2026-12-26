@@ -60,6 +60,17 @@ export function fieldKeeps(target: EventTarget | null, action: ActionId | null, 
   return !command || (kind === 'text' && e.key.toLowerCase() === 'z');
 }
 
+/**
+ * Tells whether Space or Enter is for the button it lands on: when the GM got there with the Tab key, and until the mouse
+ * is used again. `:focus-visible` can't tell: a button that was clicked matches it too, from the next key on.
+ */
+export function watchButtonKeys(): (e: KeyboardEvent) => boolean {
+  let byTab = false;
+  window.addEventListener('pointerdown', () => { byTab = false; }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) byTab = true; }, true);
+  return (e) => byTab && (e.key === ' ' || e.key === 'Enter') && !!(e.target as Element).closest?.('button');
+}
+
 /** True when copy, cut, paste or duplicate is meant for the page and not for the map. */
 export function isForPage(action: ClipAction | 'duplicate', target: EventTarget | null): boolean {
   if (isField(target) || document.querySelector('dialog[open], section.start-screen:not([hidden])')) return true;

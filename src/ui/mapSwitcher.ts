@@ -94,7 +94,10 @@ export function buildMapSwitcher(app: App, actions: ProjectActions): HTMLElement
   const outside = (t: EventTarget | null) => t instanceof Node && !wrap.contains(t) && !(t instanceof Element && t.closest('div.menu, dialog'));
   const onPointer = (e: Event) => { if (outside(e.target)) close(); };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (e.key !== 'Escape' || document.querySelector('dialog[open], div.menu')) return;
+    // Not for the map: Esc there lets go of what is picked.
+    e.preventDefault();
+    e.stopImmediatePropagation();
     close();
     button.focus();
   };
@@ -102,7 +105,7 @@ export function buildMapSwitcher(app: App, actions: ProjectActions): HTMLElement
     panel.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     window.addEventListener('pointerdown', onPointer, true);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     (list.querySelector('li.active button.map-name') as HTMLElement | null)?.focus();
   }
   function close() {
@@ -110,7 +113,7 @@ export function buildMapSwitcher(app: App, actions: ProjectActions): HTMLElement
     panel.hidden = true;
     button.setAttribute('aria-expanded', 'false');
     window.removeEventListener('pointerdown', onPointer, true);
-    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('keydown', onKey, true);
   }
   button.addEventListener('click', () => (panel.hidden ? open() : close()));
 

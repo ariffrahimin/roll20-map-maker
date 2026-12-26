@@ -77,11 +77,12 @@ export class WallTool implements Tool {
       this.finish();
       return true;
     }
-    if (k.key === 'Escape') {
-      this.commitPending();
-      return true;
-    }
+    if (k.key === 'Escape') return this.commitPending();
     return this.ctx.keyAction(k) === 'delete' && this.takeBack();
+  }
+
+  get drawing(): boolean {
+    return this.points.length > 0;
   }
 
   takeBack(): boolean {
@@ -100,7 +101,8 @@ export class WallTool implements Tool {
     this.commitPending();
   }
 
-  commitPending(): boolean {
+  commitPending(keepDrawing = false): boolean {
+    if (keepDrawing) return false;
     const dropped = this.points.length > 0;
     this.points = [];
     this.show();
@@ -115,7 +117,8 @@ export class WallTool implements Tool {
   private finish(): void {
     const pts = this.points;
     this.commitPending();
-    if (pts.length < 2) return;
+    // The layer may have been locked or hidden since the first point.
+    if (pts.length < 2 || !this.ctx.useLayer('walls', { select: false })) return;
     this.ctx.history.apply(addWall({ id: newId(), points: pts, kinds: new Array(pts.length - 1).fill('wall'), style: this.look.style, thickness: this.look.thickness }));
     this.ctx.refresh();
   }

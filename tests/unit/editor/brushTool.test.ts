@@ -330,3 +330,48 @@ test('a paint layer nothing was put on yet has no texture: nothing is painted, a
   stroke(new BrushTool(ctx));
   expect([ctx.calls.needTexture, ctx.history.canUndo(), layer.ground]).toEqual([1, false, undefined]);
 });
+
+test('[ and ] change the pencil from 1 to 3 squares, and the soft brush from 0.25 to 10 by 0.25', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx);
+  expect(t.onKey(key(']'))).toBe(true);
+  expect([t.squareSize, ctx.calls.settings]).toEqual([2, 1]);
+  for (let i = 0; i < 4; i++) expect(t.onKey(key(']', { repeat: true }))).toBe(true);
+  expect(t.squareSize).toBe(3);
+  for (let i = 0; i < 4; i++) expect(t.onKey(key('['))).toBe(true);
+  expect([t.squareSize, t.radius]).toEqual([1, 1.5]);
+  t.mode = 'soft';
+  t.onKey(key(']'));
+  expect(t.radius).toBe(1.75);
+  for (let i = 0; i < 50; i++) t.onKey(key(']'));
+  expect(t.radius).toBe(10);
+  for (let i = 0; i < 50; i++) t.onKey(key('['));
+  expect([t.squareSize, t.radius]).toEqual([1, 0.25]);
+});
+
+test('Rectangle and Fill take [ and ] and do nothing with them', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx);
+  t.squareSize = 2;
+  for (const shape of ['rect', 'fill'] as const) {
+    t.shape = shape;
+    expect([t.onKey(key(']')), t.onKey(key('['))]).toEqual([true, true]);
+  }
+  expect([t.squareSize, t.radius]).toEqual([2, 1.5]);
+});
+
+test('Esc in the middle of a stroke puts the paint back, for the pencil and the soft brush', async () => {
+  for (const mode of ['squares', 'soft'] as const) {
+    const ctx = await inked(), t = new BrushTool(ctx), before = snapshot(ctx.doc);
+    Object.assign(t, { mode, slot: 2, strength: 1 });
+    expect(t.onKey(key('Escape'))).toBe(false);
+    t.onPointerDown(ptr(1.5, 1.5)); t.onPointerMove(ptr(4.5, 1.5));
+    expect(getWeight(ctx.doc, 2, 24, 24)).toBe(255);
+    const drawn = ctx.calls.groundDirty;
+    expect(t.onKey(key('Escape'))).toBe(true);
+    expect(snapshot(ctx.doc)).toEqual(before);
+    expect(ctx.calls.groundDirty).toBeGreaterThan(drawn);
+    // The rest of the drag paints nothing.
+    t.onPointerMove(ptr(8.5, 1.5)); t.onPointerUp(ptr(8.5, 1.5));
+    expect(snapshot(ctx.doc)).toEqual(before);
+    expect(ctx.history.canUndo()).toBe(false);
+  }
+});

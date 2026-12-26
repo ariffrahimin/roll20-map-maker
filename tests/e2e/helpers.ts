@@ -149,8 +149,8 @@ export async function pushPath(page: Page, path: unknown): Promise<void> {
 
 const MENU_OF: Record<string, string> = {
   'new-project': 'file', open: 'file', save: 'file', 'save-as': 'file', export: 'file', projects: 'file', settings: 'file', shortcuts: 'file', 'check-updates': 'file',
-  undo: 'edit', redo: 'edit', cut: 'edit', copy: 'edit', paste: 'edit', duplicate: 'edit', 'map-size': 'edit',
-  grid: 'view', 'theme-system': 'view', 'theme-light': 'view', 'theme-dark': 'view',
+  undo: 'edit', redo: 'edit', cut: 'edit', copy: 'edit', paste: 'edit', duplicate: 'edit', 'select-all': 'edit', 'map-size': 'edit',
+  grid: 'view', fit: 'view', 'zoom-actual': 'view', 'zoom-in': 'view', 'zoom-out': 'view', 'theme-system': 'view', 'theme-light': 'view', 'theme-dark': 'view',
 };
 
 /** Open the top-bar menu that holds an action and choose it. */

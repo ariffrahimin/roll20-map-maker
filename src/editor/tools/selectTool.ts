@@ -1,7 +1,6 @@
 import { boxBetween, itemsInBox, type Box } from '../../model/boxSelect';
-import { batch, reorderObject, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
+import { batch, replaceWall, setPathPoints, updateLight, updateObject } from '../../model/commands';
 import { landing, outlineOf, turnClip, type Clip } from '../../model/clipboard';
-import { deleteItems } from '../../model/deleteItems';
 import { clampToMap, movedBy, partOnMap, segmentsOf, snapPoint } from '../../model/geometry';
 import type { Command } from '../../model/history';
 import { isOpeningId, openingById, setWalls, slideOpeningTo } from '../../model/openings';
@@ -16,9 +15,10 @@ import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { pickRooms, roomsAt, roomsBeside } from '../../model/roomPick';
 import { unitEdges } from '../../model/roomWalls';
 import { pruneSelection } from '../../model/selection';
-import { blockBox, NO_ROOM, onMap, resized, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
+import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import { hitAt, hitsAt, type Hit } from '../hit';
+import { actOnPicked, turnsOnce } from '../picked';
 import { Placing, TURNS } from './placing';
 import { SideDrag } from './sideDrag';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -584,43 +584,14 @@ export class SelectTool implements Tool {
     // What a key acted on stays picked when it is let go.
     if (action && this.down) this.down.under = null;
     if (action && this.placing.act(action, k.repeat)) return true;
-    // A key held down goes on turning things by 15 degrees. A house would spin, one undo step for each quarter.
-    if (way) return (k.repeat && this.turnsOnce(way)) || this.turn(way);
+    // A key held down doesn't spin a house, as in `actOnPicked`.
+    if (way) return (k.repeat && (!!this.setDown || !!this.carry || turnsOnce(this.ctx, way))) || this.turn(way);
     // The panel is about the rooms being set down, not about what is still selected. What is being carried only turns.
     if (this.setDown || this.carry) return false;
     // A drag ends here, as its own step: Undo then brings things back to where the drag had them.
     // When it can't land, a notice has said why, and that is all.
     if (action === 'delete' && this.commitPending()) return true;
-    // Items on hidden or locked layers are never changed, even if still selected.
-    const ids = pruneSelection(this.ctx.doc, this.ctx.selected());
-    if (ids.length === 0) return false;
-    const objs = this.ctx.doc.objects.filter((o) => ids.includes(o.id));
-    const each = (label: string, patch: (o: PlacedObject) => Partial<PlacedObject>) => {
-      if (objs.length === 0) return false;
-      this.ctx.history.apply(batch(label, objs.map((o) => updateObject(o.id, patch(o)))));
-      this.ctx.refresh();
-      return true;
-    };
-    switch (action) {
-      case 'forward':
-        return this.reorder(objs, 'up');
-      case 'backward':
-        return this.reorder(objs, 'down');
-      case 'bigger':
-        return each('Scale', (o) => ({ scale: resized(o.scale, 'bigger') }));
-      case 'smaller':
-        return each('Scale', (o) => ({ scale: resized(o.scale, 'smaller') }));
-      case 'delete': {
-        const del = deleteItems(this.ctx.doc, ids, newId);
-        if (!del) return false;
-        if ('notice' in del) {
-          this.ctx.notify(del.notice);
-          return true;
-        }
-        return this.ctx.applyPlaced({ command: del, ids: [], ground: [] });
-      }
-    }
-    return false;
+    return action !== null && actOnPicked(this.ctx, action);
   }
 
   /**
@@ -654,13 +625,6 @@ export class SelectTool implements Tool {
       if (box) box.before = box.base = ids;
     }
     return true;
-  }
-
-  /** Whether a turn is a big step: a mirror, or a quarter, as for everything with a wall. */
-  private turnsOnce(way: TurnWay): boolean {
-    if (way === 'mirror' || this.setDown || this.carry) return true;
-    const picked = new Set(pruneSelection(this.ctx.doc, this.ctx.selected()));
-    return this.ctx.doc.walls.some((w) => picked.has(w.id));
   }
 
   /** Turns what is being dragged where it is now. It is one step with the drag, recorded when that ends. */
@@ -731,13 +695,6 @@ export class SelectTool implements Tool {
     this.setDown = null;
     this.ctx.setPreviewCopy(null);
     this.onPlacingChange();
-    return true;
-  }
-
-  private reorder(objs: PlacedObject[], dir: 'up' | 'down'): boolean {
-    if (!objs.length) return false;
-    this.ctx.history.apply(batch('Reorder', objs.map((o) => reorderObject(o.id, dir))));
-    this.ctx.refresh();
     return true;
   }
 }

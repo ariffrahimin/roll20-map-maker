@@ -5,6 +5,7 @@ import { icon } from './icons';
 import { keyTitle } from './keyTitle';
 import { showMapSizeWindow } from './mapSizeWindow';
 import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
+import { ZOOM_STEP } from '../render/viewport';
 import type { ThemeChoice } from './theme';
 
 export interface TopBarActions {
@@ -50,10 +51,15 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'copy', label: 'Copy', hint: key('copy'), disabled: !app.canCopy(), action: () => app.copySelection() },
       { id: 'paste', label: 'Paste', hint: key('paste'), disabled: !app.canPaste(), action: () => app.pasteCopy() },
       { id: 'duplicate', label: 'Duplicate', hint: key('duplicate'), disabled: !app.canCopy(), action: () => app.duplicateSelection() },
+      { id: 'select-all', label: 'Select all', hint: key('select-all'), action: () => app.selectAll() },
       { id: 'map-size', label: 'Map size…', action: () => void showMapSizeWindow(app, menuButtons.find((b) => b.dataset.menu === 'edit')), separatorBefore: true },
     ] },
     view: { label: 'View', items: () => [
       { id: 'grid', label: 'Show grid', hint: key('grid'), checked: app.renderer.gridVisible, action: () => app.setGridVisible(!app.renderer.gridVisible) },
+      { id: 'fit', label: 'Fit map', hint: key('fit'), action: () => app.fitMap(), separatorBefore: true },
+      { id: 'zoom-actual', label: 'Actual size', hint: key('zoom-actual'), action: () => app.zoomTo(1) },
+      { id: 'zoom-in', label: 'Zoom in', hint: key('zoom-in'), action: () => app.zoomBy(ZOOM_STEP) },
+      { id: 'zoom-out', label: 'Zoom out', hint: key('zoom-out'), action: () => app.zoomBy(1 / ZOOM_STEP) },
       themeItem('system', 'System theme', true),
       themeItem('light', 'Light theme'),
       themeItem('dark', 'Dark theme'),

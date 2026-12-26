@@ -1,13 +1,15 @@
 import { paintCoverage, paintGround, paintWeights } from '../../model/commands';
-import { maskSize, readGroundRect, type GroundRect } from '../../model/mapDoc';
+import { maskSize, readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
 import { gridKey } from '../../model/origin';
 import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
-import { showBox, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { showBox, stepped, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { baseLayer, ensureGround } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
 export type SquareShape = 'pencil' | 'rect' | 'fill';
+/** The soft brush's radius in squares. */
+export const SOFT_RADIUS = { min: 0.25, max: 10, step: 0.25 };
 
 /**
  * Paints a ground slot, either by whole grid squares (pencil, rectangle, fill) or with a soft
@@ -19,7 +21,7 @@ export class BrushTool implements Tool {
   mode: PaintMode = 'squares';
   shape: SquareShape = 'pencil';
   squareSize: 1 | 2 | 3 = 1;
-  /** Squares, 0.25..10. */
+  /** Squares, see `SOFT_RADIUS`. */
   radius = 1.5;
   strength = 0.5;
   hardness = 0.3;
@@ -103,11 +105,26 @@ export class BrushTool implements Tool {
   }
 
   onKey(k: KeyboardEvent): boolean {
-    if (k.key === 'Escape' && this.rectStart) {
-      this.dropRect();
-      return true;
-    }
-    return false;
+    if (k.key === 'Escape') return this.dropStroke();
+    const action = this.ctx.keyAction(k);
+    if (action !== 'smaller' && action !== 'bigger') return false;
+    // Rectangle and Fill have no size, but the keys are the brush's still: what is picked stays as it is.
+    if (this.mode === 'soft') this.radius = stepped(this.radius, action, SOFT_RADIUS);
+    else if (this.shape === 'pencil') this.squareSize = stepped(this.squareSize, action, { min: 1, max: 3, step: 1 }) as 1 | 2 | 3;
+    this.ctx.settingsChanged();
+    return true;
+  }
+
+  /** Takes back what the stroke in progress painted; false when there is none. */
+  private dropStroke(): boolean {
+    const s = this.stroke;
+    if (!s) return false;
+    if (this.rectStart) this.dropRect();
+    this.stroke = null;
+    if (!s.bounds) return true;
+    writeGroundRect(this.ctx.doc, s.bounds, readGroundRect(this.ctx.doc, s.bounds, { ...s.ground, weights: s.before }), s.ground);
+    this.ctx.markGroundDirty(s.bounds, s.layer.id);
+    return true;
   }
 
   /** Records the stroke as one undo step (nothing if it changed nothing). A rectangle still being dragged is dropped instead. */

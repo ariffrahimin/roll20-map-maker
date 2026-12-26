@@ -1,7 +1,7 @@
 import { deleteItems } from '../model/deleteItems';
 import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
-import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
+import { SOFT_RADIUS, type PaintMode, type SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteArea, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setSegmentKind, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { floorOf, roofOf, setFloor, setRoof } from '../model/roomSettings';
 import { wholeRooms, type WholeRooms } from '../model/wholeRooms';
@@ -14,7 +14,7 @@ import { newId } from '../editor/tools/tool';
 import type { RoomShape } from '../editor/tools/roomTool';
 import { CLICK_A_WALL } from '../editor/tools/wallTool';
 import { floorSlotFor } from '../model/floorSlot';
-import { breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
+import { SCATTER_BRUSH, breakApart, type ScatterSettings } from '../editor/tools/scatterTool';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../model/pathStyles';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../model/scatterPresets';
 import { versionOf } from '../model/variants';
@@ -88,6 +88,12 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
 
   /** The keys these actions have now, leaving out those without one. */
   const hints = (...ids: ActionId[]): string[] => ids.map((id) => app.keys.hint(id)).filter(Boolean);
+
+  /** A sentence for the end of a hint: which keys change the brush. Empty when none do. */
+  const brushKeys = (): string => {
+    const by = hints('smaller', 'bigger');
+    return by.length ? ` ${by.join(' and ')} ${by.length > 1 ? 'change' : 'changes'} the brush.` : '';
+  };
 
   /** A row of buttons, one active; `key` becomes the data attribute (e.g. paintMode → data-paint-mode). */
   function segmented<T extends string>(key: string, options: [T, string][], current: T | undefined, pick: (v: T) => void): HTMLElement {
@@ -222,7 +228,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     });
     density.querySelector('input')!.setAttribute('data-scatter-density', '');
     const brush = app.tools.scatter;
-    const brushSlider = slider('Brush', brush.brush, 0.5, 10, 0.5, (x) => { sliding = true; brush.brush = x; }, (x) => `${x} squares`, endSlide);
+    const brushSlider = slider('Brush', brush.brush, SCATTER_BRUSH.min, SCATTER_BRUSH.max, SCATTER_BRUSH.step, (x) => { sliding = true; brush.brush = x; }, (x) => `${x} squares`, endSlide);
     brushSlider.querySelector('input')!.setAttribute('data-scatter-brush', '');
     const all: (HTMLElement | null)[] = [
       h('label.field', {}, h('span', {}, 'Preset'), preset),
@@ -360,7 +366,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       const areaIds = new Set((app.doc.scatter ?? []).map((a) => a.id));
       if (app.selected().some((id) => areaIds.has(id))) return null;
       return h('section', {}, h('h2', {}, 'New scatter area'), ...scatterControls(newAreaTarget()),
-        h('p.hint', {}, 'Drag to paint an area. Click an area to select it. Alt-drag cuts. Esc deselects.'));
+        h('p.hint', {}, 'Drag to paint an area. Click an area to select it. Alt-drag cuts. Esc deselects.' + brushKeys()));
     }
     if (t === 'brush') {
       const b = app.tools.brush;
@@ -377,13 +383,14 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       const bordersRow = h('label.field', {}, bordersBox, h('span', {}, 'Borders between textures'));
       if (b.mode === 'soft') {
         return h('section', {}, h('h2', {}, 'Paint'), opRow, modeRow, bordersRow, painting,
-          slider('Size', b.radius, 0.25, 10, 0.25, (v) => (b.radius = v), (v) => `${v} sq`),
+          slider('Size', b.radius, SOFT_RADIUS.min, SOFT_RADIUS.max, SOFT_RADIUS.step, (v) => (b.radius = v), (v) => `${v} sq`),
           slider('Strength', b.strength, 0.05, 1, 0.05, (v) => (b.strength = v)),
-          slider('Hardness', b.hardness, 0, 1, 0.05, (v) => (b.hardness = v)));
+          slider('Hardness', b.hardness, 0, 1, 0.05, (v) => (b.hardness = v)),
+          brushKeys() ? h('p.hint', {}, brushKeys()) : null);
       }
       const shapeRow = segmented<SquareShape>('squareShape', [['pencil', 'Pencil'], ['rect', 'Rectangle'], ['fill', 'Fill']], b.shape, (v) => (b.shape = v));
-      const hints: Record<SquareShape, string> = {
-        pencil: 'Click or drag to paint whole squares. Shift-click draws a straight line from the last square.',
+      const how: Record<SquareShape, string> = {
+        pencil: 'Click or drag to paint whole squares. Shift-click draws a straight line from the last square.' + brushKeys(),
         rect: 'Drag a box; every square inside is painted when you let go. Esc cancels.',
         fill: 'Click a square to paint every connected square of the same texture.',
       };
@@ -391,7 +398,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         b.shape === 'pencil'
           ? h('div.field', {}, h('span', {}, 'Size (squares)'), segmented<'1' | '2' | '3'>('squareSize', [['1', '1'], ['2', '2'], ['3', '3']], String(b.squareSize) as '1' | '2' | '3', (v) => (b.squareSize = Number(v) as 1 | 2 | 3)))
           : null,
-        h('p.hint', {}, hints[b.shape]));
+        h('p.hint', {}, how[b.shape]));
     }
     if (t === 'wall') {
       const w = app.tools.wall;
@@ -423,14 +430,13 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       if (cave) {
         const brush = slider('Brush', r.caveWidth, CAVE_WIDTH.min, CAVE_WIDTH.max, CAVE_WIDTH.step, (v) => (r.caveWidth = v), (v) => (v === 1 ? '1 square' : `${v} squares`));
         brush.querySelector('input')!.setAttribute('data-cave-width', '');
-        const fill = !!app.doc.cave?.fill, brushBy = hints('smaller', 'bigger');
-        const brushKeys = brushBy.length ? `${brushBy.join(' and ')} ${brushBy.length > 1 ? 'change' : 'changes'} the brush. ` : '';
+        const fill = !!app.doc.cave?.fill;
         return h('section', {}, h('h2', {}, 'Rooms'), shapes,
           h('label.field', {}, h('span', {}, 'Floor'), floor),
           brush,
           h('div.field', {}, h('span', {}, 'Rock around caves'),
             segmented<'edge' | 'fill'>('caveRock', [['edge', 'Edge only'], ['fill', 'Fill the map']], fill ? 'fill' : 'edge', (v) => r.fillMap(v === 'fill'))),
-          h('p.hint', {}, 'Drag to dig a cave. Alt-drag fills rock back in. ' + brushKeys + 'Caves stop at room walls: join them with a door or an opening.'
+          h('p.hint', {}, `Drag to dig a cave. Alt-drag fills rock back in.${brushKeys()} Caves stop at room walls: join them with a door or an opening.`
             + (fill ? ' Rock covers everything outside caves and rooms.' : '')),
           noSlot);
       }
@@ -458,7 +464,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       return by.length ? [`${by.join(between)} ${what}`] : [];
     });
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Drag to move, also a whole house once a box has picked it; drag a wall corner to reshape, or a door or window to slide it. ' + "Drag a room's wall to make the room larger or smaller." + (keys.length ? ` ${keys.join(', ')}.` : '')));
+      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Double-click picks a whole room, Alt-click what is beneath. Drag to move; drag a wall corner to reshape, or a door or window to slide it. ' + "Drag a room's wall to make the room larger or smaller." + (keys.length ? ` ${keys.join(', ')}.` : '')));
   }
 
   function selectionSection(): HTMLElement | null {

@@ -154,3 +154,110 @@ test('several lights picked: the panel counts them, changes all of them and dele
   await panel.getByRole('button', { name: 'Delete' }).click();
   expect(await lights('id')).toEqual(['a', 'c', 'other']);
 });
+
+type Page = import('@playwright/test').Page;
+const view = (page: Page) => page.evaluate(() => { const v = (window as any).__app.renderer.viewport; return { zoom: v.zoom, ...v.offset }; });
+const pan = (page: Page) => page.evaluate(() => { const app = (window as any).__app; app.renderer.viewport.panBy(-300, 170); app.zoomBy(1.7); });
+/** The place on the map in the middle of the view. */
+const middle = (page: Page) => page.evaluate(() => {
+  const { viewport, screenSize: s } = (window as any).__app.renderer, p = viewport.screenToGrid({ x: s.width / 2, y: s.height / 2 });
+  return [p.x, p.y].map((v) => Math.round(v * 1000) / 1000);
+});
+
+test('the view keys and the View menu do the same, about the middle of the view', async ({ page }) => {
+  await openApp(page);
+  const first = await view(page), shown = page.locator('[data-zoom]');
+  await pan(page);
+  await page.keyboard.press('Control+0');
+  const fitted = await view(page);
+  expect(fitted).toEqual(first);
+  await pan(page);
+  await menuAction(page, 'fit');
+  expect(await view(page)).toEqual(fitted);
+  for (const [key, action, zoom] of [['Control+1', 'zoom-actual', 1], ['Control+=', 'zoom-in', 1.25], ['Control+-', 'zoom-out', 0.8]] as const) {
+    await page.evaluate(() => (window as any).__app.zoomTo(1));
+    if (action === 'zoom-actual') await pan(page);
+    const was = await middle(page), from = await view(page);
+    await page.keyboard.press(key);
+    const byKey = await view(page);
+    expect(byKey.zoom).toBeCloseTo(zoom, 10);
+    expect(await middle(page)).toEqual(was);
+    await expect(shown).toHaveText(`${zoom * 100}%`);
+    await page.evaluate((v) => { const { viewport } = (window as any).__app.renderer; viewport.setView({ zoom: v.zoom, offset: { x: v.x, y: v.y } }); }, from);
+    await menuAction(page, action);
+    expect(await view(page)).toEqual(byKey);
+  }
+  await page.locator('[data-menu="view"]').click();
+  expect(await page.locator('div.menu button').evaluateAll((all) => all.map((b) => b.querySelector('.label')!.textContent + ' ' + (b.querySelector('.hint')?.textContent ?? '')))).toEqual([
+    'Show grid G', 'Fit map Ctrl+0', 'Actual size Ctrl+1', 'Zoom in Ctrl+=', 'Zoom out Ctrl+-', 'System theme ', 'Light theme ', 'Dark theme ',
+  ]);
+});
+
+test('the zoom number opens a menu above it: Fit map, 50%, 100%, 200%', async ({ page }) => {
+  await openApp(page);
+  const first = await view(page), number = page.getByRole('button', { name: /^\d+%/ }), items = page.locator('div.menu button');
+  const choose = async (label: string) => { await number.click(); await page.locator(`div.menu button[data-item="${label}"]`).click(); };
+  await number.click();
+  expect(await items.evaluateAll((all) => all.map((b) => (b as HTMLElement).dataset.item))).toEqual(['Fit map', '50%', '100%', '200%']);
+  const menu = (await page.locator('div.menu').boundingBox())!, box = (await number.boundingBox())!;
+  expect(menu.y + menu.height).toBeLessThanOrEqual(box.y);
+  await number.click();
+  await expect(items).toHaveCount(0);
+  const was = await middle(page);
+  for (const [label, zoom] of [['200%', 2], ['50%', 0.5], ['100%', 1]] as const) {
+    await choose(label);
+    expect((await view(page)).zoom).toBe(zoom);
+    expect(await middle(page)).toEqual(was);
+    await expect(number).toHaveText(label);
+  }
+  await choose('Fit map');
+  expect(await view(page)).toEqual(first);
+  // By keys alone.
+  await page.locator('[data-action="zoom-out"]').focus();
+  await page.keyboard.press('Tab');
+  await expect(number).toBeFocused();
+  await page.keyboard.press('Enter');
+  for (const key of ['ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+  expect((await view(page)).zoom).toBe(1);
+});
+
+test('after a zoom by key, what shows under the pointer is where the pointer is, and a click does what is shown', async ({ page }) => {
+  await openApp(page);
+  const canvas = (await page.locator('main.stage canvas').boundingBox())!, x = Math.round(canvas.x + canvas.width / 2 - 170), y = Math.round(canvas.y + canvas.height / 2 - 130);
+  const under = () => page.evaluate(([x, y]) => { const app = (window as any).__app, p = app.mapPoint({ x, y }); return [p.x, p.y]; }, [x, y]);
+  const shown = (what: string) => page.evaluate((what) => { const r = (window as any).__app.renderer, p = what === 'object' ? r.previewObjectShape?.[0].pos : r[what]; return p && [p.x, p.y]; }, what);
+  const whole = (p: number[]) => p.map(Math.round), half = (p: number[]) => p.map((v) => Math.round(v * 2) / 2);
+  const keys = ['Control+1', 'Control+-', 'Control+0', 'Control+='];
+
+  await page.keyboard.press('w');
+  await page.mouse.move(x, y);
+  const places = new Set<string>();
+  for (const key of keys) {
+    await page.keyboard.press(key);
+    expect(await shown('previewDotAt'), key).toEqual(whole(await under()));
+    places.add(String(await under()));
+  }
+  expect(places.size).toBe(4);
+  // From the number's menu, worked by keys while the pointer rests on the map.
+  await page.locator('[data-action="zoom-out"]').focus();
+  for (const key of ['Tab', 'Enter', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+  await expect(page.locator('[data-zoom]')).toHaveText('200%');
+  const dot = await shown('previewDotAt');
+  expect(dot).toEqual(whole(await under()));
+  await page.mouse.down(); await page.mouse.up();
+  expect(await page.evaluate(() => { const [p] = (window as any).__app.tools.wall.points; return [p.x, p.y]; })).toEqual(dot);
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('t');
+  await page.mouse.move(x + 1, y); await page.mouse.move(x, y);
+  await page.keyboard.press('Control+1');
+  expect(await shown('previewCircleShape')).toEqual(await under());
+
+  await page.keyboard.press('v');
+  await page.locator('aside.library [data-asset="starter:chest"]').click();
+  await page.mouse.move(x, y);
+  await page.keyboard.press('Control+=');
+  expect(await shown('object')).toEqual(half(await under()));
+  await page.mouse.down(); await page.mouse.up();
+  expect(await page.evaluate(() => { const [o] = (window as any).__app.doc.objects; return [o.pos.x, o.pos.y]; })).toEqual(half(await under()));
+});

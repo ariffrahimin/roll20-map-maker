@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { keyOnMap } from '../../../src/editor/picked';
 import { LightTool } from '../../../src/editor/tools/lightTool';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { light } from '../model/items';
@@ -29,7 +30,7 @@ test('Delete before the drag is let go ends the drag first: two Undos bring the 
   ctx.doc.lights.push(light('l', 3, 3));
   t.onPointerDown(ptr(3, 3));
   t.onPointerMove(ptr(6, 5));
-  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(keyOnMap(ctx, t, key('Delete'))).toBe(true);
   expect(ctx.doc.lights).toEqual([]);
   t.onPointerMove(ptr(7, 7));
   t.onPointerUp(ptr(7, 7));

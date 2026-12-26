@@ -1,6 +1,5 @@
-import { addLight, deleteLight, updateLight } from '../../model/commands';
+import { addLight, updateLight } from '../../model/commands';
 import { DEFAULT_LIGHT } from '../../model/lights';
-import { pruneSelection } from '../../model/selection';
 import type { Light, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
@@ -65,18 +64,8 @@ export class LightTool implements Tool {
   }
 
   onKey(k: KeyboardEvent): boolean {
-    if (k.key === 'Escape' && this.drag) {
-      this.cancel();
-      return true;
-    }
-    if (this.ctx.keyAction(k) !== 'delete') return false;
-    // A drag ends here, as its own step: Undo then brings the light back to where the drag had it.
-    this.commitPending();
-    const ids = pruneSelection(this.ctx.doc, this.ctx.selected()).filter((id) => this.ctx.doc.lights.some((l) => l.id === id));
-    if (!ids.length) return false;
-    for (const id of ids) this.ctx.history.apply(deleteLight(id));
-    this.ctx.select([]);
-    this.ctx.refresh();
+    if (k.key !== 'Escape' || !this.drag) return false;
+    this.cancel();
     return true;
   }
 }

@@ -71,6 +71,20 @@ test('Settings and the list of shortcuts, on any keyboard and on the start scree
   expect(START_SCREEN_ACTIONS).toEqual(expect.arrayContaining(['settings', 'shortcuts']));
 });
 
+test('the view keys, on any keyboard, and Select all', () => {
+  for (const [isMac, mod] of [[false, { ctrlKey: true }], [true, { metaKey: true }]] as const) {
+    const at = (k: string, m = {}) => actionFor(key(k, { ...mod, ...m }), isMac);
+    expect(['0', '1', '=', '+', '-', 'a'].map((k) => at(k))).toEqual(['fit', 'zoom-actual', 'zoom-in', 'zoom-in', 'zoom-out', 'select-all']);
+    // + is Shift+= on many keyboards, and a key of its own on others.
+    expect(at('+', { shiftKey: true })).toBe('zoom-in');
+  }
+  expect(['0', '1', '=', '+', '-', 'a'].map((k) => actionFor(key(k), false))).toEqual(Array(6).fill(null));
+  // On a Mac, Ctrl is not the command key.
+  expect(actionFor(key('0', { ctrlKey: true }), true)).toBe(null);
+  expect((['fit', 'zoom-actual', 'zoom-in', 'zoom-out', 'select-all'] as const).map((id) => [win.hint(id), mac.hint(id)]))
+    .toEqual([['Ctrl+0', '⌘0'], ['Ctrl+1', '⌘1'], ['Ctrl+=', '⌘='], ['Ctrl+-', '⌘-'], ['Ctrl+A', '⌘A']]);
+});
+
 test('an extra Shift still works when nothing else has that key', () => {
   expect(actionFor(key('P', { shiftKey: true }), false)).toBe('tool:path');
   expect(actionFor(key('O', { ctrlKey: true, shiftKey: true }), false)).toBe('open');

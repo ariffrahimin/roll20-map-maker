@@ -7,9 +7,12 @@ import type { MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec
 import { versionOf } from '../../model/variants';
 import { isOpen, itemLayer, openInOrder } from '../../model/layers';
 import { pruneSelection } from '../../model/selection';
-import { CLICK_SLOP, newId, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { CLICK_SLOP, newId, stepped, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 export type ScatterSettings = { preset: ScatterPreset; picks: ScatterPick[]; density: number; sizeMin: number; sizeMax: number };
+
+/** The brush's diameter in squares. */
+export const SCATTER_BRUSH = { min: 0.5, max: 10, step: 0.5 };
 
 /** The last area in `doc.scatter` whose mask holds `p` (later areas draw on top). */
 export function areaAt(doc: MapDoc, p: Vec2): ScatterArea | null {
@@ -68,6 +71,8 @@ export class ScatterTool implements Tool {
 
   private press: { grid: Vec2; screen: Vec2; alt: boolean } | null = null;
   private stroke: Stroke | null = null;
+  /** Where the brush's circle shows. */
+  private pointer: Vec2 | null = null;
 
   constructor(private ctx: ToolContext) {}
 
@@ -114,18 +119,12 @@ export class ScatterTool implements Tool {
       this.press = null;
       return true;
     }
-    if (this.ctx.keyAction(k) === 'delete') {
-      this.commitPending();
-      // Every selected area goes, as one step; anything else selected (from Select) stays selected.
-      const ids = new Set((this.ctx.doc.scatter ?? []).map((a) => a.id));
-      const gone = pruneSelection(this.ctx.doc, this.ctx.selected()).filter((id) => ids.has(id));
-      if (!gone.length) return false;
-      this.ctx.history.apply(gone.length === 1 ? deleteArea(gone[0]) : batch('Delete scatter areas', gone.map(deleteArea)));
-      this.ctx.select(this.ctx.selected().filter((id) => !ids.has(id)));
-      this.ctx.refresh();
-      return true;
-    }
-    return false;
+    const action = this.ctx.keyAction(k);
+    if (action !== 'smaller' && action !== 'bigger') return false;
+    this.brush = stepped(this.brush, action, SCATTER_BRUSH);
+    if (this.pointer) this.showBrush(this.pointer);
+    this.ctx.settingsChanged();
+    return true;
   }
 
   /** Records the stroke in progress as one undo step (nothing if it changed nothing). Never drops work. */
@@ -173,6 +172,7 @@ export class ScatterTool implements Tool {
   /** A tool switch keeps the paint. */
   cancel(): void {
     this.commitPending();
+    this.pointer = null;
     this.ctx.setPreviewCircle(null);
   }
 
@@ -186,6 +186,7 @@ export class ScatterTool implements Tool {
   }
 
   private showBrush(p: Vec2): void {
+    this.pointer = p;
     this.ctx.setPreviewCircle({ x: p.x, y: p.y, r: this.brush / 2 });
   }
 

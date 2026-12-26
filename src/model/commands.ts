@@ -96,6 +96,15 @@ export function deleteObjects(ids: string[]): Command {
   };
 }
 
+/** The object next to `id` in the drawing order, over or under it; undefined at the end. */
+function nextTo(d: MapDoc, id: string, dir: 'up' | 'down'): PlacedObject | undefined {
+  const sorted = [...d.objects].sort((a, b) => a.z - b.z), i = sorted.findIndex((o) => o.id === id);
+  return i < 0 ? undefined : sorted[dir === 'up' ? i + 1 : i - 1];
+}
+
+/** Whether there is anything over (`up`) or under the object that it could change places with. */
+export const canReorder = (doc: MapDoc, id: string, dir: 'up' | 'down'): boolean => nextTo(doc, id, dir) !== undefined;
+
 export function reorderObject(id: string, dir: 'up' | 'down' | 'top' | 'bottom'): Command {
   let prev: { id: string; z: number }[] = [];
   return {
@@ -107,9 +116,7 @@ export function reorderObject(id: string, dir: 'up' | 'down' | 'top' | 'bottom')
       if (dir === 'top') o.z = Math.max(...zs) + 1;
       else if (dir === 'bottom') o.z = Math.min(...zs) - 1;
       else {
-        const sorted = [...d.objects].sort((a, b) => a.z - b.z);
-        const i = sorted.indexOf(o);
-        const other = sorted[dir === 'up' ? i + 1 : i - 1];
+        const other = nextTo(d, id, dir);
         if (other && other.z === o.z) o.z += dir === 'up' ? 1 : -1;
         else if (other) [o.z, other.z] = [other.z, o.z];
       }

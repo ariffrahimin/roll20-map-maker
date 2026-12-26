@@ -124,6 +124,10 @@ export class RoomTool implements Tool, CaveSettings {
     return this.ctx.keyAction(k) === 'delete' && this.takeBack();
   }
 
+  get drawing(): boolean {
+    return this.points.length > 0;
+  }
+
   takeBack(): boolean {
     if (!this.points.length) return false;
     this.points.pop();
@@ -139,9 +143,10 @@ export class RoomTool implements Tool, CaveSettings {
     this.ctx.setPreviewWall(null, 'wall');
   }
 
-  commitPending(): boolean {
+  commitPending(keepDrawing = false): boolean {
     // Undo and save come through here mid-hover: the cave's brush circle stays.
     if (this.shape === 'cave') return this.cave.drop();
+    if (keepDrawing) return false;
     const dropped = this.box !== null || this.points.length > 0;
     this.cancel();
     return dropped;

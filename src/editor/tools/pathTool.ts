@@ -1,4 +1,4 @@
-import { addPath, batch, deletePath, setPathPoints } from '../../model/commands';
+import { addPath, setPathPoints } from '../../model/commands';
 import { smoothPath } from '../../model/pathGeometry';
 import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, pathHitExtent } from '../../model/pathStyles';
 import { pruneSelection } from '../../model/selection';
@@ -41,8 +41,8 @@ function closest(p: Vec2, a: Vec2, b: Vec2): Vec2 {
 /**
  * Draws and edits paths. With no path selected, clicks add points (double-click or Enter
  * finishes, Delete or Undo takes back the last point, Esc cancels). With a path selected, its handles
- * drag points, pressing on its line inserts a point and drags it, Alt-click removes a point, and
- * Delete removes the path. Each finished path or edit is one undo step.
+ * drag points, pressing on its line inserts a point and drags it, and Alt-click removes a point.
+ * Each finished path or edit is one undo step.
  */
 export class PathTool implements Tool {
   readonly id = 'path';
@@ -160,20 +160,15 @@ export class PathTool implements Tool {
       this.showHandles();
       return true;
     }
-    const live = pruneSelection(this.ctx.doc, this.ctx.selected());
-    const doomed = (this.ctx.doc.paths ?? []).filter((p) => live.includes(p.id));
-    if (doomed.length && this.ctx.keyAction(k) === 'delete') {
-      this.ctx.history.apply(doomed.length === 1 ? deletePath(doomed[0].id) : batch('Delete', doomed.map((p) => deletePath(p.id))));
-      this.ctx.select(this.ctx.selected().filter((id) => !doomed.some((p) => p.id === id)));
-      this.ctx.refresh();
-      this.showHandles();
-      return true;
-    }
     return false;
   }
 
   sync(): void {
     this.showHandles();
+  }
+
+  get drawing(): boolean {
+    return this.draft.length > 0;
   }
 
   takeBack(): boolean {
@@ -193,14 +188,14 @@ export class PathTool implements Tool {
     this.ctx.setPathHandles(null);
   }
 
-  /** Commits a drag. An unfinished path is finished too, unless `keepDraft` (redo must not wipe its own history). */
-  commitPending(keepDraft = false): boolean {
+  /** Commits a drag. An unfinished path is finished too, unless `keepDrawing` (redo must not wipe its own history). */
+  commitPending(keepDrawing = false): boolean {
     this.press = null;
     if (this.drag) {
       this.commitDrag();
       return false;
     }
-    if (!this.draft.length || keepDraft) return false;
+    if (!this.draft.length || keepDrawing) return false;
     return !this.finish();
   }
 

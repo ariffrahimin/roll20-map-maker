@@ -54,7 +54,9 @@ test('refusals', () => {
   expect(refusal('rotate', 'enter', false)).toBe('Enter is used to cancel and finish.');
   expect(refusal('rotate', 'mod+q', true)).toBe('Your computer needs ⌘Q itself.');
   expect(refusal('rotate', 'mod+q', false)).toBe(null);
-  for (const c of ['mod+a', 'tab', 'shift+tab']) for (const mac of [true, false]) expect(refusal('rotate', c, mac)).toMatch(/^Your computer needs/);
+  expect(refusal('rotate', 'mod+a', false)).toBe("Ctrl+A is Select all and can't be changed.");
+  expect(refusal('rotate', 'mod+a', true)).toBe("⌘A is Select all and can't be changed.");
+  for (const c of ['tab', 'shift+tab']) for (const mac of [true, false]) expect(refusal('rotate', c, mac)).toMatch(/^Your computer needs/);
   expect(refusal('rotate', null, false)).toBe("That can't be a shortcut. Use a key, with Ctrl or Shift if you like.");
   expect(refusal('rotate', null, true)).toBe("That can't be a shortcut. Use a key, with Cmd or Shift if you like.");
   expect(refusal('pan', 'mod+m', false)).toBe('Move the map is held down, so it needs a single key.');
@@ -68,6 +70,17 @@ test('refusals', () => {
 test("the GM's key beats a first key of a later version", () => {
   // As if Flip were new: F was given to Paint before.
   expect(keyTable({ 'tool:brush': ['f'] })).toMatchObject({ 'tool:brush': ['f'], flip: [] });
+});
+
+test('keys that a GM gave away in 0.7.1 stay where they are, also where a new action would have them first', () => {
+  const saved = parseOverrides({ 'tool:brush': ['mod+0'], save: ['mod+='], grid: ['mod+1'], open: ['mod+-'] }, false);
+  expect(keyTable(saved)).toMatchObject({ 'tool:brush': ['mod+0'], fit: [], save: ['mod+='], 'zoom-in': ['mod++'], grid: ['mod+1'], 'zoom-actual': [], open: ['mod+-'], 'zoom-out': [] });
+  // Taking the key back swaps, as for any other.
+  expect(resetKey(saved, 'fit')).toEqual({ taken: 'tool:brush' });
+  expect(done(resetKey(saved, 'fit', true))).toEqual({ save: ['mod+='], grid: ['mod+1'], open: ['mod+-'], 'tool:brush': [] });
+  // Select all can't be given away, nor lose its keys to a file.
+  expect(assignKey({}, 'tool:brush', 'mod+a', false, true)).toEqual({ refused: "Ctrl+A is Select all and can't be changed." });
+  expect(parseOverrides({ 'tool:brush': ['mod+a'], 'select-all': ['q'] }, false)).toEqual({});
 });
 
 test('damaged overrides keep their good parts', () => {

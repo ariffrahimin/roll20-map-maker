@@ -93,7 +93,7 @@ export interface Tool {
   onPointerLeave?(): void;
   /** Whether Alt is held, at every key pressed or let go. */
   onAlt?(held: boolean): void;
-  /** Returns true when the key was handled. */
+  /** Returns true when the key was handled. Otherwise it is for what is picked (see `picked.ts`). */
   onKey?(k: KeyboardEvent): boolean;
   /** The map or the selection changed outside the tool (undo, redo, a panel, a tool switch): update what it shows. */
   sync?(): void;
@@ -101,11 +101,17 @@ export interface Tool {
   cancel(): void;
   /** Drops the last point being drawn, and with the only one the drawing; false when nothing is being drawn. */
   takeBack?(): boolean;
-  /** Finish (brush) or drop (wall) in-progress work before undo or redo. Returns true if it dropped unfinished work. `forRedo`: the paths tool then leaves an unfinished path alone, as finishing it would clear the redo history. */
-  commitPending(forRedo?: boolean): boolean;
+  /** Whether points of a road, wall or outline are being drawn. */
+  readonly drawing?: boolean;
+  /** Finish (brush) or drop (wall) in-progress work before undo or redo. Returns true if it dropped unfinished work. `keepDrawing`, as for Redo: a road, wall or room that is only being drawn stays as it is. */
+  commitPending(keepDrawing?: boolean): boolean;
   /** Before a save, an export, or another tool, map or size: finish what can stand on its own and leave the rest as it is. Tools without it do what `commitPending` does. */
   finishPending?(): void;
 }
+
+/** A brush size after one step bigger or smaller. */
+export const stepped = (size: number, way: 'bigger' | 'smaller', { min, max, step }: { min: number; max: number; step: number }): number =>
+  Math.min(max, Math.max(min, size + (way === 'bigger' ? step : -step)));
 
 /** Screen pixels a press may move and still count as a click. */
 export const CLICK_SLOP = 4;

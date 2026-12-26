@@ -33,9 +33,9 @@ export function closeMenu(): void {
 /**
  * A small pop-up menu at a point on screen (`div.menu` with a `button[data-item]` per item).
  * Closes when an item is chosen, on Esc, or on a click outside it. Only one is open at a time.
- * A press on `anchor` (the button that opened it) is not "outside": that button's own click decides.
+ * With `up` the menu stands on the point in place of hanging from it. A press on `anchor` (the button that opened it) is not "outside": that button's own click decides.
  */
-export function showMenu(at: { x: number; y: number }, items: MenuItem[], anchor?: HTMLElement): void {
+export function showMenu(at: { x: number; y: number; up?: boolean }, items: MenuItem[], anchor?: HTMLElement): void {
   closeOpen?.();
   const returnFocus = document.activeElement as HTMLElement | null;
   const buttons = items.map((it) => {
@@ -99,6 +99,6 @@ export function showMenu(at: { x: number; y: number }, items: MenuItem[], anchor
   document.body.append(el);
   const r = el.getBoundingClientRect();
   el.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - r.width - 4))}px`;
-  el.style.top = `${Math.max(4, Math.min(at.y, window.innerHeight - r.height - 4))}px`;
+  el.style.top = `${Math.max(4, Math.min(at.up ? at.y - r.height : at.y, window.innerHeight - r.height - 4))}px`;
   buttons.find((b) => !b.disabled)?.focus();
 }

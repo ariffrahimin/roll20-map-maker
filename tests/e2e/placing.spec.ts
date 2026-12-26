@@ -281,6 +281,29 @@ test('beside the squares of the map the picture stays with the pointer and a dro
   expect(await objects(page)).toEqual([{ asset: 'starter:chest', x: -1, y: 3, rotation: 0 }]);
 });
 
+test('after a drop beside the squares, Paste goes to the middle of the view, as with no pointer over the map', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.renderer.viewport.offset = { x: 200, y: 150 };
+    app.doc.objects.push({ id: 'c', asset: 'starter:crate', pos: { x: 9.5, y: 1.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.refresh();
+    app.select(['c']);
+  });
+  await page.keyboard.press('Control+c');
+  const pasted = async () => { await page.keyboard.press('Control+v'); return (await objects(page)).at(-1)!; };
+  // The pointer has not been over the map yet.
+  const middle = await pasted();
+  await pull(page, 30);
+  await moveTo(page, 3, 3);
+  await moveTo(page, -1, 3);
+  await page.mouse.up();
+  expect(await pasted()).toEqual(middle);
+  // Over the squares again, it is the pointer that says where.
+  await moveTo(page, 3.5, 3.5);
+  expect(await pasted()).toMatchObject({ x: 3.5, y: 3.5 });
+});
+
 test('Alt held down or let go over the map moves the preview at once, and the object lands there', async ({ page }) => {
   await start(page);
   await page.click(CHEST);

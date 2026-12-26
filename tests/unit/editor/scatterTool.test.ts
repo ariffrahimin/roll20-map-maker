@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { keyOnMap } from '../../../src/editor/picked';
 import { ScatterTool, areaAt, breakApart } from '../../../src/editor/tools/scatterTool';
 import { createMap } from '../../../src/model/mapDoc';
 import { maskAt } from '../../../src/model/scatterMask';
@@ -174,13 +175,13 @@ test('delete key removes the selected area', async () => {
   const { ctx, t } = await setup();
   drag(t, [3, 5], [8, 5]);
   const id = ctx.doc.scatter![0].id;
-  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(keyOnMap(ctx, t, key('Delete'))).toBe(true);
   expect(areas(ctx.doc)).toHaveLength(0);
   expect(ctx.calls.selected).toEqual([]);
   ctx.history.undo();
   expect(areas(ctx.doc).map((a) => a.id)).toEqual([id]);
   drag(t, [3, 10], [8, 10]);
-  t.onKey(key('Backspace'));
+  keyOnMap(ctx, t, key('Backspace'));
   expect(areas(ctx.doc)).toHaveLength(1);
 });
 
@@ -332,7 +333,7 @@ test('a press during a stroke whose release was lost finishes that stroke first'
   expect(undoAll(ctx)).toBe(1);
 });
 
-test('delete removes every selected area and keeps other selected items', async () => {
+test('Delete removes every selected area, and what else is picked, as one step', async () => {
   const { ctx, t } = await setup();
   ctx.doc.objects.push({ id: 'o', asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
   drag(t, [3, 5], [8, 5]);
@@ -344,12 +345,13 @@ test('delete removes every selected area and keeps other selected items', async 
   drag(t, [3, 15], [8, 15]);
   const c = ctx.doc.scatter![2].id;
   ctx.select([a, 'o', b]);
-  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(keyOnMap(ctx, t, key('Delete'))).toBe(true);
   expect(areas(ctx.doc).map((x) => x.id)).toEqual([c]);
-  expect(ctx.doc.objects.map((o) => o.id)).toEqual(['o']);
-  expect(ctx.calls.selected).toEqual(['o']);
+  expect(ctx.doc.objects).toEqual([]);
+  expect(ctx.calls.selected).toEqual([]);
   ctx.history.undo();
   expect(areas(ctx.doc).map((x) => x.id)).toEqual([a, b, c]);
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual(['o']);
   expect(undoAll(ctx)).toBe(3);
 });
 
@@ -366,4 +368,21 @@ test('break apart keeps each prop\'s version', async () => {
     const i = byPos.get(`${o.pos.x},${o.pos.y}`)!;
     expect(o.variant).toBe(versionOf(i.asset, `${area.id}:${i.key}`));
   }
+});
+
+test('[ and ] change the brush by half a square, from 0.5 to 10, and its circle follows', async () => {
+  const { ctx, t } = await setup();
+  // The pointer isn't over the map: no circle appears.
+  expect(t.onKey(key(']'))).toBe(true);
+  expect([t.brush, ctx.calls.settings, ctx.calls.previewCircle]).toEqual([2.5, 1, null]);
+  t.onPointerMove(ptr(5, 5));
+  t.onKey(key(']'));
+  expect(ctx.calls.previewCircle).toEqual({ x: 5, y: 5, r: 1.5 });
+  for (let i = 0; i < 30; i++) t.onKey(key(']'));
+  expect(t.brush).toBe(10);
+  for (let i = 0; i < 30; i++) t.onKey(key('['));
+  expect(t.brush).toBe(0.5);
+  t.cancel();
+  t.onKey(key(']'));
+  expect(ctx.calls.previewCircle).toBeNull();
 });

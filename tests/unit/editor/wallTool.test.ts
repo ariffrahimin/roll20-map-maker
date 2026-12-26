@@ -410,3 +410,22 @@ test('the points of a wall stay when the pointer leaves the map, without the pie
   t.onKey(key('Enter'));
   expect(ctx.doc.walls).toHaveLength(1);
 });
+
+test('Redo keeps the wall that is being drawn, as it does a road; Esc without one is not for the Walls tool', async () => {
+  const ctx = await fakeCtx(), t = new WallTool(ctx);
+  expect([t.drawing, t.onKey(key('Escape'))]).toEqual([false, false]);
+  for (const [x, y] of [[1, 1], [4, 1]]) t.onPointerDown(ptr(x, y));
+  expect([t.commitPending(true), t.drawing]).toEqual([false, true]);
+  t.onPointerDown(ptr(4, 4));
+  t.onKey(key('Enter'));
+  expect(ctx.doc.walls[0].points).toEqual([{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 4 }]);
+  expect(t.drawing).toBe(false);
+});
+
+test('a wall being drawn when its layer is locked, as Redo may do, adds nothing there', async () => {
+  const ctx = await fakeCtx(), t = new WallTool(ctx);
+  for (const [x, y] of [[1, 1], [4, 1]]) t.onPointerDown(ptr(x, y));
+  wallsLayer(ctx.doc).locked = true;
+  t.onKey(key('Enter'));
+  expect([ctx.doc.walls, ctx.history.canUndo(), ctx.calls.notices]).toEqual([[], false, ['Walls is locked']]);
+});

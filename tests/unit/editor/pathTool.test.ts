@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { keyOnMap } from '../../../src/editor/picked';
 import { PathTool } from '../../../src/editor/tools/pathTool';
 import { createMap } from '../../../src/model/mapDoc';
 import { defaultPathSettings, PATH_STYLES } from '../../../src/model/pathStyles';
@@ -210,7 +211,8 @@ test('Alt-click removes a point but never below 2', async () => {
 test('Delete removes the selected path', async () => {
   for (const k of ['Delete', 'Backspace']) {
     const { ctx, t } = await withPath();
-    expect(t.onKey(key(k))).toBe(true);
+    expect(keyOnMap(ctx, t, key(k))).toBe(true);
+    t.sync();
     expect(ctx.doc.paths ?? []).toEqual([]);
     expect(ctx.selected()).toEqual([]);
     expect(ctx.calls.pathHandles).toBe(null);
@@ -340,7 +342,7 @@ test('draft clicks and insert drags are clamped too', async () => {
 
 test('redo while drawing keeps the redo history and does not record the draft', async () => {
   const { ctx, t } = await withPath();
-  t.onKey(key('Delete'));
+  keyOnMap(ctx, t, key('Delete'));
   ctx.history.undo();
   ctx.select([]);
   t.sync();
@@ -366,7 +368,7 @@ test('Delete removes every selected path as one step', async () => {
   const { ctx, t } = await withPath();
   ctx.doc.paths!.push({ ...ctx.doc.paths![0], id: 'q', points: pts([1, 12], [9, 12]) });
   ctx.select(['p', 'q']);
-  expect(t.onKey(key('Delete'))).toBe(true);
+  expect(keyOnMap(ctx, t, key('Delete'))).toBe(true);
   expect(ctx.doc.paths ?? []).toEqual([]);
   expect(undoAll(ctx)).toBe(1);
   expect(ctx.doc.paths!.map((p) => p.id).sort()).toEqual(['p', 'q']);

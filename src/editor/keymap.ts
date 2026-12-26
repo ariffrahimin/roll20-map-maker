@@ -7,9 +7,9 @@ export type Combo = string;
 export type ActionId =
   | 'tool:select' | 'tool:brush' | 'tool:wall' | 'tool:room' | 'tool:scatter' | 'tool:path' | 'tool:light'
   | 'rotate' | 'rotate-back' | 'bigger' | 'smaller' | 'flip' | 'forward' | 'backward' | 'duplicate' | 'delete'
-  | 'undo' | 'redo' | 'grid' | 'pan'
+  | 'undo' | 'redo' | 'grid' | 'pan' | 'fit' | 'zoom-actual' | 'zoom-in' | 'zoom-out'
   | 'new-project' | 'new' | 'open' | 'save' | 'save-as' | 'export' | 'settings' | 'shortcuts'
-  | 'copy' | 'cut' | 'paste';
+  | 'copy' | 'cut' | 'paste' | 'select-all';
 
 export type ActionGroup = 'Tools' | 'Objects' | 'Map' | 'Project' | 'Fixed';
 
@@ -34,8 +34,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   act('Tools', 'tool:light', 'Lights', 'l'),
   act('Objects', 'rotate', 'Turn right', 'r'),
   act('Objects', 'rotate-back', 'Turn left', 'shift+r'),
-  act('Objects', 'bigger', 'Bigger (also the cave brush)', ']'),
-  act('Objects', 'smaller', 'Smaller (also the cave brush)', '['),
+  act('Objects', 'bigger', 'Bigger (object or brush)', ']'),
+  act('Objects', 'smaller', 'Smaller (object or brush)', '['),
   act('Objects', 'flip', 'Mirror', 'f'),
   act('Objects', 'forward', 'Bring forward', 'mod+]'),
   act('Objects', 'backward', 'Send back', 'mod+['),
@@ -45,6 +45,10 @@ export const ACTIONS: readonly ActionInfo[] = [
   act('Map', 'redo', 'Redo', 'mod+shift+z', 'mod+y'),
   act('Map', 'grid', 'Show or hide the grid', 'g'),
   act('Map', 'pan', 'Move the map (hold)', 'space'),
+  act('Map', 'fit', 'Fit map', 'mod+0'),
+  act('Map', 'zoom-actual', 'Actual size', 'mod+1'),
+  act('Map', 'zoom-in', 'Zoom in', 'mod+=', 'mod++'),
+  act('Map', 'zoom-out', 'Zoom out', 'mod+-'),
   act('Project', 'new-project', 'New project', 'mod+shift+n'),
   act('Project', 'new', 'New map', 'mod+n'),
   act('Project', 'open', 'Open project', 'mod+o'),
@@ -56,13 +60,14 @@ export const ACTIONS: readonly ActionInfo[] = [
   act('Fixed', 'copy', 'Copy', 'mod+c'),
   act('Fixed', 'cut', 'Cut', 'mod+x'),
   act('Fixed', 'paste', 'Paste', 'mod+v'),
+  act('Fixed', 'select-all', 'Select all', 'mod+a'),
 ];
 
 export type KeyTable = Readonly<Record<ActionId, readonly Combo[]>>;
 
 export const FIRST_KEYS: KeyTable = Object.fromEntries(ACTIONS.map((a) => [a.id, a.keys])) as unknown as KeyTable;
 
-/** Actions the active tool carries out; the App runs the others. */
+/** Actions of the active tool, or else for what is picked (see `picked.ts`); the App runs the others. */
 export const TOOL_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(['rotate', 'rotate-back', 'bigger', 'smaller', 'flip', 'forward', 'backward', 'delete']);
 
 /** The only actions that work while the start screen shows. */
