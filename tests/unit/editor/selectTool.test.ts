@@ -1744,6 +1744,22 @@ describe('a double-click picks a whole room', () => {
     same(ctx.calls.selected, ['far', ...pickRooms(doc, [1, 2])]);
   });
 
+  test('with Shift on a corner or where walls meet it adds too; one Shift-click there adds the wall or takes it away', async () => {
+    const { ctx, t, doc } = await furnished(), both = pickRooms(doc, [1, 2]);
+    for (const [x, y] of [[11, 2], [11.05, 7.05], [7, 2]]) {
+      ctx.select([]);
+      doubleClick(t, 5.5, 5.5);
+      doubleClick(t, x, y, { shift: true });
+      same(ctx.calls.selected, both);
+    }
+    ctx.select(['far']);
+    click(t, 11, 2, { shift: true });
+    expect(ctx.calls.selected).toEqual(['far', expect.stringMatching(/^w/)]);
+    click(t, 11, 2, { shift: true });
+    expect(ctx.calls.selected).toEqual(['far']);
+    expect(ctx.history.canUndo()).toBe(false);
+  });
+
   test('not when one of the clicks set something down, or was a drag', async () => {
     const { ctx, t, doc } = await furnished();
     // The first click lands a copied room, the second is on a floor.
@@ -1907,5 +1923,53 @@ describe('Alt-click takes what lies beneath', () => {
     ctx.select(['other']);
     click(t, 5, 5, { shift: true, alt: true });
     expect(ctx.calls.selected).toEqual(['other', 'crate']);
+  });
+});
+
+describe('nothing moves until the pointer has gone 4 screen pixels', () => {
+  /** Snapping off, and `px` screen pixels to a square. `go` presses at a place and moves by that many screen pixels, step by step. */
+  async function loose(px: number, change: (doc: MapDoc) => void = () => {}) {
+    const p = await picked(change), at = (x: number, y: number) => ({ ...ptr(x, y), screen: { x: x * px, y: y * px } });
+    p.ctx.calls.snap = false;
+    p.ctx.pxPerSquare = () => px;
+    p.ctx.select([]);
+    const go = (x: number, y: number, ...steps: number[]) => {
+      p.t.onPointerDown(at(x, y));
+      for (const by of steps) p.t.onPointerMove(at(x + by / px, y));
+      p.t.onPointerUp(at(x + (steps.at(-1) ?? 0) / px, y));
+    };
+    return { ...p, go };
+  }
+
+  test('zoomed out, a shaky click or double-click on a wall, corner, door, object or light changes nothing', async () => {
+    for (const [what, x, y] of [['wall', 2, 4], ['corner', 2, 2], ['door', 4.5, 7], ['crate', 3.5, 3.5], ['lamp', 8.5, 4]] as [string, number, number][]) {
+      const { ctx, t, doc, go, before } = await loose(20);
+      go(x, y, 2, 3, 1);
+      expect(ctx.calls.selected, what).toHaveLength(1);
+      go(x, y, 2, 3, 1);
+      t.onDoubleClick(ptr(x, y));
+      expect([snapshot(doc), ctx.history.canUndo()], what).toEqual([before, false]);
+      if (what === 'wall' || what === 'corner') expect([...ctx.calls.selected].sort(), what).toEqual(pickRooms(doc, [1]).sort());
+    }
+  });
+
+  test('from there on it follows from where it was pressed, zoomed in too, and also back past the start', async () => {
+    for (const px of [20, 200]) {
+      const d = 5 / px;
+      const a = await loose(px);
+      a.go(3.4, 3.4, 2, 5);
+      expect(a.doc.objects[0].pos.x).toBeCloseTo(3.5 + d, 9);
+      const b = await loose(px, (doc) => void doc.walls.push(wall('free', [13, 10], [18, 10])));
+      b.go(15.1, 10, 2, 9, 5);
+      expect(b.doc.walls.find((w) => w.id === 'free')!.points[0].x).toBeCloseTo(13 + d, 9);
+      // Pressed a little beside the corner, which doesn't jump to the pointer.
+      const c = await loose(px, (doc) => void doc.walls.push(wall('free', [13, 10], [18, 10])));
+      c.go(18 + 0.03, 10, 2, 5);
+      expect(c.doc.walls.find((w) => w.id === 'free')!.points[1].x).toBeCloseTo(18 + d, 9);
+      // Out and back within 4 pixels is still a drag.
+      const e = await loose(px);
+      e.go(3.5, 3.5, 6, 2);
+      expect(e.doc.objects[0].pos.x).toBeCloseTo(3.5 + 2 / px, 9);
+    }
   });
 });

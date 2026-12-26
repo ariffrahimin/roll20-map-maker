@@ -46,17 +46,40 @@ function middles(a: Vec2, b: Vec2): Vec2[] {
   return cuts.flatMap((t, i) => (i && (t - cuts[i - 1]) * len > 4 * EPS ? [at((t + cuts[i - 1]) / 2)] : []));
 }
 
+/** The rooms that can't be reached from the edge of the map, going from square to square, without a step on `rooms`. */
+function enclosedBy(doc: MapDoc, rooms: Set<number>): number[] {
+  if (!doc.rooms) return [];
+  const { width: w, height: h, rooms: { ids } } = doc, seen = new Uint8Array(w * h), next: number[] = [];
+  const step = (x: number, y: number) => {
+    const i = y * w + x;
+    if (x < 0 || y < 0 || x >= w || y >= h || seen[i] || rooms.has(ids[i])) return;
+    seen[i] = 1;
+    next.push(i);
+  };
+  for (let x = 0; x < w; x++) { step(x, 0); step(x, h - 1); }
+  for (let y = 0; y < h; y++) { step(0, y); step(w - 1, y); }
+  for (let i = next.pop(); i !== undefined; i = next.pop()) {
+    const x = i % w, y = (i - x) / w;
+    step(x - 1, y); step(x + 1, y); step(x, y - 1); step(x, y + 1);
+  }
+  const inside = new Set<number>();
+  ids.forEach((id, i) => { if (id && !seen[i] && !rooms.has(id)) inside.add(id); });
+  return [...inside];
+}
+
 /**
  * What stands for `rooms` when they are picked whole, on visible, unlocked layers: the room walls on their outlines, the
  * objects and lights whose middle is on their squares, and the paths and hand-drawn walls that lie on them whole. A line
- * between two squares belongs to both.
+ * between two squares belongs to both. The rooms they enclose come along: a house isn't dragged off its own middle.
  */
 export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
-  const of = new Set(rooms), inside = (p: Vec2) => [...touching(doc, p)].some((id) => of.has(id));
+  const of = new Set(rooms);
+  for (const id of enclosedBy(doc, of)) of.add(id);
+  const inside = (p: Vec2) => [...touching(doc, p)].some((id) => of.has(id));
   const holds = (line: Vec2[]) => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
   const onOutline = (w: Wall) => segmentsOf(w).some(({ a, b }) => middles(a, b).some((m) => inside(m) && touching(doc, m).size > 1));
   const ids = itemsWithin(doc, inside, holds, (w) => (w.room ? onOutline(w) : holds(w.points)));
-  // A room that stands wholly inside has all its walls among these, so it goes wherever they go: with what is in it.
+  // So does a neighbour that has no other walls left than these: it counts as whole with them, and would leave its things behind.
   const more = (wholeRooms(doc, ids)?.rooms ?? []).filter((id) => !of.has(id));
-  return more.length ? pickRooms(doc, [...rooms, ...more]) : ids;
+  return more.length ? pickRooms(doc, [...of, ...more]) : ids;
 }

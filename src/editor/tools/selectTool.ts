@@ -24,7 +24,7 @@ import type { ActionId } from '../keymap';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
-/** Pointer travel, in screen pixels, below which a press that can become a box, a carried house or an Alt-drag is a click. */
+/** Pointer travel, in screen pixels, below which a press is a click and nothing moves. */
 const DRAG_MIN = 4;
 /** The keys that turn and mirror. */
 const TURNS: Partial<Record<ActionId, TurnWay>> = { rotate: 'right', 'rotate-back': 'left', flip: 'mirror' };
@@ -99,14 +99,13 @@ export class SelectTool implements Tool {
     click?: ToolPointer;
   } | null = null;
   /** Reshaping walls at a corner, or sliding a door or window. */
-  private edit: { start: Vec2; moved: boolean; what: Reshape | Slide } | null = null;
+  private edit: { start: Vec2; what: Reshape | Slide } | null = null;
 
   /** A press on empty ground, or on what doesn't move until it is picked, which becomes a selection box once it moves. */
   private box: {
     start: Vec2;
     /** Where the pointer last was; a cancelled press reports no usable place of its own. */
     to: Vec2;
-    screen: Vec2;
     /** The selection before the press, and what the box adds to (nothing without Shift). */
     before: string[];
     base: string[];
@@ -188,15 +187,16 @@ export class SelectTool implements Tool {
       case 'roof':
         return this.ctx.select(e.shift ? toggle(others, hit.id) : [hit.id]);
       case 'corner': {
+        if (e.shift) return take(hit.id);
         const { refs } = hit;
         this.ctx.select([hit.id]);
-        this.edit = { start: e.grid, moved: false, what: { kind: 'corner', refs, orig: new Map(doc.walls.filter((w) => refs.some((r) => r.wallId === w.id)).map((w) => [w.id, w])) } };
+        this.edit = { start: e.grid, what: { kind: 'corner', refs, orig: new Map(doc.walls.filter((w) => refs.some((r) => r.wallId === w.id)).map((w) => [w.id, w])) } };
         return;
       }
       case 'opening':
         if (e.shift) return take(openingById(doc, hit.id)!.wallId);
         this.ctx.select([hit.id]);
-        this.edit = { start: e.grid, moved: false, what: { kind: 'slide', id: hit.id, walls: doc.walls, now: { walls: doc.walls, id: hit.id } } };
+        this.edit = { start: e.grid, what: { kind: 'slide', id: hit.id, walls: doc.walls, now: { walls: doc.walls, id: hit.id } } };
         return;
       case 'light':
       case 'object':
@@ -206,13 +206,12 @@ export class SelectTool implements Tool {
         if (cur.includes(hit.id)) return take(hit.id);
     }
     // Rivers and scatter areas cover a lot of ground: a drag from one is a box, unless it is a river to be moved.
-    this.box = { start: e.grid, to: e.grid, screen: e.screen, before: cur, base: e.shift ? others : [], on: hit?.id ?? null, moved: false };
+    this.box = { start: e.grid, to: e.grid, before: cur, base: e.shift ? others : [], on: hit?.id ?? null, moved: false };
     if (!e.shift) this.ctx.select([]);
   }
 
   private moveBox(e: ToolPointer): void {
     const b = this.box!;
-    if (!b.moved && Math.hypot(e.screen.x - b.screen.x, e.screen.y - b.screen.y) < DRAG_MIN) return;
     b.moved = true;
     b.to = e.grid;
     this.ctx.setPreviewRect(boxBetween(b.start, b.to), 'select');
@@ -255,8 +254,8 @@ export class SelectTool implements Tool {
     const { down } = this;
     if (down && !down.moved) {
       down.moved = Math.hypot(e.screen.x - down.at.screen.x, e.screen.y - down.at.screen.y) >= DRAG_MIN;
-      if (down.moved) this.clicks = 0;
-      else if (down.under) return;
+      if (!down.moved) return;
+      this.clicks = 0;
     }
     if (this.setDown) return this.moveSetDown(e.grid);
     if (this.carry) return this.moveCarry(e.grid);
@@ -266,8 +265,6 @@ export class SelectTool implements Tool {
     this.drag.at = e.grid;
     const dx = e.grid.x - this.drag.start.x, dy = e.grid.y - this.drag.start.y;
     if (!this.drag.moved) {
-      const { click } = this.drag;
-      if (click ? Math.hypot(e.screen.x - click.screen.x, e.screen.y - click.screen.y) < DRAG_MIN : Math.hypot(dx, dy) < 0.05) return;
       const whole = wholeRooms(this.ctx.doc, this.ctx.selected());
       if (whole) return this.startCarry(whole, this.drag.start, e.grid);
     }
@@ -385,19 +382,17 @@ export class SelectTool implements Tool {
   /** Live reshape or slide: the map holds the edited walls until release. */
   private moveEdit(e: ToolPointer): void {
     const ed = this.edit!;
-    const dx = e.grid.x - ed.start.x, dy = e.grid.y - ed.start.y;
-    if (!ed.moved && Math.hypot(dx, dy) < 0.05) return;
-    ed.moved = true;
-    const what = ed.what, free = this.ctx.free(e.alt);
+    const d = { x: e.grid.x - ed.start.x, y: e.grid.y - ed.start.y }, what = ed.what, free = this.ctx.free(e.alt);
     if (what.kind === 'corner') {
-      const p = clampToMap(snapPoint(e.grid, { free }), this.ctx.doc);
+      // Snapped, it goes to the line or grid corner by the pointer; free, it keeps the pointer's distance from the press.
+      const [{ wallId, index }] = what.refs, p = clampToMap(free ? movedBy(what.orig.get(wallId)!.points[index], d) : snapPoint(e.grid, { free }), this.ctx.doc);
       this.putWalls(what.orig, (orig) => {
         const idx = what.refs.filter((r) => r.wallId === orig.id).map((r) => r.index);
         if (idx.every((i) => orig.points[i].x === p.x && orig.points[i].y === p.y)) return orig;
         const { room: _room, ...rest } = orig;
         return { ...rest, points: orig.points.map((q, i) => (idx.includes(i) ? { ...p } : q)), kinds: [...orig.kinds] };
       });
-    } else this.putSlide(what, slideOpeningTo({ ...this.ctx.doc, walls: what.walls }, what.id, { x: dx, y: dy }, free)!);
+    } else this.putSlide(what, slideOpeningTo({ ...this.ctx.doc, walls: what.walls }, what.id, d, free)!);
     this.ctx.refresh();
   }
 

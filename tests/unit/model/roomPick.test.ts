@@ -79,6 +79,28 @@ test('a room that stands wholly inside another comes along with what is in it', 
   expect(wholeRooms(doc, pickRooms(doc, [inner]))!.rooms).toEqual([inner]);
 });
 
+test('all rooms that the picked ones enclose come along, however many; not one that has a way out', () => {
+  const ring = (open: boolean) => {
+    const b = plain().room(2, 2, 11, 3).room(2, 2, 3, 9).room(2, 8, 11, 9);
+    return open ? b : b.room(10, 2, 11, 9);
+  };
+  const things = [crate('one', 5.5, 5.5), crate('two', 8.5, 5.5), crate('yard', 8.5, 4.5)];
+  const all = (doc: MapDoc, picked: number[]) => { doc.objects.push(...things); const ids = pickRooms(doc, picked); return [wholeRooms(doc, ids)!.rooms, things.map((o) => o.id).filter((id) => ids.includes(id))]; };
+  const sorted = (...ids: number[]) => ids.sort((a, b) => a - b);
+
+  // Two side by side fill the ring: the wall between them is not the ring's.
+  const two = ring(false).room(4, 4, 6, 7).room(7, 4, 9, 7).doc;
+  expect(all(two, [roomOf(two, 2, 2)])).toEqual([sorted(roomOf(two, 2, 2), roomOf(two, 5, 5), roomOf(two, 8, 5)), ['one', 'two', 'yard']]);
+  // One stands free in the ring's yard, which is no room itself.
+  const free = ring(false).room(5, 5, 6, 6).doc;
+  expect(all(free, [roomOf(free, 2, 2)])).toEqual([sorted(roomOf(free, 2, 2), roomOf(free, 5, 5)), ['one']]);
+  const out = ring(true).room(4, 4, 6, 7).room(7, 4, 9, 7).doc;
+  expect(all(out, [roomOf(out, 2, 2)])).toEqual([[roomOf(out, 2, 2)], []]);
+  // In the corner of the map a room still has the map's edge.
+  const inCorner = plain(10, 10).room(3, 0, 3, 3).room(0, 3, 3, 3).room(0, 0, 2, 2).doc;
+  expect(all(inCorner, [roomOf(inCorner, 3, 3)])[0]).toEqual([roomOf(inCorner, 3, 3)]);
+});
+
 test('a room wall with a door off the grid is picked; a roof is not', () => {
   const doc = plain().room(2, 2, 6, 6, { roof: 'slate' }).doc, top = doc.walls.find((w) => w.points.every((p) => p.y === 2))!;
   Object.assign(top, { points: [2, 3.3, 4.3, 7].map((x) => ({ x, y: 2 })), kinds: ['wall', 'door', 'wall'] });
