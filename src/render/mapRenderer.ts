@@ -349,6 +349,7 @@ export class MapRenderer {
   setPreviewLabel(l: { text: string; at: Vec2 } | null): void {
     this.previewLabel.set(l);
     this.previewLabel.place(this.viewport, this.screenSize);
+    this.wake();
   }
 
   setLightsVisible(v: boolean): void {

@@ -288,6 +288,32 @@ test('every change shows at once while it rests', async ({ page }) => {
   await menuAction(page, 'theme-dark');
   await shows(-0.4, 3, '#0b0d10', 'a theme change');
 
+  // The size beside the pointer: what it shows on the very next frame, and where it is from its point (5, 5).
+  const label = (act: string, now?: { text: string; at: { x: number; y: number } } | null) => page.evaluate(async ([act, now]) => {
+    const { renderer } = (window as any).__app, { viewport } = renderer, n = renderer.framesDrawn, el = document.querySelector<HTMLElement>('.preview-label')!;
+    if (act === 'set') renderer.setPreviewLabel(now);
+    if (act === 'pan') viewport.panBy(-40, 30);
+    if (act === 'zoom') viewport.zoomAt({ x: 100, y: 100 }, 1.5);
+    await new Promise((r) => requestAnimationFrame(r));
+    const p = viewport.gridToScreen({ x: 5, y: 5 }), c = renderer.canvas.getBoundingClientRect(), b = el.getBoundingClientRect();
+    return { drew: renderer.framesDrawn > n, text: el.hidden ? null : el.textContent, off: [b.x - c.x - p.x, b.y - c.y - p.y].map(Math.round), size: [b.width, b.height] };
+  }, [act, now] as const);
+  await rest(page);
+  const shown = await label('set', { text: '7 × 5', at: { x: 5, y: 5 } });
+  expect(shown).toMatchObject({ drew: true, text: '7 × 5', off: [16, 16] });
+  await rest(page);
+  expect(await label('set', { text: '8 × 5', at: { x: 5, y: 5 } }), 'other text').toMatchObject({ drew: true, text: '8 × 5', off: [16, 16] });
+  for (const act of ['pan', 'zoom']) {
+    await rest(page);
+    expect(await label(act), act).toEqual({ ...shown, text: '8 × 5' });
+  }
+  await rest(page);
+  await page.setViewportSize({ width: 1240, height: 780 });
+  await frames(page);
+  expect(await label('look'), 'a smaller window').toMatchObject({ text: '8 × 5', off: [16, 16], size: shown.size });
+  await rest(page);
+  expect(await label('set', null), 'the label gone').toMatchObject({ drew: true, text: null });
+
   await rest(page);
   const n = await drawn(page);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
