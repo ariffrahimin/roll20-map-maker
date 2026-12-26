@@ -327,7 +327,26 @@ describe('odd rooms', () => {
       move(corner, 'v', 0, y, 1);
       expect(floors(corner)[y]).toBe('.A.');
     }
-    // A room all along the edge has no ground beside it: its floor stays.
+  });
+  test('at the edge of the map without ground beside the side, the nearest ground comes in', () => {
+    // The hall's top side runs from the corner of the map to the bedroom: the nearest grass is below the hall.
+    const house = twoRooms(), planks = solidSlot(house, { x: 0, y: 1 }), grass = solidSlot(house, { x: 0, y: 6 });
+    expect(planks).not.toBe(grass);
+    move(house, 'h', 0, 0, 2);
+    checkRooms(house);
+    expect([0, 1, 2].map((y) => [0, 1, 2, 3].map((x) => solidSlot(house, { x, y })))).toEqual([grass, grass, planks].map((k) => [k, k, k, k]));
+    // Each square on its own: the nearest to it, and of two the first in reading order.
+    const each = drawn('AAA.', 'AAA.'), paint = (doc: MapDoc, x: number, y: number, slot: number) => void fillSquares(doc, [{ x, y }], slot);
+    paint(each, 3, 0, 5);
+    paint(each, 3, 1, 6);
+    move(each, 'v', 0, 0, 1);
+    expect(floors(each)).toEqual(['EAAE', 'FAAF']);
+    const tie = drawn('AAA.', 'BBBB', 'BBBB', '.BBB');
+    paint(tie, 3, 0, 5);
+    paint(tie, 0, 3, 6);
+    move(tie, 'v', 0, 0, 1);
+    expect(floors(tie)[0]).toBe('EAAE');
+    // No ground anywhere: the floor stays.
     const full = drawn('AAA', 'AAA');
     move(full, 'v', 0, 0, 1);
     checkRooms(full);
@@ -377,6 +396,27 @@ describe('what the walls are', () => {
     gap(on, 'h', 0, 1);
     move(on, 'v', 1, 1, 1);
     expect([0, 1].map((x) => edgeAt(on, 'h', x, 1))).toEqual([undefined, undefined]);
+  });
+  test('an open edge that stays an outline is closed when the ground outside comes to one side of it', () => {
+    const doc = drawn('....', 'BBB.', 'DDDD');
+    gap(doc, 'h', 2, 2);
+    doc.walls = applyEdgeChanges(doc.walls, [{ dir: 'h', x: 3, y: 2, kind: 'door', look: WOOD }], [], id);
+    move(doc, 'v', 3, 1, -1);
+    checkRooms(doc);
+    expect(edgeAt(doc, 'h', 2, 2)).toMatchObject({ kind: 'wall', look: WOOD });
+    // Between two rooms it stays open, and so does one that was open to the outside before.
+    const other = drawn('....', 'BBC.', 'DDDD');
+    gap(other, 'h', 1, 2);
+    gap(other, 'h', 3, 2);
+    move(other, 'v', 2, 1, -1);
+    move(other, 'v', 3, 1, 1);
+    expect([1, 2, 3].map((x) => !!edgeAt(other, 'h', x, 2))).toEqual([false, true, false]);
+    // Also where the ground changes sides: A comes in above, and B goes below.
+    const swap = drawn('AA..', '..BB');
+    swap.walls = [...applyEdgeChanges(swap.walls, [], [0, 1, 2, 3].map((x) => ({ dir: 'h' as const, x, y: 1 })), id), wall('hand', [0, 1], [2, 1])];
+    move(swap, 'v', 2, 0, 1);
+    expect(picture(swap)).toEqual(['AAA.', '...B']);
+    expect(edgeAt(swap, 'h', 2, 1)).toBeUndefined();
   });
   test('against another room a door takes the place of plain wall, and nothing takes the place of a door', () => {
     const doc = drawn('A.B', 'A.B', 'A.B');
@@ -500,6 +540,23 @@ describe('the shape while it is dragged', () => {
     expect(s.outline.boxes).toEqual([{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 1, w: 1, h: 1 }]);
     expect(s.outline.lines).toHaveLength(4);
   });
+  test('shows only rooms that change: not the next one, which the side comes to touch', () => {
+    const doc = drawn('AA..B', 'AA..B'), s = sideShape(doc, sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, 2);
+    expect(s.outline.boxes).toEqual([{ x: 0, y: 0, w: 4, h: 1 }, { x: 0, y: 1, w: 4, h: 1 }]);
+    const two = drawn('AABBB', 'AA.CC');
+    expect(sideShape(two, sideOf(two, wallAt(two, 'v', 2, 0).id)!, 1).outline.boxes).toEqual([{ x: 0, y: 0, w: 5, h: 1 }, { x: 0, y: 1, w: 3, h: 1 }]);
+  });
+  test('a small move looks no further than it goes, however far the side could go', () => {
+    const looks = (next: number) => {
+      const doc = drawn(`AA${'.'.repeat(next)}B${'.'.repeat(60 - next)}`), side = sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, width = doc.width;
+      let count = 0;
+      Object.defineProperty(doc, 'width', { enumerable: true, get: () => { count++; return width; } });
+      sideShape(doc, side, 1);
+      moveSide(doc, side, 1, id);
+      return count;
+    };
+    expect(looks(50)).toBe(looks(3));
+  });
 });
 
 /** How many pieces each room is in. */
@@ -542,7 +599,11 @@ function checkMove(old: MapDoc, doc: MapDoc, side: RoomSide, by: number): void {
   const src = (s: Square) => from.get(key(s)) ?? s, roof = (d: MapDoc, s: Square) => (onMap(s) ? d.rooms!.roofs?.[s.y * SIZE + s.x] ?? 0 : 0);
   expect(picture(doc)).toEqual(letters(doc, (s) => own(old, src(s))));
   expect(roofs(doc)).toEqual(letters(doc, (s) => roof(old, src(s))));
-  expect(floors(doc)).toEqual(letters(doc, (s) => (onMap(src(s)) ? solidSlot(old, src(s)) : solidSlot(doc, s))));
+  // With nothing behind the line: the ground at an end of the side, else the nearest, else the floor that was there.
+  const all = rectSquares({ x: 0, y: 0 }, { x: SIZE - 1, y: SIZE - 1 }), free = all.filter((s) => own(old, s) === 0);
+  const end = [sq(side.from - 1, 0), sq(side.to, 0)].find((s) => free.some((f) => key(f) === key(s)));
+  const near = (s: Square) => { const d = free.map((f) => Math.hypot(f.x - s.x, f.y - s.y)); return free[d.indexOf(Math.min(...d))] ?? s; };
+  expect(floors(doc)).toEqual(letters(doc, (s) => solidSlot(old, onMap(src(s)) ? src(s) : end ?? near(s))));
   // One more step breaks a rule.
   if (by && far < Math.abs(by)) {
     const rows = Array.from({ length: side.to - side.from }, (_, k) => k + side.from), next = rows.map((r) => sq(r, far)), first = rows.map((r) => own(old, sq(r, 0)));
@@ -561,16 +622,18 @@ function checkMove(old: MapDoc, doc: MapDoc, side: RoomSide, by: number): void {
     const back = v ? { ...e, x: e.x - step } : { ...e, y: e.y - step }, open = (d: MapDoc, x: Edge) => isOutline(d, x) && !hand.has(edgeName(x)) && !(d === doc ? now : had).has(edgeName(x));
     /** The edge one step behind is open and parts the same two owners. */
     const runsOn = () => open(doc, back) && sides(doc, back).join() === sides(doc, e).join();
+    /** It was open between two rooms, and now the ground outside is on one side. */
+    const holed = open(old, e) && !sides(old, e).includes(0) && sides(doc, e).includes(0);
     if (!isOutline(doc, e)) { if (b) expect.fail(`wall inside at ${name}`); continue; }
     if (was) {
       const m = had.get(edgeName(was));
       if (m && m.kind !== 'wall' && !hand.has(name) && (!a || a.kind === 'wall')) expect(b, `moved to ${name}`).toMatchObject({ kind: m.kind, look: m.look });
       else if (a) expect(b, `stays at ${name}`).toEqual(a);
-    } else if (isOutline(old, e)) { if (a || b) expect(b, `kept at ${name}`).toEqual(a); }
+    } else if (isOutline(old, e) && !holed) { if (a || b) expect(b, `kept at ${name}`).toEqual(a); }
     else if (b) { expect(b.kind).toBe('wall'); expect(runsOn(), `left open at ${name}`).toBe(false); }
     if (b || hand.has(name)) continue;
     // Open: as it was before, as the old side was in this row, or as the edge one step behind it is between the same two.
-    expect((isOutline(old, e) && !a) || (was ? open(old, was) : runsOn()), `closed at ${name}`).toBe(true);
+    expect((isOutline(old, e) && !a && !holed) || (was ? open(old, was) : runsOn()), `closed at ${name}`).toBe(true);
   }
 }
 

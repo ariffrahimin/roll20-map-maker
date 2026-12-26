@@ -7,7 +7,7 @@ import type { Placed } from './placeItems';
 import { edgeKey, roomOutline, roomShape, type RoomOutline } from './roomClip';
 import { roomsOf, type Edge } from './rooms';
 import { applyEdgeChanges, underHandDrawn, unitEdges, type WallEdge } from './roomWalls';
-import { inMap, type Square } from './squares';
+import { inMap, rectSquares, type Square } from './squares';
 import { MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type RoomState, type Wall } from './types';
 
 /** A straight side: the unit edges `from`..`to`-1 along line `at` ('v': x = at, 'h': y = at). */
@@ -39,6 +39,9 @@ function viewFrom({ dir, at }: RoomSide, back: boolean) {
 }
 
 const rowsOf = ({ from, to }: RoomSide): number[] => Array.from({ length: to - from }, (_, i) => from + i);
+
+/** The squares of a row that a move by `by` takes. */
+const stepsOf = (by: number): number[] => Array.from({ length: Math.abs(by) }, (_, i) => i);
 
 /** The whole side room wall `wallId` stands on; null when it isn't a room wall on a room's outline. */
 export function sideOf(doc: MapDoc, wallId: string): RoomSide | null {
@@ -87,27 +90,27 @@ function pieceAt({ width: w }: MapDoc, ids: Uint16Array, start: number): Piece {
   return { squares, has };
 }
 
-/** The pieces of rooms that have a square at `step` in some row of the side. */
-function piecesAt(doc: MapDoc, ids: Uint16Array, side: RoomSide, back: boolean, step: number): Piece[] {
-  const { square } = viewFrom(side, back), out: Piece[] = [];
-  for (const row of rowsOf(side)) {
-    const s = square(row, step), i = s.y * doc.width + s.x;
+/** The pieces of rooms that have one of the squares, in their order. */
+function piecesAt(doc: MapDoc, ids: Uint16Array, squares: Square[]): Piece[] {
+  const out: Piece[] = [];
+  for (const s of squares) {
+    const i = s.y * doc.width + s.x;
     if (inMap(doc, s) && ids[i] && !out.some((p) => p.has[i])) out.push(pieceAt(doc, ids, i));
   }
   return out;
 }
 
-/** How many squares the side can go this way. */
-function reach(doc: MapDoc, side: RoomSide, back: boolean): number {
+/** How many squares the side can go this way, up to `limit`. */
+function reach(doc: MapDoc, side: RoomSide, back: boolean, limit = Infinity): number {
   const { ids } = roomsOf(doc), owner = ownerIn(doc, ids), { square } = viewFrom(side, back), rows = rowsOf(side);
-  let far = Infinity;
+  let far = limit;
   for (const row of rows) {
     const loses = owner(square(row, 0));
     let n = 0;
-    while (inMap(doc, square(row, n)) && owner(square(row, n)) === loses) n++;
+    while (n <= far && inMap(doc, square(row, n)) && owner(square(row, n)) === loses) n++;
     far = Math.min(far, loses ? n - 1 : n);
   }
-  const pieces = far ? piecesAt(doc, ids, side, back, 0) : [];
+  const pieces = far ? piecesAt(doc, ids, rows.map((row) => square(row, 0))) : [];
   for (let n = 1; n <= far; n++) {
     const next = given(doc, ids, side, back, n), after = ownerIn(doc, next);
     // What goes in this step held nothing together unless its room goes on beside it: then, count the pieces.
@@ -127,13 +130,16 @@ export function sideRange(doc: MapDoc, side: RoomSide): { min: number; max: numb
 }
 
 /** `by` cut to how far the side can go. */
-const cut = (doc: MapDoc, side: RoomSide, by: number): number => (by ? Math.sign(by) * Math.min(Math.abs(by), reach(doc, side, by < 0)) : 0);
+const cut = (doc: MapDoc, side: RoomSide, by: number): number => (by ? Math.sign(by) * reach(doc, side, by < 0, Math.abs(by)) : 0);
 
-/** The rooms beside the line as they would be, and the size of the one that grows (else of the one that shrinks). */
+/** The rooms that gain or lose squares as they would be, and the size of the one that grows (else of the one that shrinks). */
 export function sideShape(doc: MapDoc, side: RoomSide, by: number): { outline: RoomOutline; size: { w: number; h: number } } {
   let n = 0;
   const go = cut(doc, side, by), back = by < 0, { rooms, walls } = change(doc, side, go, () => `${n++}`), after = { ...doc, rooms, walls };
-  const grows = piecesAt(doc, rooms.ids, side, back, -1), shrinks = piecesAt(doc, rooms.ids, side, back, Math.abs(go));
+  const { square } = viewFrom(side, back), rows = rowsOf(side), was = ownerIn(doc, roomsOf(doc).ids);
+  const grows = piecesAt(doc, rooms.ids, rows.map((row) => square(row, -1)));
+  // Where ground outside is taken, the square beyond it can be the next room's, which only comes to touch.
+  const shrinks = piecesAt(doc, rooms.ids, rows.filter((row) => was(square(row, 0))).map((row) => square(row, Math.abs(go))));
   const toSquare = (i: number): Square => ({ x: i % doc.width, y: Math.floor(i / doc.width) });
   const all = new Set([...grows, ...shrinks].flatMap((p) => p.squares)), size = (grows[0] ?? shrinks[0]).squares.map(toSquare);
   const xs = size.map((s) => s.x), ys = size.map((s) => s.y), owner = ownerIn(doc, rooms.ids.map((id, i) => (all.has(i) ? id : 0)));
@@ -145,29 +151,42 @@ export function sideShape(doc: MapDoc, side: RoomSide, by: number): { outline: R
   return { outline: roomOutline(clip), size: { w: Math.max(...xs) - Math.min(...xs) + 1, h: Math.max(...ys) - Math.min(...ys) + 1 } };
 }
 
+/** Every edge of the squares that change hands when the side moves by `by`. */
+function edgesTouched(side: RoomSide, by: number): Edge[] {
+  const { front, flank } = viewFrom(side, by < 0), steps = stepsOf(by), rows = rowsOf(side);
+  if (!by) return [];
+  return [...rows.flatMap((row) => [...steps, steps.length].map((step) => front(row, step))), ...[...rows, side.to].flatMap((row) => steps.map((step) => flank(row, step)))];
+}
+
 /** Rooms, roofs and walls once the side is moved by `by`, which is in its range. Pure. */
 function change(doc: MapDoc, side: RoomSide, by: number, newId: () => string): { rooms: RoomState; walls: Wall[]; roofsChange: boolean } {
-  const old = roomsOf(doc), n = Math.abs(by), { square, front, flank } = viewFrom(side, by < 0), w = doc.width, rows = rowsOf(side);
-  const ids = given(doc, old.ids, side, by < 0, n), h = old.h.slice(), v = old.v.slice(), roofs = old.roofs?.slice();
-  const was = ownerIn(doc, old.ids), now = ownerIn(doc, ids), steps = Array.from({ length: n }, (_, i) => i), ends = [...rows, side.to];
+  const old = roomsOf(doc), { width: w } = doc, ids = given(doc, old.ids, side, by < 0, Math.abs(by)), now = ownerIn(doc, ids);
+  const h = old.h.slice(), v = old.v.slice(), { roofs, roofsChange } = roofsAfter(doc, side, by);
+  for (const e of edgesTouched(side, by)) {
+    if (e.dir === 'h') h[e.y * w + e.x] = +isOutline(now, e); else v[e.y * (w + 1) + e.x] = +isOutline(now, e);
+  }
+  return { rooms: { ids, h, v, ...(roofs?.some((c) => c) && { roofs }) }, walls: wallsAfter(doc, side, by, ids, newId), roofsChange };
+}
 
+/** The roof codes: each square that changes hands has that of the square just behind the line in its row. */
+function roofsAfter(doc: MapDoc, side: RoomSide, by: number): { roofs?: Uint8Array; roofsChange: boolean } {
+  const roofs = doc.rooms?.roofs?.slice(), { square } = viewFrom(side, by < 0);
   let roofsChange = false;
-  if (roofs) for (const row of rows) {
-    const from = square(row, -1), code = inMap(doc, from) ? roofs[from.y * w + from.x] : 0;
-    for (const step of steps) {
-      const s = square(row, step), i = s.y * w + s.x;
+  if (roofs) for (const row of rowsOf(side)) {
+    const from = square(row, -1), code = inMap(doc, from) ? roofs[from.y * doc.width + from.x] : 0;
+    for (const step of stepsOf(by)) {
+      const s = square(row, step), i = s.y * doc.width + s.x;
       if (roofs[i] !== code) roofsChange = true;
       roofs[i] = code;
     }
   }
+  return { roofs, roofsChange };
+}
 
-  // Every edge of a square that changes hands: the flags of the rooms, and no wall where nothing is divided any more.
-  const removed: Edge[] = [];
-  for (const e of n ? [...rows.flatMap((row) => [...steps, n].map((step) => front(row, step))), ...ends.flatMap((row) => steps.map((step) => flank(row, step)))] : []) {
-    const flag = isOutline(now, e);
-    if (e.dir === 'h') h[e.y * w + e.x] = +flag; else v[e.y * (w + 1) + e.x] = +flag;
-    if (!flag) removed.push(e);
-  }
+/** The walls once the squares have the owners `ids`: none where nothing is divided any more, the side's own on its new line, and side walls that run on. */
+function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, newId: () => string): Wall[] {
+  const { front, flank } = viewFrom(side, by < 0), n = Math.abs(by), steps = stepsOf(by), rows = rowsOf(side), ends = [...rows, side.to];
+  const was = ownerIn(doc, roomsOf(doc).ids), now = ownerIn(doc, ids), added: WallEdge[] = [];
 
   const around = [...rows.flatMap((row) => [front(row, 0), front(row, n)]), ...ends.flatMap((row) => [-1, ...steps].map((step) => flank(row, step)))];
   const stands = new Map<string, WallEdge>();
@@ -175,16 +194,18 @@ function change(doc: MapDoc, side: RoomSide, by: number, newId: () => string): {
   for (const e of [...underHandDrawn(doc.walls, around), ...doc.walls.flatMap((x) => (x.room && unitEdges(x)) || [])]) stands.set(edgeKey(e), e);
   const wallOn = (e: Edge) => stands.get(edgeKey(e));
 
-  const added: WallEdge[] = [];
   for (const row of rows) {
     const e = front(row, n), moved = wallOn(front(row, 0)), there = wallOn(e);
     if (moved && isOutline(now, e) && (!there || (moved.kind !== 'wall' && there.kind === 'wall'))) added.push({ ...e, kind: moved.kind, look: moved.look });
   }
+
   const look = rows.map((row) => wallOn(front(row, 0))).find((e) => e)?.look ?? {};
+  /** A gap that was there before stays, unless it was between two rooms and now has the ground outside on one side. */
+  const staysOpen = (e: Edge) => isOutline(was, e) && (ownersOf(was, e).includes(0) || !ownersOf(now, e).includes(0));
   for (const row of ends) {
     for (const step of steps) {
       const e = flank(row, step), behind = flank(row, step - 1);
-      if (!isOutline(now, e) || isOutline(was, e) || wallOn(e)) continue;
+      if (!isOutline(now, e) || wallOn(e) || staysOpen(e)) continue;
       const [a, b] = ownersOf(now, e), [c, d] = ownersOf(now, behind), last = c !== d ? wallOn(behind) : undefined;
       // A gap runs on only between the same two owners: one between two rooms makes no hole to the outside.
       if (!last && a === c && b === d) continue;
@@ -193,11 +214,7 @@ function change(doc: MapDoc, side: RoomSide, by: number, newId: () => string): {
       stands.set(edgeKey(e), wall);
     }
   }
-  return {
-    rooms: { ids, h, v, ...(roofs?.some((c) => c) && { roofs }) },
-    walls: applyEdgeChanges(doc.walls, added, removed, newId),
-    roofsChange,
-  };
+  return applyEdgeChanges(doc.walls, added, edgesTouched(side, by).filter((e) => !isOutline(now, e)), newId);
 }
 
 /**
@@ -213,11 +230,12 @@ export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => s
   const why = blockedReason(wallsLayer(doc));
   if (why) return { notice: why };
   const { rooms, walls, roofsChange } = change(doc, side, go, newId), owner = ownerIn(doc, roomsOf(doc).ids);
-  // At the edge of the map nothing is behind the line; the ground beside the side comes in, if there is any.
+  // At the edge of the map nothing is behind the line: the ground at an end of the side comes in, else the nearest to each square.
   const beside = [side.from - 1, side.to].map((row) => square(row, 0)).find((s) => inMap(doc, s) && !owner(s));
+  const free = !beside && !inMap(doc, square(side.from, -1)) ? rectSquares({ x: 0, y: 0 }, { x: doc.width - 1, y: doc.height - 1 }).filter((s) => !owner(s)) : [];
   const taken = rows.flatMap((row) => {
     const behind = square(row, -1), from = inMap(doc, behind) ? behind : beside;
-    return Array.from({ length: n }, (_, step) => ({ to: square(row, step), from }));
+    return stepsOf(go).map((step) => square(row, step)).map((to) => ({ to, from: from ?? nearest(free, to) }));
   });
   const commands: Command[] = [], ground: { rect: GroundRect; layer: string }[] = [], rect = rectOf(taken.map((t) => t.to));
   for (const layer of paintLayers(doc)) {
@@ -236,6 +254,16 @@ export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => s
   const cave = caveWithout(doc, taken.filter((t) => !owner(t.to)).map((t) => t.to));
   commands.push(setRooms(rooms, walls), ...(cave === doc.cave ? [] : [setCave(cave)]));
   return { command: batch('Move side', commands), ids: standing(walls), ground, ...(roofs.hidden && roofsChange && { roofsHidden: true as const }) };
+}
+
+/** The square of `squares` nearest to `to`, the first of them when several are; undefined when there are none. */
+function nearest(squares: Square[], to: Square): Square | undefined {
+  let best: Square | undefined, least = Infinity;
+  for (const s of squares) {
+    const d = (s.x - to.x) ** 2 + (s.y - to.y) ** 2;
+    if (d < least) { best = s; least = d; }
+  }
+  return best;
 }
 
 /** `before`, the weights in `rect`, with those of square `from` in each square `to`; null when that changes nothing. */
