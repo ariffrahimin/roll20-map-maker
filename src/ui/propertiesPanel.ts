@@ -659,13 +659,18 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   /** The controls of the panel that are what `el` is, by their data attributes: two sections can each have one. */
   const alike = (el: HTMLElement) => [...body.querySelectorAll<HTMLElement>(el.tagName)].filter((x) => JSON.stringify(x.dataset) === JSON.stringify(el.dataset));
 
+  /** Whether the last thing pressed was a key. `:focus-visible` can't tell: a list matches it after a click too. The panel is there as long as the window. */
+  let byKeys = false;
+  window.addEventListener('keydown', () => { byKeys = true; }, true);
+  window.addEventListener('pointerdown', () => { byKeys = false; }, true);
+
   /**
-   * Remembers the control that is worked by keys, and gives back what focuses the one drawn in its place. After a click
-   * nothing has the focus, as a list would keep Delete and the other keys that are meant for the map.
+   * Remembers the control in the panel that is worked by keys, and gives back what focuses the one drawn in its place.
+   * After a choice with the mouse nothing gets the focus: a list would keep Delete and the other keys meant for the map.
    */
   function keepFocus(): () => void {
-    const el = body.querySelector<HTMLElement>(':focus-visible');
-    if (!el || !Object.keys(el.dataset).length) return () => {};
+    const el = document.activeElement as HTMLElement | null;
+    if (!byKeys || !el || !body.contains(el) || !Object.keys(el.dataset).length) return () => {};
     const before = alike(el), at = before.indexOf(el);
     return () => {
       const now = alike(el);

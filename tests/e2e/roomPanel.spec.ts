@@ -197,6 +197,40 @@ test('a list and a button keep the keyboard after a change; after the mouse, key
   expect(await selected(page)).toEqual(picked);
 });
 
+test('after a choice in a list with the mouse, Ctrl+Z, Delete and the tool letters are for the map', async ({ page }) => {
+  await house(page);
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.layers.splice(2, 0, { id: 'upstairs', kind: 'objects', name: 'Upstairs' }); app.refresh(); });
+  const p = page.locator('aside.properties'), { roof, floor } = panel(page), material = p.locator('[data-roof-material]'), layer = p.locator('[data-layer-select]');
+  /** What a click on an entry of the open list comes to; the list itself is the system's. */
+  const choose = async (list: typeof roof, value: string) => { await list.click(); await list.selectOption(value); };
+  const free = () => page.evaluate(() => document.activeElement === document.body);
+
+  await double(page, 4.5, 6.2);
+  const table = () => page.evaluate(() => (window as any).__app.doc.objects.find((o: any) => o.id === 'table')?.layer ?? 'none');
+  for (const [list, value, was] of [[roof, 'slate', ''], [floor, 'user:water', 'user:dirt'], [layer, 'upstairs', 'objects']] as const) {
+    await choose(list, value);
+    await expect(list).toHaveValue(value);
+    expect(await free()).toBe(true);
+    await page.keyboard.press('Control+z');
+    await expect(list).toHaveValue(was);
+  }
+  expect(await table()).toBe('none');
+
+  await choose(roof, 'slate');
+  await page.keyboard.press('Delete');
+  expect(await page.evaluate(() => { const d = (window as any).__app.doc; return [d.objects.length, new Set(d.rooms.ids).size]; })).toEqual([0, 2]);
+
+  await page.evaluate(() => { const w = window as any; w.__app.select([w.__roofs.roofGroups(w.__app.doc)[0].id]); });
+  await choose(material, 'thatch');
+  await expect(material).toHaveValue('thatch');
+  expect(await free()).toBe(true);
+  await page.keyboard.press('Control+z');
+  await expect(material).toHaveValue('slate');
+  await choose(material, 'wood');
+  await page.keyboard.press('w');
+  expect(await page.evaluate(() => (window as any).__app.activeTool.id)).toBe('wall');
+});
+
 test('with the Rooms tool on, the wall button of the picked room keeps the keyboard, not the tool’s', async ({ page }) => {
   await house(page);
   await double(page, 4.5, 6.2);
