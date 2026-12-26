@@ -137,7 +137,7 @@ function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[
 }
 
 /** The mask area around the squares. */
-function rectOf(squares: Square[]): GroundRect {
+export function rectOf(squares: Square[]): GroundRect {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const s of squares) { x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y); x1 = Math.max(x1, s.x + 1); y1 = Math.max(y1, s.y + 1); }
   return { mx: x0 * PX, my: y0 * PX, w: (x1 - x0) * PX, h: (y1 - y0) * PX };
@@ -145,7 +145,7 @@ function rectOf(squares: Square[]): GroundRect {
 
 const overlap = (a: GroundRect, b: GroundRect): boolean => a.mx < b.mx + b.w && b.mx < a.mx + a.w && a.my < b.my + b.h && b.my < a.my + a.h;
 
-function sameBytes(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
+export function sameBytes(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }

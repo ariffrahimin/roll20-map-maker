@@ -3,6 +3,9 @@ import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import type { PaintMode, SquareShape } from '../editor/tools/brushTool';
 import { batch, deleteArea, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setSegmentKind, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { floorOf, roofOf, setFloor, setRoof } from '../model/roomSettings';
+import { wholeRooms, type WholeRooms } from '../model/wholeRooms';
+import type { Command } from '../model/history';
 import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../model/roofs';
 import { bordersOn } from '../model/mapDoc';
 import { openingById, type Opening } from '../model/openings';
@@ -21,7 +24,8 @@ import type { ActionId } from '../editor/keymap';
 import { h } from './dom';
 import { showMapSizeWindow } from './mapSizeWindow';
 import { thumbnailUrl } from './thumbnails';
-import { baseLayer, layerOfItem, objectLayers } from '../model/layers';
+import { baseLayer, layerOfItem, objectLayers, roofsLayer } from '../model/layers';
+import type { Placed } from '../model/placeItems';
 import { moveToLayer } from '../model/layerCommands';
 
 /** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
@@ -85,15 +89,15 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   const hints = (...ids: ActionId[]): string[] => ids.map((id) => app.keys.hint(id)).filter(Boolean);
 
   /** A row of buttons, one active; `key` becomes the data attribute (e.g. paintMode → data-paint-mode). */
-  function segmented<T extends string>(key: string, options: [T, string][], current: T, pick: (v: T) => void): HTMLElement {
+  function segmented<T extends string>(key: string, options: [T, string][], current: T | undefined, pick: (v: T) => void): HTMLElement {
     return h('div.segmented', {}, ...options.map(([v, label]) => h('button', {
       type: 'button', className: current === v ? 'active' : '', dataset: { [key]: v },
       onclick: () => { pick(v); render(); },
     }, label)));
   }
 
-  /** Style and thickness rows for walls: a tool's look for new walls, or the selected walls'. */
-  function wallLookRows(current: WallLook, pick: (patch: Partial<WallLook>) => void): HTMLElement[] {
+  /** Style and thickness rows for walls: a tool's look for new walls, or the selected walls'. What `current` leaves out has no button lit. */
+  function wallLookRows(current: Partial<WallLook>, pick: (patch: Partial<WallLook>) => void): HTMLElement[] {
     const styles = (['masonry', 'rough', 'wood', 'battlement', 'plain'] as WallStyle[]).map((v): [WallStyle, string] => [v, WALL_STYLE_LABELS[v]]);
     const sizes = (['thin', 'standard', 'thick'] as WallThickness[]).map((v): [WallThickness, string] => [v, WALL_THICKNESS_LABELS[v]]);
     const styleRow = segmented<WallStyle>('wallStyle', styles, current.style, (v) => pick({ style: v }));
@@ -105,6 +109,10 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       h('div.field.stacked', {}, h('span', {}, 'Thickness'), sizeRow),
     ];
   }
+
+  /** The ground textures by name, as choices. */
+  const groundOptions = () => app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name)).map((m) => h('option', { value: m.id }, m.name));
+  const roofOptions = () => [h('option', { value: '' }, 'None'), ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m]))];
 
   /** Turn left, Turn right and Mirror, which do what their keys do, or null when that is nothing: one light or road alone has nothing to turn about. */
   function turnRow(): HTMLElement | null {
@@ -398,10 +406,9 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     if (t === 'room') {
       const r = app.tools.room;
       const cave = r.shape === 'cave';
-      const floors = app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name));
       const floor = h('select', { dataset: { roomFloor: '' } },
         h('option', { value: '' }, 'No floor'),
-        ...floors.map((m) => h('option', { value: m.id }, m.name)));
+        ...groundOptions());
       const chosen = cave ? r.caveFloor : r.floor;
       floor.value = chosen ?? '';
       floor.addEventListener('change', () => { r[cave ? 'caveFloor' : 'floor'] = floor.value || null; render(); });
@@ -422,9 +429,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
             + (fill ? ' Rock covers everything outside caves and rooms.' : '')),
           noSlot);
       }
-      const roof = h('select', { dataset: { roomRoof: '' } },
-        h('option', { value: '' }, 'None'),
-        ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
+      const roof = h('select', { dataset: { roomRoof: '' } }, ...roofOptions());
       roof.value = r.roof ?? '';
       // Only with a roof chosen: without one, a box over a finished house joins its rooms.
       const roofHint = h('p.hint', { hidden: !r.roof, dataset: { roofHint: '' } }, 'Drag over a finished house to roof it. To join rooms, set Roof to None.');
@@ -454,6 +459,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   function selectionSection(): HTMLElement | null {
     const ids = app.selected();
     if (!ids.length || app.tools.select.setDown) return null;
+    const whole = wholeRooms(app.doc, ids);
+    if (whole) return roomSection(whole, ids);
     const mixed = mixedSection(ids);
     if (mixed) return mixed;
     const area = selectedArea();
@@ -530,21 +537,67 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     else app.select([]);
   }
 
-  /** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */
-  function mixedSection(ids: string[]): HTMLElement | null {
+  /** How many of each kind of thing `ids` name, leaving out kinds without any. */
+  function kindsAmong(ids: string[]): [number, string][] {
     const doc = app.doc, among = (list: { id: string }[]) => list.filter((x) => ids.includes(x.id)).length;
     const counts: [number, string][] = [
       [among(doc.objects), 'object'], [among(doc.walls), 'wall'], [among(doc.paths ?? []), 'path'], [among(doc.lights), 'light'],
       [among(doc.scatter ?? []), 'scatter area'], [ids.filter((id) => roofGroupById(doc, id)).length, 'roof'],
     ];
-    const kinds = counts.filter(([n]) => n);
-    if (kinds.length < 2 && among(doc.paths ?? []) < 2) return null;
+    return counts.filter(([n]) => n);
+  }
+
+  const summaryOf = (kinds: [number, string][]) => h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', '));
+  const trapNoteFor = (ids: string[]) => trapNote(app.doc.objects.filter((o) => ids.includes(o.id)));
+  const deleteAll = (ids: string[]) => h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => remove(ids) }, 'Delete');
+
+  /** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */
+  function mixedSection(ids: string[]): HTMLElement | null {
+    const kinds = kindsAmong(ids);
+    if (kinds.length < 2 && !(kinds[0]?.[1] === 'path' && kinds[0][0] > 1)) return null;
     const total = kinds.reduce((sum, [n]) => sum + n, 0);
     return h('section', {}, h('h2', {}, `${total} things selected`),
-      h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', ')),
-      trapNote(doc.objects.filter((o) => ids.includes(o.id))),
+      summaryOf(kinds),
+      trapNoteFor(ids),
       turnRow(),
-      h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => remove(ids) }, 'Delete'));
+      deleteAll(ids));
+  }
+
+  /** Rooms picked whole, with what else is picked: their floor, roof and the walls around them. */
+  function roomSection({ rooms, squares, walls }: WholeRooms, ids: string[]): HTMLElement {
+    /** One step that leaves everything picked. A notice, or nothing to change, puts back what the choice showed. */
+    const change = (c: Omit<Extract<Placed, { command: Command }>, 'ids'> | { notice: string } | null) => {
+      if (!c || !app.applyPlaced('notice' in c ? c : { ...c, ids: app.selected() })) render();
+    };
+    /** A list showing what the rooms have now, `other` when that is none of `options`, and "Mixed" when they differ. */
+    const choice = (key: string, now: string, options: HTMLElement[], other: string, pick: (v: string) => void) => {
+      const known = options.some((o) => (o as HTMLOptionElement).value === now);
+      const select = h('select', { dataset: { [key]: '' } }, known ? null : h('option', { value: now, disabled: true }, now === 'mixed' ? 'Mixed' : other), ...options);
+      select.value = now;
+      select.addEventListener('change', () => pick(select.value));
+      return select;
+    };
+    const floor = choice('roomFloorNow', floorOf(app.doc, squares) ?? '', groundOptions(), 'Missing image', (v) => {
+      const c = setFloor(app.doc, squares, v);
+      change(c && 'command' in c ? { command: c.command, ground: [{ rect: c.rect, layer: c.layer }] } : c);
+    });
+    const roof = choice('roomRoofNow', roofOf(app.doc, squares) ?? '', roofOptions(), '', (v) => {
+      const c = setRoof(app.doc, squares, (v || null) as RoofMaterial | null);
+      change(c && 'do' in c ? { command: c, ground: [], ...(roofsLayer(app.doc).hidden && { roofsHidden: true as const }) } : c);
+    });
+    const looks = app.doc.walls.filter((w) => walls.includes(w.id)).map(lookOf);
+    const has = (patch: Partial<WallLook>) => looks.every((l) => l.style === (patch.style ?? l.style) && l.thickness === (patch.thickness ?? l.thickness));
+    const [{ style, thickness }] = looks;
+    const span = (of: number[]) => Math.max(...of) - Math.min(...of) + 1;
+    return h('section', {}, h('h2', {}, rooms.length > 1 ? `${rooms.length} rooms` : 'Room'),
+      rooms.length > 1 ? null : h('p', { dataset: { roomSize: '' } }, `${span(squares.map((s) => s.x))} × ${span(squares.map((s) => s.y))} squares`),
+      summaryOf(kindsAmong(ids)),
+      trapNoteFor(ids),
+      h('label.field', {}, h('span', {}, 'Floor'), floor),
+      h('label.field', {}, h('span', {}, 'Roof'), roof),
+      ...wallLookRows({ ...(has({ style }) && { style }), ...(has({ thickness }) && { thickness }) }, (patch) => { if (!has(patch)) change({ command: setWallLook(walls, patch), ground: [] }); }),
+      turnRow(),
+      deleteAll(ids));
   }
 
   function roofSection(roofIds: string[]): HTMLElement {
@@ -612,7 +665,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     drawn = app.history.revision;
     const selection = selectionSection();
     const layer = selection && layerField();
-    if (selection && layer) selection.insertBefore(layer, selection.children[1] ?? null);
+    // Below the heading, or for a room below what it says of it: with its floor and roof.
+    if (selection && layer) selection.insertBefore(layer, selection.querySelector('[data-room-floor-now]')?.parentElement ?? selection.children[1] ?? null);
     body.replaceChildren(...[toolSection(), selection, mapSection()].filter((x): x is HTMLElement => !!x));
   }
 
