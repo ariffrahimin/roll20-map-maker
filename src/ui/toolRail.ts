@@ -18,7 +18,7 @@ const TOOLS: { id: Exclude<ToolId, 'pan'>; label: string; icon: IconName }[] = [
 export function buildToolRail(app: App): HTMLElement {
   const toolButtons = TOOLS.map((t) => keyTitle(app, h('button.rail-button', {
     type: 'button', dataset: { tool: t.id },
-    onclick: () => app.setTool(t.id),
+    onclick: () => app.pickTool(t.id),
   }, icon(t.icon, 22), h('span', {}, t.label)), t.label, `tool:${t.id}`));
   const grid = keyTitle(app, h('button.rail-button', { type: 'button', dataset: { action: 'grid-toggle' },
     onclick: () => app.setGridVisible(!app.renderer.gridVisible) }, icon('grid', 22), h('span', {}, 'Grid')), 'Show grid', 'grid');

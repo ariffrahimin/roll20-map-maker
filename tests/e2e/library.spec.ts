@@ -146,3 +146,28 @@ test('an object picked among the search results leaves the search as it was', as
   await expect(page.locator('[data-library-search]')).toHaveValue('barr');
   await expect(page.locator('aside.library [data-asset="starter:barrel"]')).toHaveClass(/active/);
 });
+
+test('Duplicate, Paste and a click in the Layers panel leave the tab and the search alone while Select is on', async ({ page }) => {
+  await openApp(page);
+  const search = page.locator('[data-library-search]'), texturesStay = async () => {
+    await expect(page.locator('aside.library [data-tab-button="ground"]')).toHaveClass(/active/);
+    await expect(search).toHaveValue('sto');
+  };
+  await page.locator('aside.library [data-asset="starter:barrel"]').click();
+  await clickMap(page, 5, 5);
+  await page.locator('[data-tab-button="ground"]').click();
+  await search.fill('sto');
+  await search.blur();
+  await page.keyboard.press('Control+d');
+  await texturesStay();
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await texturesStay();
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(3);
+  await page.evaluate(() => (window as any).__app.select([]));
+  const items = page.locator('li.layer-item'), expand = page.locator('li.layer-row[data-layer="objects"] [data-action="expand"]');
+  if ((await expand.getAttribute('aria-expanded')) === 'false') await expand.click();
+  await items.first().click();
+  expect(await page.evaluate(() => (window as any).__app.selected().length)).toBe(1);
+  await texturesStay();
+});

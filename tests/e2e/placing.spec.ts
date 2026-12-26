@@ -223,3 +223,78 @@ test('a barrel in the hand shows the version that is then placed', async ({ page
   await page.keyboard.up('Shift');
   expect(Math.max(...placed.map((p) => apart(p, placed[0])))).toBeGreaterThan(8);
 });
+
+test('a drag from the Library that is cancelled, or let go unseen or outside the window, ends clean', async ({ page }) => {
+  await start(page);
+  const clean = async () => {
+    await expect(picture(page)).toHaveCount(0);
+    expect(await inHand(page)).toBe(null);
+    expect(await objects(page)).toEqual([]);
+    expect(await page.evaluate(() => [document.body.classList.contains('dragging-tile'), (window as any).__app.renderer.previewObject.children.length])).toEqual([false, 0]);
+  };
+  const send = (type: string, buttons: number) => page.evaluate(([type, buttons]) => {
+    window.dispatchEvent(new PointerEvent(type as string, { pointerId: 1, buttons: buttons as number, clientX: 600, clientY: 400 }));
+  }, [type, buttons] as const);
+  for (const end of [() => send('pointercancel', 0), () => send('pointermove', 0)]) {
+    await pull(page, 30);
+    await expect(picture(page)).toHaveCount(1);
+    await end();
+    await clean();
+    // What comes after belongs to no drag.
+    await moveTo(page, 5, 5);
+    await page.mouse.up();
+    await clean();
+  }
+  await pull(page, 30);
+  await page.mouse.move(-20, 300);
+  await page.mouse.up();
+  await clean();
+  // Only a click with the mouse may be the end of the drag: Enter on the tile takes the object.
+  await pull(page, 30);
+  await page.mouse.up();
+  await clean();
+  await page.locator(CHEST).focus();
+  await page.keyboard.press('Enter');
+  expect(await inHand(page)).toBe('starter:chest');
+});
+
+test('beside the squares of the map the picture stays with the pointer and a drop adds nothing; a click there places as before', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => { (window as any).__app.renderer.viewport.offset = { x: 200, y: 150 }; });
+  const shown = () => page.evaluate(() => (window as any).__app.renderer.previewObject.children.length);
+  await pull(page, 30);
+  await moveTo(page, 3, 3);
+  await expect(picture(page)).toBeHidden();
+  expect(await shown()).toBe(1);
+  await moveTo(page, -1, 3);
+  await expect(picture(page)).toBeVisible();
+  expect(await shown()).toBe(0);
+  await page.mouse.up();
+  await expect(picture(page)).toHaveCount(0);
+  expect(await objects(page)).toEqual([]);
+  expect(await inHand(page)).toBe(null);
+  await page.click(CHEST);
+  await moveTo(page, -1, 3);
+  expect(await shown()).toBe(1);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await objects(page)).toEqual([{ asset: 'starter:chest', x: -1, y: 3, rotation: 0 }]);
+});
+
+test('Alt held down or let go over the map moves the preview at once, and the object lands there', async ({ page }) => {
+  await start(page);
+  await page.click(CHEST);
+  await moveTo(page, 5.2, 4.3);
+  const shown = () => page.evaluate(() => { const { x, y } = (window as any).__app.renderer.previewObject.children[0].position; return [Math.round(x * 10) / 10, Math.round(y * 10) / 10]; });
+  expect(await shown()).toEqual([5, 4.5]);
+  await page.keyboard.down('Alt');
+  expect(await shown()).toEqual([5.2, 4.3]);
+  await page.keyboard.up('Alt');
+  expect(await shown()).toEqual([5, 4.5]);
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  const [o] = await objects(page);
+  expect([o.x, o.y].map((v) => Math.round(v * 10) / 10)).toEqual([5.2, 4.3]);
+});

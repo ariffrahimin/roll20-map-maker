@@ -257,7 +257,6 @@ export class App implements ToolContext {
         this.tools.select.stopPlacing();
         this.tools.select.stopSetDown();
       }
-      this.emit('pick-tool');
       return;
     }
     this.finishPending();
@@ -272,14 +271,28 @@ export class App implements ToolContext {
     this.emit('tool');
   }
 
-  /** Places an object once at a point of the window, as at the end of a drag from the Library: turned and sized as it is in the hand, if it is there. */
+  /** What the tool rail and the tools' keys do: like `setTool`, but the Library also follows when the tool was on already. */
+  pickTool(id: Exclude<ToolId, 'pan'>): void {
+    const was = this.activeTool;
+    this.setTool(id);
+    if (this.activeTool === was) this.emit('pick-tool');
+  }
+
+  /** The place on the map at a point of the window; null beside the map's squares. */
+  mapPoint(at: { x: number; y: number }): Vec2 | null {
+    const r = this.renderer.canvas.getBoundingClientRect(), p = this.renderer.viewport.screenToGrid({ x: at.x - r.left, y: at.y - r.top });
+    return p.x >= 0 && p.y >= 0 && p.x <= this.doc.width && p.y <= this.doc.height ? p : null;
+  }
+
+  /** Places an object once at a point of the window, as at the end of a drag from the Library: turned and sized as it is in the hand, if it is there. Beside the map it is only put away. */
   dropAsset(asset: AssetId, at: { x: number; y: number }): void {
-    const { select } = this.tools, r = this.renderer.canvas.getBoundingClientRect();
+    const { select } = this.tools, to = this.mapPoint(at);
+    if (!to) return select.stopPlacing();
     if (select.placeAsset !== asset) {
       this.setTool('select');
       select.startPlacing(asset);
     }
-    select.drop(this.renderer.viewport.screenToGrid({ x: at.x - r.left, y: at.y - r.top }));
+    select.drop(to);
   }
 
   /** Shows the textures when Paint is picked, also once more, and has none to paint with. */
@@ -593,13 +606,13 @@ export class App implements ToolContext {
 
   private runAction(a: ActionId): void {
     switch (a) {
-      case 'tool:brush': return this.setTool('brush');
-      case 'tool:select': return this.setTool('select');
-      case 'tool:wall': return this.setTool('wall');
-      case 'tool:room': return this.setTool('room');
-      case 'tool:light': return this.setTool('light');
-      case 'tool:scatter': return this.setTool('scatter');
-      case 'tool:path': return this.setTool('path');
+      case 'tool:brush': return this.pickTool('brush');
+      case 'tool:select': return this.pickTool('select');
+      case 'tool:wall': return this.pickTool('wall');
+      case 'tool:room': return this.pickTool('room');
+      case 'tool:light': return this.pickTool('light');
+      case 'tool:scatter': return this.pickTool('scatter');
+      case 'tool:path': return this.pickTool('path');
       case 'grid': return this.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();
       case 'redo': return this.redo();
@@ -706,6 +719,7 @@ export class App implements ToolContext {
       if (e.isTrusted && e.target === this.slid) e.stopImmediatePropagation();
     }, true);
     window.addEventListener('keydown', (e) => {
+      this.activeTool.onAlt?.(e.altKey);
       const kind = fieldKind(e.target);
       // A window over the map has the keyboard, also after a click on its plain background.
       if (document.querySelector('dialog[open]') || (kind && document.querySelector('section.start-screen:not([hidden])'))) return;
@@ -742,6 +756,7 @@ export class App implements ToolContext {
       if (this.onePress.takes(a, 'event', performance.now())) this.runAction(a);
     });
     window.addEventListener('keyup', (e) => {
+      this.activeTool.onAlt?.(e.altKey);
       if (e.code !== this.panKey) return;
       this.panKey = null;
       if (!this.panning) canvas.style.cursor = '';

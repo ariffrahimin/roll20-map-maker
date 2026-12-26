@@ -50,6 +50,11 @@ export class Placing {
     this.show();
   }
 
+  /** Alt pressed or let go: the preview shows the place that counts now, without waiting for the pointer to move. */
+  setAlt(alt: boolean): void {
+    if (this.at && this.at.alt !== alt) this.move({ grid: this.at.grid, alt });
+  }
+
   hide(): void {
     if (!this.at) return;
     this.at = null;
@@ -60,19 +65,23 @@ export class Placing {
   act(action: ActionId, repeat = false): boolean {
     const h = this.held, way = TURNS[action];
     if (!h) return false;
-    if (way) {
-      if (way !== 'mirror' || !repeat) this.turn(h, way);
-    } else if (action === 'bigger' || action === 'smaller') h.scale = resized(h.scale, action);
-    else return false;
+    if (way) return (way === 'mirror' && repeat) || this.turn(way);
+    if (action !== 'bigger' && action !== 'smaller') return false;
+    h.scale = resized(h.scale, action);
     this.show();
     return true;
   }
 
-  private turn(h: NonNullable<Placing['held']>, way: TurnWay): void {
+  /** Turns or mirrors what is in the hand; false with nothing there. */
+  turn(way: TurnWay): boolean {
+    const h = this.held;
+    if (!h) return false;
     // Two pieces mirror as a pair does on the map, which also turns their angle round.
     const pair = way === 'mirror' && STARTER_COMPANIONS[h.asset];
     const { rotation, flipX } = pair ? putObject({ mirror: true, quarters: 0, d: { x: 0, y: 0 } }, { ...h, pos: { x: 0, y: 0 } }) : { ...h, ...turnOne(h, way) };
     Object.assign(h, { rotation, flipX });
+    this.show();
+    return true;
   }
 
   /** What a press at `at` adds: a piece with a companion (the windmill's sails) brings it along on top. */
@@ -85,19 +94,21 @@ export class Placing {
     if (this.held && this.at) this.ctx.setPreviewObject(this.pieces(this.held, this.at));
   }
 
-  /** Adds what is in the hand to the map, in one step, and gives the new ids; null, after a notice, when its layer is hidden or locked. */
-  place(at: Spot): string[] | null {
+  /** Adds what is in the hand to the map, in one step, and selects it; false, after a notice, when its layer is hidden or locked. */
+  place(press: Spot): boolean {
     const h = this.held;
-    if (!h) return null;
+    if (!h) return false;
+    // It lands where it was seen: where the pointer stands still, Alt counts as the preview showed it.
+    const { at: seen } = this, at = seen && seen.grid.x === press.grid.x && seen.grid.y === press.grid.y ? seen : press;
     this.move(at);
     const { doc } = this.ctx, layer = this.ctx.useLayer('objects');
-    if (!layer) return null;
+    if (!layer) return false;
     const z = STARTER_UNDER.has(h.asset) ? rugZ(doc, layer.id) : topZ(doc);
     const placed = this.pieces(h, at).map((o, i): PlacedObject => ({ ...o, z: z + i, layer: layer.id }));
-    this.ctx.history.apply(placed.length > 1 ? batch('Place', placed.map(addObject)) : addObject(placed[0]));
+    this.ctx.applyPlaced({ command: placed.length > 1 ? batch('Place', placed.map(addObject)) : addObject(placed[0]), ids: placed.map((o) => o.id), ground: [] });
     // Another one is in the hand now.
     this.renew();
     this.show();
-    return placed.map((o) => o.id);
+    return true;
   }
 }

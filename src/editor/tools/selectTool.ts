@@ -441,6 +441,10 @@ export class SelectTool implements Tool {
     }
   }
 
+  onAlt(held: boolean): void {
+    this.placing.setAlt(held);
+  }
+
   onPointerLeave(): void {
     this.placing.hide();
   }
@@ -620,10 +624,11 @@ export class SelectTool implements Tool {
   }
 
   /**
-   * Turns or mirrors the outline that is being set down or dragged, or else what is selected. A drag goes on
+   * Turns or mirrors what is in the hand, the outline that is being set down or dragged, or else what is selected. A drag goes on
    * afterwards. False when there is nothing to turn.
    */
   turn(way: TurnWay): boolean {
+    if (this.placing.turn(way)) return true;
     // A room's side being dragged ends here, as its own step.
     if (!this.side.land()) return true;
     if (this.setDown) this.turnSetDown(way);
@@ -680,11 +685,7 @@ export class SelectTool implements Tool {
 
   /** Places what is in the hand at `at`. It stays in the hand with `keep`, or, after a notice, when its layer takes nothing. */
   private place(at: Pick<ToolPointer, 'grid' | 'alt'>, keep: boolean): void {
-    const ids = this.placing.place(at);
-    if (!ids) return;
-    if (!keep) this.stopPlacing();
-    this.ctx.select(ids);
-    this.ctx.refresh();
+    if (this.placing.place(at) && !keep) this.stopPlacing();
   }
 
   /** Lets go of what is in the hand at `grid`: it is placed there once, snapped as its preview was. */

@@ -233,3 +233,65 @@ test('what a locked layer refused keeps its id for the next click', async () => 
   click(t, 2, 2);
   expect(ctx.doc.objects.map((o) => o.id)).toEqual([id]);
 });
+
+test('the panel\'s Turn and Mirror buttons turn what is in the hand, not the object placed before', async () => {
+  const { ctx, t } = await holding();
+  click(t, 2, 2, { shift: true });
+  t.onPointerMove(ptr(5, 5));
+  const before = ctx.doc.objects.map(look), { top } = ctx.history;
+  for (const way of ['right', 'right', 'left', 'mirror'] as const) expect(t.turn(way)).toBe(true);
+  expect(ctx.calls.previewObject).toEqual([expect.objectContaining({ rotation: 15, flipX: true })]);
+  expect(ctx.doc.objects.map(look)).toEqual(before);
+  expect(ctx.history.top).toBe(top);
+});
+
+test('Undo and Redo of a placing bring back what was selected, with the windmill and with Shift', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx), selected = () => ctx.calls.selected;
+  ctx.doc.objects.push({ id: 'a', asset: 'starter:crate', pos: { x: 8, y: 8 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+  ctx.select(['a']);
+  t.startPlacing('starter:windmill');
+  click(t, 2, 2);
+  const mill = selected();
+  expect(mill).toHaveLength(2);
+  ctx.undo();
+  expect(selected()).toEqual(['a']);
+  ctx.redo();
+  expect(selected()).toEqual(mill);
+  t.startPlacing('starter:chest');
+  click(t, 4, 2, { shift: true });
+  const first = selected();
+  click(t, 6, 2, { shift: true });
+  const second = selected();
+  ctx.undo();
+  expect(selected()).toEqual(first);
+  ctx.undo();
+  expect(selected()).toEqual(mill);
+  ctx.redo();
+  ctx.redo();
+  expect(selected()).toEqual(second);
+  expect(t.placeAsset).toBe('starter:chest');
+});
+
+test('Alt pressed or let go without a move shows the other place at once', async () => {
+  const { ctx, t } = await holding(), pos = () => ctx.calls.previewObject![0].pos;
+  t.onAlt(true);
+  expect(ctx.calls.previewObject).toBe(null);
+  t.onPointerMove(ptr(3.6, 4.2));
+  t.onAlt(true);
+  expect(pos()).toEqual({ x: 3.6, y: 4.2 });
+  t.onAlt(false);
+  expect(pos()).toEqual({ x: 3.5, y: 4 });
+  t.onAlt(true);
+  t.drop({ x: 3.6, y: 4.2 });
+  expect(ctx.doc.objects.map((o) => o.pos)).toEqual([{ x: 3.6, y: 4.2 }]);
+});
+
+test('a click lands where the object was seen, also when Alt changed unnoticed', async () => {
+  for (const alt of [false, true]) {
+    const { ctx, t } = await holding();
+    t.onPointerMove(ptr(3.6, 4.2, { alt }));
+    const shown = ctx.calls.previewObject;
+    click(t, 3.6, 4.2, { alt: !alt });
+    expect(ctx.doc.objects.map(look)).toEqual(shown);
+  }
+});

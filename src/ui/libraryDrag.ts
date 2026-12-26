@@ -16,7 +16,8 @@ export function bindLibraryDrag(app: App, list: HTMLElement): void {
   /** The last press became a drag, so the click that may follow it isn't one. */
   let dragged = false;
 
-  const overMap = (e: PointerEvent) => document.elementFromPoint(e.clientX, e.clientY) === app.renderer.canvas;
+  const overCanvas = (e: PointerEvent) => document.elementFromPoint(e.clientX, e.clientY) === app.renderer.canvas;
+  const overMap = (e: PointerEvent) => overCanvas(e) && !!app.mapPoint({ x: e.clientX, y: e.clientY });
   const end = () => {
     press?.picture?.remove();
     document.body.classList.remove('dragging-tile');
@@ -51,6 +52,11 @@ export function bindLibraryDrag(app: App, list: HTMLElement): void {
     }
     press.picture.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
     press.picture.hidden = overMap(e);
+    // Beside the map's squares nothing would land, so the map shows nothing either.
+    if (!press.picture.hidden && overCanvas(e)) {
+      select.onPointerLeave();
+      e.stopPropagation();
+    }
   }, true);
   window.addEventListener('pointerup', (e) => {
     if (!press || e.pointerId !== press.id) return;

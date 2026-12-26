@@ -87,6 +87,8 @@ export interface Tool {
   onDoubleClick?(e: ToolPointer): void;
   /** The pointer left the map: what follows it goes. */
   onPointerLeave?(): void;
+  /** Whether Alt is held, at every key pressed or let go. */
+  onAlt?(held: boolean): void;
   /** Returns true when the key was handled. */
   onKey?(k: KeyboardEvent): boolean;
   /** The map or the selection changed outside the tool (undo, redo, a panel, a tool switch): update what it shows. */
