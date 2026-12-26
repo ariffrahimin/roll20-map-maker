@@ -70,36 +70,42 @@ test('what is picked has a line and an edge in the theme\'s colours, as wide at 
     doc.layers[0].ground.slots[0] = 'user:grey';
     doc.objects.push({ id: 'o', asset: 'user:block', pos: { x: 5, y: 5 }, rotation: 0, scale: 4, flipX: false, z: 1 });
     doc.walls.push({ id: 'w', points: [{ x: 9, y: 2 }, { x: 9, y: 8 }], kinds: ['wall'] });
+    doc.walls.push({ id: 'd', points: [2, 4, 6, 8].map((y) => ({ x: 20, y })), kinds: ['wall', 'door', 'wall'] });
     doc.paths = [{ id: 'p', points: [{ x: 12, y: 2 }, { x: 12, y: 8 }], style: 'dirt-road', texture: 'user:grey', width: 3, edges: 0, bank: false }];
     doc.lights.push({ id: 'l', pos: { x: 16, y: 5 }, radius: 1, color: '#000000', intensity: 0 });
     const mask = new Uint8Array(doc.width * 8 * doc.height * 8);
     for (let y = 80; y < 112; y++) mask.fill(1, y * doc.width * 8 + 16, y * doc.width * 8 + 64);
     doc.scatter = [{ id: 'a', preset: 'forest', picks: [], density: 0, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
     app.refresh();
-    app.select(['o', 'w', 'p', 'l', 'a']);
+    app.select(['o', 'w', 'opening:d@20,5', 'p', 'l', 'a']);
     // The marks alone: what they are on has its own colours.
     app.renderer.walls.visible = false;
     await app.renderer.settled();
   });
-  // On the left edge of the object and the area, on the wall and the road, and on the light's circle.
-  const places: [string, number, number, boolean?][] = [['object', 3, 5.4], ['wall', 9, 5], ['path', 12, 5], ['area', 2, 12.2], ['light', 16, 4.7, true]];
+  const lookAt = (zoom: number, x: number, y: number) => page.evaluate(([zoom, x, y]) => {
+    const { viewport, screenSize } = (window as any).__app.renderer;
+    viewport.zoom = zoom;
+    viewport.offset = { x: Math.round(screenSize.width / 2 - x * viewport.pxPerSquare), y: Math.round(screenSize.height / 2 - y * viewport.pxPerSquare) };
+  }, [zoom, x, y]);
+  // On the left edge of the object and the area, on the wall, the door and the road, and on the light's circle.
+  const places: [string, number, number, boolean?][] = [['object', 3, 5.4], ['wall', 9, 5], ['door', 20, 5], ['path', 12, 5], ['area', 2, 12.2], ['light', 16, 4.7, true]];
   for (const mode of ['light', 'dark'] as const) {
     const [line, edge] = MARKS[mode];
     if (mode === 'dark') await menuAction(page, 'theme-dark');
     // The light's circle is only a few pixels wide at 30 %.
     for (const zoom of [0.3, 0.77, 2]) {
-      for (const [what, x, y, down] of zoom < 0.5 ? places.slice(0, 4) : places) {
-        await page.evaluate(([zoom, x, y]) => {
-          const { viewport, screenSize } = (window as any).__app.renderer;
-          viewport.zoom = zoom;
-          viewport.offset = { x: Math.round(screenSize.width / 2 - x * viewport.pxPerSquare), y: Math.round(screenSize.height / 2 - y * viewport.pxPerSquare) };
-        }, [zoom, x, y]);
+      for (const [what, x, y, down] of zoom < 0.5 ? places.slice(0, -1) : places) {
+        await lookAt(zoom, x, y);
         const strip = await across(page, x, y, down);
         // The light itself, inside the circle, stays out of it.
         expectMark(what === 'light' ? strip.slice(8, 26) : strip, GREY, line, edge, `${what}, ${mode}, zoom ${zoom}`);
       }
     }
   }
+  // The wall that a picked door is in stays plain.
+  await lookAt(2, 20, 7);
+  const beside = await across(page, 20, 7);
+  expect(Math.max(...beside.map((c) => dist(c, GREY))), JSON.stringify(beside)).toBeLessThanOrEqual(6);
   // Walls lie on the grid's lines, which don't darken the mark.
   await page.evaluate(() => {
     const app = (window as any).__app, { viewport } = app.renderer;
