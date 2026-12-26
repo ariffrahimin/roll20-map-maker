@@ -672,6 +672,8 @@ export class SelectTool implements Tool {
 
   /** Takes `asset` in the hand, upright and at its own size, until a click places it. */
   startPlacing(asset: AssetId): void {
+    // As in `onPointerDown`: a drag whose release never arrived ends here.
+    this.commitPending();
     this.placeAsset = asset;
     this.onPlacingChange();
   }

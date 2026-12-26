@@ -3,6 +3,7 @@ import { SelectTool } from '../../../src/editor/tools/selectTool';
 import type { ObjectLook } from '../../../src/editor/tools/tool';
 import type { PlacedObject } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
+import { house } from '../model/items';
 
 const look = ({ asset, pos, rotation, scale, flipX }: PlacedObject): ObjectLook => ({ asset, pos, rotation, scale, flipX });
 const click = (t: SelectTool, x: number, y: number, mods: Parameters<typeof ptr>[2] = {}) => { t.onPointerDown(ptr(x, y, mods)); t.onPointerUp(ptr(x, y, mods)); };
@@ -163,4 +164,26 @@ test('a drop lands where the preview was, also when Alt let it off the grid', as
   expect(ctx.doc.objects.map(look)).toEqual(shown);
   expect(ctx.calls.selected).toEqual([ctx.doc.objects[0].id]);
   expect(t.placeAsset).toBe(null);
+});
+
+test('a drag whose release never arrived ends when an object is taken in the hand', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx);
+  ctx.doc.objects.push({ id: 'a', asset: 'starter:crate', pos: { x: 2, y: 2 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+  t.onPointerDown(ptr(2, 2));
+  t.onPointerMove(ptr(4, 2));
+  t.startPlacing('starter:chest');
+  expect(ctx.history.canUndo()).toBe(true);
+  t.onPointerMove(ptr(8, 8));
+  t.drop({ x: 8, y: 8 });
+  t.onPointerUp(ptr(8, 8));
+  expect(ctx.doc.objects.map((o) => o.pos)).toEqual([{ x: 4, y: 2 }, { x: 8, y: 8 }]);
+  expect(ctx.calls.selected).toEqual([ctx.doc.objects[1].id]);
+});
+
+test('two quick clicks that place objects on a room do not pick the room', async () => {
+  const ctx = await fakeCtx(house()), t = new SelectTool(ctx);
+  t.startPlacing('starter:chest');
+  for (const _ of [1, 2]) click(t, 4, 4, { shift: true });
+  t.onDoubleClick(ptr(4, 4, { shift: true }));
+  expect(ctx.calls.selected).toEqual([ctx.doc.objects[ctx.doc.objects.length - 1].id]);
 });
