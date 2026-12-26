@@ -211,6 +211,11 @@ export class ScatterLayer extends Container {
     }
   }
 
+  /** The graphics card lost what was drawn: every cached strip is drawn again. */
+  forgetDrawn(): void {
+    for (const p of this.placed.values()) for (const st of p.strips.values()) if (st.cachedAt) st.container.updateCacheTexture();
+  }
+
   /** Resolves once every texture requested so far has loaded. */
   async settled(): Promise<void> {
     while (this.pending.size) await Promise.all([...this.pending]);

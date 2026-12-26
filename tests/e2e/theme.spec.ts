@@ -145,6 +145,36 @@ test('the box being dragged is marked the same way, also when the wheel zooms un
   }
 });
 
+test('the outline of a cave being dug keeps its width when the zoom changes, and takes a new theme\'s colour', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openApp(page);
+  await addSolidGround(page, 'user:grey', '#808080');
+  await page.evaluate(async () => {
+    const app = (window as any).__app, w = app.doc.width * 8, cells = new Uint8Array(w * app.doc.height * 8);
+    app.setGridVisible(false);
+    app.doc.layers[0].ground.slots[0] = 'user:grey';
+    app.refresh();
+    await app.renderer.settled();
+    for (let y = 24; y < 72; y++) cells.fill(1, y * w + 24, y * w + 72);
+    app.renderer.setPreviewCells(cells);
+  });
+  const strips: string[] = [];
+  for (const zoom of [0.4, 1, 2]) {
+    await page.evaluate((zoom) => {
+      const { viewport } = (window as any).__app.renderer;
+      viewport.zoom = zoom;
+      viewport.offset = { x: Math.round(200 - 3 * viewport.pxPerSquare), y: Math.round(200 - 5 * viewport.pxPerSquare) };
+    }, zoom);
+    const strip = await across(page, 3, 5);
+    expect(strip.filter((c) => dist(c, GREY) > 24).length, `zoom ${zoom}: ${JSON.stringify(strip)}`).toBe(2);
+    strips.push(JSON.stringify(strip));
+  }
+  await menuAction(page, 'theme-dark');
+  const dark = await across(page, 3, 5);
+  expect(dark.filter((c) => dist(c, GREY) > 24).length, JSON.stringify(dark)).toBe(2);
+  expect(JSON.stringify(dark)).not.toBe(strips[2]);
+});
+
 test('backdrop follows the theme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await openApp(page);

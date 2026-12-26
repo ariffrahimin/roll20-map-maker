@@ -115,6 +115,15 @@ export class LayerStack extends Container {
     for (const v of this.views.values()) if (v.kind === 'objects' && v.holder.visible) v.paths.prepare(renderer, view);
   }
 
+  /** The graphics card lost its textures. PixiJS loads pictures again by itself, but not what was drawn into one. */
+  forgetDrawn(): void {
+    for (const v of this.views.values()) {
+      if (v.kind !== 'objects') continue;
+      v.paths.forgetDrawn();
+      v.scatter.forgetDrawn();
+    }
+  }
+
   cacheFor(pxPerSquare: number, screenPixels: number, resolution: number, maxTextureSize?: number): void {
     for (const v of this.views.values()) if (v.kind === 'objects') v.scatter.cacheFor(pxPerSquare, screenPixels, resolution, maxTextureSize);
   }

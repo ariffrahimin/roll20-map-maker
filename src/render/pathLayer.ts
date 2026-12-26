@@ -155,15 +155,17 @@ export class PathLayer extends Container {
     const side = textureSideLimit(view.maxTextureSize);
     const w = Math.max(1, Math.ceil(view.width)), h = Math.max(1, Math.ceil(view.height));
     const res = Math.min(view.resolution, side / w, side / h);
+    // Textures have whole pixels, and an odd size times 1.5 isn't whole.
+    const pw = Math.round(w * res), ph = Math.round(h * res);
     const key = `${view.scale},${view.x},${view.y},${w},${h},${res}`;
     for (const g of this.groups.values()) {
       if (!g.dirty && g.drawnFor === key) continue;
       if (!g.coverage) {
         g.coverage = RenderTexture.create({ width: w, height: h, resolution: res, scaleMode: 'nearest', antialias: false });
         this.layoutDirty = true;
-      } else if (g.coverage.width !== w || g.coverage.height !== h || g.coverage.source.resolution !== res) {
-        g.coverage.resize(w, h, res);
       }
+      const { source } = g.coverage;
+      if (source.pixelWidth !== pw || source.pixelHeight !== ph || source.resolution !== res) g.coverage.resize(w, h, res);
       const transform = new Matrix(view.scale, 0, 0, view.scale, view.x, view.y);
       if (g.drawnFor === key && g.dirtyRect) this.redrawRegion(renderer, g, g.dirtyRect, view.scale, transform);
       else renderer.render({ container: g.ribbons, target: g.coverage, clear: true, clearColor: [0, 0, 0, 0], transform });
@@ -171,8 +173,7 @@ export class PathLayer extends Container {
       g.dirtyRect = null;
       g.drawnFor = key;
       // Map squares to the coverage textures' device pixels (all groups share the view).
-      const px = g.coverage.source.pixelWidth / w, py = g.coverage.source.pixelHeight / h;
-      const xf = [view.scale * px, view.scale * py, view.x * px, view.y * py];
+      const xf = [view.scale * res, view.scale * res, view.x * res, view.y * res];
       if (xf.some((v, i) => v !== this.covXform[i])) {
         this.covXform.set(xf);
         for (const p of this.passes) {
@@ -182,6 +183,11 @@ export class PathLayer extends Container {
       }
     }
     this.layout();
+  }
+
+  /** The graphics card lost what was drawn: every coverage is drawn again. */
+  forgetDrawn(): void {
+    for (const g of this.groups.values()) g.drawnFor = '';
   }
 
   /**

@@ -2,7 +2,7 @@ import { Application, Container, Graphics, Sprite, type Renderer } from 'pixi.js
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
-import { openingById } from '../model/openings';
+import { isOpeningId, openingId } from '../model/openings';
 import type { Placement } from '../model/placement';
 import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
@@ -64,6 +64,8 @@ export class MapRenderer {
   private markEdge = 0xffffff;
   private previewRectShape: { x: number; y: number; w: number; h: number } | null = null;
   private previewRectLook: PreviewLook = 'paint';
+  /** The edges of the cells outlined, as `outlineRuns` gives them. */
+  private previewCellRuns: Float32Array | null = null;
   private previewCircleShape: { x: number; y: number; r: number } | null = null;
   private awake = new Awake();
   /** The view the last frame showed. */
@@ -73,6 +75,7 @@ export class MapRenderer {
   private sharp = true;
   private sizes = new ResizeObserver(() => this.fitHolder());
   private onVisible = () => this.wake();
+  private onRestored = () => { this.stack.forgetDrawn(); this.wake(); };
   /** How many frames have been drawn (for tests). */
   framesDrawn = 0;
 
@@ -92,6 +95,7 @@ export class MapRenderer {
     app.ticker.add(() => this.frame());
     this.sizes.observe(host);
     document.addEventListener('visibilitychange', this.onVisible);
+    app.canvas.addEventListener('webglcontextrestored', this.onRestored);
   }
 
   static async create(host: HTMLElement, doc: MapDoc, lib: AssetLibrary): Promise<MapRenderer> {
@@ -156,6 +160,7 @@ export class MapRenderer {
     this.drawHandles();
     this.drawPreviewRect();
     this.drawPreviewCircle();
+    this.drawPreviewCells();
     this.drawCopy();
   }
 
@@ -291,12 +296,17 @@ export class MapRenderer {
 
   /** Show the outline of a mask's cells, or null to clear it. */
   setPreviewCells(mask: Uint8Array | null): void {
-    this.previewCells.clear();
+    this.previewCellRuns = mask && outlineRuns(this.doc, { mask });
+    this.drawPreviewCells();
     this.wake();
-    if (!mask) return;
-    const runs = outlineRuns(this.doc, { mask });
+  }
+
+  private drawPreviewCells(): void {
+    this.previewCells.clear();
+    const runs = this.previewCellRuns;
+    if (!runs?.length) return;
     for (let i = 0; i < runs.length; i += 4) this.previewCells.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
-    if (runs.length) this.previewCells.stroke({ width: 2 * this.screenPx, color: this.accent, cap: 'square' });
+    this.previewCells.stroke({ width: 2 * this.screenPx, color: this.accent, cap: 'square' });
   }
 
   /** Show where rooms would go, at the place they come from, or null to clear it. With `marks`, the marks of the selection are turned as it says and move with it. */
@@ -349,41 +359,44 @@ export class MapRenderer {
   /** Outlines what is selected, all as one mark, so that no edge lies over the line of something else. */
   private drawSelection(): void {
     this.selection.clear();
-    const outlines = this.selectedIds.map((id) => this.outlineOf(id)).filter((o) => o !== null);
+    const outlines = this.selectedIds.length ? this.outlinesOf(new Set(this.selectedIds)) : [];
     if (outlines.length) strokeMarked(this.selection, (g) => { for (const o of outlines) o(g); }, this.screenPx, this.mark, this.markEdge);
   }
 
-  /** What draws the outline of a selected thing; null for what has none. */
-  private outlineOf(id: string): ((g: Graphics) => void) | null {
-    const { doc } = this;
-    const path = doc.paths?.find((x) => x.id === id);
-    if (path) {
+  /** What draws the outline of each picked thing that has one. It goes through the map once, however many are picked. */
+  private outlinesOf(picked: Set<string>): ((g: Graphics) => void)[] {
+    const { doc } = this, out: ((g: Graphics) => void)[] = [], doors = [...picked].some(isOpeningId);
+    for (const path of doc.paths ?? []) {
+      if (!picked.has(path.id)) continue;
       const line = smoothPath(path.points).flatMap((p) => [p.x, p.y]);
-      return (g) => g.poly(line, false);
+      out.push((g) => g.poly(line, false));
     }
-    const area = doc.scatter?.find((x) => x.id === id);
-    if (area) {
-      // Scatter areas stay where they are.
-      if (this.marks) return null;
+    // Scatter areas stay where they are while the marks move.
+    for (const area of this.marks ? [] : doc.scatter ?? []) {
+      if (!picked.has(area.id)) continue;
       const runs = outlineRuns(doc, area);
-      return runs.length ? (g) => { for (let i = 0; i < runs.length; i += 4) g.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]); } : null;
+      if (runs.length) out.push((g) => { for (let i = 0; i < runs.length; i += 4) g.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]); });
     }
-    const o = doc.objects.find((x) => x.id === id);
-    if (o) {
+    for (const o of doc.objects) {
+      if (!picked.has(o.id)) continue;
       const { w, h } = objectFootprint(o, this.lib);
       const a = (o.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
       const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].flatMap(([x, y]) => [o.pos.x + x * cos - y * sin, o.pos.y + x * sin + y * cos]);
-      return (g) => g.poly(pts);
+      out.push((g) => g.poly(pts));
     }
-    const l = doc.lights.find((x) => x.id === id);
-    if (l) return (g) => g.circle(l.pos.x, l.pos.y, 0.3);
-    const w = doc.walls.find((x) => x.id === id);
-    if (w) {
-      const line = w.points.flatMap((p) => [p.x, p.y]);
-      return (g) => g.poly(line, false);
+    for (const l of doc.lights) if (picked.has(l.id)) out.push((g) => g.circle(l.pos.x, l.pos.y, 0.3));
+    for (const w of doc.walls) {
+      if (picked.has(w.id)) {
+        const line = w.points.flatMap((p) => [p.x, p.y]);
+        out.push((g) => g.poly(line, false));
+      }
+      if (doors) w.kinds.forEach((kind, i) => {
+        if (kind === 'wall' || !picked.has(openingId(w, i))) return;
+        const a = w.points[i], b = w.points[i + 1];
+        out.push((g) => g.moveTo(a.x, a.y).lineTo(b.x, b.y));
+      });
     }
-    const door = openingById(doc, id);
-    return door && ((g) => g.moveTo(door.a.x, door.a.y).lineTo(door.b.x, door.b.y));
+    return out;
   }
 
   setGridVisible(v: boolean): void {
@@ -399,6 +412,7 @@ export class MapRenderer {
     this.previewLabel.remove();
     this.sizes.disconnect();
     document.removeEventListener('visibilitychange', this.onVisible);
+    this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.app.destroy(true, { children: true });
   }
 

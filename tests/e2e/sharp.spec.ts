@@ -15,7 +15,7 @@ async function expectSharp(page: Page, scale: number): Promise<void> {
   const s = await sizes(page);
   for (const i of [0, 1]) {
     expect(Math.abs(s.css[i] - s.holder[i]), `fills its holder: ${JSON.stringify(s)}`).toBeLessThanOrEqual(1);
-    expect(s.px[i] / s.css[i], `pixels: ${JSON.stringify(s)}`).toBeCloseTo(scale, 5);
+    expect(s.px[i] / s.css[i], `pixels: ${JSON.stringify(s)}`).toBeCloseTo(scale, 4);
   }
 }
 
@@ -33,6 +33,18 @@ async function twoGrounds(page: Page): Promise<void> {
   });
   await resetView(page);
 }
+/** Something on each layer: a road, a scatter area, an object, a wall with a door, and a light. */
+const everything = (page: Page) => page.evaluate(async () => {
+  const app = (window as any).__app, { doc } = app, mask = new Uint8Array(doc.width * 8 * doc.height * 8);
+  for (let y = 64; y < 120; y++) mask.fill(1, y * doc.width * 8, y * doc.width * 8 + 64);
+  doc.paths = [{ id: 'p', points: [{ x: 1, y: 7 }, { x: 9, y: 6.5 }], style: 'dirt-road', texture: 'starter:dirt', width: 1, edges: 0.4, bank: false }];
+  doc.scatter = [{ id: 'f', preset: 'forest', picks: [{ asset: 'starter:bush', more: true }], density: 1, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
+  doc.objects.push({ id: 'o', asset: 'starter:table', pos: { x: 7, y: 2 }, rotation: 30, scale: 1, flipX: false, z: 1 });
+  doc.walls.push({ id: 'w', style: 'masonry', points: [{ x: 5, y: 1 }, { x: 5, y: 3 }, { x: 5, y: 5 }], kinds: ['wall', 'door'] });
+  doc.lights.push({ id: 'l', pos: { x: 8, y: 4 }, radius: 2, color: '#ffd9a0', intensity: 0.6 });
+  app.refresh();
+  await app.renderer.settled();
+});
 async function expectGrounds(page: Page): Promise<void> {
   const [dirt, grass] = await pixelsAtGrid(page, [[3.5, 3.5], [5.5, 5.5]]);
   expectColour(dirt, SOLID_GROUNDS.dirt, 'dirt');
@@ -96,14 +108,43 @@ test.describe('on a screen of twice the pixels', () => {
     for (const c of await caches()) expect(c).toBeCloseTo(1, 5);
   });
 
+  test('an export has the same size and bytes with Sharp map on and off', async ({ page }) => {
+    await twoGrounds(page);
+    await everything(page);
+    const exported = (sharpMap: boolean) => page.evaluate(async (sharpMap) => {
+      const w = window as any;
+      w.__settings.set({ sharpMap });
+      const r = await w.__export.prepareExport(w.__app, { kind: 'image', format: 'png', ppg: 70 }), hash = await crypto.subtle.digest('SHA-256', r.data);
+      const { width, height } = await createImageBitmap(new Blob([r.data]));
+      return { drawnAt: w.__app.renderer.pixi.resolution, size: [width, height], bytes: r.data.length, hash: [...new Uint8Array(hash)].join() };
+    }, sharpMap);
+    const on = await exported(true), off = await exported(false);
+    expect([on.drawnAt, off.drawnAt]).toEqual([2, 1]);
+    const map = await page.evaluate(() => { const { width, height } = (window as any).__app.doc; return [width * 70, height * 70]; });
+    expect(on.size).toEqual(map);
+    expect({ ...off, drawnAt: 2 }).toEqual(on);
+  });
+
   test('it follows a move to another screen', async ({ page }) => {
     await twoGrounds(page);
+    await page.evaluate(async () => {
+      const app = (window as any).__app;
+      app.doc.paths = [{ id: 'p', points: [{ x: 1, y: 7.5 }, { x: 14, y: 7.5 }], style: 'dirt-road', texture: 'user:water', width: 1, edges: 0, bank: false }];
+      app.refresh();
+      await app.renderer.settled();
+    });
     await moveToScreen(page, 1400, 900, 1);
     await expectSharp(page, 1);
     await expectGrounds(page);
-    await moveToScreen(page, 1400, 900, 1.5);
+    // An odd number of page pixels is not a whole number of real ones here.
+    await moveToScreen(page, 1401, 901, 1.5);
+    expect((await sizes(page)).holder.map((n) => n % 2)).toContain(1);
     await expectSharp(page, 1.5);
     await expectGrounds(page);
+    const [road, above, below] = await pixelsAtGrid(page, [[5.5, 7.5], [5.5, 6.8], [5.5, 8.2]]);
+    expectColour(road, SOLID_GROUNDS.water, 'the road');
+    expectColour(above, SOLID_GROUNDS.grass, 'above the road');
+    expectColour(below, SOLID_GROUNDS.grass, 'below the road');
     // As many real pixels as before, but each of them smaller: 356 x 614 at 2 is 712 x 1228 at 1.
     await moveToScreen(page, 1000, 700, 2);
     const was = await sizes(page);
@@ -252,6 +293,35 @@ test('every change shows at once while it rests', async ({ page }) => {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await frames(page);
   expect(await drawn(page), 'the window coming back into view').toBeGreaterThan(n);
+});
+
+test('the resting map comes back when the graphics card had dropped it', async ({ page }) => {
+  await twoGrounds(page);
+  await everything(page);
+  // Zoomed out, the scatter area is drawn from a texture of its own.
+  await page.evaluate(() => { (window as any).__app.renderer.viewport.zoom = 0.5; });
+  await frames(page, 5);
+  const cached = () => page.evaluate(() => [...(window as any).__app.renderer.stack.views.values()].filter((v: any) => v.kind === 'objects')
+    .flatMap((v: any) => [...v.scatter.placed.values()]).flatMap((p: any) => [...p.strips.values()]).filter((s: any) => s.cachedAt > 0).length);
+  expect(await cached()).toBeGreaterThan(0);
+  await stopClock(page);
+  await rest(page);
+  const picture = () => page.evaluate(() => (window as any).__app.renderer.canvas.toDataURL());
+  const before = await picture();
+  await page.evaluate(async () => {
+    const { canvas, pixi: { gl } } = (window as any).__app.renderer, ext = gl.getExtension('WEBGL_lose_context');
+    const heard = (name: string) => new Promise((r) => canvas.addEventListener(name, r, { once: true }));
+    const lost = heard('webglcontextlost');
+    ext.loseContext();
+    await lost;
+    (window as any).__restore = async () => { const back = heard('webglcontextrestored'); ext.restoreContext(); await back; };
+  });
+  // It may stay away for a while, with frames falling due meanwhile.
+  await page.evaluate(() => { (window as any).__clock += 10_000; });
+  await frames(page, 5);
+  await page.evaluate(() => (window as any).__restore());
+  await frames(page, 5);
+  expect(await picture() === before, 'the same picture as before').toBe(true);
 });
 
 test('an export leaves the resting map as it is', async ({ page }) => {

@@ -111,6 +111,24 @@ test('coverage textures stay within the GPU texture size', async () => {
   expect(rt.width).toBe(6000);
 });
 
+test('where a page pixel is not a whole number of real ones, the coverage is sized once and lies on the screen\'s pixels', async () => {
+  const { doc, layer, renderer } = setup([path('a', 'starter:dirt', 2)]);
+  layer.sync(doc);
+  await layer.settled();
+  for (const resolution of [1.25, 1.5, 1.75]) {
+    const odd = { ...view, width: 701, height: 503, resolution };
+    layer.prepare(renderer, odd);
+    const { source } = internals(layer).groups.get('starter:dirt')!.coverage!;
+    expect([source.pixelWidth, source.pixelHeight]).toEqual([Math.round(701 * resolution), Math.round(503 * resolution)]);
+    const resized = vi.spyOn(RenderTexture.prototype, 'resize');
+    layer.prepare(renderer, { ...odd, x: 5 });
+    layer.prepare(renderer, { ...odd, x: 9 });
+    expect(resized, `at ${resolution}`).not.toHaveBeenCalled();
+    resized.mockRestore();
+    expect([...(layer as unknown as { covXform: Float32Array }).covXform]).toEqual([70 * resolution, 70 * resolution, 9 * resolution, 0]);
+  }
+});
+
 test('changing one path of a group redraws only around it, unless the view moved', async () => {
   // Three dirt paths far enough apart that their bounds (half width + raggedness + soft edge) don't meet.
   const { doc, layer } = setup([path('a', 'starter:dirt', 1), path('b', 'starter:dirt', 5), path('c', 'starter:dirt', 9)]);
