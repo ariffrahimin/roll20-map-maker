@@ -152,3 +152,126 @@ test('a locked layer says so and the panel shows what the room still has; Delete
   await expect(heading('Room')).toHaveCount(0);
   expect(await page.evaluate(() => { const d = (window as any).__app.doc; return [d.objects.length, d.lights.length, new Set(d.rooms.ids).size]; })).toEqual([0, 0, 2]);
 });
+
+/** Picks the walls of the left room of `house`, and `more`. */
+const pickLeft = (page: Page, ...more: string[]) => page.evaluate((more) => {
+  const app = (window as any).__app;
+  app.select([...app.doc.walls.filter((w: any) => w.points.every((p: any) => p.x <= 7)).map((w: any) => w.id), ...more]);
+}, more);
+
+test('a list and a button keep the keyboard after a change; after the mouse, keys are for the map again', async ({ page }) => {
+  await house(page);
+  await double(page, 4.5, 6.2);
+  const p = page.locator('aside.properties'), { floor, roof } = panel(page), picked = await selected(page);
+  const values = await floor.locator('option').evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value));
+  const now = () => floor.evaluate((s) => (s as HTMLSelectElement).value), from = values.indexOf(await now());
+  // By keys alone, from the roof back to the floor.
+  await roof.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(floor).toBeFocused();
+  const step = from + 2 < values.length ? 1 : -1, key = step > 0 ? 'ArrowDown' : 'ArrowUp';
+  await page.keyboard.press(key);
+  await page.keyboard.press(key);
+  expect(await now()).toBe(values[from + 2 * step]);
+  await expect(floor).toBeFocused();
+
+  const wood = p.locator('[data-wall-style="wood"]');
+  await p.locator('[data-wall-style="rough"]').focus();
+  await page.keyboard.press('Tab');
+  await expect(wood).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(wood).toHaveClass(/active/);
+  await expect(wood).toBeFocused();
+  // Undo draws the panel anew too.
+  await page.keyboard.press('Control+z');
+  await expect(p.locator('[data-wall-style="masonry"]')).toHaveClass(/active/);
+  await expect(wood).toBeFocused();
+
+  // Picked by a click, a button leaves the keys to the map, and nothing outside the panel loses them to it.
+  await p.locator('[data-wall-style="plain"]').click();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  const menu = page.locator('header.top-bar [data-menu="file"]');
+  await menu.focus();
+  await run(page, 'undo');
+  await expect(menu).toBeFocused();
+  expect(await selected(page)).toEqual(picked);
+});
+
+test('with the Rooms tool on, the wall button of the picked room keeps the keyboard, not the tool’s', async ({ page }) => {
+  await house(page);
+  await double(page, 4.5, 6.2);
+  await page.evaluate(() => { const app = (window as any).__app, ids = app.selected(); app.setTool('room'); app.select(ids); });
+  const wood = page.locator('aside.properties [data-wall-style="wood"]');
+  await expect(wood).toHaveCount(2);
+  await wood.nth(1).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(wood.nth(1)).toHaveClass(/active/);
+  await expect(wood.nth(1)).toBeFocused();
+  await expect(wood.nth(0)).not.toHaveClass(/active/);
+});
+
+test('a floor no layer shows is "Not showing", and one whose picture is gone "Missing image"', async ({ page }) => {
+  await house(page);
+  await double(page, 4.5, 6.2);
+  const { floor } = panel(page), picked = await selected(page), now = floor.locator('option:checked');
+  await page.evaluate((ids) => { const app = (window as any).__app, s = app.doc.layers[0].ground.slots; s[s.indexOf('user:dirt')] = 'user:gone'; app.select(ids); }, picked);
+  await expect(now).toHaveText('Missing image');
+  await page.evaluate((ids) => { const app = (window as any).__app; app.doc.layers[0].hidden = true; app.select(ids); }, picked);
+  await expect(now).toHaveText('Not showing');
+  await expect(now).toHaveJSProperty('disabled', true);
+});
+
+test('a roof picked with its room is let go when it changes, so Delete leaves the neighbour its own', async ({ page }) => {
+  await house(page);
+  await pickLeft(page);
+  const { roof, heading } = panel(page);
+  await roof.selectOption('thatch');
+  const roofs = () => page.evaluate(() => (window as any).__roofs.roofGroups((window as any).__app.doc).map((g: any) => [g.id, g.material, g.squares.length]));
+  const [[id]] = await roofs();
+  await pickLeft(page, id);
+  const before = await selected(page);
+  expect(before).toContain(id);
+  await roof.selectOption('slate');
+  // One roof over both rooms now, under the id that was picked.
+  expect(await roofs()).toEqual([[id, 'slate', 36]]);
+  expect(await selected(page)).toEqual(before.filter((x) => x !== id));
+  await expect(heading('Room')).toBeVisible();
+  await run(page, 'undo');
+  expect(await selected(page)).toEqual(before);
+  await run(page, 'redo');
+  await page.locator('aside.properties [data-action="delete-selection"]').click();
+  expect((await roofs()).map((r: any) => r.slice(1))).toEqual([['slate', 20]]);
+});
+
+test('an L-shaped room gives the size of the box round it', async ({ page }) => {
+  await house(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app, t = app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    Object.assign(t, { floor: 'user:dirt', roof: null });
+    t.onPointerDown(e(3.5, 6.5)); t.onPointerMove(e(8.5, 9.5)); t.onPointerUp(e(4.5, 9.5));
+    t.onPointerDown(e(4.5, 8.5)); t.onPointerMove(e(8.5, 9.5)); t.onPointerUp(e(8.5, 9.5));
+  });
+  await double(page, 4.5, 6.2);
+  await expect(panel(page).size).toHaveText('6 × 7 squares');
+});
+
+test('a thing outside a picked room is counted and deleted with it; without one of its walls it is no room', async ({ page }) => {
+  await house(page);
+  await page.evaluate(() => (window as any).__app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 15, y: 10 }, rotation: 0, scale: 1, flipX: false, z: 1 }));
+  await pickLeft(page, 'crate');
+  const { heading, floor, roof, summary } = panel(page);
+  await expect(heading('Room')).toBeVisible();
+  await expect(summary).toHaveText('1 object, 4 walls');
+
+  const whole = await selected(page);
+  await page.evaluate(() => { const app = (window as any).__app, one = app.doc.walls.find((w: any) => app.selected().includes(w.id)).id; app.select(app.selected().filter((id: string) => id !== one)); });
+  await expect(heading('4 things selected')).toBeVisible();
+  await expect(summary).toHaveText('1 object, 3 walls');
+  for (const s of [floor, roof]) await expect(s).toHaveCount(0);
+
+  await page.evaluate((ids) => (window as any).__app.select(ids), whole);
+  await page.locator('aside.properties [data-action="delete-selection"]').click();
+  expect(await page.evaluate(() => { const d = (window as any).__app.doc; return [d.objects.map((o: any) => o.id), new Set(d.rooms.ids).size]; })).toEqual([['table'], 2]);
+});

@@ -554,7 +554,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   /** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */
   function mixedSection(ids: string[]): HTMLElement | null {
     const kinds = kindsAmong(ids);
-    if (kinds.length < 2 && !(kinds[0]?.[1] === 'path' && kinds[0][0] > 1)) return null;
+    if (kinds.length < 2 && (app.doc.paths ?? []).filter((p) => ids.includes(p.id)).length < 2) return null;
     const total = kinds.reduce((sum, [n]) => sum + n, 0);
     return h('section', {}, h('h2', {}, `${total} things selected`),
       summaryOf(kinds),
@@ -565,25 +565,27 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
 
   /** Rooms picked whole, with what else is picked: their floor, roof and the walls around them. */
   function roomSection({ rooms, squares, walls }: WholeRooms, ids: string[]): HTMLElement {
-    /** One step that leaves everything picked. A notice, or nothing to change, puts back what the choice showed. */
-    const change = (c: Omit<Extract<Placed, { command: Command }>, 'ids'> | { notice: string } | null) => {
-      if (!c || !app.applyPlaced('notice' in c ? c : { ...c, ids: app.selected() })) render();
+    /** One step that leaves `keep` picked. A notice, or nothing to change, puts back what the choice showed. */
+    const change = (c: Omit<Extract<Placed, { command: Command }>, 'ids'> | { notice: string } | null, keep = app.selected()) => {
+      if (!c || !app.applyPlaced('notice' in c ? c : { ...c, ids: keep })) render();
     };
-    /** A list showing what the rooms have now, `other` when that is none of `options`, and "Mixed" when they differ. */
-    const choice = (key: string, now: string, options: HTMLElement[], other: string, pick: (v: string) => void) => {
+    /** A list showing what the rooms have now, also when that is none of `options`, and "Mixed" when they differ. */
+    const choice = (key: string, now: string, options: HTMLElement[], pick: (v: string) => void) => {
       const known = options.some((o) => (o as HTMLOptionElement).value === now);
-      const select = h('select', { dataset: { [key]: '' } }, known ? null : h('option', { value: now, disabled: true }, now === 'mixed' ? 'Mixed' : other), ...options);
+      const select = h('select', { dataset: { [key]: '' } }, known ? null : h('option', { value: now, disabled: true }, now === 'mixed' ? 'Mixed' : now ? 'Missing image' : 'Not showing'), ...options);
       select.value = now;
       select.addEventListener('change', () => pick(select.value));
       return select;
     };
-    const floor = choice('roomFloorNow', floorOf(app.doc, squares) ?? '', groundOptions(), 'Missing image', (v) => {
+    const floor = choice('roomFloorNow', floorOf(app.doc, squares) ?? '', groundOptions(), (v) => {
       const c = setFloor(app.doc, squares, v);
       change(c && 'command' in c ? { command: c.command, ground: [{ rect: c.rect, layer: c.layer }] } : c);
     });
-    const roof = choice('roomRoofNow', roofOf(app.doc, squares) ?? '', roofOptions(), '', (v) => {
+    const roof = choice('roomRoofNow', roofOf(app.doc, squares) ?? '', roofOptions(), (v) => {
       const c = setRoof(app.doc, squares, (v || null) as RoofMaterial | null);
-      change(c && 'do' in c ? { command: c, ground: [], ...(roofsLayer(app.doc).hidden && { roofsHidden: true as const }) } : c);
+      change(c && 'do' in c ? { command: c, ground: [], ...(roofsLayer(app.doc).hidden && { roofsHidden: true as const }) } : c,
+        // A picked roof may join a neighbour's under the same id: Delete would take that one too.
+        app.selected().filter((id) => !id.startsWith('roof:')));
     });
     const looks = app.doc.walls.filter((w) => walls.includes(w.id)).map(lookOf);
     const has = (patch: Partial<WallLook>) => looks.every((l) => l.style === (patch.style ?? l.style) && l.thickness === (patch.thickness ?? l.thickness));
@@ -654,11 +656,29 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   /** The state of the map's history the panel was last drawn for. No two histories ever have the same. */
   let drawn = 0;
 
+  /** The controls of the panel that are what `el` is, by their data attributes: two sections can each have one. */
+  const alike = (el: HTMLElement) => [...body.querySelectorAll<HTMLElement>(el.tagName)].filter((x) => JSON.stringify(x.dataset) === JSON.stringify(el.dataset));
+
+  /**
+   * Remembers the control that is worked by keys, and gives back what focuses the one drawn in its place. After a click
+   * nothing has the focus, as a list would keep Delete and the other keys that are meant for the map.
+   */
+  function keepFocus(): () => void {
+    const el = body.querySelector<HTMLElement>(':focus-visible');
+    if (!el || !Object.keys(el.dataset).length) return () => {};
+    const before = alike(el), at = before.indexOf(el);
+    return () => {
+      const now = alike(el);
+      if (now.length === before.length) now[at].focus({ preventScroll: true });
+    };
+  }
+
   function render(): void {
-    const begun = app.history.revision;
+    const begun = app.history.revision, refocus = keepFocus();
     draw();
     // Taking away a box with a half-typed value records that value, too late for what was drawn. Once more is enough: nobody has typed in the new boxes.
     if (app.history.revision !== begun) draw();
+    refocus();
   }
 
   function draw(): void {
