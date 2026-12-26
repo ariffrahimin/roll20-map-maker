@@ -428,6 +428,21 @@ describe('what the walls are', () => {
     checkRooms(doc);
     expect([0, 1, 2].map((y) => [edgeAt(doc, 'v', 2, y)!.kind, edgeAt(doc, 'v', 2, y)!.look.style])).toEqual([['door', 'masonry'], ['opening', 'rough'], ['wall', 'rough']]);
   });
+  test('doors side by side stay as many as they were, and a wide one stays one', () => {
+    /** The openings, each with where it starts and ends along the side. */
+    const openings = (doc: MapDoc) => doc.walls.filter((w) => w.kinds[0] !== 'wall').map((w) => [w.kinds[0], ...w.points.map((q) => q.y)]);
+    const two = drawn('AA..', 'AA..', 'AA..', 'AA..');
+    open(two, 'v', 2, 1);
+    open(two, 'v', 2, 2);
+    move(two, 'v', 2, 0, 1);
+    expect(edgeAt(two, 'v', 3, 1)).toMatchObject({ kind: 'door' });
+    expect(openings(two)).toEqual([['door', 1, 2], ['door', 2, 3]]);
+    const wide = drawn('AA..', 'AA..', 'AA..', 'AA..'), w = wallAt(wide, 'v', 2, 0);
+    placeOpening(w.id, 0, { x: 2, y: 1 }, { x: 2, y: 3 }, 'door').do(wide);
+    move(wide, 'v', 2, 0, 1);
+    expect(edgeAt(wide, 'v', 3, 1)).toMatchObject({ kind: 'door' });
+    expect(openings(wide)).toEqual([['door', 1, 3]]);
+  });
   test('a wall comes to stand where the next room had none', () => {
     const doc = drawn('A.B');
     gap(doc, 'v', 2, 0);

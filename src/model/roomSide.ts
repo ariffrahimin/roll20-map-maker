@@ -196,7 +196,7 @@ function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, n
 
   for (const row of rows) {
     const e = front(row, n), moved = wallOn(front(row, 0)), there = wallOn(e);
-    if (moved && isOutline(now, e) && (!there || (moved.kind !== 'wall' && there.kind === 'wall'))) added.push({ ...e, kind: moved.kind, look: moved.look });
+    if (moved && isOutline(now, e) && (!there || (moved.kind !== 'wall' && there.kind === 'wall'))) added.push({ ...moved, ...e });
   }
 
   const look = rows.map((row) => wallOn(front(row, 0))).find((e) => e)?.look ?? {};
