@@ -72,7 +72,7 @@ const roofs = (doc: MapDoc) => letters(doc, (s) => doc.rooms!.roofs?.[s.y * doc.
 
 /** Moves the side that has this edge, and checks that Undo and Redo give back exactly the maps before and after. */
 function move(doc: MapDoc, dir: 'h' | 'v', x: number, y: number, by: number): Done {
-  const p = moveSide(doc, sideOf(doc, wallAt(doc, dir, x, y).id)!, by, id);
+  const p = moveSide(doc, sideOf(doc, wallAt(doc, dir, x, y).id)!, by, id, dir === 'v' ? y : x);
   if ('notice' in p) throw new Error(p.notice);
   return apply(doc, p);
 }
@@ -95,13 +95,13 @@ test('a shared wall moves: one room grows, the other shrinks, and the door goes 
   const side = sideOf(doc, wallAt(doc, 'v', 4, 0).id)!;
   expect(side).toEqual({ dir: 'v', at: 4, from: 0, to: 5 });
   expect(sideRange(doc, side)).toEqual({ min: -3, max: 3 });
-  const before = snapshot(doc), h = new History(doc), p = moveSide(doc, side, 2, id) as Done;
+  const before = snapshot(doc), h = new History(doc), p = moveSide(doc, side, 2, id, 1) as Done;
   h.apply(p.command);
   expect(sizeOf(doc, 1)).toEqual({ w: 6, h: 5 });
   expect(sizeOf(doc, 2)).toEqual({ w: 2, h: 5 });
   expect(roomEdges(doc).find((e) => e.kind === 'door')).toMatchObject({ dir: 'v', x: 6, y: 2 });
   checkRooms(doc);
-  expect(p.ids.map((i) => doc.walls.find((w) => w.id === i)!.points.map((q) => q.x))).toEqual([[6, 6], [6, 6], [6, 6]]);
+  expect(p.ids.map((i) => doc.walls.find((w) => w.id === i)!.points.map((q) => q.x))).toEqual([[6, 6]]);
   h.undo();
   expect(snapshot(doc)).toEqual(before);
 });
@@ -204,7 +204,7 @@ describe('how far', () => {
     const doc = drawn('AAB', 'AAB'), before = snapshot(doc);
     doc.layers.forEach((l) => { l.locked = true; });
     for (const [x, by] of [[2, 0], [2, 1], [0, -3], [3, 5]]) {
-      const w = wallAt(doc, 'v', x, 0), p = moveSide(doc, sideOf(doc, w.id)!, by, id) as Done;
+      const w = wallAt(doc, 'v', x, 0), p = moveSide(doc, sideOf(doc, w.id)!, by, id, 0) as Done;
       doc.layers.forEach((l) => { delete l.locked; });
       expect(p.ids).toEqual([w.id]);
       expect(p.ground).toEqual([]);
@@ -247,7 +247,7 @@ describe('several rooms on one side', () => {
     const doc = drawn('AABBB', 'AABBB', 'AACCC', 'AACCC');
     open(doc, 'h', 2, 2, 'door');
     open(doc, 'h', 4, 2, 'window');
-    expect(move(doc, 'v', 2, 3, 1).ids).toHaveLength(2);
+    expect(move(doc, 'v', 2, 3, 1).ids).toEqual([wallAt(doc, 'v', 3, 3).id]);
     checkRooms(doc);
     expect(picture(doc)).toEqual(['AAABB', 'AAABB', 'AAACC', 'AAACC']);
     expect(floors(doc)).toEqual(picture(doc));
@@ -471,17 +471,20 @@ describe('what the walls are', () => {
     expect(edgeAt(doc, 'v', 3, 0)).toBeUndefined();
     expect(p.ids).toEqual([]);
   });
-  test('all the walls on the new line are named, or only the one in a given row', () => {
+  test('of the walls on the new line only the one in the given row is named', () => {
     const doc = drawn('AA.', 'AA.', 'AA.');
     open(doc, 'v', 2, 1);
-    const side = sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, ids = (row?: number) => {
-      const copy = { ...doc, rooms: { ...doc.rooms! } }, p = moveSide(copy, side, 1, id, row) as Done;
-      p.command.do(copy);
-      return [p.ids, [0, 1, 2].map((y) => wallAt(copy, 'v', 3, y).id)];
-    };
-    const [all, want] = ids(), [one, walls] = ids(2);
-    expect(all).toEqual([...new Set(want)]);
-    expect(one).toEqual([walls[2]]);
+    for (const [row, x] of [[0, 3], [1, 2], [2, 3]]) expect(move(doc, 'v', 5 - x, row, x === 3 ? 1 : -1).ids).toEqual([wallAt(doc, 'v', x, row).id]);
+  });
+  test('where the side closes up in that row, the nearest wall on the new line is named', () => {
+    const c = () => drawn('AAAAA', 'A..A.', 'A....', 'A....');
+    for (const row of [1, 2, 3]) {
+      const doc = c();
+      open(doc, 'v', 1, 3);
+      const p = move(doc, 'v', 1, row, 2);
+      expect(picture(doc)).toEqual(['AAAAA', 'AAAA.', 'AAA..', 'AAA..']);
+      expect(p.ids).toEqual([wallAt(doc, 'v', 3, Math.max(2, row)).id]);
+    }
   });
   test('walls elsewhere stay the same objects', () => {
     const doc = drawn('AA...', 'AA...', '.....', 'CCC..'), far = [wallAt(doc, 'h', 0, 3), wallAt(doc, 'v', 0, 0)];
@@ -504,7 +507,7 @@ test('a cave gives way where the room grows, and stays filled where it shrinks',
 });
 
 describe('layers', () => {
-  const try1 = (doc: MapDoc, by = 1) => moveSide(doc, sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, by, id);
+  const try1 = (doc: MapDoc, by = 1) => moveSide(doc, sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, by, id, 0);
   test.each(['locked', 'hidden'] as const)('a %s paint layer or walls layer stops it, when its paint would change', (how) => {
     const doc = drawn('AA..', 'AA..'), two: PaintLayer = { id: 'two', kind: 'paint', name: 'Paint layer 2' }, before = snapshot(doc);
     doc.layers[0][how] = true;
@@ -573,13 +576,25 @@ describe('the shape while it is dragged', () => {
     const two = drawn('AABBB', 'AA.CC');
     expect(sideShape(two, sideOf(two, wallAt(two, 'v', 2, 0).id)!, 1).outline.boxes).toEqual([{ x: 0, y: 0, w: 5, h: 1 }, { x: 0, y: 1, w: 3, h: 1 }]);
   });
+  test('of a step known to be in range it is worked out without looking how far the side can go', () => {
+    const doc = twoRooms(), side = sideOf(doc, wallAt(doc, 'v', 4, 0).id)!, width = doc.width;
+    let count = 0;
+    Object.defineProperty(doc, 'width', { enumerable: true, get: () => { count++; return width; } });
+    for (const by of [2, -3, 0]) {
+      count = 0;
+      const all = sideShape(doc, side, by), looks = count;
+      count = 0;
+      expect(sideShape(doc, side, by, true)).toEqual(all);
+      if (by) expect(count).toBeLessThan(looks);
+    }
+  });
   test('a small move looks no further than it goes, however far the side could go', () => {
     const looks = (next: number) => {
       const doc = drawn(`AA${'.'.repeat(next)}B${'.'.repeat(60 - next)}`), side = sideOf(doc, wallAt(doc, 'v', 2, 0).id)!, width = doc.width;
       let count = 0;
       Object.defineProperty(doc, 'width', { enumerable: true, get: () => { count++; return width; } });
       sideShape(doc, side, 1);
-      moveSide(doc, side, 1, id);
+      moveSide(doc, side, 1, id, 0);
       return count;
     };
     expect(looks(50)).toBe(looks(3));
@@ -706,12 +721,15 @@ function play(seed: number, deletes: boolean): number {
     else {
       const side = sideOf(doc, room[next(room.length)].id), by = next(9) - 4;
       expect(side).not.toBeNull();
-      const p = moveSide(doc, side!, by, id) as Done, shape = sideShape(doc, side!, by);
+      const row = side!.from + (i % (side!.to - side!.from)), p = moveSide(doc, side!, by, id, row) as Done, shape = sideShape(doc, side!, by);
       step(p.command, (old) => {
         checkMove(old, doc, side!, by);
         const { min, max } = sideRange(old, side!), to = side!.at + Math.min(max, Math.max(min, by)), v = side!.dir === 'v';
-        const there = doc.walls.filter((w) => w.room && unitEdges(w)!.some((e) => e.dir === side!.dir && (v ? e.x : e.y) === to && (v ? e.y : e.x) >= side!.from && (v ? e.y : e.x) < side!.to));
-        expect([...p.ids].sort()).toEqual(there.map((w) => w.id).sort());
+        /** How far from the row each room wall on the new line is. */
+        const there = doc.walls.filter((w) => w.room).flatMap((w) => unitEdges(w)!.filter((e) => e.dir === side!.dir && (v ? e.x : e.y) === to && (v ? e.y : e.x) >= side!.from && (v ? e.y : e.x) < side!.to).map((e) => ({ id: w.id, far: Math.abs((v ? e.y : e.x) - row) })));
+        const nearest = Math.min(...there.map((t) => t.far));
+        expect(p.ids).toHaveLength(there.length ? 1 : 0);
+        if (there.length) expect(there.filter((t) => t.far === nearest).map((t) => t.id)).toContain(p.ids[0]);
         const sizes = [...new Set(doc.rooms!.ids)].filter((r) => r).map((r) => sizeOf(doc, r));
         expect(sizes).toContainEqual(shape.size);
       });

@@ -118,6 +118,47 @@ test('a side in pieces can be dragged again and again: only the piece that was h
   expect(ctx.calls.selected).toEqual([wallAt(doc, 'v', 9, 4)!.id]);
 });
 
+test('where the side closes up at the pointer, the nearest piece that still stands is picked, to be dragged again', async () => {
+  // A room like a C: the arm at x 4 comes down one square.
+  const { ctx, doc, drag } = await open(new MapBuilder('T', 10, 8, 'grass').room(1, 1, 5, 1).room(1, 1, 1, 4).room(4, 1, 4, 2).doc);
+  drag([2, 2.5], [4, 2.5]);
+  expect([2, 3, 4].map((y) => row(doc, y)[0])).toEqual([4, 3, 3]);
+  expect(ctx.calls.selected).toEqual([wallAt(doc, 'v', 4, 3)!.id]);
+  drag([4, 3.6], [5, 3.6]);
+  expect([2, 3, 4].map((y) => row(doc, y)[0])).toEqual([4, 4, 4]);
+});
+
+test('Shift or Alt pressed and let go on the way changes nothing about the drag', async () => {
+  for (const mods of [{ alt: true }, { shift: true }]) {
+    for (const last of [mods, {}]) {
+      const { ctx, doc, press, go, up, id } = await open();
+      press([7, 4.5]); go([8.4, 4.5]); go([8.4, 4.5], mods);
+      expect(ctx.calls.previewLabel!.text).toBe('6 × 5');
+      go([9.4, 4.5], mods); go([9.4, 4.5], last); up([9.4, 4.5], last);
+      expect(row(doc)).toEqual([7, 2]);
+      expect(ctx.calls.selected).toEqual([wallAt(doc, 'v', 9, 4)!.id]);
+      ctx.undo();
+      expect([ctx.calls.selected, ctx.history.canUndo()]).toEqual([[id], false]);
+    }
+  }
+});
+
+test('a click picks the wall, a double-click its room, which is then carried whole by that wall', async () => {
+  const { ctx, t, doc, press, go, up, preview, id } = await open(), at: At = [2, 4.5], left = wallAt(doc, 'v', 2, 4)!.id;
+  const click = () => { press(at); up(at); };
+  click();
+  expect(ctx.calls.selected).toEqual([left]);
+  click();
+  t.onDoubleClick(ptr(...at));
+  expect(ctx.calls.selected.length).toBeGreaterThan(3);
+  expect(ctx.calls.selected).toContain(id);
+  press(at); go([1, 4.5]);
+  expect(t.carry).not.toBeNull();
+  expect(preview()[1]).toBeNull();
+  up([1, 4.5]);
+  expect([row(doc), doc.rooms!.ids[3 * doc.width + 1]]).toEqual([[5, 4], 1]);
+});
+
 test('with Snap off a side still goes by whole squares', async () => {
   const { ctx, doc, drag } = await open();
   ctx.calls.snap = false;
@@ -234,6 +275,26 @@ describe('when it can not land', () => {
     const before = snapshot(doc);
     drag([7, 4.5], [9, 4.5]);
     expect([snapshot(doc), ctx.calls.notices, ctx.calls.selected, ctx.history.canUndo(), preview()]).toEqual([before, [`${doc.layers[0].name} is locked`], [id], false, NONE]);
+  });
+  test('a locked Roofs layer keeps a roofed room as it is', async () => {
+    const doc = house();
+    doc.layers.find((l) => l.kind === 'roofs')!.locked = true;
+    const { ctx, press, go, up, preview, before } = await open(doc);
+    press([2, 5.5]); go([1, 5.5]);
+    expect(ctx.calls.previewLabel!.text).toBe('6 × 5');
+    up([1, 5.5]);
+    expect([snapshot(doc), ctx.calls.notices, ctx.calls.selected, ctx.history.canUndo(), preview()]).toEqual([before, ['Roofs is locked'], [wallAt(doc, 'v', 2, 5)!.id], false, NONE]);
+  });
+  test('Delete and the turn keys then do nothing more', async () => {
+    for (const k of ['Delete', 'r', 'f']) {
+      const { ctx, t, doc, press, go, up, preview, id } = await open();
+      doc.layers[0].locked = true;
+      const before = snapshot(doc);
+      press([7, 4.5]); go([9, 4.5]);
+      expect(t.onKey(key(k)), k).toBe(true);
+      up([9, 4.5]);
+      expect([snapshot(doc), ctx.calls.notices, ctx.calls.selected, ctx.history.canUndo(), preview()], k).toEqual([before, [`${doc.layers[0].name} is locked`], [id], false, NONE]);
+    }
   });
   test('rooms that changed meanwhile stay as they are, on the way and on release', async () => {
     for (const moved of [true, false]) {

@@ -40,7 +40,7 @@ export class SideDrag {
     if (!this.stands()) return;
     const { min, max } = h.shown ?? sideRange(doc, side), by = Math.max(min, Math.min(max, Math.round(e.grid[across] - start[across])));
     if (by !== h.shown?.by) {
-      const { outline, size } = sideShape(doc, side, by);
+      const { outline, size } = sideShape(doc, side, by, true);
       h.shown = { min, max, by, size: `${size.w} × ${size.h}` };
       this.ctx.setPreviewCopy(outline);
     }

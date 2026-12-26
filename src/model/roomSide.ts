@@ -132,10 +132,10 @@ export function sideRange(doc: MapDoc, side: RoomSide): { min: number; max: numb
 /** `by` cut to how far the side can go. */
 const cut = (doc: MapDoc, side: RoomSide, by: number): number => (by ? Math.sign(by) * reach(doc, side, by < 0, Math.abs(by)) : 0);
 
-/** The rooms that gain or lose squares as they would be, and the size of the one that grows (else of the one that shrinks). */
-export function sideShape(doc: MapDoc, side: RoomSide, by: number): { outline: RoomOutline; size: { w: number; h: number } } {
+/** The rooms that gain or lose squares as they would be, and the size of the one that grows (else of the one that shrinks). `inRange`: `by` is known to be in the side's range, which is then not worked out again. */
+export function sideShape(doc: MapDoc, side: RoomSide, by: number, inRange = false): { outline: RoomOutline; size: { w: number; h: number } } {
   let n = 0;
-  const go = cut(doc, side, by), back = by < 0, { rooms, walls } = change(doc, side, go, () => `${n++}`), after = { ...doc, rooms, walls };
+  const go = inRange ? by : cut(doc, side, by), back = by < 0, { rooms, walls } = change(doc, side, go, () => `${n++}`), after = { ...doc, rooms, walls };
   const { square } = viewFrom(side, back), rows = rowsOf(side), was = ownerIn(doc, roomsOf(doc).ids);
   const grows = piecesAt(doc, rooms.ids, rows.map((row) => square(row, -1)));
   // Where ground outside is taken, the square beyond it can be the next room's, which only comes to touch.
@@ -219,12 +219,19 @@ function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, n
 
 /**
  * Moves the side by `by` squares, cut to its range: rooms, walls, floor, roof and cave in one step. `ids` names the
- * walls that stand where the moved side is now; with `row`, only the one there.
+ * wall on the new line in `row`, or the nearest one to it where the side has closed up there; none when no wall is left.
  */
-export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => string, row?: number): Placed {
+export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => string, row: number): Placed {
   const go = cut(doc, side, by), n = Math.abs(go), { square, front } = viewFrom(side, go < 0), rows = rowsOf(side);
-  const line = new Set((row === undefined ? rows : [row]).map((r) => edgeKey(front(r, n))));
-  const standing = (walls: Wall[]) => walls.filter((w) => w.room && unitEdges(w)?.some((e) => line.has(edgeKey(e)))).map((w) => w.id);
+  const far = new Map(rows.map((r) => [edgeKey(front(r, n)), Math.abs(r - row)]));
+  const standing = (walls: Wall[]): string[] => {
+    let best: string | null = null, least = Infinity;
+    for (const w of walls) for (const e of (w.room && unitEdges(w)) || []) {
+      const d = far.get(edgeKey(e)) ?? Infinity;
+      if (d < least) { best = w.id; least = d; }
+    }
+    return best === null ? [] : [best];
+  };
   if (!go) return { command: batch('Move side', []), ids: standing(doc.walls), ground: [] };
 
   const why = blockedReason(wallsLayer(doc));
