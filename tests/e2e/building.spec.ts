@@ -94,7 +94,7 @@ test('two rooms drawn side by side with sloppy starts are neighbours, and a door
   await page.click('[data-kind="wall"]');
   await go(page, 7.1, 4.5);
   expect(await shown(page)).toEqual({ wall: 'wall 7,4 7,5', dot: null, box: null });
-  await page.screenshot({ path: info.outputPath('close.png') });
+  await bothThemes(page, (theme) => page.screenshot({ path: info.outputPath(`close-${theme}.png`) }));
   await click(page, 7.1, 4.5);
   expect((await state(page)).openings).toEqual([]);
   await page.keyboard.press('Control+z');

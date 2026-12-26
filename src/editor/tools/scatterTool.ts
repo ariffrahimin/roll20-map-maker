@@ -7,10 +7,7 @@ import type { MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec
 import { versionOf } from '../../model/variants';
 import { isOpen, itemLayer, openInOrder } from '../../model/layers';
 import { pruneSelection } from '../../model/selection';
-import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
-
-/** Screen pixels a press may move and still count as a click. */
-const CLICK_SLOP = 4;
+import { CLICK_SLOP, newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 export type ScatterSettings = { preset: ScatterPreset; picks: ScatterPick[]; density: number; sizeMin: number; sizeMax: number };
 

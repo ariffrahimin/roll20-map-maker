@@ -352,6 +352,18 @@ test.each(['door', 'window', 'opening'] as const)('with Wall chosen a click on a
   expect(ctx.calls.preview).toEqual([{ x: 4, y: 2 }]);
 });
 
+test.each([['plain', 'thin', 0.12], ['masonry', 'standard', 0.32], ['battlement', 'thick', 0.55], [undefined, undefined, 0.24]] as const)('the wall shown over a door is as wide as its %s %s wall', async (style, thickness, width) => {
+  const ctx = await fakeCtx();
+  ctx.doc.walls.push({ ...row(['wall', 'door', 'wall'], 1, 3, 4, 6), style, thickness });
+  const t = new WallTool(ctx);
+  t.onPointerMove(ptr(3.5, 2));
+  expect([ctx.calls.previewKind, ctx.calls.previewWidth]).toEqual(['wall', width]);
+  // A door keeps its own look, whatever the wall.
+  t.kind = 'door';
+  t.onPointerMove(ptr(1.5, 2));
+  expect([ctx.calls.previewKind, ctx.calls.previewWidth]).toEqual(['door', undefined]);
+});
+
 test('closing the door between two rooms keeps them closed', async () => {
   const ctx = await fakeCtx(house()), t = new WallTool(ctx);
   t.onPointerDown(ptr(7, 4.5));

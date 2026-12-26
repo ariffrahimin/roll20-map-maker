@@ -144,8 +144,8 @@ export class App implements ToolContext {
   refresh(): void {
     this.renderer.refresh();
   }
-  setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
-    this.renderer.setPreviewWall(points, kind);
+  setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void {
+    this.renderer.setPreviewWall(points, kind, width);
   }
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look?: PreviewLook): void {
     this.renderer.setPreviewRect(r, look);

@@ -59,3 +59,18 @@ test('a room at the map’s edge, and a box that leaves the map', () => {
   expect(box(doc, [-0.3, 4.2], [3.7, 6.5])).toEqual([[0, 3], [4, 6]]);
   expect(box(doc, [3.8, 1.5], [9.5, 9.5])).toEqual([[4, 9], [1, 9]]);
 });
+
+test('an end on a wall at the map’s edge stays on the map, however shallow the box', () => {
+  const doc = new MapBuilder('E', 14, 14, 'grass').room(0, 0, 3, 3).room(10, 0, 13, 3).room(0, 10, 3, 13).doc;
+  for (const [a, b, want] of [
+    [[0.2, 4.2], [-0.1, 8.5], [[0, 0], [4, 8]]],
+    [[-0.1, 4.2], [0.2, 8.5], [[0, 0], [4, 8]]],
+    [[13.8, 4.2], [14.1, 8.5], [[13, 13], [4, 8]]],
+    [[14.1, 4.2], [13.8, 8.5], [[13, 13], [4, 8]]],
+    [[13.7, 4.2], [14, 8.5], [[13, 13], [4, 8]]],
+    [[4.3, 0.3], [9.5, -0.2], [[4, 9], [0, 0]]],
+    [[4.3, 13.8], [9.5, 14.2], [[4, 9], [13, 13]]],
+    // From the edge outwards: still the squares along it.
+    [[0.3, 4.2], [-0.6, 8.5], [[-1, 0], [4, 8]]],
+  ] as [P, P, [P, P]][]) expect(box(doc, a, b), `${a} to ${b}`).toEqual(want);
+});

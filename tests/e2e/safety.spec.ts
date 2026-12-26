@@ -950,7 +950,7 @@ test('a road that Ctrl+S finishes from a light’s box is safe from the next Bac
   await page.click('[data-tool="path"]');
   await clickGrid(page, 2, 8);
   await clickGrid(page, 6, 8);
-  // The road's first point let go of the light.
+  // This guards an inner rule: the road's first point let go of the light, and no GM can pick it in the middle of a road.
   await page.evaluate((id) => (window as any).__app.select([id]), id);
   await box(page, 'Radius').fill('12');
   const [map] = Object.values(await savedMaps(page, ctrlS(page)));

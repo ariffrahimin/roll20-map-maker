@@ -10,19 +10,20 @@ const STONE = 0x3a352f, STONE_EDGE = 0x9a9186;
 
 /**
  * A wall being drawn, or the piece of wall a click would change, over the map and what is marked on it. A door, window
- * or opening has an edge in the theme's accent, as wide as the widest walls, so that it shows on any of them.
+ * or opening has an edge in the theme's accent, as wide as the widest walls, so that it shows on any of them. `width` is
+ * that of the wall a closed door becomes part of: it ends square where that wall goes on.
  */
-export function drawWallPreview(g: Graphics, preview: { points: Vec2[]; kind: WallKind } | null, accent: number): void {
+export function drawWallPreview(g: Graphics, preview: { points: Vec2[]; kind: WallKind; width?: number } | null, accent: number): void {
   g.clear();
   if (!preview || preview.points.length < 2) return;
-  const { points, kind } = preview;
+  const { points, kind, width } = preview, cap = width === undefined ? 'round' : 'butt', w = width ?? WALL_WIDTH;
   const line = (style: { width: number; color: number; alpha?: number; cap: 'round' | 'butt' }) => {
     points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
     g.stroke({ ...style, join: 'round' });
   };
   if (kind === 'wall') {
-    line({ width: WALL_WIDTH + 0.08, color: STONE_EDGE, alpha: 0.75, cap: 'round' });
-    line({ width: WALL_WIDTH, color: STONE, alpha: 0.75, cap: 'round' });
+    line({ width: w + 0.08, color: STONE_EDGE, alpha: 0.75, cap });
+    line({ width: w, color: STONE, alpha: 0.75, cap });
     return;
   }
   const [a, b] = points, len = Math.hypot(b.x - a.x, b.y - a.y) || 1, half = 0.28;

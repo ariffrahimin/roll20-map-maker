@@ -3,7 +3,7 @@ import { clampToMap, snapPoint } from '../../model/geometry';
 import { isOpen, wallsLayer } from '../../model/layers';
 import { closeOpening, openingId, openingSpot, segmentsNear } from '../../model/openings';
 import type { Vec2, WallKind } from '../../model/types';
-import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
+import { DEFAULT_WALL_LOOK, lookOf, wallWidth, type WallLook } from '../../model/wallLook';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 /** Squares: how close a click must be to a wall, at any zoom. */
@@ -142,7 +142,11 @@ export class WallTool implements Tool {
   private show(): void {
     const { points, ctx } = this, next = this.next(), spot = this.spot();
     if (points.length) ctx.setPreviewWall(next && !same(points[points.length - 1], next) ? [...points, next] : [...points], 'wall');
-    else ctx.setPreviewWall(spot && [spot.a, spot.b], this.kind);
+    else {
+      // A closed door is as wide as the wall it was in.
+      const wall = spot && this.kind === 'wall' ? ctx.doc.walls.find((w) => w.id === spot.wallId) : undefined;
+      ctx.setPreviewWall(spot && [spot.a, spot.b], this.kind, wall && wallWidth(lookOf(wall)));
+    }
     ctx.setPreviewDot(points.length || (this.kind === 'wall' && !spot && isOpen(wallsLayer(ctx.doc))) ? next : null);
   }
 

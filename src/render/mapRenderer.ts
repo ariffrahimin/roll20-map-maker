@@ -58,7 +58,7 @@ export class MapRenderer {
   /** Zoom the marks and outlines were last drawn at; they are sized in screen pixels. */
   private marksZoom = 0;
   private selectedIds: string[] = [];
-  private preview: { points: Vec2[]; kind: WallKind } | null = null;
+  private preview: { points: Vec2[]; kind: WallKind; width?: number } | null = null;
   private doc!: MapDoc;
   /** The theme's accent: handles and previews. */
   private accent = 0x9c2e1b; // replaced by the theme (setThemeColors) before anything is drawn
@@ -225,11 +225,11 @@ export class MapRenderer {
   }
 
   /** Show an in-progress wall (or null to clear it). */
-  setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
+  setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void {
     // Tools say it on every move.
-    const was = this.preview, stays = points && was ? was.kind === kind && was.points.length === points.length && points.every((p, i) => p.x === was.points[i].x && p.y === was.points[i].y) : !points && !was;
+    const was = this.preview, stays = points && was ? was.kind === kind && was.width === width && was.points.length === points.length && points.every((p, i) => p.x === was.points[i].x && p.y === was.points[i].y) : !points && !was;
     if (stays) return;
-    this.preview = points ? { points: [...points], kind } : null;
+    this.preview = points ? { points: [...points], kind, width } : null;
     drawWallPreview(this.previewWall, this.preview, this.accent);
   }
 

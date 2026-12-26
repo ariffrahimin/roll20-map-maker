@@ -24,7 +24,8 @@ export interface ToolContext {
   /** A paint layer's weights changed (`layerId` missing: every paint layer). */
   markGroundDirty(rect?: GroundRect, layerId?: string): void;
   refresh(): void;
-  setPreviewWall(points: Vec2[] | null, kind: WallKind): void;
+  /** A wall being drawn, or what a click makes of a piece of one (or null to clear it); `width` in squares is that of the wall a door is closed in. */
+  setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void;
   /** Outline of a rectangle being dragged, in grid squares (or null to clear it). The look is 'paint' unless given. */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look?: PreviewLook): void;
   /** Outline of the brush, centre and radius in grid squares (or null to clear it). */
