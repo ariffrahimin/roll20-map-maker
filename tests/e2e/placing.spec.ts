@@ -36,6 +36,28 @@ async function start(page: Page) {
   await resetView(page);
 }
 
+test('while an object is in the hand, the panel is about that object, not about the one picked before', async ({ page }) => {
+  await start(page);
+  const panel = page.locator('aside.properties'), sections = panel.locator('section h2');
+  await page.locator('aside.library [data-asset="starter:barrel"]').click();
+  await moveTo(page, 3.5, 3.5);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(sections).toHaveText(['Layers', 'Select', 'Barrel', 'Map']);
+  await page.locator(CHEST).click();
+  await expect(sections).toHaveText(['Layers', 'Chest', 'Map']);
+  await expect(panel.locator('button.danger')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Turn right' }).click();
+  await moveTo(page, 6.5, 6.5);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect((await objects(page)).map((o: { rotation: number }) => o.rotation)).toEqual([0, 15]);
+  await expect(sections).toHaveText(['Layers', 'Select', 'Chest', 'Map']);
+  await page.locator(CHEST).click();
+  await page.keyboard.press('Escape');
+  await expect(sections).toHaveText(['Layers', 'Select', 'Chest', 'Map']);
+});
+
 test('an object chosen in the Library is seen under the pointer, half see-through, and never in an export', async ({ page }) => {
   await start(page);
   await addSolidAsset(page, 'user:red', '#ff0000');

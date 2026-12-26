@@ -124,7 +124,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   /** Turn left, Turn right and Mirror, which do what their keys do, or null when that is nothing: one light or road alone has nothing to turn about. */
   function turnRow(): HTMLElement | null {
     const ids = new Set(app.selected()), among = (list: { id: string }[]) => list.filter((x) => ids.has(x.id)).length, { doc } = app;
-    if (!app.tools.select.setDown && !among(doc.objects) && !among(doc.walls) && among(doc.lights) + among(doc.paths ?? []) < 2) return null;
+    if (!app.tools.select.setDown && !app.tools.select.placeAsset && !among(doc.objects) && !among(doc.walls) && among(doc.lights) + among(doc.paths ?? []) < 2) return null;
     const ways: [TurnWay, string, ActionId][] = [['left', 'Turn left', 'rotate-back'], ['right', 'Turn right', 'rotate'], ['mirror', 'Mirror', 'flip']];
     return h('div.turn-row', {}, ...ways.map(([way, label, key]) => h('button', {
       type: 'button', dataset: { turn: way }, title: app.keys.title(label, key), onclick: () => app.tools.select.turn(way),
@@ -459,17 +459,20 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
     }
     if (t === 'light') return h('section', {}, h('h2', {}, 'Lights'), h('p.hint', {}, 'Click the map to add a light. Click a light to select it; drag to move.' + hints('delete').map((k) => ` ${k} removes it.`).join('')));
     if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set the room down. Esc cancels.'), turnRow());
+    const inHand = app.tools.select.placeAsset;
+    if (inHand) return h('section', {}, h('h2', {}, app.library.get(inHand)?.name ?? 'Missing image'), h('p.hint', {}, 'Click the map to place the object. Hold Shift to place more. Esc stops placing.'), turnRow());
     const keys = ([['turn', ' / ', 'rotate', 'rotate-back'], ['scale', ' ', 'smaller', 'bigger'], ['mirror', '', 'flip'], ['removes', '', 'delete']] as const).flatMap(([what, between, ...ids]) => {
       const by = hints(...ids);
       return by.length ? [`${by.join(between)} ${what}`] : [];
     });
     return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},
-      app.tools.select.placeAsset ? 'Click the map to place the object. Hold Shift to place more. Esc stops placing.' : 'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Double-click picks a whole room, Alt-click what is beneath. Drag to move; drag a wall corner to reshape, or a door or window to slide it. ' + "Drag a room's wall to make the room larger or smaller." + (keys.length ? ` ${keys.join(', ')}.` : '')));
+      'Click an object, light, door or wall to select it, or drag a box over empty ground to select several. Double-click picks a whole room, Alt-click what is beneath. Drag to move; drag a wall corner to reshape, or a door or window to slide it. ' + "Drag a room's wall to make the room larger or smaller." + (keys.length ? ` ${keys.join(', ')}.` : '')));
   }
 
   function selectionSection(): HTMLElement | null {
     const ids = app.selected();
-    if (!ids.length || app.tools.select.setDown) return null;
+    // With something in the hand the panel is about that.
+    if (!ids.length || app.tools.select.setDown || app.tools.select.placeAsset) return null;
     const whole = wholeRooms(app.doc, ids);
     if (whole) return roomSection(whole, ids);
     const mixed = mixedSection(ids);
