@@ -2,7 +2,7 @@ import { deleteItems } from '../model/deleteItems';
 import { STARTER_TRAPS, starterVersions } from '../assets/starterArt';
 import type { App } from '../app';
 import { SOFT_RADIUS, type PaintMode, type SquareShape } from '../editor/tools/brushTool';
-import { batch, deleteArea, deleteObjects, deletePath, reorderObject, setBorders, setRoofMaterial, setSegmentKind, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
+import { batch, deleteArea, deleteObjects, deletePath, reorderObjects, setBorders, setRoofMaterial, setSegmentKind, setWallLook, updateArea, updateLight, updateObject, updatePath } from '../model/commands';
 import { floorOf, roofOf, setFloor, setRoof } from '../model/roomSettings';
 import { wholeRooms, type WholeRooms } from '../model/wholeRooms';
 import type { Command } from '../model/history';
@@ -487,6 +487,10 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       const o = objs[0];
       const name = app.library.get(o.asset)?.name ?? 'Missing image';
       const count = objs.length === 1 ? starterVersions(o.asset) : 0;
+      const order = (way: 'top' | 'bottom') => {
+        const c = reorderObjects(app.doc, objs.map((x) => x.id), way);
+        if (c) apply(c);
+      };
       const step = (d: number) => apply(updateObject(o.id, { variant: (versionOf(o.asset, o.id, o.variant) + d + count) % count }));
       return h('section', {}, h('h2', {}, objs.length > 1 ? `${objs.length} objects` : name),
         count > 1 ? h('div.row', {},
@@ -498,8 +502,8 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
         numberInput('Scale', o.scale, 0.1, 20, 0.1, (v) => apply(batch('Scale', objs.map((x) => updateObject(x.id, { scale: v }))))),
         turnRow(),
         h('div.row', {},
-          h('button', { type: 'button', onclick: () => apply(batch('Raise', objs.map((x) => reorderObject(x.id, 'top')))) }, 'To front'),
-          h('button', { type: 'button', onclick: () => apply(batch('Lower', objs.map((x) => reorderObject(x.id, 'bottom')))) }, 'To back')),
+          h('button', { type: 'button', onclick: () => order('top') }, 'To front'),
+          h('button', { type: 'button', onclick: () => order('bottom') }, 'To back')),
         h('button.danger', { type: 'button', onclick: () => { apply(deleteObjects(objs.map((x) => x.id))); app.select([]); } }, 'Delete'));
     }
     if (lights.length) {

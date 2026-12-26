@@ -590,8 +590,7 @@ export class SelectTool implements Tool {
     if (this.setDown || this.carry) return false;
     // A drag ends here, as its own step: Undo then brings things back to where the drag had them.
     // When it can't land, a notice has said why, and that is all.
-    if (action === 'delete' && this.commitPending()) return true;
-    return action !== null && actOnPicked(this.ctx, action);
+    return action !== null && actOnPicked(this.ctx, action, false, action === 'delete' ? () => !this.commitPending() : undefined);
   }
 
   /**

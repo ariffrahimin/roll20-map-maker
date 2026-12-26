@@ -113,14 +113,7 @@ export class PathTool implements Tool {
   }
 
   onPointerUp(e: ToolPointer): void {
-    if (this.drag) {
-      const d = this.drag;
-      if (d.alt && !d.moved) {
-        this.drag = null;
-        this.removePoint(d.orig, d.point);
-      } else this.commitDrag();
-      return;
-    }
+    if (this.drag) return this.land();
     const p = this.press;
     this.press = null;
     if (!p || Math.hypot(e.screen.x - p.screen.x, e.screen.y - p.screen.y) >= CLICK_SLOP) return;
@@ -197,6 +190,14 @@ export class PathTool implements Tool {
     }
     if (!this.draft.length || keepDrawing) return false;
     return !this.finish();
+  }
+
+  land(): void {
+    const d = this.drag;
+    if (d?.alt && !d.moved) {
+      this.drag = null;
+      this.removePoint(d.orig, d.point);
+    } else this.commitDrag();
   }
 
   private clamp(p: Vec2): Vec2 {

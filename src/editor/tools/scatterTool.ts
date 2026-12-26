@@ -169,6 +169,15 @@ export class ScatterTool implements Tool {
     return false;
   }
 
+  /** A press that may still be a click stays one. */
+  land(): void {
+    if (!this.stroke) return;
+    const ids = this.ctx.selected(), added = !!this.stroke.created;
+    this.commitPending();
+    // A new area is picked when it lands, but the key is for what was picked before.
+    if (added) this.ctx.select(ids);
+  }
+
   /** A tool switch keeps the paint. */
   cancel(): void {
     this.commitPending();

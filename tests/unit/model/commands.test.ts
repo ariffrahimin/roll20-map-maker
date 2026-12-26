@@ -5,15 +5,17 @@ import {
   replaceWall,
   addArea, deleteArea, paintArea, updateArea,
   addLight, addObject, addWall, deleteLight, deleteObjects, deleteWall, paintGround, paintWeights,
-  canReorder, placeOpening, reorderObject, setRooms, setSegmentKind, updateLight, updateObject,
+  canReorder, placeOpening, reorderObjects, setRooms, setSegmentKind, updateLight, updateObject,
 } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap, getWeight, readGroundRect, setWeights } from '../../../src/model/mapDoc';
 import { brushCells, emptyMask, readCells, stamp } from '../../../src/model/scatterMask';
-import type { MapDoc, PlacedObject, ScatterArea, Wall, WallKind } from '../../../src/model/types';
+import type { MapDoc, ObjectsLayer, PlacedObject, ScatterArea, Wall, WallKind } from '../../../src/model/types';
 import { baseGround } from '../../../src/model/layers';
 
 const obj = (id: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z });
+/** The ids as they are drawn, lowest first. */
+const order = (d: MapDoc) => [...d.objects].sort((p, q) => p.z - q.z).map((o) => o.id).join('');
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const snapshot = (d: MapDoc) => JSON.stringify(d, (_k, v) => (v instanceof Uint8ClampedArray || v instanceof Uint8Array ? Array.from(v) : v));
 
@@ -65,13 +67,12 @@ test('object commands: update, reorder, delete with undo', () => {
   expect(d.objects[0]).toMatchObject({ rotation: 45, pos: { x: 3, y: 3 } });
   h.undo();
   expect(d.objects[0]).toMatchObject({ rotation: 0, pos: { x: 1, y: 1 } });
-  h.apply(reorderObject('a', 'top'));
-  expect(d.objects.find((o) => o.id === 'a')!.z).toBeGreaterThan(2);
+  h.apply(reorderObjects(d, ['a'], 'top')!);
+  expect(order(d)).toBe('bca');
   h.undo();
   expect(d.objects.find((o) => o.id === 'a')!.z).toBe(0);
-  h.apply(reorderObject('c', 'down'));
-  const byZ = [...d.objects].sort((p, q) => p.z - q.z).map((o) => o.id);
-  expect(byZ).toEqual(['a', 'c', 'b']);
+  h.apply(reorderObjects(d, ['c'], 'down')!);
+  expect(order(d)).toBe('acb');
   h.apply(deleteObjects(['a', 'b']));
   expect(d.objects.map((o) => o.id)).toEqual(['c']);
   h.undo();
@@ -111,9 +112,9 @@ test('reorder up/down works when objects share the same z', () => {
   const h = new History(d);
   h.apply(addObject(obj('a', 0)));
   h.apply(addObject(obj('b', 0)));
-  h.apply(reorderObject('a', 'up'));
+  h.apply(reorderObjects(d, ['a'], 'up')!);
   expect(d.objects.find((o) => o.id === 'a')!.z).toBeGreaterThan(d.objects.find((o) => o.id === 'b')!.z);
-  h.apply(reorderObject('a', 'down'));
+  h.apply(reorderObjects(d, ['a'], 'down')!);
   expect(d.objects.find((o) => o.id === 'a')!.z).toBeLessThan(d.objects.find((o) => o.id === 'b')!.z);
 });
 
@@ -125,11 +126,76 @@ test('canReorder: whether forward or back would change anything', () => {
   const can = (dir: 'up' | 'down') => ['a', 'b', 'c'].filter((id) => canReorder(d, id, dir)).join('');
   expect([can('up'), can('down')]).toEqual(['ac', 'bc']);
   for (const id of ['a', 'b', 'c']) for (const dir of ['up', 'down'] as const) {
-    const h = new History(d), order = () => [...d.objects].sort((p, q) => p.z - q.z).map((o) => o.id).join(''), was = order(), can = canReorder(d, id, dir);
-    h.apply(reorderObject(id, dir));
-    expect(order() !== was, `${id} ${dir}`).toBe(can);
+    const h = new History(d), was = order(d), c = reorderObjects(d, [id], dir);
+    expect(c !== null, `${id} ${dir}`).toBe(canReorder(d, id, dir));
+    if (!c) continue;
+    h.apply(c);
+    expect(order(d), `${id} ${dir}`).not.toBe(was);
     h.undo();
-    expect(order()).toBe(was);
+    expect(order(d)).toBe(was);
+  }
+});
+
+test('reorderObjects: one place or all the way, a group in its own order, and null when nothing moves', () => {
+  const to = (zs: number[], ids: string, way: 'up' | 'down' | 'top' | 'bottom') => {
+    const d = createMap({});
+    d.objects.push(...zs.map((z, i) => obj('abcde'[i], z)));
+    const was = snapshot(d), c = reorderObjects(d, ids, way), h = new History(d);
+    if (!c) return null;
+    h.apply(c);
+    const now = order(d);
+    h.undo();
+    expect(snapshot(d)).toBe(was);
+    h.redo();
+    expect(order(d)).toBe(now);
+    return now;
+  };
+  const five = [0, 1, 2, 3, 4];
+  expect(to(five, 'ab', 'up')).toBe('cabde');
+  expect(to(five, 'bd', 'up')).toBe('acbed');
+  expect(to(five, 'be', 'up')).toBe('acbde');
+  expect(to(five, 'de', 'up')).toBeNull();
+  expect(to(five, 'abcde', 'up')).toBeNull();
+  expect(to(five, 'de', 'down')).toBe('abdec');
+  expect(to(five, 'ad', 'down')).toBe('abdce');
+  expect(to(five, 'ab', 'down')).toBeNull();
+  expect(to(five, 'ca', 'top')).toBe('bdeac');
+  expect(to(five, 'de', 'top')).toBeNull();
+  expect(to(five, 'eb', 'bottom')).toBe('beacd');
+  expect(to(five, 'ab', 'bottom')).toBeNull();
+  expect(to(five, '', 'top')).toBeNull();
+  // The same z: the later one is on top.
+  expect(to([0, 0, 0, 0], 'a', 'up')).toBe('bacd');
+  expect(to([0, 0, 0, 0], 'd', 'down')).toBe('abdc');
+  expect(to([3, 0, 0, 7], 'b', 'top')).toBe('cadb');
+});
+
+test('an order step keeps to the layer of each object: what lies on another layer neither counts nor changes', () => {
+  const d = createMap({}), first = d.layers.find((l): l is ObjectsLayer => l.kind === 'objects')!;
+  d.layers.splice(d.layers.indexOf(first) + 1, 0, { ...first, id: 'o2', name: 'Upstairs' });
+  first.locked = true;
+  // a has no layer of its own, so it is on the first one.
+  d.objects.push(obj('a', 0), { ...obj('b', 1), layer: 'o2' }, { ...obj('x', 2), layer: first.id }, { ...obj('c', 3), layer: 'o2' }, { ...obj('y', 9), layer: first.id });
+  for (const way of ['down', 'bottom'] as const) expect(reorderObjects(d, ['b'], way), way).toBeNull();
+  for (const way of ['up', 'top'] as const) expect(reorderObjects(d, ['c'], way), way).toBeNull();
+  expect([canReorder(d, 'b', 'down'), canReorder(d, 'b', 'up'), canReorder(d, 'c', 'up'), canReorder(d, 'c', 'down')]).toEqual([false, true, false, true]);
+  const z = (id: string) => d.objects.find((o) => o.id === id)!.z;
+  for (const [id, way] of [['b', 'up'], ['b', 'down'], ['b', 'top'], ['b', 'bottom']] as const) {
+    new History(d).apply(reorderObjects(d, [id], way)!);
+    expect(z('b') > z('c'), way).toBe(way === 'up' || way === 'top');
+    expect(['a', 'x', 'y'].map(z), way).toEqual([0, 2, 9]);
+  }
+});
+
+// The aim is 100 ms for each; the limit leaves room for whatever else the machine is doing.
+test.skipIf(!!process.env.CI)('3000 objects change their order, and back and again, in no time', () => {
+  const d = createMap({});
+  for (let i = 0; i < 3000; i++) d.objects.push(obj(`o${i}`, i));
+  const h = new History(d), ids = d.objects.filter((_, i) => i % 2 === 0).map((o) => o.id);
+  const time = (f: () => void) => { const t = performance.now(); f(); return performance.now() - t; };
+  for (const way of ['up', 'down', 'top', 'bottom'] as const) {
+    const ms = [time(() => h.apply(reorderObjects(d, ids, way)!)), time(() => h.undo()), time(() => h.redo())];
+    expect(Math.max(...ms), `${way} ${ms.map(Math.round)}`).toBeLessThan(400);
   }
 });
 

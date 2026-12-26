@@ -42,7 +42,7 @@ export class RoomTool implements Tool, CaveSettings {
   private cave: CaveBrush;
   private box: { start: Vec2; erase: boolean } | null = null;
   private points: Vec2[] = [];
-  /** Where the pointer last was while drawing an outline. */
+  /** Where the pointer last was while drawing an outline or a box. */
   private at: Vec2 = { x: 0, y: 0 };
 
   constructor(private ctx: ToolContext) {
@@ -72,6 +72,7 @@ export class RoomTool implements Tool, CaveSettings {
     if (this.shape === 'box' || e.alt) {
       this.cancel();
       this.box = { start: e.grid, erase: e.alt };
+      this.at = e.grid;
       showBox(this.ctx, this.boxTo(e.grid), e.grid);
       return;
     }
@@ -91,16 +92,21 @@ export class RoomTool implements Tool, CaveSettings {
 
   onPointerMove(e: ToolPointer): void {
     if (this.shape === 'cave') this.cave.onPointerMove(e);
-    else if (this.box) showBox(this.ctx, this.boxTo(e.grid), e.grid);
-    else if (this.points.length) {
+    else if (this.box || this.points.length) {
       this.at = e.grid;
-      this.showOutline();
+      if (this.box) showBox(this.ctx, this.boxTo(e.grid), e.grid);
+      else this.showOutline();
     }
   }
 
   onPointerUp(e: ToolPointer): void {
+    if (this.box) this.at = e.grid;
+    this.land();
+  }
+
+  land(): void {
     if (this.shape === 'cave') return this.cave.onPointerUp();
-    const b = this.box, squares = b && this.boxTo(e.grid);
+    const b = this.box, squares = b && this.boxTo(this.at);
     if (!b) return;
     this.box = null;
     showBox(this.ctx, null);

@@ -155,6 +155,31 @@ test('several lights picked: the panel counts them, changes all of them and dele
   expect(await lights('id')).toEqual(['a', 'c', 'other']);
 });
 
+test('To front and To back keep a group in its order, stay on the layer, and make no step when nothing moves', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app, layers = app.doc.layers, i = layers.findIndex((l: any) => l.kind === 'objects');
+    layers.splice(i + 1, 0, { ...layers[i], id: 'o2', name: 'Upstairs' });
+    const crate = (id: string, z: number, layer: string) => ({ id, asset: 'starter:crate', pos: { x: 3 + z, y: 3 }, rotation: 0, scale: 1, flipX: false, z, layer });
+    // Listed out of order: it is the order on the map that counts.
+    app.doc.objects.push(crate('under', 0, layers[i].id), crate('b', 2, 'o2'), crate('a', 1, 'o2'), crate('c', 3, 'o2'), crate('over', 4, layers[i].id));
+    app.setTool('select');
+    app.select(['a', 'b']);
+  });
+  const state = () => page.evaluate(() => {
+    const app = (window as any).__app, of = (f: (o: any) => boolean) => app.doc.objects.filter(f).sort((p: any, q: any) => p.z - q.z);
+    return [of((o) => o.layer === 'o2').map((o: any) => o.id).join(''), of((o) => o.layer !== 'o2').map((o: any) => o.z), app.history.canUndo()];
+  });
+  const press = (name: string) => page.locator('aside.properties').getByRole('button', { name, exact: true }).click();
+  await press('To back');
+  expect(await state()).toEqual(['abc', [0, 4], false]);
+  await press('To front');
+  expect(await state()).toEqual(['cab', [0, 4], true]);
+  await press('To front');
+  await page.evaluate(() => (window as any).__app.undo());
+  expect(await state()).toEqual(['abc', [0, 4], false]);
+});
+
 type Page = import('@playwright/test').Page;
 const view = (page: Page) => page.evaluate(() => { const v = (window as any).__app.renderer.viewport; return { zoom: v.zoom, ...v.offset }; });
 const pan = (page: Page) => page.evaluate(() => { const app = (window as any).__app; app.renderer.viewport.panBy(-300, 170); app.zoomBy(1.7); });

@@ -1,5 +1,7 @@
-import { batch, canReorder, reorderObject, updateObject } from '../model/commands';
+import { batch, reorderObjects, updateObject } from '../model/commands';
 import { deleteItems } from '../model/deleteItems';
+import type { Command } from '../model/history';
+import type { Placed } from '../model/placeItems';
 import type { TurnWay } from '../model/placement';
 import { pruneSelection } from '../model/selection';
 import { resized, turnItems } from '../model/turnItems';
@@ -14,36 +16,56 @@ export function turnsOnce(ctx: ToolContext, way: TurnWay): boolean {
 }
 
 /**
- * Turns, mirrors, sizes, reorders or deletes what is picked, except on hidden or locked layers, as one step. False when
- * there is nothing for `action` to do. A key held down (`repeat`) goes on turning things by 15 degrees, but a house
- * would spin, one undo step for each quarter.
+ * What `action` would do to what is picked: a function that does it, false when there is nothing for it, and true when
+ * there is but nothing would change. A notice says why where that isn't plain.
  */
-export function actOnPicked(ctx: ToolContext, action: ActionId, repeat = false): boolean {
+function planned(ctx: ToolContext, action: ActionId, repeat: boolean): (() => void) | boolean {
   const { doc } = ctx, way = TURNS[action];
+  const place = (p: Placed) => {
+    if (!('notice' in p)) return () => void ctx.applyPlaced(p);
+    ctx.notify(p.notice);
+    return true;
+  };
   if (way) {
     if (repeat && turnsOnce(ctx, way)) return true;
     const turned = turnItems(doc, ctx.selected(), way, newId);
-    if (!turned) return false;
-    ctx.applyPlaced(turned);
-    return true;
+    return !!turned && place(turned);
   }
   const ids = pruneSelection(doc, ctx.selected());
   if (action === 'delete') {
     const del = deleteItems(doc, ids, newId);
-    if (!del) return false;
-    ctx.applyPlaced('notice' in del ? del : { command: del, ids: [], ground: [] });
-    return true;
+    return !!del && place('notice' in del ? del : { command: del, ids: [], ground: [] });
   }
-  const objs = doc.objects.filter((o) => ids.includes(o.id));
+  const picked = new Set(ids), objs = doc.objects.filter((o) => picked.has(o.id));
+  let c: Command | null = null;
   if (!objs.length) return false;
-  if (action === 'bigger' || action === 'smaller') ctx.history.apply(batch('Scale', objs.map((o) => updateObject(o.id, { scale: resized(o.scale, action) }))));
-  else if (action === 'forward' || action === 'backward') {
-    const dir = action === 'forward' ? 'up' : 'down';
-    // The one furthest that way goes first: neighbours would only change places with each other.
-    const moved = objs.filter((o) => canReorder(doc, o.id, dir)).sort((a, b) => (dir === 'up' ? b.z - a.z : a.z - b.z));
-    if (moved.length) ctx.history.apply(batch('Reorder', moved.map((o) => reorderObject(o.id, dir))));
-  } else return false;
-  ctx.refresh();
+  if (action === 'bigger' || action === 'smaller') {
+    const sized = objs.filter((o) => resized(o.scale, action) !== o.scale);
+    if (sized.length) c = batch('Scale', sized.map((o) => updateObject(o.id, { scale: resized(o.scale, action) })));
+  } else if (action === 'forward' || action === 'backward') c = reorderObjects(doc, picked, action === 'forward' ? 'up' : 'down');
+  else return false;
+  return !c || (() => {
+    ctx.history.apply(c);
+    ctx.refresh();
+  });
+}
+
+/**
+ * Turns, mirrors, sizes, reorders or deletes what is picked, except on hidden or locked layers, as one step. False when
+ * there is nothing for `action` to do. A key held down (`repeat`) goes on turning things by 15 degrees, but a house
+ * would spin, one undo step for each quarter. `land` ends what the tool is in the middle of, and says false when that
+ * can't be: it is only called when there is something to do.
+ */
+export function actOnPicked(ctx: ToolContext, action: ActionId, repeat = false, land?: () => boolean): boolean {
+  let act = planned(ctx, action, repeat);
+  if (typeof act === 'boolean') return act;
+  if (land) {
+    const was = ctx.history.revision;
+    if (!land()) return true;
+    // The step was worked out for the map as it was before that.
+    if (ctx.history.revision !== was) act = planned(ctx, action, repeat);
+  }
+  if (typeof act !== 'boolean') act();
   return true;
 }
 
@@ -58,7 +80,9 @@ export function keyOnMap(ctx: ToolContext, tool: Tool, e: KeyboardEvent): boolea
   }
   const action = ctx.keyAction(e);
   if (!action || !TOOL_ACTIONS.has(action)) return false;
-  // A stroke or a drag ends here, as its own step. What is only being drawn goes on.
-  tool.commitPending(true);
-  return actOnPicked(ctx, action, e.repeat);
+  return actOnPicked(ctx, action, e.repeat, () => {
+    if (tool.land) tool.land();
+    else tool.commitPending(true);
+    return true;
+  });
 }

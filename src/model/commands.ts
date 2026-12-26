@@ -1,5 +1,5 @@
 import type { Command } from './history';
-import { baseGround, baseLayer, ensureGround, layerById } from './layers';
+import { baseGround, baseLayer, ensureGround, itemLayer, layerById } from './layers';
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { roofCode, roofGroupById, withRoofs, type RoofMaterial } from './roofs';
 import { writeCells, type CellRect } from './scatterMask';
@@ -96,36 +96,47 @@ export function deleteObjects(ids: string[]): Command {
   };
 }
 
-/** The object next to `id` in the drawing order, over or under it; undefined at the end. */
-function nextTo(d: MapDoc, id: string, dir: 'up' | 'down'): PlacedObject | undefined {
-  const sorted = [...d.objects].sort((a, b) => a.z - b.z), i = sorted.findIndex((o) => o.id === id);
-  return i < 0 ? undefined : sorted[dir === 'up' ? i + 1 : i - 1];
+/** One place, or all the way, over (`up`, `top`) or under what else there is. */
+export type OrderWay = 'up' | 'down' | 'top' | 'bottom';
+
+/**
+ * Moves the objects `ids` over or under the others on their own layer, as one step. They keep their order among each
+ * other, so one with nothing but picked objects beyond it stays. Null when nothing moves.
+ */
+export function reorderObjects(doc: MapDoc, ids: Iterable<string>, way: OrderWay): Command | null {
+  const picked = new Set(ids), up = way === 'up' || way === 'top', isPicked = (o: PlacedObject) => picked.has(o.id);
+  const layers = new Map<string | undefined, PlacedObject[]>();
+  for (const o of doc.objects) {
+    const id = itemLayer(doc, o)?.id, list = layers.get(id);
+    if (list) list.push(o);
+    else layers.set(id, [o]);
+  }
+  const before = new Map<string, number>(), after = new Map<string, number>();
+  for (const list of layers.values()) {
+    if (!list.some(isPicked)) continue;
+    const now = list.sort((a, b) => a.z - b.z), zs = now.map((o) => o.z);
+    // Both from the end they move to.
+    if (up) now.reverse();
+    const next = way === 'top' || way === 'bottom' ? [...now.filter(isPicked), ...now.filter((o) => !isPicked(o))] : [...now];
+    if (way === 'up' || way === 'down') for (let i = 1; i < next.length; i++) if (isPicked(next[i]) && !isPicked(next[i - 1])) [next[i - 1], next[i]] = [next[i], next[i - 1]];
+    if (next.every((o, i) => o === now[i])) continue;
+    if (up) next.reverse();
+    // The layer's own numbers, dealt out anew; where two are the same, the upper one gets a larger one.
+    let z = -Infinity;
+    next.forEach((o, i) => {
+      z = Math.max(zs[i], z + 1);
+      if (z === o.z) return;
+      before.set(o.id, o.z);
+      after.set(o.id, z);
+    });
+  }
+  if (!after.size) return null;
+  const put = (to: Map<string, number>) => (d: MapDoc) => { for (const o of d.objects) o.z = to.get(o.id) ?? o.z; };
+  return { label: 'Reorder objects', do: put(after), undo: put(before) };
 }
 
-/** Whether there is anything over (`up`) or under the object that it could change places with. */
-export const canReorder = (doc: MapDoc, id: string, dir: 'up' | 'down'): boolean => nextTo(doc, id, dir) !== undefined;
-
-export function reorderObject(id: string, dir: 'up' | 'down' | 'top' | 'bottom'): Command {
-  let prev: { id: string; z: number }[] = [];
-  return {
-    label: 'Reorder object',
-    do: (d) => {
-      const o = byId(d.objects, id);
-      prev = d.objects.map((x) => ({ id: x.id, z: x.z }));
-      const zs = d.objects.map((x) => x.z);
-      if (dir === 'top') o.z = Math.max(...zs) + 1;
-      else if (dir === 'bottom') o.z = Math.min(...zs) - 1;
-      else {
-        const other = nextTo(d, id, dir);
-        if (other && other.z === o.z) o.z += dir === 'up' ? 1 : -1;
-        else if (other) [o.z, other.z] = [other.z, o.z];
-      }
-    },
-    undo: (d) => {
-      for (const p of prev) byId(d.objects, p.id).z = p.z;
-    },
-  };
-}
+/** Whether there is anything over (`up`) or under the object, on its layer, that it could change places with. */
+export const canReorder = (doc: MapDoc, id: string, dir: 'up' | 'down'): boolean => reorderObjects(doc, [id], dir) !== null;
 
 export function addWall(w: Wall): Command {
   return {

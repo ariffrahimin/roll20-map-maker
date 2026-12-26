@@ -105,6 +105,11 @@ export interface Tool {
   readonly drawing?: boolean;
   /** Finish (brush) or drop (wall) in-progress work before undo or redo. Returns true if it dropped unfinished work. `keepDrawing`, as for Redo: a road, wall or room that is only being drawn stays as it is. */
   commitPending(keepDrawing?: boolean): boolean;
+  /**
+   * Ends a stroke or drag where it is as letting go there would, as its own step, before a key acts on what is picked.
+   * Points clicked one by one stay, to go on with. Tools without it do what `commitPending(true)` does.
+   */
+  land?(): void;
   /** Before a save, an export, or another tool, map or size: finish what can stand on its own and leave the rest as it is. Tools without it do what `commitPending` does. */
   finishPending?(): void;
 }

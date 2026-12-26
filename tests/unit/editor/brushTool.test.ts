@@ -375,3 +375,18 @@ test('Esc in the middle of a stroke puts the paint back, for the pencil and the 
     expect(ctx.history.canUndo()).toBe(false);
   }
 });
+
+test('Esc on a pencil stroke also forgets where it went: the next Shift-click line starts at the stroke before it', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx);
+  t.slot = 1;
+  const inkedRow = (y: number) => [...Array(10).keys()].filter((x) => getWeight(ctx.doc, 1, x * 16 + 8, y * 16 + 8) === 255);
+  const stray = () => { t.onPointerDown(ptr(8.5, 8.5)); t.onPointerMove(ptr(8.5, 6.5)); t.onKey(key('Escape')); t.onPointerUp(ptr(8.5, 6.5)); };
+  const shiftClick = (x: number, y: number) => { t.onPointerDown(ptr(x, y, { shift: true })); t.onPointerUp(ptr(x, y, { shift: true })); };
+  // Nothing painted before it: a Shift-click is a plain click.
+  stray();
+  shiftClick(1.5, 1.5);
+  expect([...Array(10).keys()].map((y) => inkedRow(y).length)).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+  stray();
+  shiftClick(4.5, 1.5);
+  expect(inkedRow(1)).toEqual([1, 2, 3, 4]);
+});

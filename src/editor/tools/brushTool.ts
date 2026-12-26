@@ -30,7 +30,7 @@ export class BrushTool implements Tool {
   /** Lower coverage instead of painting. Upper paint layers only: ignored on the base layer. */
   erase = false;
 
-  private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2 } | null = null;
+  private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2; lastSquare: BrushTool['lastSquare'] } | null = null;
   /** Start square of a rectangle being dragged. */
   private rectStart: Square | null = null;
   /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on, at its size then. */
@@ -52,7 +52,7 @@ export class BrushTool implements Tool {
     if (!this.hasTexture(layer)) return this.ctx.needTexture();
     const ground = ensureGround(doc, layer);
     const w = ground.weights;
-    this.stroke = { layer, ground, base: layer === baseLayer(doc), before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid };
+    this.stroke = { layer, ground, base: layer === baseLayer(doc), before: [new Uint8ClampedArray(w[0]), new Uint8ClampedArray(w[1])], bounds: null, last: e.grid, lastSquare: this.lastSquare };
     if (this.mode === 'soft') {
       this.dab(e.grid);
       return;
@@ -80,6 +80,7 @@ export class BrushTool implements Tool {
         if (from.x !== sq.x || from.y !== sq.y) this.pencilLine(from, sq);
         this.stroke.last = e.grid;
       } else if (this.shape === 'rect' && this.rectStart) {
+        this.stroke.last = e.grid;
         showBox(this.ctx, { from: this.rectStart, to: sq }, e.grid);
       }
       return;
@@ -96,8 +97,13 @@ export class BrushTool implements Tool {
   }
 
   onPointerUp(e: ToolPointer): void {
+    if (this.rectStart && this.stroke) this.stroke.last = e.grid;
+    this.land();
+  }
+
+  land(): void {
     if (this.rectStart && this.stroke) {
-      this.paintSquares(rectSquares(this.rectStart, squareAt(e.grid)));
+      this.paintSquares(rectSquares(this.rectStart, squareAt(this.stroke.last)));
       this.rectStart = null;
       showBox(this.ctx, null);
     }
@@ -121,6 +127,7 @@ export class BrushTool implements Tool {
     if (!s) return false;
     if (this.rectStart) this.dropRect();
     this.stroke = null;
+    this.lastSquare = s.lastSquare;
     if (!s.bounds) return true;
     writeGroundRect(this.ctx.doc, s.bounds, readGroundRect(this.ctx.doc, s.bounds, { ...s.ground, weights: s.before }), s.ground);
     this.ctx.markGroundDirty(s.bounds, s.layer.id);

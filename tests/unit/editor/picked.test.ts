@@ -157,7 +157,7 @@ test('what lies on a locked or hidden layer stays, in every tool', async () => {
   }
 });
 
-test('Send back on the lowest and Bring forward on the highest make no step; the others of several still move', async () => {
+test('Send back on the lowest and Bring forward on the highest make no step; a group stops at the end in its own order', async () => {
   for (const [, make] of TOOLS) {
     const ctx = await fakeCtx(), t = make(ctx), order = () => [...ctx.doc.objects].sort((a, b) => a.z - b.z).map((o) => o.id).join('');
     ctx.doc.objects.push(...['a', 'b', 'c'].map((id, z) => crate(id, z + 1, 1, { z })));
@@ -168,11 +168,10 @@ test('Send back on the lowest and Bring forward on the highest make no step; the
     expect(press(ctx, t, ']', mod)).toBe(true);
     expect([order(), ctx.history.canUndo()]).toEqual(['abc', false]);
     ctx.select(['a', 'b']);
-    press(ctx, t, '[', mod);
-    expect(order()).toBe('bac');
-    expect(steps(ctx)).toBe(1);
-    // Two neighbours go up together, past what is above them.
-    press(ctx, t, ']', mod);
+    expect(press(ctx, t, '[', mod)).toBe(true);
+    expect([order(), ctx.history.canUndo()]).toEqual(['abc', false]);
+    // Two neighbours go up together, past what is above them, and then no further.
+    for (let i = 0; i < 3; i++) expect(press(ctx, t, ']', mod)).toBe(true);
     expect(order()).toBe('cab');
     expect(steps(ctx)).toBe(1);
   }
@@ -185,4 +184,128 @@ test('nothing picked: the keys do nothing, and neither do letters that mean noth
     for (const k of ['Delete', 'r', 'f', 'q']) expect(press(ctx, t, k), `${name} ${k}`).toBe(false);
     expect(ctx.history.canUndo()).toBe(false);
   }
+});
+
+/** Each tool in the middle of a stroke or drag, with a crate `c` on the map, how it goes on, and what the map shows of it. */
+const STROKES: [string, (ctx: Ctx) => { t: Tool; more: () => void; seen: () => unknown }][] = [
+  ['a cave', (ctx) => {
+    const t = Object.assign(new RoomTool(ctx), { shape: 'cave' as const });
+    t.onPointerDown(ptr(3, 5)); t.onPointerMove(ptr(5, 5));
+    return { t, more: () => { t.onPointerMove(ptr(8, 5)); t.onPointerUp(ptr(8, 5)); }, seen: () => ctx.doc.cave?.mask.reduce((n, v) => n + v, 0) ?? 0 };
+  }],
+  ['a room', (ctx) => {
+    const t = new RoomTool(ctx);
+    t.onPointerDown(ptr(2, 4)); t.onPointerMove(ptr(5, 7));
+    return { t, more: () => { t.onPointerMove(ptr(8, 7)); t.onPointerUp(ptr(8, 7)); }, seen: () => ctx.doc.rooms?.ids.reduce((n, v) => n + (v ? 1 : 0), 0) ?? 0 };
+  }],
+  ...(['pencil', 'rect'] as const).map((shape): (typeof STROKES)[number] => [`paint, ${shape}`, (ctx) => {
+    const t = Object.assign(new BrushTool(ctx), { shape });
+    baseGround(ctx.doc).slots[1] = 'starter:dirt';
+    t.onPointerDown(ptr(2.5, 5.5)); t.onPointerMove(ptr(4.5, 5.5));
+    return { t, more: () => { t.onPointerMove(ptr(8.5, 5.5)); t.onPointerUp(ptr(8.5, 5.5)); }, seen: () => [2, 3, 4, 5, 6, 7, 8].filter((x) => getWeight(ctx.doc, 1, x * 16 + 8, 88)).length };
+  }]),
+  ['scatter', (ctx) => {
+    const t = new ScatterTool(ctx);
+    t.onPointerDown(ptr(3, 5)); t.onPointerMove(ptr(5, 5));
+    return { t, more: () => { t.onPointerMove(ptr(8, 5)); t.onPointerUp(ptr(8, 5)); }, seen: () => ctx.doc.scatter?.[0]?.mask.reduce((n, v) => n + v, 0) ?? 0 };
+  }],
+];
+
+test.each(STROKES)('%s being drawn goes on when a key has nothing to act on', async (_name, start) => {
+  const plain = await fakeCtx();
+  const as = start(plain);
+  as.more();
+  const whole = as.seen();
+  for (const [k, mods] of [['r'], ['f'], ['Delete'], ['[', { ctrlKey: true }], [']', { ctrlKey: true }]] as [string, object?][]) {
+    const ctx = await fakeCtx();
+    ctx.doc.objects.push(crate('c', 1, 1));
+    // A light can't be turned, a crate alone on its layer can't change its order; without anything picked Delete has nothing.
+    if (k === 'r' || k === 'f') ctx.doc.lights.push(light('l', 9, 9));
+    ctx.select(k === 'Delete' ? [] : k === 'r' || k === 'f' ? ['l'] : ['c']);
+    const { t, more, seen } = start(ctx);
+    press(ctx, t, k, mods);
+    expect(ctx.history.canUndo(), k).toBe(false);
+    more();
+    expect(seen(), k).toBe(whole);
+    expect(steps(ctx), k).toBe(1);
+  }
+});
+
+test.each(STROKES)('%s being drawn lands as its own step when a key acts, and what was picked is what it acts on', async (_name, start) => {
+  for (const k of ['Delete', 'r', 'f']) {
+    const ctx = await fakeCtx();
+    ctx.doc.objects.push(crate('c', 1, 1));
+    ctx.select(['c']);
+    const { t, seen } = start(ctx);
+    expect(press(ctx, t, k)).toBe(true);
+    const c = ctx.doc.objects[0], landed = seen();
+    expect(k === 'Delete' ? !c : k === 'r' ? c.rotation === 15 : c.flipX, k).toBe(true);
+    // The rest of the drag does nothing.
+    t.onPointerMove(ptr(8, 8)); t.onPointerMove(ptr(9, 8));
+    expect(seen(), k).toBe(landed);
+    ctx.undo();
+    expect([ctx.doc.objects.length, ctx.doc.objects[0].rotation, ctx.doc.objects[0].flipX, ctx.selected(), seen()], k).toEqual([1, 0, false, ['c'], landed]);
+    expect(landed, k).not.toBe(0);
+    ctx.undo();
+    expect([seen(), ctx.history.canUndo()], k).toEqual([0, false]);
+  }
+});
+
+test('a light or a road handle being dragged goes on when a key has nothing to act on', async () => {
+  for (const k of ['r', 'f', '[', ']']) {
+    const ctx = await fakeCtx(), t = new LightTool(ctx);
+    ctx.doc.lights.push(light('l', 3, 3));
+    t.onPointerDown(ptr(3, 3)); t.onPointerMove(ptr(4, 4));
+    expect(press(ctx, t, k)).toBe(false);
+    t.onPointerMove(ptr(7, 7)); t.onPointerUp(ptr(7, 7));
+    expect(ctx.doc.lights[0].pos, k).toEqual({ x: 7, y: 7 });
+    expect(steps(ctx)).toBe(1);
+    expect(ctx.doc.lights[0].pos).toEqual({ x: 3, y: 3 });
+  }
+  const ctx = await fakeCtx(), t = new PathTool(ctx);
+  ctx.doc.paths = [path('p', [1, 5], [5, 5], [9, 5])];
+  ctx.select(['p']);
+  t.onPointerDown(ptr(5, 5)); t.onPointerMove(ptr(5, 7));
+  for (const k of ['[', ']']) expect(press(ctx, t, k)).toBe(false);
+  t.onPointerMove(ptr(5, 8)); t.onPointerUp(ptr(5, 8));
+  expect([ctx.doc.paths[0].points[1], steps(ctx)]).toEqual([{ x: 5, y: 8 }, 1]);
+});
+
+test('Undo and Redo still drop a cave stroke that is not finished', async () => {
+  for (const redo of [false, true]) {
+    const ctx = await fakeCtx(), t = Object.assign(new RoomTool(ctx), { shape: 'cave' as const });
+    t.onPointerDown(ptr(3, 5)); t.onPointerMove(ptr(5, 5));
+    expect(t.commitPending(redo)).toBe(true);
+    t.onPointerUp(ptr(5, 5));
+    expect([ctx.doc.cave, ctx.history.canUndo(), ctx.calls.previewCells]).toEqual([undefined, false, null]);
+  }
+});
+
+test('Select: Delete with nothing picked leaves the selection box being dragged', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx);
+  ctx.doc.objects.push(crate('c', 3, 3));
+  t.onPointerDown(ptr(1, 1)); t.onPointerMove(ptr(2, 2));
+  expect(press(ctx, t, 'Delete')).toBe(false);
+  t.onPointerMove(ptr(5, 5)); t.onPointerUp(ptr(5, 5));
+  expect(ctx.selected()).toEqual(['c']);
+});
+
+test('[ and ] on a crate that can get no smaller or bigger make no step', async () => {
+  for (const [k, scale] of [['[', 0.1], [']', 20]] as const) {
+    const ctx = await fakeCtx(), t = new WallTool(ctx);
+    ctx.doc.objects.push(crate('c', 3, 3, { scale }));
+    ctx.select(['c']);
+    expect([press(ctx, t, k), ctx.history.canUndo()]).toEqual([true, false]);
+  }
+});
+
+test('a key that only says why nothing can change leaves the stroke going on', async () => {
+  const ctx = await fakeCtx(house()), t = Object.assign(new RoomTool(ctx), { shape: 'cave' as const });
+  ctx.select(pickRooms(ctx.doc, roomsAt(ctx.doc, { x: 4.5, y: 4.5 })));
+  ctx.doc.layers.find((l) => l.kind === 'roofs')!.locked = true;
+  t.onPointerDown(ptr(3, 15)); t.onPointerMove(ptr(5, 15));
+  expect(press(ctx, t, 'Delete')).toBe(true);
+  expect([ctx.calls.notices, ctx.history.canUndo()]).toEqual([['Roofs is locked'], false]);
+  t.onPointerMove(ptr(8, 15)); t.onPointerUp(ptr(8, 15));
+  expect(steps(ctx)).toBe(1);
 });
