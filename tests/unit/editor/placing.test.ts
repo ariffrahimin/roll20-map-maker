@@ -250,11 +250,12 @@ test('Undo and Redo of a placing bring back what was selected, with the windmill
   ctx.doc.objects.push({ id: 'a', asset: 'starter:crate', pos: { x: 8, y: 8 }, rotation: 0, scale: 1, flipX: false, z: 0 });
   ctx.select(['a']);
   t.startPlacing('starter:windmill');
+  // Taking it in the hand let go of the crate.
   click(t, 2, 2);
   const mill = selected();
   expect(mill).toHaveLength(2);
   ctx.undo();
-  expect(selected()).toEqual(['a']);
+  expect(selected()).toEqual([]);
   ctx.redo();
   expect(selected()).toEqual(mill);
   t.startPlacing('starter:chest');
@@ -265,7 +266,7 @@ test('Undo and Redo of a placing bring back what was selected, with the windmill
   ctx.undo();
   expect(selected()).toEqual(first);
   ctx.undo();
-  expect(selected()).toEqual(mill);
+  expect(selected()).toEqual([]);
   ctx.redo();
   ctx.redo();
   expect(selected()).toEqual(second);

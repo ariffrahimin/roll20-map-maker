@@ -301,3 +301,25 @@ test('an unreadable map shows (can\'t be opened), can\'t be opened and only offe
   await page.click('dialog button[data-value="ok"]');
   expect(await mapNames(page)).toEqual(['Good']);
 });
+
+test('with the list of maps open, Delete and the other keys of the map leave it alone', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 4.5, y: 4.5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.setTool('select');
+    app.select(['crate']);
+  });
+  const crate = () => page.evaluate(() => { const app = (window as any).__app; return [app.doc.objects.map((o: any) => [o.id, o.rotation, o.scale]), app.selected()]; });
+  await openMapSwitcher(page);
+  for (const key of ['Delete', 'Backspace', 'r', ']', 'Control+d', 'Control+x']) await page.keyboard.press(key);
+  await expect(page.locator('section.map-switcher')).toBeVisible();
+  expect(await crate()).toEqual([[['crate', 0, 1]], ['crate']]);
+  await page.evaluate(() => (window as any).__app.select([]));
+  await page.keyboard.press('Control+a');
+  expect((await crate())[1]).toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  expect(await crate()).toEqual([[], []]);
+});

@@ -76,7 +76,7 @@ export class MapRenderer {
   private previewCellRuns: Float32Array | null = null;
   private previewDotAt: Vec2 | null = null;
   private previewCircleShape: { x: number; y: number; r: number } | null = null;
-  private brushShown = true;
+  private pointerShown = true;
   private awake = new Awake();
   /** The view the last frame showed. */
   private shownView: MapView | null = null;
@@ -252,6 +252,7 @@ export class MapRenderer {
   }
 
   private drawPreviewWall(): void {
+    this.previewWall.visible = this.pointerShown || this.preview?.kind === 'wall';
     drawWallPreview(this.previewWall, this.preview, this.screenPx, this.mark, this.markEdge);
   }
 
@@ -304,7 +305,7 @@ export class MapRenderer {
     const r = this.previewRectShape;
     if (!r) return;
     if (this.previewRectLook === 'brush') {
-      if (!this.brushShown) return;
+      if (!this.pointerShown) return;
       strokeMarked(this.previewRect, (g) => g.rect(r.x, r.y, r.w, r.h), this.screenPx, this.mark, this.markEdge, HOVER_PX);
       return;
     }
@@ -330,13 +331,17 @@ export class MapRenderer {
   private drawPreviewCircle(): void {
     this.previewCircle.clear();
     const c = this.previewCircleShape;
-    if (c && this.brushShown) roundIn(this.previewCircle, c.x, c.y, c.r, this.screenPx).stroke({ width: this.screenPx, color: this.accent });
+    if (c && this.pointerShown) roundIn(this.previewCircle, c.x, c.y, c.r, this.screenPx).stroke({ width: this.screenPx, color: this.accent });
   }
 
-  /** Whether the brush shows: its circle, and the squares of Pencil. What was asked for meanwhile shows when it is back. */
-  setBrushShown(shown: boolean): void {
-    if (shown === this.brushShown) return;
-    this.brushShown = shown;
+  /**
+   * Whether what is under the pointer shows: a brush, the object in the hand, the dot of the next point, a door to come.
+   * A wall that is being drawn stays. What was asked for meanwhile shows when it is back.
+   */
+  setPointerShown(shown: boolean): void {
+    if (shown === this.pointerShown) return;
+    this.pointerShown = this.previewObject.visible = this.previewDot.visible = shown;
+    this.drawPreviewWall();
     this.drawPreviewRect();
     this.drawPreviewCircle();
     this.wake();

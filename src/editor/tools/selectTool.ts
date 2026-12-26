@@ -268,6 +268,16 @@ export class SelectTool implements Tool {
     else if (on) this.ctx.select(toggle(base, on));
   }
 
+  /** Undo while a box is being dragged: it goes, and what was picked before it is picked again. */
+  takeBack(): boolean {
+    if (!this.box?.moved) return false;
+    const { before } = this.box;
+    this.down = null;
+    this.dropBox();
+    this.ctx.select(before);
+    return true;
+  }
+
   /** Forgets the box without selecting anything. */
   private dropBox(): void {
     if (this.box?.moved) this.ctx.setPreviewRect(null);
@@ -733,6 +743,8 @@ export class SelectTool implements Tool {
   startPlacing(asset: AssetId): void {
     // As in `onPointerDown`: a drag whose release never arrived ends here.
     this.commitPending();
+    // As when a wall is begun: Delete is then not for something picked before.
+    this.ctx.select([]);
     this.placeAsset = asset;
     this.onPlacingChange();
   }

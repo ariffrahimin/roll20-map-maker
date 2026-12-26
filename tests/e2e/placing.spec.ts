@@ -47,6 +47,11 @@ test('while an object is in the hand, the panel is about that object, not about 
   await page.locator(CHEST).click();
   await expect(sections).toHaveText(['Layers', 'Chest', 'Map']);
   await expect(panel.locator('button.danger')).toHaveCount(0);
+  // Delete, with a chest in the hand, is not for the barrel.
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Control+]');
+  expect(await objects(page)).toHaveLength(1);
+  expect(await inHand(page)).toBe('starter:chest');
   await panel.getByRole('button', { name: 'Turn right' }).click();
   await moveTo(page, 6.5, 6.5);
   await page.mouse.down();
@@ -55,7 +60,7 @@ test('while an object is in the hand, the panel is about that object, not about 
   await expect(sections).toHaveText(['Layers', 'Select', 'Chest', 'Map']);
   await page.locator(CHEST).click();
   await page.keyboard.press('Escape');
-  await expect(sections).toHaveText(['Layers', 'Select', 'Chest', 'Map']);
+  await expect(sections).toHaveText(['Layers', 'Select', 'Map']);
 });
 
 test('an object chosen in the Library is seen under the pointer, half see-through, and never in an export', async ({ page }) => {

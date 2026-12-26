@@ -263,6 +263,33 @@ test('a brush hides while the map is moved, and is back without a move of the po
   }
 });
 
+test('what is in the hand, the dot of the next wall point and a door to come hide while the map is moved', async ({ page }) => {
+  await furnished(page);
+  const shown = () => page.evaluate(() => { const r = (window as any).__app.renderer; return [r.previewObject, r.previewDot, r.previewWall].map((c: any) => c.visible && c.getLocalBounds().width > 0); });
+  const whileMoving = async (what: string, before: boolean[], during: boolean[]) => {
+    expect(await shown(), what).toEqual(before);
+    await page.keyboard.down('Space');
+    expect(await shown(), `${what}, key held`).toEqual(during);
+    await page.keyboard.up('Space');
+    expect(await shown(), `${what}, key let go`).toEqual(before);
+  };
+  await page.evaluate(() => (window as any).__app.tools.select.startPlacing('starter:chest'));
+  await go(page, BARE);
+  await whileMoving('a chest', [true, false, false], [false, false, false]);
+  await page.keyboard.press('w');
+  await go(page, [3, 7]);
+  await whileMoving('the dot', [false, true, false], [false, false, false]);
+  await page.mouse.down(); await page.mouse.up();
+  await go(page, [7, 7]);
+  // The wall that is being drawn stays.
+  await whileMoving('a wall begun', [false, true, true], [false, false, true]);
+  await page.mouse.down(); await page.mouse.up();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => { (window as any).__app.tools.wall.kind = 'door'; });
+  await go(page, [5.5, 7]);
+  await whileMoving('a door to come', [false, false, true], [false, false, false]);
+});
+
 test('a press that is cancelled ends where the pointer was last, not where the browser says', async ({ page }) => {
   await furnished(page);
   // As the browser sends it: with no usable place.

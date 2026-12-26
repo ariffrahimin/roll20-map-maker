@@ -70,6 +70,9 @@ export const FIRST_KEYS: KeyTable = Object.fromEntries(ACTIONS.map((a) => [a.id,
 /** Actions of the active tool, or else for what is picked (see `picked.ts`); the App runs the others. */
 export const TOOL_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(['rotate', 'rotate-back', 'bigger', 'smaller', 'flip', 'forward', 'backward', 'delete']);
 
+/** The actions that change what is picked, or the map with it. */
+export const PICK_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([...TOOL_ACTIONS, 'cut', 'paste', 'duplicate', 'select-all']);
+
 /** The only actions that work while the start screen shows. */
 export const START_SCREEN_ACTIONS: readonly ActionId[] = ['new-project', 'open', 'settings', 'shortcuts'];
 

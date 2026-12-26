@@ -58,7 +58,7 @@ Every shortcut named here is the first one: you can change it, and see the whole
 
 Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
 Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths and lights, also from one
-map of a project to another; Cmd+D duplicates them. Cmd+A picks everything on the map. They are in the **Edit** menu too. Delete and the keys that turn, mirror and
+map of a project to another; Cmd+D duplicates them. Cmd+A picks what a box around the whole map would: everything but scatter areas. They are in the **Edit** menu too. Delete and the keys that turn, mirror and
 resize act on what is picked in every tool, except that `[` and `]` change the brush in Paint, Scatter and Cave.
 Drag a box around a whole room or house and the copy brings its floor and roof as well: an outline shows where it
 will go, R or F turns or mirrors it, a click sets it down, and Esc cancels. Export is Cmd+E. Scroll to zoom, or use

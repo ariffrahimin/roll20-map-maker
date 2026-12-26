@@ -4,7 +4,7 @@ import { AssetLibrary } from './assets/library';
 import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isForPage, watchButtonKeys } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { keyTable } from './editor/keyEdits';
-import { Keymap, TOOL_ACTIONS, type ActionId } from './editor/keymap';
+import { Keymap, PICK_ACTIONS, TOOL_ACTIONS, type ActionId } from './editor/keymap';
 import { keyOnMap, landTool } from './editor/picked';
 import { StepPicks } from './editor/stepPicks';
 import { BrushTool } from './editor/tools/brushTool';
@@ -441,11 +441,11 @@ export class App implements ToolContext {
     if (this.hover) this.hover = { ...this.hover, grid: this.renderer.viewport.screenToGrid(this.hover.screen) };
   }
 
-  /** The pointer looks as the active tool says, or as a hand while the map is being moved: then a click takes nothing, and no brush paints. */
+  /** The pointer looks as the active tool says, or as a hand while the map is being moved: then a click takes, places and paints nothing. */
   private follow(): void {
     const hand = this.panning ? 'grabbing' : this.panKey !== null ? 'grab' : null;
     if (hand) this.setHover(null);
-    this.renderer.setBrushShown(!hand);
+    this.renderer.setPointerShown(!hand);
     this.renderer.canvas.style.cursor = hand ?? this.activeTool.cursor?.() ?? 'crosshair';
   }
 
@@ -828,6 +828,8 @@ export class App implements ToolContext {
       // A window over the map has the keyboard, also after a click on its plain background.
       if (document.querySelector('dialog[open]') || (kind && document.querySelector('section.start-screen:not([hidden])'))) return;
       if (fieldKeeps(e.target, action, e, this.platform.isMac) || isForButton(e)) return;
+      // With the list of maps open, these would change the map behind it, out of sight.
+      if (action && PICK_ACTIONS.has(action) && document.querySelector('section.map-switcher:not([hidden])')) return e.preventDefault();
       if (action || e.key === 'Escape') this.endSlide();
       if (action === 'pan') {
         this.panKey ??= e.code;

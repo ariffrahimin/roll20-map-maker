@@ -530,6 +530,38 @@ test('Escape drops the box and keeps the selection from before it', async () => 
   expect(ctx.calls.selected).toEqual(['b']);
 });
 
+test('Undo while a box is dragged takes back the box, and nothing else', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3), crate('b', 8, 8));
+  const t = new SelectTool(ctx);
+  ctx.select(['b']);
+  expect(t.takeBack()).toBe(false);
+  t.onPointerDown(ptr(1, 1));
+  expect(t.takeBack()).toBe(false);
+  t.onPointerMove(ptr(5, 5));
+  expect(t.takeBack()).toBe(true);
+  expect(ctx.calls.previewRect).toBe(null);
+  t.onPointerMove(ptr(6, 6)); t.onPointerUp(ptr(6, 6));
+  expect(ctx.calls.selected).toEqual(['b']);
+  expect(t.takeBack()).toBe(false);
+});
+
+test('taking an object in the hand lets go of what was picked, so that Delete finds nothing until one is placed', async () => {
+  const ctx = await fakeCtx();
+  ctx.doc.objects.push(crate('a', 3, 3));
+  const t = new SelectTool(ctx);
+  ctx.select(['a']);
+  t.startPlacing('starter:barrel');
+  expect(ctx.calls.selected).toEqual([]);
+  t.onKey(key('Delete'));
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual(['a']);
+  expect(t.placeAsset).toBe('starter:barrel');
+  t.onPointerDown(ptr(6, 6, { shift: true }));
+  expect(ctx.doc.objects).toHaveLength(2);
+  t.onKey(key('Delete'));
+  expect(ctx.doc.objects.map((o) => o.id)).toEqual(['a']);
+});
+
 test('a press that barely moves is a click, and leaving the tool drops the box', async () => {
   const ctx = await fakeCtx();
   ctx.doc.objects.push(crate('a', 3, 3));
