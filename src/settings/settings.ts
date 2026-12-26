@@ -12,6 +12,8 @@ export type ThemeChoice = 'system' | 'light' | 'dark';
 export interface Settings {
   theme: ThemeChoice;
   textSize: 'normal' | 'large';
+  /** Draw the map with all the screen's pixels, up to twice as many each way. */
+  sharpMap: boolean;
   /** Minutes between the copies the start screen can bring back after a crash. */
   recoveryMinutes: 1 | 5 | 10;
   /** Look for a newer version when the app starts. */
@@ -28,7 +30,7 @@ export interface Settings {
 }
 
 export const FIRST_SETTINGS: Readonly<Settings> = {
-  theme: 'system', textSize: 'normal', recoveryMinutes: 1, checkUpdates: true,
+  theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true,
   gridAtStart: true, snap: true, wheelSpeed: 'normal', wheelReversed: false,
   exportKind: 'uvtt', exportPpg: DEFAULT_PPG, exportFormat: 'png',
   keys: {},
@@ -36,7 +38,7 @@ export const FIRST_SETTINGS: Readonly<Settings> = {
 
 /** The values each setting can have; `keys` is read by `parseOverrides`. */
 const ALLOWED: { [K in Exclude<keyof Settings, 'keys'>]: readonly Settings[K][] } = {
-  theme: ['system', 'light', 'dark'], textSize: ['normal', 'large'], recoveryMinutes: [1, 5, 10], checkUpdates: [true, false],
+  theme: ['system', 'light', 'dark'], textSize: ['normal', 'large'], sharpMap: [true, false], recoveryMinutes: [1, 5, 10], checkUpdates: [true, false],
   gridAtStart: [true, false], snap: [true, false], wheelSpeed: ['slow', 'normal', 'fast'], wheelReversed: [true, false],
   exportKind: ['uvtt', 'image'], exportPpg: PPG_OPTIONS, exportFormat: ['png', 'webp'],
 };

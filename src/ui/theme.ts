@@ -25,6 +25,9 @@ export interface ThemeTokens {
   selected: string;
   /** Behind the map. */
   backdrop: string;
+  /** The line round what is picked on the map, and the edge under it: one of the two shows on any ground. */
+  mark: string;
+  markEdge: string;
   danger: string;
   radius: string;
   fontBody: string;
@@ -42,14 +45,14 @@ export const THEMES: Record<ThemeMode, ThemeTokens> = {
   light: {
     bg: '#e7dcc4', bar: '#efe6d2', panel: '#f6efdf', raised: '#ebe1ca', field: '#fffaf0', line: '#d2c3a2',
     text: '#2a2119', muted: '#6a5944', faint: '#8f7d61', accent: '#9c2e1b', accentText: '#fbf5e8',
-    selected: '#ecd8b8', backdrop: '#d8ccb0', danger: '#a3261b', radius: '3px',
+    selected: '#ecd8b8', backdrop: '#d8ccb0', mark: '#9c2e1b', markEdge: '#ffffff', danger: '#a3261b', radius: '3px',
     fontBody: "'Source Sans 3', system-ui, sans-serif", fontHead: "'EB Garamond', Georgia, serif",
     bodySize: '14px', headSize: '20px', headWeight: '600', headStyle: 'italic', headCase: 'none', headTrack: '0',
   },
   dark: {
     bg: '#121418', bar: '#15181c', panel: '#181b20', raised: '#22262d', field: '#101215', line: '#2c3139',
     text: '#e8eaed', muted: '#9ba4af', faint: '#6f7884', accent: '#f08c4e', accentText: '#1c1007',
-    selected: '#352419', backdrop: '#0b0d10', danger: '#f2756a', radius: '4px',
+    selected: '#352419', backdrop: '#0b0d10', mark: '#f39a62', markEdge: '#000000', danger: '#f2756a', radius: '4px',
     fontBody: "'IBM Plex Sans', system-ui, sans-serif", fontHead: "'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif",
     bodySize: '13px', headSize: '12px', headWeight: '600', headStyle: 'normal', headCase: 'uppercase', headTrack: '0.09em',
   },

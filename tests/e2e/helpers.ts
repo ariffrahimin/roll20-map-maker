@@ -60,8 +60,10 @@ export async function pixelsAtGrid(page: Page, pts: [number, number][]): Promise
   const x0 = Math.min(...at.map((p) => p.x)), y0 = Math.min(...at.map((p) => p.y));
   const x1 = Math.max(...at.map((p) => p.x)), y1 = Math.max(...at.map((p) => p.y));
   const png = PNG.sync.read(await page.screenshot({ clip: { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 } }));
+  // On a screen of twice the pixels the picture has two for each one on the page.
+  const scale = png.width / (x1 - x0 + 1);
   return at.map((p) => {
-    const i = ((p.y - y0) * png.width + (p.x - x0)) * 4;
+    const i = ((p.y - y0) * png.width + (p.x - x0)) * scale * 4;
     return { r: png.data[i], g: png.data[i + 1], b: png.data[i + 2] };
   });
 }

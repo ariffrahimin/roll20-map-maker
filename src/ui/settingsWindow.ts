@@ -14,7 +14,7 @@ const NOT_SAVED = "Couldn't save your settings. They hold until the app closes."
 
 /** Settings with a few values, and those that are on or off. */
 type Choice = Exclude<keyof Settings, 'keys' | Switch>;
-type Switch = 'checkUpdates' | 'gridAtStart' | 'snap' | 'wheelReversed';
+type Switch = 'sharpMap' | 'checkUpdates' | 'gridAtStart' | 'snap' | 'wheelReversed';
 
 let open: { show(tab: SettingsTab): void } | null = null;
 
@@ -54,6 +54,7 @@ export function openSettingsWindow(app: App, tab: SettingsTab = 'general'): void
     general: [
       choice('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
       choice('textSize', 'Text size', [['normal', 'Normal'], ['large', 'Large']]),
+      onOff('sharpMap', 'Sharp map', 'Uses all the detail your screen has. Turn it off if the app feels slow. Exports stay the same.'),
       choice('recoveryMinutes', 'Save a recovery copy every', [[1, '1 minute'], [5, '5 minutes'], [10, '10 minutes']],
         "Offered on the start screen if the app closes unexpectedly. It doesn't replace Save."),
       onOff('checkUpdates', 'Check for updates at start'),

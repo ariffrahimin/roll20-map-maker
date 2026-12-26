@@ -181,7 +181,7 @@ test('every setting changes at once and is there again after a reload', async ({
   await openApp(page);
   await page.keyboard.press('Control+,');
   const want = {
-    general: { theme: 'dark', textSize: 'large', recoveryMinutes: 5, checkUpdates: false },
+    general: { theme: 'dark', textSize: 'large', sharpMap: false, recoveryMinutes: 5, checkUpdates: false },
     editing: { gridAtStart: false, snap: false, wheelSpeed: 'slow', wheelReversed: true },
     export: { exportKind: 'image', exportPpg: 175, exportFormat: 'webp' },
   };

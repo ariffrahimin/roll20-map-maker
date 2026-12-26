@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, menuAction, openApp, pixelsAtGrid, type RGB } from './helpers';
+import { addSolidAsset, addSolidGround, decodePng, frames, menuAction, openApp, pixelsAtGrid, type RGB } from './helpers';
 
 /** Whether a bundled font face of `family` has really loaded (fonts.check alone is true for undeclared fonts). */
 const loaded = (page: Page, font: string, family: string) => page.evaluate(async ([font, family]) => {
@@ -33,31 +33,110 @@ test('fonts load with the internet blocked', async ({ page }) => {
 const hex = (h: string): RGB => ({ r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16) });
 const dist = (a: RGB, b: RGB) => Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
 
-/**
- * How close the pixel nearest to `want` is, on a short strip across the selected object's left edge.
- * The outline is one pixel wide, so where it falls between pixels it is blended a little with what is under it.
- */
-async function nearestOnOutline(page: Page, want: RGB): Promise<number> {
-  const pts: [number, number][] = Array.from({ length: 21 }, (_, i) => [4.4 + i * 0.01, 5]);
-  const px = await pixelsAtGrid(page, pts);
-  return Math.min(...px.map((p) => dist(p, want)));
+/** The colours along a 40-pixel line through grid point (x, y), across what is there (`down`: from top to bottom). */
+async function across(page: Page, x: number, y: number, down = false): Promise<RGB[]> {
+  await frames(page);
+  const at = await page.evaluate(([x, y]) => {
+    const { viewport, canvas } = (window as any).__app.renderer, s = viewport.gridToScreen({ x, y }), r = canvas.getBoundingClientRect();
+    return { x: Math.round(r.left + s.x), y: Math.round(r.top + s.y) };
+  }, [x, y]);
+  const png = decodePng(await page.screenshot({ clip: down ? { x: at.x, y: at.y - 20, width: 1, height: 40 } : { x: at.x - 20, y: at.y, width: 40, height: 1 } }));
+  return Array.from({ length: 40 }, (_, i) => ({ r: png.data[i * 4], g: png.data[i * 4 + 1], b: png.data[i * 4 + 2] }));
 }
 
-test('selection outline uses the theme accent', async ({ page }) => {
+/** A mark lies across the strip: about 2 pixels of its line inside about 5 with its edge. Where it falls between pixels it is blended a little. */
+function expectMark(strip: RGB[], ground: RGB, line: string, edge: string, what: string): void {
+  const show = `${what}: ${strip.map((c) => `${c.r},${c.g},${c.b}`).join(' ')}`;
+  const marked = strip.filter((c) => dist(c, ground) > 24).length, lines = strip.filter((c) => dist(c, hex(line)) <= 60).length;
+  expect(marked, show).toBeGreaterThanOrEqual(5);
+  expect(marked, show).toBeLessThanOrEqual(7);
+  expect(lines, show).toBeGreaterThanOrEqual(1);
+  expect(lines, show).toBeLessThanOrEqual(3);
+  expect(Math.min(...strip.map((c) => dist(c, hex(edge)))), show).toBeLessThanOrEqual(12);
+}
+
+const MARKS = { light: ['#9c2e1b', '#ffffff'], dark: ['#f39a62', '#000000'] } as const;
+/** A grey that none of the marks' colours is near. */
+const GREY = { r: 0x80, g: 0x80, b: 0x80 };
+
+test('what is picked has a line and an edge in the theme\'s colours, as wide at every zoom', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await openApp(page);
-  await addSolidAsset(page, 'user:block', '#204060');
+  await addSolidGround(page, 'user:grey', '#808080');
+  await addSolidAsset(page, 'user:block', '#808080');
+  await page.evaluate(async () => {
+    const app = (window as any).__app, { doc } = app;
+    app.setGridVisible(false);
+    doc.layers[0].ground.slots[0] = 'user:grey';
+    doc.objects.push({ id: 'o', asset: 'user:block', pos: { x: 5, y: 5 }, rotation: 0, scale: 4, flipX: false, z: 1 });
+    doc.walls.push({ id: 'w', points: [{ x: 9, y: 2 }, { x: 9, y: 8 }], kinds: ['wall'] });
+    doc.paths = [{ id: 'p', points: [{ x: 12, y: 2 }, { x: 12, y: 8 }], style: 'dirt-road', texture: 'user:grey', width: 3, edges: 0, bank: false }];
+    doc.lights.push({ id: 'l', pos: { x: 16, y: 5 }, radius: 1, color: '#000000', intensity: 0 });
+    const mask = new Uint8Array(doc.width * 8 * doc.height * 8);
+    for (let y = 80; y < 112; y++) mask.fill(1, y * doc.width * 8 + 16, y * doc.width * 8 + 64);
+    doc.scatter = [{ id: 'a', preset: 'forest', picks: [], density: 0, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
+    app.refresh();
+    app.select(['o', 'w', 'p', 'l', 'a']);
+    // The marks alone: what they are on has its own colours.
+    app.renderer.walls.visible = false;
+    await app.renderer.settled();
+  });
+  // On the left edge of the object and the area, on the wall and the road, and on the light's circle.
+  const places: [string, number, number, boolean?][] = [['object', 3, 5.4], ['wall', 9, 5], ['path', 12, 5], ['area', 2, 12.2], ['light', 16, 4.7, true]];
+  for (const mode of ['light', 'dark'] as const) {
+    const [line, edge] = MARKS[mode];
+    if (mode === 'dark') await menuAction(page, 'theme-dark');
+    // The light's circle is only a few pixels wide at 30 %.
+    for (const zoom of [0.3, 0.77, 2]) {
+      for (const [what, x, y, down] of zoom < 0.5 ? places.slice(0, 4) : places) {
+        await page.evaluate(([zoom, x, y]) => {
+          const { viewport, screenSize } = (window as any).__app.renderer;
+          viewport.zoom = zoom;
+          viewport.offset = { x: Math.round(screenSize.width / 2 - x * viewport.pxPerSquare), y: Math.round(screenSize.height / 2 - y * viewport.pxPerSquare) };
+        }, [zoom, x, y]);
+        const strip = await across(page, x, y, down);
+        // The light itself, inside the circle, stays out of it.
+        expectMark(what === 'light' ? strip.slice(8, 26) : strip, GREY, line, edge, `${what}, ${mode}, zoom ${zoom}`);
+      }
+    }
+  }
+  // Walls lie on the grid's lines, which don't darken the mark.
+  await page.evaluate(() => {
+    const app = (window as any).__app, { viewport } = app.renderer;
+    app.setGridVisible(true);
+    viewport.offset = { x: 200 - 9 * viewport.pxPerSquare, y: 200 - 5 * viewport.pxPerSquare };
+  });
+  const onGrid = await across(page, 9, 5.5);
+  expect(Math.min(...onGrid.map((c) => dist(c, hex(MARKS.dark[0])))), JSON.stringify(onGrid)).toBeLessThanOrEqual(6);
+  expect(onGrid.filter((c) => dist(c, hex(MARKS.dark[0])) <= 60).length).toBe(2);
+});
+
+test('the box being dragged is marked the same way, also when the wheel zooms under it', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openApp(page);
+  await addSolidGround(page, 'user:grey', '#808080');
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    app.doc.objects.push({ id: 'o', asset: 'user:block', pos: { x: 5, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 1 });
+    app.setGridVisible(false);
+    app.doc.layers[0].ground.slots[0] = 'user:grey';
     app.refresh();
     await app.renderer.settled();
-    app.select(['o']);
+    app.renderer.setPreviewRect({ x: 3, y: 3, w: 6, h: 6 }, 'select');
   });
-  expect(await nearestOnOutline(page, hex('#9c2e1b'))).toBeLessThanOrEqual(60);
-  await menuAction(page, 'theme-dark');
-  expect(await nearestOnOutline(page, hex('#f08c4e'))).toBeLessThanOrEqual(60);
-  expect(await nearestOnOutline(page, hex('#4da3ff'))).toBeGreaterThan(90);
+  // From inside the box outwards the ground is a little tinted, so only the outside counts as ground.
+  for (const zoom of [0.4, 1.5]) {
+    await page.evaluate((zoom) => {
+      const { viewport } = (window as any).__app.renderer;
+      viewport.zoom = zoom;
+      viewport.offset = { x: Math.round(200 - 3 * viewport.pxPerSquare), y: Math.round(200 - 5 * viewport.pxPerSquare) };
+    }, zoom);
+    const strip = await across(page, 3, 5), black = strip.filter((c) => dist(c, hex('#000000')) <= 40).length, line = strip.filter((c) => dist(c, hex('#f39a62')) <= 60).length;
+    const show = `zoom ${zoom}: ${strip.map((c) => `${c.r},${c.g},${c.b}`).join(' ')}`;
+    expect(black, show).toBeGreaterThanOrEqual(2);
+    expect(black, show).toBeLessThanOrEqual(4);
+    expect(line, show).toBeGreaterThanOrEqual(1);
+    expect(line, show).toBeLessThanOrEqual(3);
+  }
 });
 
 test('backdrop follows the theme', async ({ page }) => {

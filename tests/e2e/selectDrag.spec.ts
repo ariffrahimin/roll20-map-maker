@@ -68,8 +68,10 @@ test('walls, their corners and doors can be dragged after placing', async ({ pag
   expect((await walls())[0]).toEqual([[2, 2], [4, 2], [5, 2], [8, 2]]);
 });
 
-/** The average colour of the middle of each square, from one screenshot. */
+/** The average colour of the middle of each square, from one screenshot of the map without the marks of what is picked. */
 async function colours(page: Page, squares: [number, number][]): Promise<number[][]> {
+  const marks = (shown: boolean) => page.evaluate((shown) => { const r = (window as any).__app.renderer; r.selection.visible = shown; r.wake(); }, shown);
+  await marks(false);
   await page.evaluate(() => (window as any).__app.renderer.settled());
   await frames(page);
   const spots = await page.evaluate((squares) => squares.map(([x, y]) => {
@@ -78,6 +80,7 @@ async function colours(page: Page, squares: [number, number][]): Promise<number[
     return [r.left + a.x, r.top + a.y, r.left + b.x, r.top + b.y].map(Math.round);
   }), squares);
   const png = decodePng(await page.screenshot());
+  await marks(true);
   return spots.map(([x0, y0, x1, y1]) => {
     const sum = [0, 0, 0];
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let c = 0; c < 3; c++) sum[c] += png.data[(y * png.width + x) * 4 + c];
@@ -154,7 +157,8 @@ test('The Crossing Inn is dragged four squares with its floor, walls, furniture 
   await showRoofs(false);
   const floors = await colours(page, [[11, 10], [14, 10]]);
   await page.screenshot({ path: shot('4-after-no-roof.png') });
-  expect(apart(floors[0], was[0])).toBeLessThan(15);
+  // The stones there are others of the same floor, 16 apart; the wood floor is about 70 away.
+  expect(apart(floors[0], was[0])).toBeLessThan(25);
   expect(apart(floors[1], was[1])).toBeLessThan(15);
   await showRoofs(true);
 

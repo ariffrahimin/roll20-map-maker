@@ -99,7 +99,8 @@ pick which side or corner stays where it is, and the window shows what would be 
 **File → Settings…** (Cmd+, / Ctrl+,) opens the Settings window. The start screen has a link to it too. Every change
 applies at once and is remembered on your computer; nothing of it goes into your projects.
 
-- **General:** theme, bigger text, how often a recovery copy is saved, and whether to look for updates at start.
+- **General:** theme, bigger text, whether the map uses all your screen's detail, how often a recovery copy is
+  saved, and whether to look for updates at start.
 - **Editing:** whether the grid shows at start, whether things snap to it (Alt always does the opposite), and the
   speed and direction of the zoom wheel.
 - **Export:** what the export window starts with.

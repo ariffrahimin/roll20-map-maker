@@ -33,8 +33,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const app = await App.create(stage, platform, settings);
   app.theme = theme;
   const mapColours = () => {
-    const t = THEMES[theme.mode()];
-    app.renderer.setThemeColors({ accent: parseInt(t.accent.slice(1), 16), backdrop: parseInt(t.backdrop.slice(1), 16) });
+    const t = THEMES[theme.mode()], number = (hex: string) => parseInt(hex.slice(1), 16);
+    app.renderer.setThemeColors({ accent: number(t.accent), backdrop: number(t.backdrop), mark: number(t.mark), markEdge: number(t.markEdge) });
   };
   app.setGridVisible(settings.get().gridAtStart);
   mapColours();

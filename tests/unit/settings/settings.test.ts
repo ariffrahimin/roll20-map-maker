@@ -26,9 +26,9 @@ test('a missing, damaged or unreadable file gives the first settings', async () 
   expect((await openSettings(broken)).get()).toEqual(FIRST_SETTINGS);
 });
 
-test('the first settings are what the app did before it had settings', () => {
+test('the first settings are what the app did before it had settings, and a sharp map', () => {
   expect(FIRST_SETTINGS).toEqual({
-    theme: 'system', textSize: 'normal', recoveryMinutes: 1, checkUpdates: true, gridAtStart: true, snap: true,
+    theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true, gridAtStart: true, snap: true,
     wheelSpeed: 'normal', wheelReversed: false, exportKind: 'uvtt', exportPpg: 70, exportFormat: 'png', keys: {},
   });
 });
@@ -36,6 +36,14 @@ test('the first settings are what the app did before it had settings', () => {
 test('each bad value falls back alone', async () => {
   const s = await openSettings(disk('{"theme":"dark","recoveryMinutes":7,"snap":"no","exportPpg":71,"wheelSpeed":"fast","keys":{"rotate":["q"],"x":1}}'));
   expect(s.get()).toEqual({ ...FIRST_SETTINGS, theme: 'dark', wheelSpeed: 'fast', keys: { rotate: ['q'] } });
+});
+
+test('the sharp map is read, saved, and on unless it was turned off', async () => {
+  expect((await openSettings(disk('{"sharpMap":false}'))).get().sharpMap).toBe(false);
+  for (const bad of ['"no"', '0', 'null']) expect((await openSettings(disk(`{"sharpMap":${bad}}`))).get().sharpMap).toBe(true);
+  const d = disk(), s = await openSettings(d);
+  await s.set({ sharpMap: false });
+  expect(d.saved()).toEqual({ sharpMap: false });
 });
 
 test('only what differs is written, and unknown keys stay', async () => {

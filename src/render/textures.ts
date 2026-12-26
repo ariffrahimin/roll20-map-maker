@@ -29,7 +29,8 @@ export class TextureCache {
   /** How many textures have been asked for so far. A drawing that asks for one is not ready until it has settled again. */
   asked = 0;
 
-  constructor(private lib: AssetLibrary) {}
+  /** `onArrive` hears of each picture that is ready: what draws it does so in the same moment. */
+  constructor(private lib: AssetLibrary, private onArrive: () => void = () => {}) {}
 
   /** Cached texture, or undefined while it is still loading. `version` picks a starter image's version (0-based). */
   peek(id: AssetId, version = 0): Texture | undefined {
@@ -50,6 +51,7 @@ export class TextureCache {
       p = this.load(id, version).then((t) => {
         this.cache.set(k, t);
         this.pending.delete(k);
+        this.onArrive();
         return t;
       });
       this.pending.set(k, p);
@@ -90,6 +92,7 @@ export class TextureCache {
         }
         this.shadows.set(k, made);
         this.pendingShadows.delete(k);
+        this.onArrive();
         return made;
       });
       this.pendingShadows.set(k, p);

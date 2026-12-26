@@ -189,7 +189,8 @@ export class ScatterLayer extends Container {
   /**
    * Called every frame with the view's zoom and the screen's size in pixels (and the renderer's resolution and max texture size). Once the zoom has
    * held still for a frame, caches (strip by strip) each area whose picture at this zoom has no more pixels than
-   * the screen and whose cache texture fits the GPU, and draws the others sprite by sprite. Never called for export.
+   * the screen and whose cache texture fits the GPU, and draws the others sprite by sprite. Zoom and size are in page
+   * pixels; the caches have `resolution` times as many, like the screen. Never called for export.
    */
   cacheFor(pxPerSquare: number, screenPixels: number, resolution = 1, maxTextureSize?: number): void {
     const zoom = pxPerSquare;
@@ -198,12 +199,13 @@ export class ScatterLayer extends Container {
       this.lastZoom = zoom;
       return;
     }
+    const detail = zoom * resolution;
     for (const p of this.placed.values()) {
       const want = p.sprites.length > 0 && shouldCache({ width: p.extentW, height: p.extentH, zoom, resolution, screenPixels, maxTextureSize });
       for (const st of p.strips.values()) {
-        if (want && st.cachedAt !== zoom && !this.pending.size) {
-          st.container.cacheAsTexture({ resolution: zoom, antialias: false });
-          st.cachedAt = zoom;
+        if (want && st.cachedAt !== detail && !this.pending.size) {
+          st.container.cacheAsTexture({ resolution: detail, antialias: false });
+          st.cachedAt = detail;
         } else if (!want && st.cachedAt) this.uncache(st);
       }
     }

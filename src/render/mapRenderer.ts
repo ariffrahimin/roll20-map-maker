@@ -10,15 +10,25 @@ import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/type
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
 import type { ObjectLook, PreviewLook } from '../editor/tools/tool';
+import { Awake } from './awake';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
+import { strokeMarked } from './marks';
 import { dressSprite, objectFootprint } from './objectLayer';
 import { PreviewLabel } from './previewLabel';
 import { TextureCache } from './textures';
 import type { WallLayer } from './wallLayer';
-import { Viewport } from './viewport';
+import { Viewport, type MapView } from './viewport';
 
-/** Draws a map on screen. Everything inside `world` is in grid units; the viewport maps it to pixels. */
+/** The most pixels drawn for each one on the page, each way: more would cost much and show little. */
+const MAX_RESOLUTION = 2;
+
+/**
+ * Draws a map on screen. Everything inside `world` is in grid units; the viewport maps it to pixels.
+ *
+ * It rests while nothing changes (see `Awake`): whatever changes the picture calls `wake`. A new view, size or screen
+ * is noticed here.
+ */
 export class MapRenderer {
   readonly viewport = new Viewport();
   readonly textures: TextureCache;
@@ -39,53 +49,113 @@ export class MapRenderer {
   private copyOutline: RoomOutline | null = null;
   /** How the marks of what is selected are turned, to move with the copy's outline; null while they stay where they are. */
   private marks: Placement | null = null;
-  /** Zoom the copy's outline was last drawn at; its lines are sized in screen pixels. */
-  private copyZoom = 0;
   private handles = new Graphics();
   private handlePoints: Vec2[] | null = null;
-  /** Zoom the handles were last drawn at; they are sized in screen pixels. */
-  private handlesZoom = 0;
   private previewPath: MapPath | null = null;
-  /** Zoom the selection was last stroked at; area outlines are stroked in screen pixels. */
-  private selectionZoom = 0;
+  /** Zoom the marks and outlines were last drawn at; they are sized in screen pixels. */
+  private marksZoom = 0;
   private selectedIds: string[] = [];
   private preview: { points: Vec2[]; kind: WallKind } | null = null;
   private doc!: MapDoc;
-  /** The theme's accent: selection outlines, handles and previews. */
+  /** The theme's accent: handles and previews. */
   private accent = 0x9c2e1b; // replaced by the theme (setThemeColors) before anything is drawn
+  /** The theme's marks: the line round what is picked, and the edge under it. */
+  private mark = 0x9c2e1b;
+  private markEdge = 0xffffff;
   private previewRectShape: { x: number; y: number; w: number; h: number } | null = null;
   private previewRectLook: PreviewLook = 'paint';
   private previewCircleShape: { x: number; y: number; r: number } | null = null;
+  private awake = new Awake();
+  /** The view the last frame showed. */
+  private shownView: MapView | null = null;
+  /** The size of what holds the canvas, in page pixels. */
+  private size: { w: number; h: number };
+  private sharp = true;
+  private sizes = new ResizeObserver(() => this.fitHolder());
+  private onVisible = () => this.wake();
+  /** How many frames have been drawn (for tests). */
+  framesDrawn = 0;
 
-  private constructor(private app: Application, doc: MapDoc, private lib: AssetLibrary) {
-    this.textures = new TextureCache(lib);
+  private constructor(private app: Application, private host: HTMLElement, doc: MapDoc, private lib: AssetLibrary) {
+    this.size = { w: host.clientWidth || app.screen.width, h: host.clientHeight || app.screen.height };
+    this.textures = new TextureCache(lib, () => this.wake());
     // Styled walls draw in flat colours until their textures arrive, then again with them.
-    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => this.stack.drawWalls(this.doc, this.preview) });
+    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => { this.stack.drawWalls(this.doc, this.preview); this.wake(); } });
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
-    this.previewLabel = new PreviewLabel(app.canvas.parentElement!);
+    this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
-    this.world.addChild(this.stack, this.previewObject, this.selection, this.grid, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
+    // The marks go over the grid: walls and whole-square objects lie right on its lines.
+    this.world.addChild(this.stack, this.previewObject, this.grid, this.selection, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.handles);
     this.setDoc(doc);
-    app.ticker.add(() => this.tick());
+    // PixiJS would draw every frame; `frame` draws those that are due.
+    app.ticker.remove(app.render, app);
+    app.ticker.add(() => this.frame());
+    this.sizes.observe(host);
+    document.addEventListener('visibilitychange', this.onVisible);
   }
 
   static async create(host: HTMLElement, doc: MapDoc, lib: AssetLibrary): Promise<MapRenderer> {
     const app = new Application();
-    await app.init({ resizeTo: host, background: '#26262b', antialias: true, preference: 'webgl', preserveDrawingBuffer: true });
+    // A holder without a size leaves PixiJS its own first one, until `fitHolder` hears of a real one.
+    await app.init({
+      width: host.clientWidth || undefined, height: host.clientHeight || undefined, resolution: screenResolution(), autoDensity: true,
+      background: '#26262b', antialias: true, preference: 'webgl', preserveDrawingBuffer: true,
+    });
     host.appendChild(app.canvas);
-    const r = new MapRenderer(app, doc, lib);
+    const r = new MapRenderer(app, host, doc, lib);
     r.viewport.fit(doc, app.screen.width, app.screen.height);
     return r;
   }
 
-  /** Colours that follow the window's theme: the accent for selections and previews, and the backdrop around the map. */
-  setThemeColors(c: { accent: number; backdrop: number }): void {
+  /** The picture changed: draw it on the next frame, and keep drawing for a moment. */
+  wake(): void {
+    this.awake.wake(performance.now());
+  }
+
+  /** Draw with all the screen's pixels (up to twice as many each way), or one for each on the page. */
+  setSharp(on: boolean): void {
+    this.sharp = on;
+    this.fitHolder();
+  }
+
+  /** Pixels to draw for each one on the page, each way. */
+  private get resolution(): number {
+    return this.sharp ? screenResolution() : 1;
+  }
+
+  /** Follows the size of what holds the canvas and the screen's pixels; the middle of the view stays in the middle. */
+  private fitHolder(): void {
+    const w = this.host.clientWidth, h = this.host.clientHeight, res = this.resolution;
+    const { renderer } = this.app, was = this.size, sized = w !== was.w || h !== was.h;
+    // Without a size there is nothing to show: a minimised window comes back as it was.
+    if (!w || !h || (!sized && res === renderer.resolution)) return;
+    // PixiJS keeps the old size on the page when only the number of pixels stays the same: 800 at 2 is 1600 at 1.
+    if (sized && res !== renderer.resolution) renderer.resize(w, h + 1, res);
+    renderer.resize(w, h, res);
+    this.size = { w, h };
+    this.viewport.panBy((w - was.w) / 2, (h - was.h) / 2);
+    // Now, not on the next frame: a canvas of a new size is empty.
+    this.draw();
+    this.wake();
+  }
+
+  /** Colours that follow the window's theme: the marks of what is picked, the accent for previews, and the backdrop around the map. */
+  setThemeColors(c: { accent: number; backdrop: number; mark: number; markEdge: number }): void {
     this.accent = c.accent;
+    this.mark = c.mark;
+    this.markEdge = c.markEdge;
     this.app.renderer.background.color = c.backdrop;
+    this.drawMarks();
+    this.wake();
+  }
+
+  /** Draws again what is sized in screen pixels or has the theme's colours. */
+  private drawMarks(): void {
+    this.marksZoom = this.viewport.pxPerSquare;
     this.drawSelection();
     this.drawHandles();
-    this.setPreviewRect(this.previewRectShape, this.previewRectLook);
-    this.setPreviewCircle(this.previewCircleShape);
+    this.drawPreviewRect();
+    this.drawPreviewCircle();
     this.drawCopy();
   }
 
@@ -103,6 +173,7 @@ export class MapRenderer {
   }
 
   setDoc(doc: MapDoc): void {
+    this.wake();
     this.doc = doc;
     this.previewPath = null;
     this.setPathHandles(null);
@@ -115,6 +186,7 @@ export class MapRenderer {
    */
   markGroundDirty(rect?: GroundRect, layerId?: string): void {
     this.stack.markGroundDirty(layerId, rect);
+    this.wake();
   }
 
   /** The wall drawing (the map has one walls layer). */
@@ -127,6 +199,7 @@ export class MapRenderer {
     this.stack.sync(this.doc, { path: this.previewPath, wall: this.preview });
     this.grid.draw(this.doc);
     this.drawSelection();
+    this.wake();
   }
 
   /** Resolves when every texture the map needs has loaded. */
@@ -137,12 +210,14 @@ export class MapRenderer {
   setSelection(ids: string[]): void {
     this.selectedIds = ids;
     this.drawSelection();
+    this.wake();
   }
 
   /** Show an in-progress wall (or null to clear it). */
   setPreviewWall(points: Vec2[] | null, kind: WallKind): void {
     this.preview = points ? { points, kind } : null;
     this.stack.drawWalls(this.doc, this.preview);
+    this.wake();
   }
 
   /** Show objects about to be placed, half see-through above the map's own, or null to clear them. */
@@ -161,36 +236,40 @@ export class MapRenderer {
   setPreviewPath(p: MapPath | null): void {
     this.previewPath = p;
     this.stack.syncPaths(this.doc, p);
+    this.wake();
   }
 
   /** Show round handles at these points (grid squares), or null to clear them. */
   setPathHandles(points: Vec2[] | null): void {
     this.handlePoints = points;
     this.drawHandles();
+    this.wake();
   }
 
   private drawHandles(): void {
     this.handles.clear();
-    this.handlesZoom = this.viewport.pxPerSquare;
     if (!this.handlePoints) return;
     // 6 screen px in radius: a white disc with a 2 px blue ring at its edge.
-    const px = 1 / this.handlesZoom;
+    const px = this.screenPx;
     for (const p of this.handlePoints) this.handles.circle(p.x, p.y, 5 * px).fill(0xffffff).stroke({ width: 2 * px, color: this.accent });
   }
 
   /** Show the outline of a rectangle being painted or selecting (grid squares), or null to clear it. */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look: PreviewLook = 'paint'): void {
-    this.previewRect.clear();
     this.previewRectShape = r;
     this.previewRectLook = look;
+    this.drawPreviewRect();
+    this.wake();
+  }
+
+  private drawPreviewRect(): void {
+    this.previewRect.clear();
+    const r = this.previewRectShape;
     if (!r) return;
-    if (look === 'select') {
+    if (this.previewRectLook === 'select') {
       // Lighter than painting: what is being picked must stay readable underneath.
-      // A white line around the coloured one shows it on dark ground as well as light. In screen pixels.
-      const px = 1 / this.viewport.pxPerSquare;
-      this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.12 })
-        .stroke({ width: 4 * px, color: 0xffffff, alpha: 0.7 })
-        .rect(r.x, r.y, r.w, r.h).stroke({ width: 2 * px, color: this.accent });
+      this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.12 });
+      strokeMarked(this.previewRect, (g) => g.rect(r.x, r.y, r.w, r.h), this.screenPx, this.mark, this.markEdge);
       return;
     }
     // Tinted fill plus a solid edge, drawn above the grid so it shows on any texture.
@@ -199,18 +278,25 @@ export class MapRenderer {
 
   /** Show the brush circle (grid squares), or null to clear it. */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
-    this.previewCircle.clear();
     this.previewCircleShape = c;
-    if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: 1, color: this.accent, pixelLine: true });
+    this.drawPreviewCircle();
+    this.wake();
+  }
+
+  private drawPreviewCircle(): void {
+    this.previewCircle.clear();
+    const c = this.previewCircleShape;
+    if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: this.screenPx, color: this.accent });
   }
 
   /** Show the outline of a mask's cells, or null to clear it. */
   setPreviewCells(mask: Uint8Array | null): void {
     this.previewCells.clear();
+    this.wake();
     if (!mask) return;
     const runs = outlineRuns(this.doc, { mask });
     for (let i = 0; i < runs.length; i += 4) this.previewCells.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
-    if (runs.length) this.previewCells.stroke({ width: 2 / this.viewport.pxPerSquare, color: this.accent, cap: 'square' });
+    if (runs.length) this.previewCells.stroke({ width: 2 * this.screenPx, color: this.accent, cap: 'square' });
   }
 
   /** Show where rooms would go, at the place they come from, or null to clear it. With `marks`, the marks of the selection are turned as it says and move with it. */
@@ -224,20 +310,21 @@ export class MapRenderer {
     const redraw = !marks !== !this.marks;
     this.marks = marks;
     if (redraw) this.drawSelection();
+    this.wake();
   }
 
   /** Move that outline by `d` squares. It isn't drawn again, so it keeps up with the pointer. */
   movePreviewCopy(d: Vec2): void {
     this.previewCopy.position.set(d.x, d.y);
     if (this.marks) this.selection.position.set(this.marks.d.x + d.x, this.marks.d.y + d.y);
+    this.wake();
   }
 
   private drawCopy(): void {
     const g = this.previewCopy, o = this.copyOutline;
     g.clear();
-    this.copyZoom = this.viewport.pxPerSquare;
     if (!o) return;
-    const px = 1 / this.copyZoom;
+    const px = this.screenPx;
     for (const b of o.boxes) g.rect(b.x, b.y, b.w, b.h);
     g.fill({ color: this.accent, alpha: 0.25 });
     if (!o.lines.length) return;
@@ -256,51 +343,52 @@ export class MapRenderer {
 
   setLightsVisible(v: boolean): void {
     this.stack.lights.visible = v;
+    this.wake();
   }
 
+  /** Outlines what is selected, all as one mark, so that no edge lies over the line of something else. */
   private drawSelection(): void {
     this.selection.clear();
-    this.selectionZoom = this.viewport.pxPerSquare;
-    for (const id of this.selectedIds) {
-      const path = this.doc.paths?.find((x) => x.id === id);
-      if (path) {
-        const line = smoothPath(path.points);
-        line.forEach((p, i) => (i ? this.selection.lineTo(p.x, p.y) : this.selection.moveTo(p.x, p.y)));
-        // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.
-        this.selection.stroke({ width: 2 / this.selectionZoom, color: this.accent, cap: 'round', join: 'round' });
-        continue;
-      }
-      const area = this.doc.scatter?.find((x) => x.id === id);
-      if (area) {
-        // Scatter areas stay where they are.
-        if (this.marks) continue;
-        const runs = outlineRuns(this.doc, area);
-        for (let i = 0; i < runs.length; i += 4) this.selection.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]);
-        // 2 screen pixels wide at the current zoom; tick() re-strokes it when the zoom changes.
-        if (runs.length) this.selection.stroke({ width: 2 / this.selectionZoom, color: this.accent, cap: 'square' });
-        continue;
-      }
-      const o = this.doc.objects.find((x) => x.id === id);
-      if (o) {
-        const { w, h } = objectFootprint(o, this.lib);
-        const a = (o.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
-        const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => ({
-          x: o.pos.x + x * cos - y * sin, y: o.pos.y + x * sin + y * cos,
-        }));
-        this.selection.poly(pts.flatMap((p) => [p.x, p.y])).stroke({ width: 2, color: this.accent, pixelLine: true });
-        continue;
-      }
-      const l = this.doc.lights.find((x) => x.id === id);
-      if (l) this.selection.circle(l.pos.x, l.pos.y, 0.3).stroke({ width: 2, color: this.accent, pixelLine: true });
-      const w = this.doc.walls.find((x) => x.id === id);
-      if (w) this.selection.poly(w.points.flatMap((p) => [p.x, p.y]), false).stroke({ width: 0.2, color: this.accent, alpha: 0.6 });
-      const door = openingById(this.doc, id);
-      if (door) this.selection.moveTo(door.a.x, door.a.y).lineTo(door.b.x, door.b.y).stroke({ width: 0.2, color: this.accent, alpha: 0.6 });
+    const outlines = this.selectedIds.map((id) => this.outlineOf(id)).filter((o) => o !== null);
+    if (outlines.length) strokeMarked(this.selection, (g) => { for (const o of outlines) o(g); }, this.screenPx, this.mark, this.markEdge);
+  }
+
+  /** What draws the outline of a selected thing; null for what has none. */
+  private outlineOf(id: string): ((g: Graphics) => void) | null {
+    const { doc } = this;
+    const path = doc.paths?.find((x) => x.id === id);
+    if (path) {
+      const line = smoothPath(path.points).flatMap((p) => [p.x, p.y]);
+      return (g) => g.poly(line, false);
     }
+    const area = doc.scatter?.find((x) => x.id === id);
+    if (area) {
+      // Scatter areas stay where they are.
+      if (this.marks) return null;
+      const runs = outlineRuns(doc, area);
+      return runs.length ? (g) => { for (let i = 0; i < runs.length; i += 4) g.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]); } : null;
+    }
+    const o = doc.objects.find((x) => x.id === id);
+    if (o) {
+      const { w, h } = objectFootprint(o, this.lib);
+      const a = (o.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+      const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].flatMap(([x, y]) => [o.pos.x + x * cos - y * sin, o.pos.y + x * sin + y * cos]);
+      return (g) => g.poly(pts);
+    }
+    const l = doc.lights.find((x) => x.id === id);
+    if (l) return (g) => g.circle(l.pos.x, l.pos.y, 0.3);
+    const w = doc.walls.find((x) => x.id === id);
+    if (w) {
+      const line = w.points.flatMap((p) => [p.x, p.y]);
+      return (g) => g.poly(line, false);
+    }
+    const door = openingById(doc, id);
+    return door && ((g) => g.moveTo(door.a.x, door.a.y).lineTo(door.b.x, door.b.y));
   }
 
   setGridVisible(v: boolean): void {
     this.grid.visible = v;
+    this.wake();
   }
 
   get gridVisible(): boolean {
@@ -309,6 +397,8 @@ export class MapRenderer {
 
   destroy(): void {
     this.previewLabel.remove();
+    this.sizes.disconnect();
+    document.removeEventListener('visibilitychange', this.onVisible);
     this.app.destroy(true, { children: true });
   }
 
@@ -317,16 +407,35 @@ export class MapRenderer {
     return gl ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : undefined;
   }
 
+  /** The size of one pixel on the page, in squares. */
+  private get screenPx(): number {
+    return 1 / this.viewport.pxPerSquare;
+  }
+
+  /** Every frame of the screen: draws when something changed, else twice a second. */
+  private frame(): void {
+    // The window may have moved to a screen with other pixels, and not every system tells of that.
+    if (this.resolution !== this.app.renderer.resolution) this.fitHolder();
+    const { zoom, offset } = this.viewport, was = this.shownView;
+    if (!was || zoom !== was.zoom || offset.x !== was.offset.x || offset.y !== was.offset.y) this.wake();
+    if (this.awake.due(performance.now())) this.draw();
+  }
+
+  private draw(): void {
+    this.shownView = this.viewport.view();
+    this.tick();
+    this.app.render();
+    this.framesDrawn++;
+  }
+
+  /** Brings the layers up to date with the view. */
   private tick(): void {
     this.world.position.set(this.viewport.offset.x, this.viewport.offset.y);
     this.world.scale.set(this.viewport.pxPerSquare);
     const maxTextureSize = this.maxTextureSize();
     this.stack.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, maxTextureSize);
-    if (this.selectionZoom !== this.viewport.pxPerSquare && this.selectedIds.some((id) => this.doc.scatter?.some((a) => a.id === id) || this.doc.paths?.some((p) => p.id === id))) {
-      this.drawSelection();
-    }
-    if (this.handlePoints && this.handlesZoom !== this.viewport.pxPerSquare) this.drawHandles();
-    if (this.copyOutline && this.copyZoom !== this.viewport.pxPerSquare) this.drawCopy();
+    this.grid.fitTo(this.viewport.pxPerSquare, this.app.renderer.resolution);
+    if (this.marksZoom !== this.viewport.pxPerSquare) this.drawMarks();
     this.previewLabel.place(this.viewport, this.screenSize);
     this.stack.flush();
     this.stack.prepare(this.app.renderer, {
@@ -335,6 +444,9 @@ export class MapRenderer {
     });
   }
 }
+
+/** Pixels to draw for each one on the page to use all that the screen has. */
+const screenResolution = (): number => Math.min(MAX_RESOLUTION, window.devicePixelRatio || 1);
 
 const outlines = new WeakMap<Pick<ScatterArea, 'mask'>, Float32Array>();
 

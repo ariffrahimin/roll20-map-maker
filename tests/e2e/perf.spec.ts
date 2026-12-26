@@ -11,6 +11,10 @@ import { openApp, pushForest, pushPath } from './helpers';
 //    rendering speed varies too much between machines for a fixed default (an idle frame is
 //    ~28 ms in this dev container, ~100 ms on GitHub's runners). Use PERF_BUDGET_MS=16 on a GPU machine.
 const ADDED_MS = 16;
+// PERF_SCALE=2 measures the same on a screen of twice the pixels. Four times the pixels take a software renderer four
+// times as long, so the limits hold there only on a machine with a GPU.
+const SCALE = Number(process.env.PERF_SCALE ?? 1);
+test.use({ deviceScaleFactor: SCALE });
 // Each check draws ~240 frames; a software-rendered frame on a slow CI runner can take ~400 ms.
 test.describe.configure({ timeout: process.env.CI ? 300_000 : 120_000 });
 const BUDGET_MS = process.env.PERF_BUDGET_MS ? Number(process.env.PERF_BUDGET_MS) : Infinity;
@@ -18,7 +22,7 @@ const BUDGET_MS = process.env.PERF_BUDGET_MS ? Number(process.env.PERF_BUDGET_MS
 // GPU. GitHub's shared runners vary too much for fixed limits: on a busy one an idle frame took
 // 294 ms (~10x the usual) and every timing scaled with it, failing checks that pass here with room
 // to spare. On CI the numbers are still measured and reported as test annotations.
-const TIMING_CHECKED = !process.env.CI || !!process.env.PERF_BUDGET_MS;
+const TIMING_CHECKED = (!process.env.CI && SCALE === 1) || !!process.env.PERF_BUDGET_MS;
 function expectDrawAdds(label: string, added: number) {
   test.info().annotations.push({ type: 'draw time added', description: `${label}: +${added.toFixed(1)} ms` });
   if (TIMING_CHECKED) expect(added, label).toBeLessThan(ADDED_MS);

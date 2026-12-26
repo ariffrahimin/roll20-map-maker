@@ -99,7 +99,9 @@ export class App implements ToolContext {
   ) {
     const keymap = () => new Keymap(keyTable(settings.get().keys), platform.isMac);
     this.keys = keymap();
-    settings.onChange((_s, changed) => {
+    renderer.setSharp(settings.get().sharpMap);
+    settings.onChange((s, changed) => {
+      if (changed.has('sharpMap')) renderer.setSharp(s.sharpMap);
       if (!changed.has('keys')) return;
       this.keys = keymap();
       // The key held to move the map may mean something else now.
