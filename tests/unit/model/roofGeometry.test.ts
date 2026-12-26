@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { facetAt, roofEdges, roofHeight, roofTriangles, type RoofEdge } from '../../../src/model/roofGeometry';
+import { facetAt, roofEaves, roofEdges, roofHeight, roofTriangles, type RoofEdge } from '../../../src/model/roofGeometry';
 import type { RoofGroup } from '../../../src/model/roofs';
 import type { Vec2 } from '../../../src/model/types';
 
@@ -121,4 +121,16 @@ test('cells wholly on one slope are merged along their row', () => {
     return s + Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
   }, 0);
   expect(area).toBeCloseTo(5.5 * 5.5, 9);
+});
+
+test('the eaves are the outline of the squares, further out all round: corners meet, and a courtyard gets smaller', () => {
+  const eaves = (squares: [number, number][]) => roofEaves(roofEdges(squares.map(([x, y]) => y * 10 + x), 10), 0.25).map(({ p, q }) => `${p.x},${p.y} ${q.x},${q.y}`).sort();
+  expect(eaves([[2, 3], [3, 3]])).toEqual(['1.75,2.75 1.75,4.25', '1.75,2.75 4.25,2.75', '1.75,4.25 4.25,4.25', '4.25,2.75 4.25,4.25']);
+  // An L: the inner corner stays with both its eaves.
+  expect(eaves([[2, 2], [2, 3], [3, 3]])).toEqual([
+    '1.75,1.75 1.75,4.25', '1.75,1.75 3.25,1.75', '1.75,4.25 4.25,4.25', '3.25,1.75 3.25,2.75', '3.25,2.75 4.25,2.75', '4.25,2.75 4.25,4.25',
+  ]);
+  const ring: [number, number][] = [[2, 2], [3, 2], [4, 2], [2, 3], [4, 3], [2, 4], [3, 4], [4, 4]];
+  expect(eaves(ring)).toEqual(expect.arrayContaining(['3.25,3.25 3.25,3.75', '3.25,3.25 3.75,3.25', '3.25,3.75 3.75,3.75', '3.75,3.25 3.75,3.75']));
+  expect(eaves(ring)).toHaveLength(8);
 });

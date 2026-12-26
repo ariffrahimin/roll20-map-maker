@@ -181,6 +181,10 @@ export class ScatterTool implements Tool {
   /** A tool switch keeps the paint. */
   cancel(): void {
     this.commitPending();
+    this.onPointerLeave();
+  }
+
+  onPointerLeave(): void {
     this.pointer = null;
     this.ctx.setPreviewCircle(null);
   }

@@ -107,6 +107,10 @@ export class RoomTool implements Tool, CaveSettings {
     if (squares) this.apply(rectSquares(squares.from, squares.to), b.erase ? 'erase' : 'add');
   }
 
+  onPointerLeave(): void {
+    this.cave.leave();
+  }
+
   onDoubleClick(): void {
     this.finish();
   }

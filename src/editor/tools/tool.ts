@@ -10,8 +10,8 @@ import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Square } from '../../model/squares';
 import type { Layer, LayerKind, MapDoc, MapPath, PlacedObject, Vec2, WallKind } from '../../model/types';
 
-/** How a dragged rectangle looks: about to be painted or built, or picking what is inside. */
-export type PreviewLook = 'paint' | 'select';
+/** How a rectangle looks: dragged, about to be painted or built, or picking what is inside; or the squares under the brush, an outline without a fill. */
+export type PreviewLook = 'paint' | 'select' | 'brush';
 
 /** How an object looks before it is on the map. The id is the one it will be placed with: its version comes from that. */
 export type ObjectLook = Pick<PlacedObject, 'id' | 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>;
@@ -26,7 +26,7 @@ export interface ToolContext {
   refresh(): void;
   /** A wall being drawn, or what a click makes of a piece of one (or null to clear it); `width` in squares is that of the wall a door is closed in. */
   setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void;
-  /** Outline of a rectangle being dragged, in grid squares (or null to clear it). The look is 'paint' unless given. */
+  /** Outline of a rectangle being dragged, or of the squares under the brush, in grid squares (or null to clear it). The look is 'paint' unless given. */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look?: PreviewLook): void;
   /** Outline of the brush, centre and radius in grid squares (or null to clear it). */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void;
@@ -48,6 +48,8 @@ export interface ToolContext {
   setPreviewPath(p: MapPath | null): void;
   /** Round handles at these points, in grid squares (or null to clear them). */
   setPathHandles(points: Vec2[] | null): void;
+  /** A thin outline round what a click would take (or null to clear it). */
+  setHover(id: string | null): void;
   /** Screen pixels per square at the current zoom. */
   pxPerSquare(): number;
   select(ids: string[]): void;
@@ -78,6 +80,8 @@ export interface ToolPointer {
   shift: boolean;
   alt: boolean;
   mod: boolean;
+  /** Whether a button is down, or a finger or pen on the map. */
+  held?: boolean;
 }
 
 export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'scatter' | 'path' | 'pan';
@@ -91,8 +95,13 @@ export interface Tool {
   onDoubleClick?(e: ToolPointer): void;
   /** The pointer left the map: what follows it goes. */
   onPointerLeave?(): void;
-  /** Whether Alt is held, at every key pressed or let go. */
-  onAlt?(held: boolean): void;
+  /** Whether Alt and Shift are held, at every key pressed or let go. */
+  onAlt?(held: boolean, shift: boolean): void;
+  /**
+   * How the pointer looks over the map, as in CSS; a cross for tools without it. It is asked for once everything that
+   * happened has reached the map, so this is also where Select outlines what a click would take.
+   */
+  cursor?(): string;
   /** Returns true when the key was handled. Otherwise it is for what is picked (see `picked.ts`). */
   onKey?(k: KeyboardEvent): boolean;
   /** The map or the selection changed outside the tool (undo, redo, a panel, a tool switch): update what it shows. */

@@ -1,6 +1,6 @@
 import { BufferImageSource, Container, Graphics, MeshSimple, Sprite, Texture } from 'pixi.js';
 import { originOf } from '../model/origin';
-import { roofTriangles, type Down, type RoofEdge } from '../model/roofGeometry';
+import { roofEaves, roofTriangles, type Down, type RoofEdge } from '../model/roofGeometry';
 import { ROOF_MATERIALS, ROOF_OVERHANG, roofGroups, type RoofGroup, type RoofMaterial } from '../model/roofs';
 import type { MapDoc, Vec2 } from '../model/types';
 import { blurAlpha } from './propShadows';
@@ -20,8 +20,6 @@ const MERLON = { size: 0.2, spacing: 0.5, color: 0x9e988d };
 const SHADOW = { x: 0.15, y: 0.2, alpha: 0.35 };
 const SHADOW_PX = 16;
 const SHADOW_BLUR_PX = 4;
-
-const NORMAL: Record<Down, Vec2> = { n: { x: 0, y: -1 }, s: { x: 0, y: 1 }, w: { x: -1, y: 0 }, e: { x: 1, y: 0 } };
 
 interface Drawn {
   key: string;
@@ -167,25 +165,7 @@ function mesh(tris: [Vec2, Vec2, Vec2][], tex: Texture | undefined, tint: number
  */
 function parapet(edges: RoofEdge[]): Graphics {
   const hw = PARAPET.width / 2;
-  const d = ROOF_OVERHANG - PARAPET.inset - hw;
-  const at = new Map<string, number[]>();
-  const k = (p: Vec2) => `${p.x},${p.y}`;
-  edges.forEach((e, i) => { for (const p of [e.a, e.b]) at.set(k(p), [...(at.get(k(p)) ?? []), i]); });
-  /** The normal of the eave meeting edge `i` at `p`, preferring an outside corner where several meet. */
-  const neighbour = (i: number, p: Vec2, out: Vec2): Vec2 => {
-    const normals = (at.get(k(p)) ?? []).filter((j) => j !== i).map((j) => NORMAL[edges[j].down]);
-    return normals.find((n) => n.x === out.x && n.y === out.y) ?? normals.find((n) => n.x === -out.x && n.y === -out.y) ?? out;
-  };
-  const bands: { p: Vec2; q: Vec2; dir: Vec2; n: Vec2; len: number }[] = [];
-  edges.forEach((e, i) => {
-    const n = NORMAL[e.down];
-    const len0 = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
-    const dir = { x: (e.b.x - e.a.x) / len0, y: (e.b.y - e.a.y) / len0 };
-    const na = neighbour(i, e.a, { x: -dir.x, y: -dir.y }), nb = neighbour(i, e.b, dir);
-    const p = { x: e.a.x + (n.x + na.x) * d, y: e.a.y + (n.y + na.y) * d };
-    const q = { x: e.b.x + (n.x + nb.x) * d, y: e.b.y + (n.y + nb.y) * d };
-    bands.push({ p, q, dir, n, len: Math.hypot(q.x - p.x, q.y - p.y) });
-  });
+  const bands = roofEaves(edges, ROOF_OVERHANG - PARAPET.inset - hw);
   const g = new Graphics();
   const band = (b: (typeof bands)[number], grow: number) => {
     const e = hw + grow;
@@ -198,9 +178,9 @@ function parapet(edges: RoofEdge[]): Graphics {
   g.fill(PARAPET.color);
   const m = MERLON.size / 2;
   for (const b of bands) {
-    const count = Math.max(1, Math.round(b.len / MERLON.spacing));
+    const len = Math.hypot(b.q.x - b.p.x, b.q.y - b.p.y), count = Math.max(1, Math.round(len / MERLON.spacing));
     for (let i = 0; i < count; i++) {
-      const t = (i + 0.5) * b.len / count;
+      const t = (i + 0.5) * len / count;
       g.rect(b.p.x + b.dir.x * t - m, b.p.y + b.dir.y * t - m, MERLON.size, MERLON.size);
     }
   }

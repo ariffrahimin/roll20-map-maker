@@ -157,3 +157,12 @@ test('with all 8 slots used, or No floor, the cave is dug without a floor', asyn
     expect(baseGround(doc).slots).toEqual(slots);
   }
 });
+
+test('the brush circle goes when the pointer leaves the map', async () => {
+  const { ctx, t } = await caveTool();
+  t.onPointerMove(ptr(5, 5));
+  t.onPointerLeave();
+  expect(ctx.calls.previewCircle).toBeNull();
+  t.onKey(key(']'));
+  expect(ctx.calls.previewCircle).toBeNull();
+});

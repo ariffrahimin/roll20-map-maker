@@ -85,6 +85,8 @@ export class App implements ToolContext {
   private clip: Clip | null = null;
   /** The pointer over the canvas, as it last moved there; null when it is elsewhere. */
   private hover: ToolPointer | null = null;
+  /** Whether `followSoon` is about to run. */
+  private following = false;
   private onePress = new OnePress();
   /** The slider being dragged: it has a new value, but hasn't said yet that this is the one to keep. */
   private sliding: HTMLInputElement | null = null;
@@ -108,7 +110,6 @@ export class App implements ToolContext {
       this.keys = keymap();
       // The key held to move the map may mean something else now.
       this.panKey = this.panning = null;
-      this.renderer.canvas.style.cursor = '';
       this.emit('keys');
     });
     this.history = new History(doc);
@@ -181,6 +182,9 @@ export class App implements ToolContext {
   }
   setPathHandles(points: Vec2[] | null): void {
     this.renderer.setPathHandles(points);
+  }
+  setHover(id: string | null): void {
+    this.renderer.setHover(id);
   }
   pxPerSquare(): number {
     return this.renderer.viewport.pxPerSquare;
@@ -274,6 +278,7 @@ export class App implements ToolContext {
     const layer = kind && this.layerTarget(kind);
     if (layer) this.setMemory(remember(this.mem, layer));
     this.activeTool.sync?.();
+    this.pointAgain();
     this.emit('pick-tool');
     this.emit('tool');
   }
@@ -327,6 +332,7 @@ export class App implements ToolContext {
       }
       throw e;
     }
+    this.otherPlace();
   }
 
   private showDoc(doc: MapDoc, history: History, view: MapView | null, mem: LayerMemory): void {
@@ -383,6 +389,7 @@ export class App implements ToolContext {
     this.setSelection(ids ? pruneSelection(this.doc, ids) : keptAfterSize(this.doc, walls, this.selection));
     this.renderer.refresh();
     this.fitView();
+    this.otherPlace();
     this.emit('doc');
     this.emit('view');
     return true;
@@ -410,12 +417,45 @@ export class App implements ToolContext {
     this.viewJumped();
   }
 
-  /** After the map moved away under a pointer that stands still: what shows there is worked out for the place it is over now. */
   private viewJumped(): void {
     this.emit('view');
-    if (!this.hover) return;
-    this.hover = { ...this.hover, grid: this.renderer.viewport.screenToGrid(this.hover.screen) };
-    this.activeTool.onPointerMove(this.hover);
+    this.pointAgain();
+  }
+
+  /** After the map moved away under a pointer that stands still, or the tool is another: what shows there is worked out for the place it is over now. */
+  private pointAgain(): void {
+    this.findPointer();
+    if (this.hover) this.activeTool.onPointerMove(this.hover);
+    this.follow();
+  }
+
+  /** After another map or size came under a pointer that stands still: what showed there goes, until the pointer or the view moves. */
+  private otherPlace(): void {
+    this.findPointer();
+    this.activeTool.onPointerLeave?.();
+    this.follow();
+  }
+
+  /** Gives the pointer the place on the map that it is over now. */
+  private findPointer(): void {
+    if (this.hover) this.hover = { ...this.hover, grid: this.renderer.viewport.screenToGrid(this.hover.screen) };
+  }
+
+  /** The pointer looks as the active tool says, or as a hand while the map is being moved: then a click takes nothing. */
+  private follow(): void {
+    const hand = this.panning ? 'grabbing' : this.panKey !== null ? 'grab' : null;
+    if (hand) this.setHover(null);
+    this.renderer.canvas.style.cursor = hand ?? this.activeTool.cursor?.() ?? 'crosshair';
+  }
+
+  /** The same once what is going on now is over, however many things it changes: only then has all of it reached the map. */
+  private followSoon(): void {
+    if (this.following) return;
+    this.following = true;
+    queueMicrotask(() => {
+      this.following = false;
+      this.follow();
+    });
   }
 
   /** The pointer left the map: nothing shows under it, and Paste goes to the middle of the view. */
@@ -611,6 +651,7 @@ export class App implements ToolContext {
   }
 
   private emit(event: keyof App['listeners']): void {
+    if (event !== 'notice') this.followSoon();
     for (const cb of this.listeners[event]) cb();
   }
 
@@ -647,7 +688,7 @@ export class App implements ToolContext {
     const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
     return {
       grid: this.renderer.viewport.screenToGrid(screen), screen, button: e.button,
-      shift: e.shiftKey, alt: e.altKey, mod: this.platform.isMac ? e.metaKey : e.ctrlKey,
+      shift: e.shiftKey, alt: e.altKey, mod: this.platform.isMac ? e.metaKey : e.ctrlKey, held: e.buttons !== 0,
     };
   }
 
@@ -722,10 +763,8 @@ export class App implements ToolContext {
       if (e.button === 1 || this.panKey !== null) {
         e.preventDefault();
         this.panning = { last: { x: e.clientX, y: e.clientY } };
-        canvas.style.cursor = 'grabbing';
-        return;
-      }
-      this.activeTool.onPointerDown(this.pointer(e));
+      } else this.activeTool.onPointerDown(this.pointer(e));
+      this.follow();
     });
     canvas.addEventListener('pointerleave', () => this.leaveMap());
     canvas.addEventListener('pointermove', (e) => {
@@ -737,18 +776,25 @@ export class App implements ToolContext {
         return;
       }
       this.activeTool.onPointerMove(this.hover);
+      this.follow();
     });
     const up = (e: PointerEvent) => {
+      const at = this.pointer(e);
+      // A cancelled press reports no usable place.
+      if (e.type === 'pointerup') this.hover = at;
       if (this.panning) {
         this.panning = null;
-        canvas.style.cursor = this.panKey !== null ? 'grab' : '';
-        return;
+        return this.pointAgain();
       }
-      this.activeTool.onPointerUp(this.pointer(e));
+      this.activeTool.onPointerUp(at);
+      this.follow();
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('dblclick', (e) => { if (this.panKey === null) this.activeTool.onDoubleClick?.(this.pointer(e)); });
+    canvas.addEventListener('dblclick', (e) => {
+      if (this.panKey === null) this.activeTool.onDoubleClick?.(this.pointer(e));
+      this.follow();
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -768,14 +814,14 @@ export class App implements ToolContext {
       if (e.isTrusted && e.target === this.slid) e.stopImmediatePropagation();
     }, true);
     const isForButton = watchButtonKeys();
-    const alt = (held: boolean) => {
-      if (this.hover) this.hover = { ...this.hover, alt: held };
-      this.activeTool.onAlt?.(held);
+    const held = ({ altKey: alt, shiftKey: shift }: KeyboardEvent) => {
+      if (this.hover) this.hover = { ...this.hover, alt, shift };
+      this.activeTool.onAlt?.(alt, shift);
     };
     // Only a text box has something to select: elsewhere, also in a window, the browser would mark every word there is.
     window.addEventListener('keydown', (e) => { if (this.keys.actionFor(e) === 'select-all' && fieldKind(e.target) !== 'text') e.preventDefault(); }, true);
     window.addEventListener('keydown', (e) => {
-      alt(e.altKey);
+      held(e);
       const kind = fieldKind(e.target), action = this.keys.actionFor(e);
       // A window over the map has the keyboard, also after a click on its plain background.
       if (document.querySelector('dialog[open]') || (kind && document.querySelector('section.start-screen:not([hidden])'))) return;
@@ -783,7 +829,6 @@ export class App implements ToolContext {
       if (action || e.key === 'Escape') this.endSlide();
       if (action === 'pan') {
         this.panKey ??= e.code;
-        canvas.style.cursor = 'grab';
         e.preventDefault();
         return;
       }
@@ -811,11 +856,11 @@ export class App implements ToolContext {
       if (this.onePress.takes(a, 'event', performance.now())) this.runAction(a);
     });
     window.addEventListener('keyup', (e) => {
-      alt(e.altKey);
-      if (e.code !== this.panKey) return;
-      this.panKey = null;
-      if (!this.panning) canvas.style.cursor = '';
+      held(e);
+      if (e.code === this.panKey) this.panKey = null;
     });
+    // After all that a key did above.
+    for (const key of ['keydown', 'keyup']) window.addEventListener(key, () => this.follow());
   }
 }
 

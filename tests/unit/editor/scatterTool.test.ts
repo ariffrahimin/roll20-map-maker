@@ -386,3 +386,12 @@ test('[ and ] change the brush by half a square, from 0.5 to 10, and its circle 
   t.onKey(key(']'));
   expect(ctx.calls.previewCircle).toBeNull();
 });
+
+test('the brush circle goes when the pointer leaves the map', async () => {
+  const { ctx, t } = await setup();
+  t.onPointerMove(ptr(5, 5));
+  t.onPointerLeave();
+  expect(ctx.calls.previewCircle).toBeNull();
+  t.onKey(key(']'));
+  expect(ctx.calls.previewCircle).toBeNull();
+});

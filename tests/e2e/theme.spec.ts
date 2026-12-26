@@ -76,10 +76,13 @@ test('what is picked has a line and an edge in the theme\'s colours, as wide at 
     const mask = new Uint8Array(doc.width * 8 * doc.height * 8);
     for (let y = 80; y < 112; y++) mask.fill(1, y * doc.width * 8 + 16, y * doc.width * 8 + 64);
     doc.scatter = [{ id: 'a', preset: 'forest', picks: [], density: 0, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
+    const roof = 13 * doc.width + 14;
+    const { next } = (window as any).__roomCommands.planRoomChange(doc, [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ x: 14 + x, y: 13 + y }))), 'add', 'slate');
+    doc.rooms = next;
     app.refresh();
-    app.select(['o', 'w', 'opening:d@20,5', 'p', 'l', 'a']);
+    app.select(['o', 'w', 'opening:d@20,5', 'p', 'l', 'a', `roof:${roof}`]);
     // The marks alone: what they are on has its own colours.
-    app.renderer.walls.visible = false;
+    app.renderer.walls.visible = app.renderer.stack.roofs.visible = false;
     await app.renderer.settled();
   });
   const lookAt = (zoom: number, x: number, y: number) => page.evaluate(([zoom, x, y]) => {
@@ -87,8 +90,8 @@ test('what is picked has a line and an edge in the theme\'s colours, as wide at 
     viewport.zoom = zoom;
     viewport.offset = { x: Math.round(screenSize.width / 2 - x * viewport.pxPerSquare), y: Math.round(screenSize.height / 2 - y * viewport.pxPerSquare) };
   }, [zoom, x, y]);
-  // On the left edge of the object and the area, on the wall, the door and the road, and on the light's circle.
-  const places: [string, number, number, boolean?][] = [['object', 3, 5.4], ['wall', 9, 5], ['door', 20, 5], ['path', 12, 5], ['area', 2, 12.2], ['light', 16, 4.7, true]];
+  // On the left edge of the object and the area, on the wall, the door and the road, on the eaves of the roof, and on the light's circle.
+  const places: [string, number, number, boolean?][] = [['object', 3, 5.4], ['wall', 9, 5], ['door', 20, 5], ['path', 12, 5], ['area', 2, 12.2], ['roof', 13.75, 14.3], ['light', 16, 4.7, true]];
   for (const mode of ['light', 'dark'] as const) {
     const [line, edge] = MARKS[mode];
     if (mode === 'dark') await menuAction(page, 'theme-dark');

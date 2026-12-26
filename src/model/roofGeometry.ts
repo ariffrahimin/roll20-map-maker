@@ -61,6 +61,26 @@ export function roofEdges(squares: number[], width: number): RoofEdge[] {
   return out;
 }
 
+const NORMAL: Record<Down, Vec2> = { n: { x: 0, y: -1 }, s: { x: 0, y: 1 }, w: { x: -1, y: 0 }, e: { x: 1, y: 0 } };
+
+/** The outline `edges` moved `by` squares outwards, its corners still meeting: each run from `p` to `q`, along `dir`, with `n` the way out. */
+export function roofEaves(edges: RoofEdge[], by: number): { p: Vec2; q: Vec2; dir: Vec2; n: Vec2 }[] {
+  const at = new Map<string, number[]>();
+  const k = (p: Vec2) => `${p.x},${p.y}`;
+  edges.forEach((e, i) => { for (const p of [e.a, e.b]) at.set(k(p), [...(at.get(k(p)) ?? []), i]); });
+  /** The normal of the eave meeting edge `i` at `p`, preferring an outside corner where several meet. */
+  const neighbour = (i: number, p: Vec2, out: Vec2): Vec2 => {
+    const normals = (at.get(k(p)) ?? []).filter((j) => j !== i).map((j) => NORMAL[edges[j].down]);
+    return normals.find((n) => n.x === out.x && n.y === out.y) ?? normals.find((n) => n.x === -out.x && n.y === -out.y) ?? out;
+  };
+  return edges.map((e, i) => {
+    const n = NORMAL[e.down], len = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
+    const dir = { x: (e.b.x - e.a.x) / len, y: (e.b.y - e.a.y) / len };
+    const na = neighbour(i, e.a, { x: -dir.x, y: -dir.y }), nb = neighbour(i, e.b, dir);
+    return { p: { x: e.a.x + (n.x + na.x) * by, y: e.a.y + (n.y + na.y) * by }, q: { x: e.b.x + (n.x + nb.x) * by, y: e.b.y + (n.y + nb.y) * by }, dir, n };
+  });
+}
+
 /** Chessboard distance from `p` to the edge segment, and the distance to the edge's own line. */
 function dist(e: RoofEdge, p: Vec2): { d: number; perp: number } {
   if (horizontal(e)) {

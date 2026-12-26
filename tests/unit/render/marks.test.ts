@@ -2,7 +2,7 @@ import type { Graphics } from 'pixi.js';
 import sharp from 'sharp';
 import { expect, test } from 'vitest';
 import { STARTER_ROOF_TEXTURES, STARTER_TEXTURES } from '../../../src/assets/starterArt';
-import { strokeMarked } from '../../../src/render/marks';
+import { HOVER_PX, strokeMarked } from '../../../src/render/marks';
 import { THEMES, contrastRatio } from '../../../src/ui/theme';
 
 test('the marks are the spec values', () => {
@@ -24,4 +24,7 @@ test('a mark is a 2-pixel line over a 5-pixel edge along the same outline', () =
   // Half a square per screen pixel.
   strokeMarked(g, (x) => x.rect(1, 2, 3, 4), 0.5, 0x112233, 0xffffff);
   expect(calls).toEqual([[1, 2, 3, 4], [2.5, 0xffffff], [1, 2, 3, 4], [1, 0x112233]]);
+  calls.length = 0;
+  strokeMarked(g, (x) => x.rect(1, 2, 3, 4), 0.5, 0x112233, 0xffffff, HOVER_PX);
+  expect(calls, 'what a click would take: 1 pixel over 3').toEqual([[1, 2, 3, 4], [1.5, 0xffffff], [1, 2, 3, 4], [0.5, 0x112233]]);
 });

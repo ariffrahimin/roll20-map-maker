@@ -776,53 +776,110 @@ test('dragging a 40x40 house on a 100x100 map feels immediate', async ({ page })
   expectMoveAdds(r);
 });
 
-test('the door shown under the pointer on a full 100x100 map keeps up with it', async ({ page }) => {
-  await openApp(page);
-  await page.evaluate(async () => {
-    const app = (window as any).__app, w = 100, doc = (window as any).__mapDoc.createMap({ width: w, height: w });
-    // 400 rooms of 5x5 squares, each with four walls of its own on two sides, a door in every fifth one, and 500 objects.
-    const ids = new Uint16Array(w * w).map((_, i) => 1 + Math.floor((i % w) / 5) + 20 * Math.floor(Math.floor(i / w) / 5));
-    const h = new Uint8Array(w * (w + 1)).map((_, i) => (Math.floor(i / w) % 5 ? 0 : 1)), v = new Uint8Array((w + 1) * w).map((_, i) => ((i % (w + 1)) % 5 ? 0 : 1));
-    doc.rooms = { ids, h, v };
-    for (let a = 0; a <= w; a += 5) for (let b = 0; b < w; b += 5) for (const across of [true, false]) {
-      const p = (t: number) => (across ? { x: b + t, y: a } : { x: a, y: b + t }), door = (a + b) % 25 === 0;
-      doc.walls.push({ id: `${across ? 'h' : 'v'}${a},${b}`, room: true, style: 'masonry', thickness: 'standard', points: door ? [p(0), p(2), p(3), p(5)] : [p(0), p(5)], kinds: door ? ['wall', 'door', 'wall'] : ['wall'] });
-    }
-    const kinds = ['table', 'chair', 'bed', 'chest', 'barrel'];
-    for (let i = 0; i < 500; i++) doc.objects.push({ id: `o${i}`, asset: `starter:${kinds[i % 5]}`, pos: { x: 2.5 + (i % 25) * 4, y: 2.5 + Math.floor(i / 25) * 5 }, rotation: 0, scale: 1, flipX: false, z: i });
-    app.setDoc(doc);
-    await app.renderer.settled();
-    app.setTool('wall');
-    app.tools.wall.kind = 'door';
-  });
-  // Every second move comes to another square of the wall: the door is drawn anew.
-  const r = await page.evaluate(async () => {
-    const app = (window as any).__app, { renderer } = app, { canvas } = renderer, gl: WebGL2RenderingContext = renderer.pixi.gl, px = new Uint8Array(4);
-    const frame = () => new Promise((res) => requestAnimationFrame(res)), box = canvas.getBoundingClientRect(), seen = new Set<string>();
-    const time = (x: number | null) => {
+/** A 100x100 map of 400 rooms of 5x5 squares, each with four walls of its own on two sides, a door in every fifth one, and 500 objects. */
+const FULL_MAP = `
+  const w = 100, doc = window.__mapDoc.createMap({ width: w, height: w });
+  const ids = new Uint16Array(w * w).map((_, i) => 1 + Math.floor((i % w) / 5) + 20 * Math.floor(Math.floor(i / w) / 5));
+  const h = new Uint8Array(w * (w + 1)).map((_, i) => (Math.floor(i / w) % 5 ? 0 : 1)), v = new Uint8Array((w + 1) * w).map((_, i) => ((i % (w + 1)) % 5 ? 0 : 1));
+  doc.rooms = { ids, h, v };
+  for (let a = 0; a <= w; a += 5) for (let b = 0; b < w; b += 5) for (const across of [true, false]) {
+    const p = (t) => (across ? { x: b + t, y: a } : { x: a, y: b + t }), door = (a + b) % 25 === 0;
+    doc.walls.push({ id: (across ? 'h' : 'v') + a + ',' + b, room: true, style: 'masonry', thickness: 'standard', points: door ? [p(0), p(2), p(3), p(5)] : [p(0), p(5)], kinds: door ? ['wall', 'door', 'wall'] : ['wall'] });
+  }
+  const kinds = ['table', 'chair', 'bed', 'chest', 'barrel'];
+  for (let i = 0; i < 500; i++) doc.objects.push({ id: 'o' + i, asset: 'starter:' + kinds[i % 5], pos: { x: 2.5 + (i % 25) * 4, y: 2.5 + Math.floor(i / 25) * 5 }, rotation: 0, scale: 1, flipX: false, z: i });
+  app.setDoc(doc);
+`;
+
+/**
+ * The pointer goes over the map in 160 steps of half a square from `start`. What comes under it is drawn anew where it changes: `shown`, an
+ * expression over \`renderer\`, names that. \`p75\` is of the whole moves, with their frame; \`handled\` the 95th percentile of the event alone.
+ */
+async function pointerOver(page: import('@playwright/test').Page, start: [number, number], shown: string, mods: { altKey?: boolean; buttons?: number } = {}) {
+  return page.evaluate(async ([[x0, y0], shown, mods]) => {
+    const { renderer } = (window as any).__app, { canvas } = renderer, gl: WebGL2RenderingContext = renderer.pixi.gl, px = new Uint8Array(4);
+    const frame = () => new Promise((res) => requestAnimationFrame(res)), box = canvas.getBoundingClientRect(), seen = new Set<string>(), what = new Function('renderer', `return ${shown}`);
+    const time = (at: [number, number] | null) => {
       const t0 = performance.now();
-      if (x !== null) {
-        const s = renderer.viewport.gridToScreen({ x, y: 40.1 });
-        canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + s.x, clientY: box.top + s.y, pointerId: 1, bubbles: true }));
+      if (at) {
+        const s = renderer.viewport.gridToScreen({ x: at[0], y: at[1] });
+        canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + s.x, clientY: box.top + s.y, pointerId: 1, bubbles: true, ...mods }));
       }
       const handled = performance.now() - t0;
       renderer.tick();
       renderer.app.render();
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      if (x !== null && renderer.preview) seen.add(renderer.preview.points[0].x);
+      const now = at && what(renderer);
+      if (now) seen.add(JSON.stringify(now));
       return { handled, all: performance.now() - t0 };
     };
     await frame();
     renderer.app.ticker.stop();
+    // After every fourth move, a frame of the same picture without one: a preview that fills the map takes time by itself.
     const moves = [], idle = [];
-    for (let i = 0; i < 160; i++) { moves.push(time(5.2 + i * 0.5)); await frame(); }
-    for (let i = 0; i < 40; i++) { idle.push(time(null)); await frame(); }
+    for (let i = 0; i < 160; i++) {
+      moves.push(time([x0 + i * 0.5, y0 + (i % 7) * 0.05])); await frame();
+      if (i % 4 === 3) { idle.push(time(null)); await frame(); }
+    }
     renderer.app.ticker.start();
     const at = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * q)];
-    return { doors: seen.size, handled: at(moves.map((m) => m.handled), 0.95), move: at(moves.map((m) => m.all), 0.5), slow: at(moves.map((m) => m.all), 0.75), idle: at(idle.map((m) => m.all), 0.5) };
+    return { seen: seen.size, handled: at(moves.map((m) => m.handled), 0.95), move: at(moves.map((m) => m.all), 0.5), p75: at(moves.map((m) => m.all), 0.75), idle: at(idle.map((m) => m.all), 0.5) };
+  }, [start, shown, mods] as const);
+}
+/** What shows under the pointer keeps up with it: at most 8 ms a move. */
+function expectKeepsUp(what: string, r: Awaited<ReturnType<typeof pointerOver>>, atLeast: number) {
+  console.log(`${what}: handling p95 ${r.handled.toFixed(1)} ms, move median ${r.move.toFixed(1)} ms, p75 ${r.p75.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms, ${r.seen} shown`);
+  expect(r.seen, 'different things shown').toBeGreaterThan(atLeast);
+  test.info().annotations.push({ type: what, description: `+${(r.move - r.idle).toFixed(1)} ms` });
+  if (TIMING_CHECKED) expect(r.p75 - r.idle, `${what}: time a move adds to an idle frame`).toBeLessThan(8);
+}
+
+test('the door shown under the pointer on a full 100x100 map keeps up with it', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async (map) => {
+    const app = (window as any).__app;
+    new Function('app', map)(app);
+    await app.renderer.settled();
+    app.setTool('wall');
+    app.tools.wall.kind = 'door';
+  }, FULL_MAP);
+  // Every second move comes to another square of the wall: the door is drawn anew.
+  expectKeepsUp('door under the pointer', await pointerOver(page, [5.2, 40], 'renderer.preview?.points[0].x'), 50);
+});
+
+test('the outline of what a click would take on a full 100x100 map keeps up with the pointer', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(([map, paths]) => {
+    const app = (window as any).__app;
+    new Function('app', map)(app);
+    new Function('app', paths)(app);
+    app.setTool('select');
+  }, [FULL_MAP, THIRTY_PATHS]);
+  await pushForest(page, 'forest', 0, 0, 100, 100);
+  const kinds = await page.evaluate(() => { const { doc, instancesOf } = (window as any).__app; return [doc.walls.length, doc.objects.length, doc.paths.length, instancesOf.call((window as any).__app, 'forest').length > 500]; });
+  expect(kinds).toEqual([840, 500, 30, true]);
+  // Along a row of objects, over walls, roads, props and bare floor.
+  expectKeepsUp('hover', await pointerOver(page, [5.2, 42.3], 'renderer.hoverId'), 30);
+  expectKeepsUp('hover with Alt', await pointerOver(page, [5.2, 42.3], 'renderer.hoverId', { altKey: true }), 20);
+  // A room picked whole can be taken anywhere on its floor.
+  await page.evaluate(() => { const app = (window as any).__app; app.select(['h0,0', 'h5,0', 'v0,0', 'v5,0']); });
+  expectKeepsUp('hover with a room picked', await pointerOver(page, [5.2, 42.3], 'renderer.hoverId'), 30);
+});
+
+test('dragging the side of a room that fills a 100x100 map keeps up with the pointer', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const app = (window as any).__app, t = app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 }));
+    t.onPointerDown(e(0.5, 0.5)); t.onPointerMove(e(99.5, 99.5)); t.onPointerUp(e(99.5, 99.5));
+    app.setTool('select');
+    app.select([]);
+    await app.renderer.settled();
+    const { canvas, viewport } = app.renderer, s = viewport.gridToScreen({ x: 0, y: 50.5 }), r = canvas.getBoundingClientRect();
+    canvas.setPointerCapture = () => {};
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true }));
+    if (!app.tools.select.side.active) throw new Error('no side was taken');
   });
-  console.log(`door under the pointer 100x100: handling p95 ${r.handled.toFixed(1)} ms, move median ${r.move.toFixed(1)} ms, p75 ${r.slow.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
-  expect(r.doors).toBeGreaterThan(50);
-  test.info().annotations.push({ type: 'door under the pointer', description: `+${(r.move - r.idle).toFixed(1)} ms` });
-  if (TIMING_CHECKED) expect(r.slow - r.idle, 'time a move adds to an idle frame').toBeLessThan(8);
+  // Every second move comes to another square: the room's outline and its size are worked out anew.
+  expectKeepsUp('room side dragged', await pointerOver(page, [2.2, 50.5], 'renderer.copyOutline && document.querySelector(".preview-label").textContent', { buttons: 1 }), 70);
 });

@@ -14,6 +14,7 @@ import { ROOF_OVERHANG } from '../../model/roofs';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
 import { pickRooms, roomsAt, roomsBeside } from '../../model/roomPick';
 import { unitEdges } from '../../model/roomWalls';
+import { sideOf } from '../../model/roomSide';
 import { pruneSelection } from '../../model/selection';
 import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
@@ -50,7 +51,33 @@ function boxAround(b: Box, points: Vec2[]): Box {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/** What comes out of `from`, kept, so that it is worked out once and only as far as it is asked for. */
+function kept<T>(from: Iterator<T>): Iterable<T> {
+  const had: T[] = [];
+  return {
+    *[Symbol.iterator]() {
+      for (let i = 0; ; i++) {
+        if (i === had.length) {
+          const { value, done } = from.next();
+          if (done) return;
+          had.push(value);
+        }
+        yield had[i];
+      }
+    },
+  };
+}
+
 const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
+
+/** The next thing down after the topmost one of `hits` that is among `picked`, and the top one after the last; null when there is nothing. */
+function beneath(hits: Iterable<Hit>, picked: string[]): string | null {
+  const ids = [...new Set([...hits].map((hit) => hit.id))];
+  return ids.length ? ids[(Math.max(0, ids.findIndex((id) => picked.includes(id))) + 1) % ids.length] : null;
+}
+
+/** The pointer over a room's side that runs that way. */
+const ACROSS = { v: 'ew-resize', h: 'ns-resize' };
 
 /** Place objects from the asset panel, or select, move, turn, mirror, scale, reorder and delete them. */
 export class SelectTool implements Tool {
@@ -113,6 +140,14 @@ export class SelectTool implements Tool {
   } | null = null;
   /** The press that is held, unless it set something down: where it began, and with Alt what was picked before it. */
   private down: { at: ToolPointer; under: string[] | null; moved: boolean } | null = null;
+  /** The pointer over the map; null when it is elsewhere. */
+  private at: ToolPointer | null = null;
+  /** What was under it, topmost first, and the place, zoom and state of the map that is true for. */
+  private under: { x: number; y: number; zoom: number; revision: number; hits: Iterable<Hit> } | null = null;
+  /** The rooms that are picked whole, and the selection and state of the map that is true for. */
+  private whole: { ids: string[]; revision: number; rooms: WholeRooms | null } | null = null;
+  /** How the pointer looked last: it stays like that while a button is held. */
+  private look = 'default';
   /** How many presses in a row were plain clicks: a double-click counts only after two. */
   private clicks = 0;
 
@@ -135,6 +170,7 @@ export class SelectTool implements Tool {
   onPointerDown(e: ToolPointer): void {
     // A move whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.
     if (this.carry || this.drag || this.edit || this.box || this.side.active) this.commitPending();
+    this.at = e;
     this.down = null;
     if (e.button !== 0) return;
     this.clicks = this.setDown || this.placeAsset ? 0 : this.clicks + 1;
@@ -154,10 +190,12 @@ export class SelectTool implements Tool {
   }
 
   /** Whether `p` is on rooms that the selection holds whole: their floor, their roof or a picked wall, but not on an object or a wall that isn't picked. */
-  private onPickedRooms(p: Vec2): boolean {
-    const doc = this.ctx.doc, cur = this.ctx.selected(), whole = wholeRooms(doc, cur);
+  private onPickedRooms(p: Vec2, hits: Iterable<Hit> = hitsAt(this.ctx, p)): boolean {
+    const doc = this.ctx.doc, cur = this.ctx.selected(), { revision } = this.ctx.history;
+    if (this.whole?.ids !== cur || this.whole.revision !== revision) this.whole = { ids: cur, revision, rooms: wholeRooms(doc, cur) };
+    const whole = this.whole.rooms;
     if (!whole) return false;
-    for (const hit of hitsAt(this.ctx, p)) {
+    for (const hit of hits) {
       // Under a roof, and on a road or a scatter area, it is the room that counts.
       if (hit.kind === 'roof' || hit.kind === 'area' || hit.kind === 'path') break;
       if (hit.kind === 'corner') {
@@ -197,8 +235,7 @@ export class SelectTool implements Tool {
         this.edit = { start: e.grid, what: { kind: 'slide', id: hit.id, walls: doc.walls, now: { walls: doc.walls, id: hit.id } } };
         return;
       case 'wall':
-        // A room's wall takes its whole side along, unless it goes with other things or Alt asks for the wall alone.
-        if (!e.shift && !e.alt && !(cur.includes(hit.id) && cur.length > 1) && this.side.start(e, hit.id)) return this.ctx.select([hit.id]);
+        if (this.takesSide(e, hit.id) && this.side.start(e, hit.id)) return this.ctx.select([hit.id]);
         return take(hit.id);
       case 'light':
       case 'object':
@@ -209,6 +246,12 @@ export class SelectTool implements Tool {
     // Rivers and scatter areas cover a lot of ground: a drag from one is a box, unless it is a river to be moved.
     this.box = { start: e.grid, to: e.grid, before: cur, base: e.shift ? others : [], on: hit?.id ?? null, moved: false };
     if (!e.shift) this.ctx.select([]);
+  }
+
+  /** Whether a press on that wall takes its whole side along, if it is a room's: not when it goes with other things, or Alt asks for the wall alone. */
+  private takesSide(e: ToolPointer, wallId: string): boolean {
+    const cur = this.ctx.selected();
+    return !e.shift && !e.alt && !(cur.includes(wallId) && cur.length > 1);
   }
 
   private moveBox(e: ToolPointer): void {
@@ -252,6 +295,7 @@ export class SelectTool implements Tool {
   }
 
   onPointerMove(e: ToolPointer): void {
+    this.at = e;
     const { down } = this;
     if (down && !down.moved) {
       down.moved = Math.hypot(e.screen.x - down.at.screen.x, e.screen.y - down.at.screen.y) >= DRAG_MIN;
@@ -441,15 +485,61 @@ export class SelectTool implements Tool {
     }
   }
 
-  onAlt(held: boolean): void {
+  onAlt(held: boolean, shift = false): void {
     this.placing.setAlt(held);
+    if (this.at) this.at = { ...this.at, alt: held, shift };
   }
 
   onPointerLeave(): void {
     this.placing.hide();
+    this.at = this.under = null;
+    this.look = 'default';
+    this.ctx.setHover(null);
   }
 
-  onPointerUp(_e: ToolPointer): void {
+  cursor(): string {
+    const { at, ctx } = this, inHand = !!this.setDown || !!this.placeAsset;
+    if (!at || at.held || inHand || this.down || this.carry || this.drag || this.edit || this.side.active) {
+      ctx.setHover(null);
+      if (inHand) this.look = 'crosshair';
+      else if (this.side.active) this.look = ACROSS[this.side.dir!];
+      else if (this.carry || this.drag || this.edit) this.look = 'move';
+      else if (this.box?.moved) this.look = 'default';
+      return this.look;
+    }
+    const hits = this.hitsUnder(at), id = this.wouldPick(at, hits);
+    ctx.setHover(id !== null && !ctx.selected().includes(id) ? id : null);
+    return (this.look = this.lookOver(at, hits));
+  }
+
+  /** What lies under the pointer: worked out anew only when it is at another place, or the zoom or the map changed. */
+  private hitsUnder({ grid: { x, y } }: ToolPointer): Iterable<Hit> {
+    const { ctx } = this, zoom = ctx.pxPerSquare(), { revision } = ctx.history, u = this.under;
+    if (u && u.x === x && u.y === y && u.zoom === zoom && u.revision === revision) return u.hits;
+    this.under = { x, y, zoom, revision, hits: kept(hitsAt(ctx, { x, y })) };
+    return this.under.hits;
+  }
+
+  /** What a click there adds to the selection or picks; null for nothing. */
+  private wouldPick(at: ToolPointer, hits: Iterable<Hit>): string | null {
+    if (at.alt && !at.shift) return beneath(hits, this.ctx.selected());
+    const [hit] = hits;
+    if (!hit) return null;
+    return at.shift && hit.kind === 'opening' ? openingById(this.ctx.doc, hit.id)!.wallId : hit.id;
+  }
+
+  /** How the pointer looks there: as what a drag would do to what is picked or to a room's side, else as for a click. */
+  private lookOver(at: ToolPointer, hits: Iterable<Hit>): string {
+    if (!at.shift && this.onPickedRooms(at.grid, hits)) return 'move';
+    const [hit] = hits;
+    if (!hit) return 'default';
+    const side = hit.kind === 'wall' && this.takesSide(at, hit.id) ? sideOf(this.ctx.doc, hit.id) : null;
+    if (side) return ACROSS[side.dir];
+    return !at.shift && hit.kind !== 'roof' && hit.kind !== 'area' && this.ctx.selected().includes(hit.id) ? 'move' : 'pointer';
+  }
+
+  onPointerUp(e: ToolPointer): void {
+    this.at = e;
     const { down } = this, click = this.drag?.click;
     if (click) {
       this.drag = null;
@@ -462,8 +552,8 @@ export class SelectTool implements Tool {
 
   /** Selects the next thing down at `p` after the topmost one that was picked `before`, and the top one after the last. */
   private pickBeneath(p: Vec2, before: string[]): void {
-    const ids = [...new Set([...hitsAt(this.ctx, p)].map((hit) => hit.id))];
-    if (ids.length) this.ctx.select([ids[(Math.max(0, ids.findIndex((id) => before.includes(id))) + 1) % ids.length]]);
+    const id = beneath(hitsAt(this.ctx, p), before);
+    if (id !== null) this.ctx.select([id]);
   }
 
   /** Picks the whole room under the pointer, or every room under a roof. Both clicks have done their own work by now. */
@@ -541,6 +631,7 @@ export class SelectTool implements Tool {
     this.putBack();
     this.placeAsset = null;
     this.stopSetDown();
+    this.onPointerLeave();
   }
 
   /** Puts everything being dragged or reshaped back where it was; false when there was nothing. */

@@ -162,10 +162,13 @@ function edgesTouched(side: RoomSide, by: number): Edge[] {
 function change(doc: MapDoc, side: RoomSide, by: number, newId: () => string): { rooms: RoomState; walls: Wall[]; roofsChange: boolean } {
   const old = roomsOf(doc), { width: w } = doc, ids = given(doc, old.ids, side, by < 0, Math.abs(by)), now = ownerIn(doc, ids);
   const h = old.h.slice(), v = old.v.slice(), { roofs, roofsChange } = roofsAfter(doc, side, by);
+  const inner = { h: new Uint8Array(h.length), v: new Uint8Array(v.length) };
   for (const e of edgesTouched(side, by)) {
-    if (e.dir === 'h') h[e.y * w + e.x] = +isOutline(now, e); else v[e.y * (w + 1) + e.x] = +isOutline(now, e);
+    const divides = +isOutline(now, e), flags = e.dir === 'h' ? h : v, i = e.y * (e.dir === 'h' ? w : w + 1) + e.x;
+    flags[i] = divides;
+    inner[e.dir][i] = 1 - divides;
   }
-  return { rooms: { ids, h, v, ...(roofs?.some((c) => c) && { roofs }) }, walls: wallsAfter(doc, side, by, ids, newId), roofsChange };
+  return { rooms: { ids, h, v, ...(roofs?.some((c) => c) && { roofs }) }, walls: wallsAfter(doc, side, by, ids, inner, newId), roofsChange };
 }
 
 /** The roof codes: each square that changes hands has that of the square just behind the line in its row. */
@@ -183,15 +186,15 @@ function roofsAfter(doc: MapDoc, side: RoomSide, by: number): { roofs?: Uint8Arr
   return { roofs, roofsChange };
 }
 
-/** The walls once the squares have the owners `ids`: none where nothing is divided any more, the side's own on its new line, and side walls that run on. */
-function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, newId: () => string): Wall[] {
+/** The walls once the squares have the owners `ids`: none on `inner`, the edges (flagged as in RoomState) that divide nothing any more, the side's own on its new line, and side walls that run on. */
+function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, inner: Pick<RoomState, 'h' | 'v'>, newId: () => string): Wall[] {
   const { front, flank } = viewFrom(side, by < 0), n = Math.abs(by), steps = stepsOf(by), rows = rowsOf(side), ends = [...rows, side.to];
   const was = ownerIn(doc, roomsOf(doc).ids), now = ownerIn(doc, ids), added: WallEdge[] = [];
 
-  const around = [...rows.flatMap((row) => [front(row, 0), front(row, n)]), ...ends.flatMap((row) => [-1, ...steps].map((step) => flank(row, step)))];
-  const stands = new Map<string, WallEdge>();
+  const around = [...rows.flatMap((row) => [front(row, 0), front(row, n)]), ...ends.flatMap((row) => [-1, ...steps].map((step) => flank(row, step)).filter((e) => isOutline(now, e)))];
+  const stands = new Map<string, WallEdge>(), standing = doc.walls.flatMap((x) => (x.room && unitEdges(x)) || []);
   // A room wall counts before a hand-drawn one over it.
-  for (const e of [...underHandDrawn(doc.walls, around), ...doc.walls.flatMap((x) => (x.room && unitEdges(x)) || [])]) stands.set(edgeKey(e), e);
+  for (const e of [...underHandDrawn(doc.walls, around), ...standing]) stands.set(edgeKey(e), e);
   const wallOn = (e: Edge) => stands.get(edgeKey(e));
 
   for (const row of rows) {
@@ -214,7 +217,8 @@ function wallsAfter(doc: MapDoc, side: RoomSide, by: number, ids: Uint16Array, n
       stands.set(edgeKey(e), wall);
     }
   }
-  return applyEdgeChanges(doc.walls, added, edgesTouched(side, by).filter((e) => !isOutline(now, e)), newId);
+  const goes = ({ dir, x, y }: Edge) => { const n = dir === 'h' ? doc.width : doc.width + 1; return x >= 0 && x < n && inner[dir][y * n + x] === 1; };
+  return applyEdgeChanges(doc.walls, added, standing.filter(goes), newId);
 }
 
 /**

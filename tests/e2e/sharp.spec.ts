@@ -350,13 +350,43 @@ test('every change shows at once while it rests', async ({ page }) => {
     if (what === 'the dot') app.setPreviewDot(on([0.5, 7.5])?.[0] ?? null);
     if (what === 'the room box') app.setPreviewRect(x === null ? null : { x, y: 7, w: 1, h: 1 });
   }, [what, x] as const);
-  const spots: [number, number][] = [[3.5, 7.5], [6.5, 7.5]], bare = await pixelsAtGrid(page, spots);
+  const spots: [number, number][] = [[3.5, 7.5], [6.5, 7.5]];
+  let bare = await pixelsAtGrid(page, spots);
   const changed = async () => (await pixelsAtGrid(page, spots)).map((c, i) => dist(c, bare[i]) > 20);
   for (const what of ['the ghost door', 'the wall over a door', 'the room outline', 'the dot', 'the room box']) {
     for (const [x, want, act] of [[3, [true, false], 'appears'], [6, [false, true], 'moves'], [null, [false, false], 'goes away']] as const) {
       await rest(page);
       await about(what, x);
       expect.soft(await changed(), `${what} ${act}`).toEqual(want);
+    }
+  }
+
+  // What a click would take, what is picked, the brush and the points of a road, each at a spot of its own.
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    for (const x of [3, 6]) app.doc.walls.push({ id: `w${x}`, points: [{ x, y: 7.5 }, { x: x + 1, y: 7.5 }], kinds: ['wall'] });
+    app.refresh();
+  });
+  const thin = (what: string, x: number | null) => page.evaluate(([what, x]) => {
+    const { renderer } = (window as any).__app, on = (o: (x: number) => unknown) => (x === null ? null : o(x));
+    if (what === 'the hover outline') renderer.setHover(on((x) => `w${x}`));
+    if (what === 'the squares of Pencil') renderer.setPreviewRect(on((x) => ({ x: x + 0.5, y: 7.5, w: 2, h: 2 })), 'brush');
+    if (what === 'the circle of Soft brush') renderer.setPreviewCircle(on((x) => ({ x: x + 1, y: 7.5, r: 0.5 })));
+    if (what === 'the points of a road') renderer.setPathHandles(on((x) => [{ x: x + 0.5, y: 7.5 }]));
+  }, [what, x] as const);
+  bare = await pixelsAtGrid(page, spots);
+  for (const what of ['the hover outline', 'the squares of Pencil', 'the circle of Soft brush', 'the points of a road']) {
+    for (const [x, want, act] of [[3, [true, false], 'appears'], [6, [false, true], 'moves'], [null, [false, false], 'goes away']] as const) {
+      await rest(page);
+      await thin(what, x);
+      expect.soft(await changed(), `${what} ${act}`).toEqual(want);
+      if (what === 'the points of a road') continue;
+      // The same again: the map stays at rest.
+      await rest(page);
+      const n = await drawn(page);
+      await thin(what, x);
+      await frames(page);
+      expect.soft(await drawn(page), `${what} ${act}, said again`).toBe(n);
     }
   }
 

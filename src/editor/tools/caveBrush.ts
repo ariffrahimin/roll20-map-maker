@@ -91,6 +91,11 @@ export class CaveBrush {
   /** Drops an unfinished stroke and takes the brush circle away. */
   cancel(): void {
     this.drop();
+    this.leave();
+  }
+
+  /** The pointer left the map, and the circle goes with it. */
+  leave(): void {
     this.pointer = null;
     this.ctx.setPreviewCircle(null);
   }

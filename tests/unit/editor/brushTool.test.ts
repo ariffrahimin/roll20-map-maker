@@ -287,7 +287,7 @@ test.each(ways)('%s with an empty slot paints nothing, adds no step and asks for
   t.slot = 1;
   t.onPointerDown(ptr(2.5, 2.5));
   t.onPointerMove(ptr(4.5, 4.5));
-  expect(ctx.calls.previewRect).toBeNull();
+  expect(ctx.calls.previewLook).not.toBe('paint');
   t.onPointerUp(ptr(4.5, 4.5));
   expect(snapshot(ctx.doc)).toEqual(before);
   expect([ctx.history.canUndo(), ctx.history.dirty, ctx.calls.groundDirty]).toEqual([false, false, 0]);
@@ -389,4 +389,81 @@ test('Esc on a pencil stroke also forgets where it went: the next Shift-click li
   stray();
   shiftClick(4.5, 1.5);
   expect(inkedRow(1)).toEqual([1, 2, 3, 4]);
+});
+
+/** The squares that differ between two maps' ground, as x,y. */
+function painted(before: Uint8ClampedArray, after: Uint8ClampedArray, width: number): Set<string> {
+  const out = new Set<string>();
+  for (let i = 0; i < after.length; i += 4) if ([0, 1, 2, 3].some((c) => after[i + c] !== before[i + c])) out.add(`${Math.floor(((i / 4) % (width * 16)) / 16)},${Math.floor(i / 4 / (width * 16) / 16)}`);
+  return out;
+}
+const boxed = (r: { x: number; y: number; w: number; h: number } | null) => new Set(!r ? [] : Array.from({ length: r.w * r.h }, (_, i) => `${r.x + (i % r.w)},${r.y + Math.floor(i / r.w)}`));
+
+test.each([1, 2, 3] as const)('Pencil %i outlines the squares that a press there paints, also at the edge of the map and beside it', async (size) => {
+  const ctx = await inked(), t = new BrushTool(ctx), ground = baseGround(ctx.doc);
+  t.squareSize = size;
+  for (const [x, y] of [[4.6, 5.2], [0.1, 0.1], [9.5, 3.5], [8.5, 9.5], [9.9, 9.9], [-0.5, 4.5], [4.5, 10.5]]) {
+    t.onPointerMove(ptr(x, y));
+    const { previewRect, previewLook, previewCircle } = ctx.calls, before = ground.weights[0].slice();
+    expect([previewLook, previewCircle], `${x},${y}`).toEqual([previewRect && 'brush', null]);
+    t.onPointerDown(ptr(x, y)); t.onPointerUp(ptr(x, y));
+    const now = painted(before, ground.weights[0], ctx.doc.width);
+    expect(now.size > 0, `${x},${y}`).toBe(x >= 0 && y < 10);
+    expect(boxed(previewRect), `${x},${y}`).toEqual(now);
+    ctx.undo();
+  }
+});
+
+test('Pencil’s outline goes with a stroke, also where the block only reaches onto the map', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx);
+  t.squareSize = 3;
+  t.onPointerDown(ptr(2.5, 2.5));
+  expect(ctx.calls.previewRect).toEqual({ x: 2, y: 2, w: 3, h: 3 });
+  t.onPointerMove(ptr(-1.5, 2.5));
+  expect(ctx.calls.previewRect).toEqual({ x: 0, y: 2, w: 1, h: 3 });
+  t.onPointerMove(ptr(-3.5, 2.5));
+  expect(ctx.calls.previewRect).toBeNull();
+  t.onPointerUp(ptr(4.5, 4.5));
+});
+
+test('[ and ] change the outline where it is, and it goes when the pointer leaves or another tool is picked', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx), shown = () => [ctx.calls.previewRect, ctx.calls.previewCircle];
+  t.onKey(key(']'));
+  expect(shown()).toEqual([null, null]);
+  t.onPointerMove(ptr(3.5, 3.5));
+  expect(shown()).toEqual([{ x: 3, y: 3, w: 2, h: 2 }, null]);
+  t.onKey(key(']'));
+  expect(shown()).toEqual([{ x: 3, y: 3, w: 3, h: 3 }, null]);
+  t.onKey(key('['));
+  expect(shown()).toEqual([{ x: 3, y: 3, w: 2, h: 2 }, null]);
+  t.onPointerLeave();
+  expect(shown()).toEqual([null, null]);
+
+  t.mode = 'soft';
+  t.radius = 1.5;
+  t.onPointerMove(ptr(3.2, 3.7));
+  expect(shown()).toEqual([null, { x: 3.2, y: 3.7, r: 1.5 }]);
+  t.onKey(key('['));
+  expect(shown()).toEqual([null, { x: 3.2, y: 3.7, r: 1.25 }]);
+  t.onPointerLeave();
+  expect(shown()).toEqual([null, null]);
+  t.onKey(key('['));
+  expect(shown()).toEqual([null, null]);
+  t.onPointerMove(ptr(3.2, 3.7));
+  t.cancel();
+  expect(shown()).toEqual([null, null]);
+});
+
+test('Rectangle and Fill show no brush, and the rectangle dragged is left alone', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx);
+  t.onPointerMove(ptr(3.5, 3.5));
+  for (const shape of ['fill', 'rect'] as const) {
+    t.shape = shape;
+    t.onPointerMove(ptr(4.5, 3.5));
+    expect([ctx.calls.previewRect, ctx.calls.previewCircle]).toEqual([null, null]);
+  }
+  t.onPointerDown(ptr(4.5, 3.5));
+  t.onPointerMove(ptr(6.5, 5.5));
+  t.onKey(key(']'));
+  expect([ctx.calls.previewRect, ctx.calls.previewLook]).toEqual([{ x: 4, y: 3, w: 3, h: 3 }, 'paint']);
 });

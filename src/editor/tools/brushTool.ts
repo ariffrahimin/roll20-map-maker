@@ -35,6 +35,8 @@ export class BrushTool implements Tool {
   private rectStart: Square | null = null;
   /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on, at its size then. */
   private lastSquare: { doc: MapDoc; grid: string; square: Square } | null = null;
+  /** Where the brush shows; null while the pointer isn't over the map. */
+  private at: Vec2 | null = null;
 
   constructor(private ctx: ToolContext) {}
 
@@ -44,6 +46,11 @@ export class BrushTool implements Tool {
   }
 
   onPointerDown(e: ToolPointer): void {
+    this.press(e);
+    this.showBrush(e.grid);
+  }
+
+  private press(e: ToolPointer): void {
     if (e.button !== 0) return;
     const doc = this.ctx.doc;
     const layer = this.ctx.useLayer('paint');
@@ -58,7 +65,6 @@ export class BrushTool implements Tool {
     }
     const sq = squareAt(e.grid);
     if (this.shape === 'pencil') {
-      // A click outside the map paints nothing, even when a bigger pencil block would reach into it.
       const last = this.lastSquare?.doc === doc && this.lastSquare.grid === gridKey(doc) ? this.lastSquare.square : null;
       if (inMap(this.ctx.doc, sq)) this.pencilLine(e.shift && last ? last : sq, sq);
     } else if (this.shape === 'rect') {
@@ -70,7 +76,22 @@ export class BrushTool implements Tool {
     }
   }
 
+  onPointerLeave(): void {
+    this.showBrush(null);
+  }
+
+  /** Outlines the squares that Pencil paints with the pointer at `at`, or the circle of Soft brush there. */
+  private showBrush(at: Vec2 | null): void {
+    this.at = at;
+    this.ctx.setPreviewCircle(at && this.mode === 'soft' ? { x: at.x, y: at.y, r: this.radius } : null);
+    // A rectangle being dragged shows itself.
+    if (this.rectStart) return;
+    const [first, ...more] = at && this.mode === 'squares' && this.shape === 'pencil' ? this.pencilAt(squareAt(at)) : [], last = more.at(-1) ?? first;
+    this.ctx.setPreviewRect(first ? { x: first.x, y: first.y, w: last.x - first.x + 1, h: last.y - first.y + 1 } : null, 'brush');
+  }
+
   onPointerMove(e: ToolPointer): void {
+    this.showBrush(e.grid);
     if (!this.stroke) return;
     if (this.mode === 'squares') {
       const sq = squareAt(e.grid);
@@ -103,6 +124,7 @@ export class BrushTool implements Tool {
       showBox(this.ctx, null);
     }
     this.commitPending();
+    this.showBrush(this.at);
   }
 
   land(): void {
@@ -116,6 +138,7 @@ export class BrushTool implements Tool {
     // Rectangle and Fill have no size, but the keys are the brush's still: what is picked stays as it is.
     if (this.mode === 'soft') this.radius = stepped(this.radius, action, SOFT_RADIUS);
     else if (this.shape === 'pencil') this.squareSize = stepped(this.squareSize, action, { min: 1, max: 3, step: 1 }) as 1 | 2 | 3;
+    this.showBrush(this.at);
     this.ctx.settingsChanged();
     return true;
   }
@@ -152,12 +175,17 @@ export class BrushTool implements Tool {
 
   cancel(): void {
     this.commitPending();
+    this.showBrush(null);
+  }
+
+  /** The squares on the map that Pencil paints with the pointer on `s`. A press beside the map paints none, even when the block would reach into it; a stroke that goes there does. */
+  private pencilAt(s: Square): Square[] {
+    return this.stroke || inMap(this.ctx.doc, s) ? blockSquares(s, this.squareSize).filter((q) => inMap(this.ctx.doc, q)) : [];
   }
 
   /** Paints the pencil block at every square on the line from `a` to `b`. */
   private pencilLine(a: Square, b: Square): void {
-    const squares = lineSquares(a, b).flatMap((s) => blockSquares(s, this.squareSize));
-    this.paintSquares(squares);
+    this.paintSquares(lineSquares(a, b).flatMap((s) => this.pencilAt(s)));
     if (inMap(this.ctx.doc, b)) this.lastSquare = { doc: this.ctx.doc, grid: gridKey(this.ctx.doc), square: b };
   }
 

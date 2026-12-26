@@ -6,6 +6,8 @@ import { isOpeningId, openingId } from '../model/openings';
 import type { Placement } from '../model/placement';
 import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
+import { roofEaves, roofEdges } from '../model/roofGeometry';
+import { ROOF_OVERHANG, roofGroups } from '../model/roofs';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
@@ -13,7 +15,7 @@ import type { ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { Awake } from './awake';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
-import { strokeMarked } from './marks';
+import { HOVER_PX, roundIn, strokeMarked } from './marks';
 import { dressSprite, objectFootprint } from './objectLayer';
 import { PreviewLabel } from './previewLabel';
 import { TextureCache } from './textures';
@@ -39,6 +41,7 @@ export class MapRenderer {
   private grid = new GridOverlay();
   /** Scatter area props, for tools that need the placed instances. */
   readonly scatter: { instancesOf(areaId: string): ScatterInstance[] };
+  private hover = new Graphics();
   private selection = new Graphics();
   private previewObject = new Container({ alpha: 0.5 });
   private previewObjectShape: ObjectLook[] | null = null;
@@ -58,6 +61,8 @@ export class MapRenderer {
   /** Zoom the marks and outlines were last drawn at; they are sized in screen pixels. */
   private marksZoom = 0;
   private selectedIds: string[] = [];
+  /** What a click would take. */
+  private hoverId: string | null = null;
   private preview: { points: Vec2[]; kind: WallKind; width?: number } | null = null;
   private doc!: MapDoc;
   /** The theme's accent: handles and previews. */
@@ -92,7 +97,7 @@ export class MapRenderer {
     this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
     // The marks go over the grid: walls and whole-square objects lie right on its lines.
-    this.world.addChild(this.stack, this.previewObject, this.grid, this.selection, this.previewWall, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.previewDot, this.handles);
+    this.world.addChild(this.stack, this.previewObject, this.grid, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.previewDot, this.handles);
     this.setDoc(doc);
     // PixiJS would draw every frame; `frame` draws those that are due.
     app.ticker.remove(app.render, app);
@@ -161,6 +166,7 @@ export class MapRenderer {
   private drawMarks(): void {
     this.marksZoom = this.viewport.pxPerSquare;
     this.drawSelection();
+    this.drawHover();
     this.drawHandles();
     this.drawPreviewRect();
     this.drawPreviewCircle();
@@ -210,6 +216,7 @@ export class MapRenderer {
     this.stack.sync(this.doc, this.previewPath);
     this.grid.draw(this.doc);
     this.drawSelection();
+    this.drawHover();
     this.wake();
   }
 
@@ -221,6 +228,15 @@ export class MapRenderer {
   setSelection(ids: string[]): void {
     this.selectedIds = ids;
     this.drawSelection();
+    this.wake();
+  }
+
+  /** Outline what a click would take, or null to clear that. */
+  setHover(id: string | null): void {
+    // Asked for at every move: the same again changes nothing.
+    if (id === this.hoverId) return;
+    this.hoverId = id;
+    this.drawHover();
     this.wake();
   }
 
@@ -266,15 +282,16 @@ export class MapRenderer {
   }
 
   private drawHandles(): void {
-    this.handles.clear();
-    if (!this.handlePoints) return;
-    // 6 screen px in radius: a white disc with a 2 px blue ring at its edge.
-    const px = this.screenPx;
-    for (const p of this.handlePoints) this.handles.circle(p.x, p.y, 5 * px).fill(0xffffff).stroke({ width: 2 * px, color: this.accent });
+    const g = this.handles.clear(), px = this.screenPx;
+    // 6 screen px in radius: a white disc with a 2 px ring at its edge, drawn in screen pixels as the dot is.
+    for (const p of this.handlePoints ?? []) g.circle(p.x / px, p.y / px, 5).fill(0xffffff).stroke({ width: 2, color: this.accent });
+    g.scale.set(px);
   }
 
-  /** Show the outline of a rectangle being painted or selecting (grid squares), or null to clear it. */
+  /** Show the outline of a rectangle being painted or selecting, or of the brush (grid squares), or null to clear it. */
   setPreviewRect(r: { x: number; y: number; w: number; h: number } | null, look: PreviewLook = 'paint'): void {
+    const was = this.previewRectShape;
+    if (r && was ? look === this.previewRectLook && r.x === was.x && r.y === was.y && r.w === was.w && r.h === was.h : !r && !was) return;
     this.previewRectShape = r;
     this.previewRectLook = look;
     this.drawPreviewRect();
@@ -285,6 +302,10 @@ export class MapRenderer {
     this.previewRect.clear();
     const r = this.previewRectShape;
     if (!r) return;
+    if (this.previewRectLook === 'brush') {
+      strokeMarked(this.previewRect, (g) => g.rect(r.x, r.y, r.w, r.h), this.screenPx, this.mark, this.markEdge, HOVER_PX);
+      return;
+    }
     if (this.previewRectLook === 'select') {
       // Lighter than painting: what is being picked must stay readable underneath.
       this.previewRect.rect(r.x, r.y, r.w, r.h).fill({ color: this.accent, alpha: 0.12 });
@@ -297,6 +318,8 @@ export class MapRenderer {
 
   /** Show the brush circle (grid squares), or null to clear it. */
   setPreviewCircle(c: { x: number; y: number; r: number } | null): void {
+    const was = this.previewCircleShape;
+    if (c?.x === was?.x && c?.y === was?.y && c?.r === was?.r) return;
     this.previewCircleShape = c;
     this.drawPreviewCircle();
     this.wake();
@@ -305,7 +328,7 @@ export class MapRenderer {
   private drawPreviewCircle(): void {
     this.previewCircle.clear();
     const c = this.previewCircleShape;
-    if (c) this.previewCircle.circle(c.x, c.y, c.r).stroke({ width: this.screenPx, color: this.accent });
+    if (c) roundIn(this.previewCircle, c.x, c.y, c.r, this.screenPx).stroke({ width: this.screenPx, color: this.accent });
   }
 
   /** Show the outline of a mask's cells, or null to clear it. */
@@ -391,9 +414,17 @@ export class MapRenderer {
 
   /** Outlines what is selected, all as one mark, so that no edge lies over the line of something else. */
   private drawSelection(): void {
-    this.selection.clear();
-    const outlines = this.selectedIds.length ? this.outlinesOf(new Set(this.selectedIds)) : [];
-    if (outlines.length) strokeMarked(this.selection, (g) => { for (const o of outlines) o(g); }, this.screenPx, this.mark, this.markEdge);
+    this.drawOutlines(this.selection, this.selectedIds);
+  }
+
+  private drawHover(): void {
+    this.drawOutlines(this.hover, this.hoverId === null ? [] : [this.hoverId], HOVER_PX);
+  }
+
+  private drawOutlines(to: Graphics, ids: string[], widths?: typeof HOVER_PX): void {
+    to.clear();
+    const outlines = ids.length ? this.outlinesOf(new Set(ids)) : [];
+    if (outlines.length) strokeMarked(to, (g) => { for (const o of outlines) o(g); }, this.screenPx, this.mark, this.markEdge, widths);
   }
 
   /** What draws the outline of each picked thing that has one. It goes through the map once, however many are picked. */
@@ -403,6 +434,12 @@ export class MapRenderer {
       if (!picked.has(path.id)) continue;
       const line = smoothPath(path.points).flatMap((p) => [p.x, p.y]);
       out.push((g) => g.poly(line, false));
+    }
+    // While the marks move, the outline of the rooms that are dragged stands for their roofs too.
+    for (const roof of !this.marks && [...picked].some((id) => id.startsWith('roof:')) ? roofGroups(doc) : []) {
+      if (!picked.has(roof.id)) continue;
+      const eaves = roofEaves(roofEdges(roof.squares, doc.width), ROOF_OVERHANG);
+      out.push((g) => { for (const { p, q } of eaves) g.moveTo(p.x, p.y).lineTo(q.x, q.y); });
     }
     // Scatter areas stay where they are while the marks move.
     for (const area of this.marks ? [] : doc.scatter ?? []) {
@@ -417,7 +454,7 @@ export class MapRenderer {
       const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].flatMap(([x, y]) => [o.pos.x + x * cos - y * sin, o.pos.y + x * sin + y * cos]);
       out.push((g) => g.poly(pts));
     }
-    for (const l of doc.lights) if (picked.has(l.id)) out.push((g) => g.circle(l.pos.x, l.pos.y, 0.3));
+    for (const l of doc.lights) if (picked.has(l.id)) out.push((g) => roundIn(g, l.pos.x, l.pos.y, 0.3, this.screenPx));
     for (const w of doc.walls) {
       if (picked.has(w.id)) {
         const line = w.points.flatMap((p) => [p.x, p.y]);

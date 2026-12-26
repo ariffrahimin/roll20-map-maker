@@ -21,6 +21,11 @@ export class SideDrag {
     return this.held !== null;
   }
 
+  /** The way the side runs: 'v' goes left and right. Null when none is held. */
+  get dir(): 'h' | 'v' | null {
+    return this.held?.side.dir ?? null;
+  }
+
   /** Takes hold of the side that wall stands on; false when it stands on none. */
   start(e: ToolPointer, wallId: string): boolean {
     const { doc } = this.ctx, side = sideOf(doc, wallId);
