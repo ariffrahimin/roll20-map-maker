@@ -150,6 +150,16 @@ describe('closing a door, window or opening', () => {
     expect(doc.walls.filter((w) => w.id !== 'd').map((w) => [xs(w), w.style])).toEqual([[[0, 3], 'wood'], [[3, 4], undefined], [[4, 6], undefined]]);
   });
 
+  test('leaves two doors side by side in that room wall two, and a wide one whole', () => {
+    const doc = mapOf(row('w', [0, 1, 3, 4, 5, 6, 7, 8], ['wall', 'opening', 'door', 'door', 'wall', 'window', 'wall'], { room: true }));
+    const places = () => doc.walls.flatMap((w) => w.kinds.flatMap((k, i) => (k === 'wall' ? [] : [`${k} ${w.points[i].x}-${w.points[i + 1].x}`])));
+    closed(doc, 'opening:w@6.5,2');
+    expect(places()).toEqual(['opening 1-3', 'door 3-4', 'door 4-5']);
+    const second = doc.walls.find((w) => w.points[0].x === 4)!;
+    closed(doc, openingId(second, 0));
+    expect(places()).toEqual(['opening 1-3', 'door 3-4']);
+  });
+
   test('changes only the segment where a hand-drawn wall covers the edge', () => {
     const doc = mapOf(row('a', [0, 3], ['wall'], { room: true }), row('b', [3, 4], ['door'], { room: true }), row('hand', [2, 6], ['wall']));
     closed(doc, 'opening:b@3.5,2');
@@ -223,6 +233,14 @@ describe('sliding a door, window or opening', () => {
     const more = slideOpeningTo({ ...doc, walls: free.walls }, free.id, { x: 3, y: 0 }, false)!;
     expect(more.id).toBe('opening:b@6.9,2');
     expect(more.walls).toHaveLength(1);
+  });
+
+  test('over a point in a straight wall stays one door, and goes on from there', () => {
+    const doc = mapOf(row('w', [0, 3, 4, 6, 9], ['wall', 'door', 'wall', 'wall']));
+    const on = slideOpeningTo(doc, 'opening:w@3.5,2', { x: 2.4, y: 0 }, true)!;
+    expect([on.id, xs(on.walls[0]), on.walls[0].kinds]).toEqual(['opening:w@5.9,2', [0, 5.4, 6.4, 9], ['wall', 'door', 'wall']]);
+    const past = slideOpeningTo({ ...doc, walls: on.walls }, on.id, { x: 1.6, y: 0 }, true)!;
+    expect([past.id, xs(past.walls[0]), past.walls[0].kinds]).toEqual(['opening:w@7.5,2', [0, 7, 8, 9], ['wall', 'door', 'wall']]);
   });
 
   test('that ends where it began changes no wall; an id that names nothing gives nothing', () => {

@@ -80,3 +80,13 @@ test('an opening slides like a door and stops at one', () => {
   expect(xy(r)).toEqual([[0, 0], [3, 0], [4, 0], [5, 0], [6, 0]]);
   expect(r.kinds).toEqual(['wall', 'opening', 'door', 'wall']);
 });
+
+test('a point inside the new place of an opening goes; one at its edge or past it stays', () => {
+  const w = wall([[0, 0], [2, 0], [4, 0], [5, 0], [9, 0]], ['wall', 'window', 'wall', 'wall']);
+  const to = (x: number, free = false) => { const r = slideOpening(w, 1, { x, y: 0 }, free); return [xy(r).map(([v]) => v), r.kinds]; };
+  expect(to(2)).toEqual([[0, 4, 6, 9], ['wall', 'window', 'wall']]);
+  expect(to(1)).toEqual([[0, 3, 5, 9], ['wall', 'window', 'wall']]);
+  expect(to(3)).toEqual([[0, 5, 7, 9], ['wall', 'window', 'wall']]);
+  expect(to(4)).toEqual([[0, 5, 6, 8, 9], ['wall', 'wall', 'window', 'wall']]);
+  expect(to(1.5, true)).toEqual([[0, 3.5, 5.5, 9], ['wall', 'window', 'wall']]);
+});

@@ -5,13 +5,21 @@ import type { WallLook } from './wallLook';
 
 /** A room wall's look as stored: absent fields stay absent. */
 type Look = Pick<Wall, 'style' | 'thickness'>;
-/** One unit edge of a wall, with what the wall is there. */
-export type WallEdge = Edge & { kind: WallKind; look: Look };
+/**
+ * One unit edge of a wall, with what the wall is there. `part` names the door, window or opening it is part of, by where
+ * that ran: two side by side are two, also once their edges are moved or copied, and a wide one is one. Plain wall has none.
+ */
+export type WallEdge = Edge & { kind: WallKind; look: Look; part?: string };
 export const sameLook = (a: Look, b: Look) => a.style === b.style && a.thickness === b.thickness;
 
 const EPS = 1e-6;
 const key = (dir: 'h' | 'v', x: number, y: number) => `${dir}:${x},${y}`;
 const isInt = (n: number) => Number.isInteger(n);
+
+/** The `part` of the edges of `w` between points `i` and `i + 1`: the same whichever way it was drawn. */
+function partOf(w: Wall, i: number): { part?: string } {
+  return w.kinds[i] === 'wall' ? {} : { part: [w.points[i], w.points[i + 1]].map((p) => `${p.x},${p.y}`).sort().join(' ') };
+}
 
 function lookOnly(w: Wall): Look {
   const look: Look = {};
@@ -25,12 +33,12 @@ export function unitEdges(w: Wall): WallEdge[] | null {
   const out: WallEdge[] = [];
   const look = lookOnly(w);
   for (let i = 0; i < w.points.length - 1; i++) {
-    const a = w.points[i], b = w.points[i + 1], kind = w.kinds[i];
+    const a = w.points[i], b = w.points[i + 1], kind = w.kinds[i], part = partOf(w, i);
     if (![a.x, a.y, b.x, b.y].every(isInt)) return null;
     if (a.y === b.y) {
-      for (let x = Math.min(a.x, b.x); x < Math.max(a.x, b.x); x++) out.push({ dir: 'h', x, y: a.y, kind, look });
+      for (let x = Math.min(a.x, b.x); x < Math.max(a.x, b.x); x++) out.push({ dir: 'h', x, y: a.y, kind, look, ...part });
     } else if (a.x === b.x) {
-      for (let y = Math.min(a.y, b.y); y < Math.max(a.y, b.y); y++) out.push({ dir: 'v', x: a.x, y, kind, look });
+      for (let y = Math.min(a.y, b.y); y < Math.max(a.y, b.y); y++) out.push({ dir: 'v', x: a.x, y, kind, look, ...part });
     } else return null;
   }
   return out;
@@ -80,7 +88,7 @@ export function underHandDrawn(walls: Wall[], edges: Edge[]): WallEdge[] {
     for (const w of hand) {
       w.kinds.forEach((kind, i) => {
         const a = w.points[i], b = w.points[i + 1], along = dir === 'h' ? Math.abs(a.y - b.y) < EPS : Math.abs(a.x - b.x) < EPS;
-        if (along && distToSegment(mid, a, b) < EPS) found = { dir, x, y, kind, look: lookOnly(w) };
+        if (along && distToSegment(mid, a, b) < EPS) found = { dir, x, y, kind, look: lookOnly(w), ...partOf(w, i) };
       });
     }
     if (found) out.push(found);
@@ -91,9 +99,9 @@ export function underHandDrawn(walls: Wall[], edges: Edge[]): WallEdge[] {
 /** A room edge, with the wall it was part of before the change if it still is what it was. */
 type OwnedEdge = WallEdge & { wall?: Wall };
 
-/** Whether a room wall can run on from `a` to `b`, the next edge on its line: they look the same and no other of `edges` meets them there. */
+/** Whether a room wall can run on from `a` to `b`, the next edge on its line: they look the same, are plain wall or one and the same door, and no other of `edges` meets them there. */
 function runsOn(edges: Map<string, OwnedEdge>, a: OwnedEdge, b: OwnedEdge): boolean {
-  return a.kind === b.kind && sameLook(a.look, b.look) && !crossed(edges, b);
+  return a.kind === b.kind && (a.kind === 'wall' || (a.wall === b.wall && a.part === b.part)) && sameLook(a.look, b.look) && !crossed(edges, b);
 }
 
 /** Whether another room edge meets the first end of `e` from the side. */
@@ -106,7 +114,8 @@ const crossed = (edges: Map<string, OwnedEdge>, { dir, x, y }: Edge): boolean =>
  * removing `removed` edges and adding `added` ones (skipping edges a hand-drawn wall covers).
  * A room wall that the change doesn't touch stays the very same object, doors and all, so that what is
  * selected stays selected; only the others get new ids. Two that lay end to end before stay two.
- * An added edge may bring its own kind and look, and replaces a room edge already there.
+ * An added edge may bring its own kind and look, and replaces a room edge already there. Doors, windows and openings
+ * side by side stay as many as they are.
  * Room walls that were moved off the grid become hand-drawn walls. Each edge keeps its wall's
  * look; other added edges take `look` (none if not given), and a run only joins edges of one look.
  */
@@ -126,8 +135,9 @@ export function applyEdgeChanges(walls: Wall[], added: (Edge | WallEdge)[], remo
   for (const e of added) {
     if (covered(cov, e)) continue;
     const k = key(e.dir, e.x, e.y), old = was.get(k);
-    const now: WallEdge = { dir: e.dir, x: e.x, y: e.y, ...('kind' in e ? { kind: e.kind, look: e.look } : { kind: 'wall', look: addedLook }) };
-    room.set(k, old && old.kind === now.kind && sameLook(old.look, now.look) ? old : now);
+    const now: WallEdge = { dir: e.dir, x: e.x, y: e.y, ...('kind' in e ? { kind: e.kind, look: e.look, part: e.part } : { kind: 'wall', look: addedLook }) };
+    // A door that is brought is not the one that was there, which may be wider.
+    room.set(k, old && old.kind === 'wall' && now.kind === 'wall' && sameLook(old.look, now.look) ? old : now);
   }
 
   const joined = (a: OwnedEdge, b: OwnedEdge) => runsOn(room, a, b) && !(a.wall && b.wall && a.wall !== b.wall && runsOn(was, a, b));

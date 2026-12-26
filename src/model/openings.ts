@@ -138,7 +138,7 @@ export function slideOpeningTo(doc: MapDoc, id: string, d: Vec2, free: boolean):
   if (!o) return null;
   const w = doc.walls.find((x) => x.id === o.wallId)!, { whole, joined } = wholeStretch(doc.walls, w);
   const slid: Wall = { ...whole, ...slideOpening(whole, openingById({ ...doc, walls: [whole] }, id)!.index, d, free) };
-  // It can't pass another one, so it is still the same one in the row.
+  // It passes no other one and stays in one piece, so it is still as far along the row.
   const row = (x: Wall) => x.kinds.flatMap((k, i) => (k === 'wall' ? [] : [i]));
   const now = openingId(slid, row(slid)[row(whole).findIndex((i) => openingId(whole, i) === id)]);
   return now === id ? { walls: doc.walls, id } : { walls: doc.walls.filter((x) => !joined.has(x)).map((x) => (x === w ? slid : x)), id: now };

@@ -39,7 +39,7 @@ export function clampDelta(points: Vec2[], d: Vec2, width: number, height: numbe
 /**
  * The wall with door or window segment `seg` slid along its straight stretch by the pointer
  * movement `d` (projected onto the stretch). It moves by whole squares unless `free`, keeps its
- * width, and stops at the stretch's ends and at other openings. A plain wall segment is unchanged.
+ * width, stays in one piece, and stops at the stretch's ends and at other openings. A plain wall segment is unchanged.
  */
 export function slideOpening(w: Wall, seg: number, d: Vec2, free: boolean): Pick<Wall, 'points' | 'kinds'> {
   const kind = w.kinds[seg];
@@ -74,7 +74,11 @@ export function slideOpening(w: Wall, seg: number, d: Vec2, free: boolean): Pick
   const openings = [...others, { s: ns, e: ns + width, kind }];
 
   const breaks = [0, runLen];
-  for (let j = r0 + 1; j < r1; j++) if (j !== seg && j !== seg + 1) breaks.push(t(w.points[j]));
+  for (let j = r0 + 1; j < r1; j++) {
+    const v = t(w.points[j]);
+    // A point under it goes, or it would be cut in two there.
+    if (j !== seg && j !== seg + 1 && (v <= ns + EPS || v >= ns + width - EPS)) breaks.push(v);
+  }
   for (const o of openings) breaks.push(o.s, o.e);
   breaks.sort((x, y) => x - y);
   const cuts = breaks.filter((v, i) => i === 0 || v - breaks[i - 1] > EPS);

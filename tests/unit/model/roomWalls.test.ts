@@ -1,11 +1,15 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { placeOpening } from '../../../src/model/commands';
 import { segmentsOf } from '../../../src/model/geometry';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import { placeItems } from '../../../src/model/placeItems';
+import { moveBy, type Placement } from '../../../src/model/placement';
+import { landShape, roomShape } from '../../../src/model/roomClip';
 import { planRoomChange } from '../../../src/model/rooms';
 import { applyEdgeChanges } from '../../../src/model/roomWalls';
 import type { MapDoc, Wall } from '../../../src/model/types';
+import { wholeRooms } from '../../../src/model/wholeRooms';
 
 const box = (x0: number, y0: number, x1: number, y1: number) => {
   const out: { x: number; y: number }[] = [];
@@ -217,4 +221,44 @@ test('walls lying on each other never both keep their place, and a wall without 
   const dot: Wall = { ...a, id: 'dot', points: [{ x: 6, y: 1 }, { x: 6, y: 1 }] };
   const walls = applyEdgeChanges([a, b, dot, { ...a, id: 'c' }], [], [], ids());
   expect(walls).toEqual([{ ...a, id: 'c' }]);
+});
+
+describe('doors, windows and openings side by side', () => {
+  /** A room whose top side runs from 2 to 9, with two doors at 3 and 4 and a window two squares wide at 5. */
+  function row() {
+    const doc = createMap({ width: 14, height: 12 }), newId = ids(), h = new History(doc);
+    make(doc, box(2, 4, 8, 6), newId);
+    const top = byLine(doc, (p) => p.y === 4)[0];
+    h.apply(placeOpening(top.id, 0, { x: 3, y: 4 }, { x: 4, y: 4 }, 'door'));
+    h.apply(placeOpening(top.id, 2, { x: 4, y: 4 }, { x: 5, y: 4 }, 'door'));
+    h.apply(placeOpening(top.id, 3, { x: 5, y: 4 }, { x: 7, y: 4 }, 'window'));
+    return { doc, newId };
+  }
+  const openings = (walls: Wall[]) => walls.flatMap(segmentsOf).filter((s) => s.kind !== 'wall').map(({ a, b, kind }) => `${kind} ${a.x},${a.y} ${b.x},${b.y}`).sort();
+  const before = ['door 3,4 4,4', 'door 4,4 5,4', 'window 5,4 7,4'];
+
+  test('stay as many as they were when a room elsewhere on their wall takes it apart', () => {
+    const { doc, newId } = row();
+    expect(openings(doc.walls)).toEqual(before);
+    make(doc, box(8, 2, 8, 3), newId);
+    expect(byLine(doc, (p) => p.y === 4).map((w) => [w.points[0].x, w.points[1].x, ...w.kinds])).toEqual([[2, 3, 'wall'], [3, 4, 'door'], [4, 5, 'door'], [5, 7, 'window'], [7, 8, 'wall'], [8, 9, 'wall']]);
+    expect(openings(doc.walls)).toEqual(before);
+    // Once more, now that each is a wall of its own.
+    make(doc, box(2, 2, 2, 3), newId);
+    expect(openings(doc.walls)).toEqual(before);
+  });
+
+  test('stay as many as they were when their room is moved, turned or set down as a copy', () => {
+    const one = row().doc, all = one.walls.map((w) => w.id);
+    /** What `doc` holds once `p` is done to its room. */
+    const placed = (p: Placement) => { const doc = structuredClone(one), r = placeItems(doc, all, p, ids()); if (!r || 'notice' in r) throw new Error('not placed'); r.command.do(doc); return openings(doc.walls); };
+    expect(placed(moveBy({ x: 1, y: 3 }))).toEqual(['door 4,7 5,7', 'door 5,7 6,7', 'window 6,7 8,7']);
+    const mirrored = placed({ mirror: true, quarters: 0, d: { x: 11, y: 0 } });
+    expect(mirrored).toHaveLength(3);
+    expect(mirrored.filter((x) => x.startsWith('door'))).toHaveLength(2);
+    for (const d of [{ x: 1, y: 0 }, { x: 0, y: 4 }]) {
+      const { clip } = roomShape(one, wholeRooms(one, all)!), { walls } = landShape(one, clip, d, ids());
+      expect(openings(walls)).toEqual(expect.arrayContaining([`door ${3 + d.x},${4 + d.y} ${4 + d.x},${4 + d.y}`, `door ${4 + d.x},${4 + d.y} ${5 + d.x},${4 + d.y}`, `window ${5 + d.x},${4 + d.y} ${7 + d.x},${4 + d.y}`]));
+    }
+  });
 });

@@ -156,8 +156,8 @@ function outlineOf(rooms: RoomState, squares: Square[], { width: w, height: h }:
 
 /**
  * `walls` as `applyEdgeChanges` made them (their ids don't count yet), with the walls from before
- * put back wherever they still are: those in `old`, or in `moved`, whose every edge is there, with its kind
- * and look, and isn't met by another wall halfway. No wall is partly `mine` and partly not, so what was
+ * put back wherever they still are: those in `old`, or in `moved`, whose every edge is there, with its kind,
+ * its door and its look, and isn't met by another wall halfway. No wall is partly `mine` and partly not, so what was
  * moved can be selected. The order is that of `old`, then the walls that are new.
  */
 function withOldIds(walls: Wall[], old: Wall[], moved: Wall[], mine: (e: Edge) => boolean, newId: () => string): Wall[] {
@@ -172,7 +172,7 @@ function withOldIds(walls: Wall[], old: Wall[], moved: Wall[], mine: (e: Edge) =
     const keys = new Set(own.map(edgeKey));
     const still = own.every((e) => {
       const now = edges.get(edgeKey(e));
-      return now && free.has(edgeKey(e)) && now.kind === e.kind && sameLook(now.look, e.look) && mine(e) === side && !(keys.has(edgeKey(before(e))) && met(e));
+      return now && free.has(edgeKey(e)) && now.kind === e.kind && now.part === e.part && sameLook(now.look, e.look) && mine(e) === side && !(keys.has(edgeKey(before(e))) && met(e));
     });
     if (!still) return;
     for (const k of keys) free.delete(k);
@@ -190,7 +190,7 @@ function withOldIds(walls: Wall[], old: Wall[], moved: Wall[], mine: (e: Edge) =
     for (const e of unitEdges(x)!.sort((a, b) => (a.dir !== b.dir ? (a.dir < b.dir ? -1 : 1) : a.dir === 'h' ? a.y - b.y || a.x - b.x : a.x - b.x || a.y - b.y))) {
       if (!free.has(edgeKey(e))) { run = null; continue; }
       const end = e.dir === 'h' ? { x: e.x + 1, y: e.y } : { x: e.x, y: e.y + 1 };
-      if (run && last && edgeKey(before(e)) === edgeKey(last) && last.kind === e.kind && mine(last) === mine(e)) run.points[1] = end;
+      if (run && last && edgeKey(before(e)) === edgeKey(last) && last.kind === e.kind && last.part === e.part && mine(last) === mine(e)) run.points[1] = end;
       else out.push((run = { ...x, id: newId(), points: [{ x: e.x, y: e.y }, end], kinds: [e.kind] }));
       last = e;
     }
