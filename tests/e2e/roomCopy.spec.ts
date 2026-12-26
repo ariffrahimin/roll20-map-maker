@@ -133,7 +133,7 @@ test('Esc, another tool, undo and another map drop the outline; a save keeps it'
   }
   await page.keyboard.press('v');
   await up();
-  await page.locator('.asset-tile').first().click();
+  await page.locator('[data-tab="object"] .asset-tile').first().click();
   expect(await waiting(page)).toBe(false);
   await page.keyboard.press('v');
   await up();
