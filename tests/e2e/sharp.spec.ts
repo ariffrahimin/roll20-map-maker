@@ -341,6 +341,25 @@ test('every change shows at once while it rests', async ({ page }) => {
   await hand(null);
   await held(3.5, 7.5, under, 'nothing in the hand');
 
+  // What is about to be built, at column `x`: each appears, moves and goes away.
+  const about = (what: string, x: number | null) => page.evaluate(([what, x]) => {
+    const app = (window as any).__app, on = (...points: [number, number][]) => (x === null ? null : points.map(([dx, y]) => ({ x: x + dx, y })));
+    if (what === 'the ghost door') app.setPreviewWall(on([0, 7.5], [1, 7.5]), 'door');
+    if (what === 'the wall over a door') app.setPreviewWall(on([0, 7.5], [1, 7.5]), 'wall', 0.55);
+    if (what === 'the room outline') app.setPreviewWall(on([0, 7.5], [1, 7.5], [1, 8.5]), 'wall');
+    if (what === 'the dot') app.setPreviewDot(on([0.5, 7.5])?.[0] ?? null);
+    if (what === 'the room box') app.setPreviewRect(x === null ? null : { x, y: 7, w: 1, h: 1 });
+  }, [what, x] as const);
+  const spots: [number, number][] = [[3.5, 7.5], [6.5, 7.5]], bare = await pixelsAtGrid(page, spots);
+  const changed = async () => (await pixelsAtGrid(page, spots)).map((c, i) => dist(c, bare[i]) > 20);
+  for (const what of ['the ghost door', 'the wall over a door', 'the room outline', 'the dot', 'the room box']) {
+    for (const [x, want, act] of [[3, [true, false], 'appears'], [6, [false, true], 'moves'], [null, [false, false], 'goes away']] as const) {
+      await rest(page);
+      await about(what, x);
+      expect.soft(await changed(), `${what} ${act}`).toEqual(want);
+    }
+  }
+
   // The size beside the pointer: what it shows on the very next frame, and where it is from its point (5, 5).
   const label = (act: string, now?: { text: string; at: { x: number; y: number } } | null) => page.evaluate(async ([act, now]) => {
     const { renderer } = (window as any).__app, { viewport } = renderer, n = renderer.framesDrawn, el = document.querySelector<HTMLElement>('.preview-label')!;

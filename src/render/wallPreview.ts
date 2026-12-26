@@ -1,5 +1,6 @@
 import type { Graphics } from 'pixi.js';
 import type { Vec2, WallKind } from '../model/types';
+import { strokeMarked } from './marks';
 import { WALL_WIDTH } from './wallLayer';
 
 /** What fills a door, window or opening about to be made. */
@@ -10,10 +11,10 @@ const STONE = 0x3a352f, STONE_EDGE = 0x9a9186;
 
 /**
  * A wall being drawn, or the piece of wall a click would change, over the map and what is marked on it. A door, window
- * or opening has an edge in the theme's accent, as wide as the widest walls, so that it shows on any of them. `width` is
- * that of the wall a closed door becomes part of: it ends square where that wall goes on.
+ * or opening is as wide as the widest walls and outlined as a mark (see `strokeMarked`), so that it shows on any of them.
+ * `width` is that of the wall a closed door becomes part of: it ends square where that wall goes on.
  */
-export function drawWallPreview(g: Graphics, preview: { points: Vec2[]; kind: WallKind; width?: number } | null, accent: number): void {
+export function drawWallPreview(g: Graphics, preview: { points: Vec2[]; kind: WallKind; width?: number } | null, px: number, mark: number, markEdge: number): void {
   g.clear();
   if (!preview || preview.points.length < 2) return;
   const { points, kind, width } = preview, cap = width === undefined ? 'round' : 'butt', w = width ?? WALL_WIDTH;
@@ -28,8 +29,7 @@ export function drawWallPreview(g: Graphics, preview: { points: Vec2[]; kind: Wa
   }
   const [a, b] = points, len = Math.hypot(b.x - a.x, b.y - a.y) || 1, half = 0.28;
   const nx = (-(b.y - a.y) / len) * half, ny = ((b.x - a.x) / len) * half;
-  const box = () => g.poly([a.x + nx, a.y + ny, b.x + nx, b.y + ny, b.x - nx, b.y - ny, a.x - nx, a.y - ny]);
-  box().fill(FILL[kind]);
-  box().stroke({ width: 0.12, color: 0xffffff, alpha: 0.8, join: 'round' });
-  box().stroke({ width: 0.06, color: accent, join: 'round' });
+  const box = (g: Graphics) => g.poly([a.x + nx, a.y + ny, b.x + nx, b.y + ny, b.x - nx, b.y - ny, a.x - nx, a.y - ny]);
+  box(g).fill(FILL[kind]);
+  strokeMarked(g, box, px, mark, markEdge);
 }

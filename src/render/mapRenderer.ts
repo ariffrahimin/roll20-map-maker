@@ -165,7 +165,7 @@ export class MapRenderer {
     this.drawPreviewRect();
     this.drawPreviewCircle();
     this.drawPreviewCells();
-    drawWallPreview(this.previewWall, this.preview, this.accent);
+    this.drawPreviewWall();
     this.drawPreviewDot();
     this.drawCopy();
   }
@@ -226,11 +226,16 @@ export class MapRenderer {
 
   /** Show an in-progress wall (or null to clear it). */
   setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void {
-    // Tools say it on every move.
+    // Tools say it on every move: the same again changes nothing.
     const was = this.preview, stays = points && was ? was.kind === kind && was.width === width && was.points.length === points.length && points.every((p, i) => p.x === was.points[i].x && p.y === was.points[i].y) : !points && !was;
     if (stays) return;
     this.preview = points ? { points: [...points], kind, width } : null;
-    drawWallPreview(this.previewWall, this.preview, this.accent);
+    this.drawPreviewWall();
+    this.wake();
+  }
+
+  private drawPreviewWall(): void {
+    drawWallPreview(this.previewWall, this.preview, this.screenPx, this.mark, this.markEdge);
   }
 
   /** Show objects about to be placed, half see-through above the map's own, or null to clear them. */
@@ -367,12 +372,16 @@ export class MapRenderer {
     if (p?.x === was?.x && p?.y === was?.y) return;
     this.previewDotAt = p;
     this.drawPreviewDot();
+    this.wake();
   }
 
   private drawPreviewDot(): void {
-    this.previewDot.clear();
-    const p = this.previewDotAt, px = this.screenPx;
-    if (p) this.previewDot.circle(p.x, p.y, 5 * px).fill(this.mark).stroke({ width: 2 * px, color: this.markEdge });
+    const g = this.previewDot.clear(), p = this.previewDotAt;
+    if (!p) return;
+    // Drawn in screen pixels, then made small: a circle of a tenth of a unit gets only eight corners.
+    g.circle(0, 0, 5).fill(this.mark).stroke({ width: 2, color: this.markEdge });
+    g.position.set(p.x, p.y);
+    g.scale.set(this.screenPx);
   }
 
   setLightsVisible(v: boolean): void {

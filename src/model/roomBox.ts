@@ -22,7 +22,7 @@ function roomEndsOn(doc: MapDoc, axis: 'x' | 'y', at: number, from: number, to: 
  * The squares a dragged box covers, corner to corner. An end by a line where a room ends counts as on that line, so that
  * the box starts or stops at the room's wall and the new room stands beside the old one; anywhere else it is the square
  * under the pointer. With both ends on one line it is one square wide, on the side where the drag ends. An end on a wall
- * at the map's edge stays on the map.
+ * at the map's edge stays on the map, unless the whole drag is off it.
  */
 export function roomBox(doc: MapDoc, start: Vec2, end: Vec2): { from: Square; to: Square } {
   const from = squareAt(start), to = squareAt(end);
@@ -32,7 +32,8 @@ export function roomBox(doc: MapDoc, start: Vec2, end: Vec2): { from: Square; to
       return line !== null && roomEndsOn(doc, axis, line, start[other], end[other]) ? line : null;
     };
     const a = lineAt(start[axis]), b = lineAt(end[axis]), up = end[axis] >= start[axis];
-    const onMap = (square: number) => Math.min((axis === 'x' ? doc.width : doc.height) - 1, Math.max(0, square));
+    const size = axis === 'x' ? doc.width : doc.height, touches = Math.max(start[axis], end[axis]) >= 0 && Math.min(start[axis], end[axis]) < size;
+    const onMap = (square: number) => (touches ? Math.min(size - 1, Math.max(0, square)) : square);
     if (a !== null && a === b) from[axis] = to[axis] = onMap(to[axis]);
     else {
       if (a !== null) from[axis] = onMap(up ? a : a - 1);

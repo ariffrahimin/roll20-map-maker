@@ -72,5 +72,9 @@ test('an end on a wall at the map’s edge stays on the map, however shallow the
     [[4.3, 13.8], [9.5, 14.2], [[4, 9], [13, 13]]],
     // From the edge outwards: still the squares along it.
     [[0.3, 4.2], [-0.6, 8.5], [[-1, 0], [4, 8]]],
-  ] as [P, P, [P, P]][]) expect(box(doc, a, b), `${a} to ${b}`).toEqual(want);
+    // All of it off the map: nothing on the map, whatever stands at the edge.
+    [[-0.3, 0.5], [-3, 3.4], [[-3, -1], [0, 3]]],
+    [[-0.3, 4.2], [-0.35, 8.5], [[-1, -1], [4, 8]]],
+    [[14.3, 4.2], [14.35, 8.5], [[14, 14], [4, 8]]],
+  ] as [P, P, [P, P]][]) expect.soft(box(doc, a, b), `${a} to ${b}`).toEqual(want);
 });
