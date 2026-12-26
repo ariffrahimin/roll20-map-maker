@@ -235,6 +235,7 @@ export class MapRenderer {
       // A picture not loaded yet shows once it is, if this is still what to show.
       void dressSprite(s, look, this.lib, this.textures, versionOf(look.asset, look.id))?.then(() => { if (this.previewObjectShape === o) this.setPreviewObject(o); });
     });
+    this.wake();
   }
 
   /** Show an unfinished path, drawn exactly as a real one on top of the others (or null to clear it). */

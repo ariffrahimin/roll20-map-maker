@@ -165,7 +165,11 @@ export class PathLayer extends Container {
         this.layoutDirty = true;
       }
       const { source } = g.coverage;
-      if (source.pixelWidth !== pw || source.pixelHeight !== ph || source.resolution !== res) g.coverage.resize(w, h, res);
+      if (source.pixelWidth !== pw || source.pixelHeight !== ph || source.resolution !== res) {
+        g.coverage.resize(w, h, res);
+        // PixiJS only does this itself when the number of pixels changes, and 356 x 614 at 2 has as many as 712 x 1228 at 1.
+        g.coverage.update();
+      }
       const transform = new Matrix(view.scale, 0, 0, view.scale, view.x, view.y);
       if (g.drawnFor === key && g.dirtyRect) this.redrawRegion(renderer, g, g.dirtyRect, view.scale, transform);
       else renderer.render({ container: g.ribbons, target: g.coverage, clear: true, clearColor: [0, 0, 0, 0], transform });

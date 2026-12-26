@@ -129,6 +129,17 @@ test('where a page pixel is not a whole number of real ones, the coverage is siz
   }
 });
 
+test('twice the page size at half the pixels for each keeps the number of pixels, and the coverage still spans the view', async () => {
+  const { doc, layer, renderer } = setup([path('a', 'starter:dirt', 2)]);
+  layer.sync(doc);
+  await layer.settled();
+  layer.prepare(renderer, { ...view, width: 356, height: 614, resolution: 2 });
+  const rt = internals(layer).groups.get('starter:dirt')!.coverage!;
+  layer.prepare(renderer, { ...view, width: 712, height: 1228, resolution: 1 });
+  expect([rt.source.pixelWidth, rt.source.pixelHeight]).toEqual([712, 1228]);
+  expect([rt.frame.width, rt.frame.height]).toEqual([712, 1228]);
+});
+
 test('changing one path of a group redraws only around it, unless the view moved', async () => {
   // Three dirt paths far enough apart that their bounds (half width + raggedness + soft edge) don't meet.
   const { doc, layer } = setup([path('a', 'starter:dirt', 1), path('b', 'starter:dirt', 5), path('c', 'starter:dirt', 9)]);

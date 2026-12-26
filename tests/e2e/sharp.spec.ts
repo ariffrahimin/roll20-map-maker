@@ -52,6 +52,20 @@ async function expectGrounds(page: Page): Promise<void> {
   expectColour(await pixelAtGrid(page, 3.5, 3.5), SOLID_GROUNDS.dirt, 'dirt alone');
 }
 
+/** The canvas's own colours at these grid points: a screenshot would first go back to the screen the test began with. */
+async function onCanvas(page: Page, points: [number, number][]): Promise<RGB[]> {
+  await frames(page);
+  return page.evaluate((points) => {
+    const { canvas, viewport } = (window as any).__app.renderer, scale = canvas.width / canvas.getBoundingClientRect().width;
+    const copy = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height }), ctx = copy.getContext('2d')!;
+    ctx.drawImage(canvas, 0, 0);
+    return points.map(([x, y]) => {
+      const p = viewport.gridToScreen({ x, y }), [r, g, b] = ctx.getImageData(Math.floor(p.x * scale), Math.floor(p.y * scale), 1, 1).data;
+      return { r, g, b };
+    });
+  }, points);
+}
+
 /** Another screen: `width` x `height` page pixels, each `scale` real ones. */
 async function moveToScreen(page: Page, width: number, height: number, scale: number): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
@@ -133,15 +147,20 @@ test.describe('on a screen of twice the pixels', () => {
       app.refresh();
       await app.renderer.settled();
     });
+    const grounds = async () => {
+      const [dirt, grass] = await onCanvas(page, [[3.5, 3.5], [5.5, 5.5]]);
+      expectColour(dirt, SOLID_GROUNDS.dirt, 'dirt');
+      expectColour(grass, SOLID_GROUNDS.grass, 'grass');
+    };
     await moveToScreen(page, 1400, 900, 1);
     await expectSharp(page, 1);
-    await expectGrounds(page);
+    await grounds();
     // An odd number of page pixels is not a whole number of real ones here.
     await moveToScreen(page, 1401, 901, 1.5);
     expect((await sizes(page)).holder.map((n) => n % 2)).toContain(1);
     await expectSharp(page, 1.5);
-    await expectGrounds(page);
-    const [road, above, below] = await pixelsAtGrid(page, [[5.5, 7.5], [5.5, 6.8], [5.5, 8.2]]);
+    await grounds();
+    const [road, above, below] = await onCanvas(page, [[5.5, 7.5], [5.5, 6.8], [5.5, 8.2]]);
     expectColour(road, SOLID_GROUNDS.water, 'the road');
     expectColour(above, SOLID_GROUNDS.grass, 'above the road');
     expectColour(below, SOLID_GROUNDS.grass, 'below the road');
@@ -151,6 +170,10 @@ test.describe('on a screen of twice the pixels', () => {
     await moveToScreen(page, 1000 + was.holder[0], 700 + was.holder[1], 1);
     expect((await sizes(page)).px).toEqual(was.px);
     await expectSharp(page, 1);
+    // The road all over the view, not only in the quarter that the old size covers.
+    for (const c of await onCanvas(page, [[2.5, 7.5], [5.5, 7.5], [8.5, 7.5]])) expectColour(c, SOLID_GROUNDS.water, 'the road');
+    const at = await page.evaluate(() => { const { viewport, screenSize: s } = (window as any).__app.renderer, p = viewport.gridToScreen({ x: 8.5, y: 7.5 }); return [p.x / s.width, p.y / s.height]; });
+    for (const n of at) expect(n, 'the far road, as a part of the view').toBeGreaterThan(0.5);
   });
 });
 
@@ -287,6 +310,36 @@ test('every change shows at once while it rests', async ({ page }) => {
   await rest(page);
   await menuAction(page, 'theme-dark');
   await shows(-0.4, 3, '#0b0d10', 'a theme change');
+
+  // The object in the hand: it appears, moves, turns, is another whose picture is slow to arrive, and goes away.
+  await addSolidAsset(page, 'user:slow', '#a02060');
+  const under = (await pixelAtGrid(page, 3.5, 7.5)), half = (c: string) => { const { r, g, b } = hex(c); return { r: (r + under.r) / 2, g: (g + under.g) / 2, b: (b + under.b) / 2 }; };
+  const hand = (look: { asset?: string; x?: number; rotation?: number } | null) => page.evaluate((look) => {
+    (window as any).__app.setPreviewObject(look && [{ id: 'h', asset: look.asset ?? 'user:block', pos: { x: look.x ?? 3.5, y: 7.5 }, rotation: look.rotation ?? 0, scale: 1, flipX: false }]);
+  }, look);
+  const held = async (x: number, y: number, want: RGB, what: string) => { const c = await pixelAtGrid(page, x, y); expect(dist(c, want), `${what}: ${JSON.stringify(c)}, not ${JSON.stringify(want)}`).toBeLessThanOrEqual(6); };
+  await rest(page);
+  await hand({});
+  await held(3.5, 7.5, half('#204060'), 'the object in the hand');
+  await rest(page);
+  await hand({ x: 6.5 });
+  await held(3.5, 7.5, under, 'where it was');
+  await held(6.5, 7.5, half('#204060'), 'where it moved to');
+  await held(6.95, 7.05, half('#204060'), 'its corner');
+  await rest(page);
+  await hand({ x: 6.5, rotation: 45 });
+  await held(6.95, 7.05, under, 'its corner, turned away');
+  await page.evaluate(() => {
+    const w = window as any, make = w.createImageBitmap, gate = new Promise((r) => (w.__arriveToo = r));
+    w.createImageBitmap = async (...a: unknown[]) => { await gate; return make(...a); };
+  });
+  await hand({ asset: 'user:slow' });
+  await rest(page);
+  await page.evaluate(async () => { (window as any).__arriveToo(); await (window as any).__app.renderer.textures.get('user:slow'); });
+  await held(3.5, 7.5, half('#a02060'), 'its picture that arrived late');
+  await rest(page);
+  await hand(null);
+  await held(3.5, 7.5, under, 'nothing in the hand');
 
   // The size beside the pointer: what it shows on the very next frame, and where it is from its point (5, 5).
   const label = (act: string, now?: { text: string; at: { x: number; y: number } } | null) => page.evaluate(async ([act, now]) => {
