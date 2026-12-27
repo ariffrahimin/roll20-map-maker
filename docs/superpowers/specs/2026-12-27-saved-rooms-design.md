@@ -1,6 +1,6 @@
 # Saved rooms (0.9.0): design
 
-Date: 2026-12-27. Status: waiting for the owner's approval. The owner chose on 2026-12-27 that the update comes with
+Date: 2026-12-27. Status: approved by the owner on 2026-12-27. The owner chose on 2026-12-27 that the update comes with
 about ten **ready-made rooms**, so that nobody starts with an empty tab.
 
 ## Intent
