@@ -1,7 +1,8 @@
 // Makes the pictures of an art pack: its maps for New map, its rooms for the Library's Saved tab, and the cover for the
 // Art packs window. They go beside the art, to packs/<id>/maps, rooms and cover.webp; build the pack again afterwards.
 // Run from the repo root with the pack built and the test preview running:
-//   npm run pack -- haunted-valley && npx vite build --mode test && npx vite preview --mode test &
+//   npm run pack -- haunted-valley && npx vite build --mode test
+//   npx vite preview --mode test &
 //   node tools/packs/pictures.mjs haunted-valley castle-nightfall 17,3,24 [--full <dir>]
 // The cover is a part of the map named second: its left and upper edge and its width, in squares.
 // --full <dir> also saves every map and room, on grass, at 70 px per square as <dir>/<id>.png, for looking at closely.

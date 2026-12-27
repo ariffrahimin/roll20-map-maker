@@ -193,6 +193,32 @@ test('a new version of the pack shows at once on the map and in the Library, als
   expect([near(await pixelAtGrid(page, 3.2, 3.2), GREY), near(await colour(), GREY)]).toEqual([true, true]);
 });
 
+test('a map that lost its pack pictures shows them as soon as the pack is there', async ({ page }) => {
+  await website(page);
+  await openApp(page);
+  await put(page, [{ asset: TREE, x: 5.5, y: 5.5 }], LAWN);
+  await page.evaluate(async (LAWN) => {
+    const app = (window as any).__app;
+    app.doc.paths = [{ id: 'way', points: [{ x: 1, y: 9.5 }, { x: 12, y: 9.5 }], style: 'custom', texture: LAWN, width: 2, edges: 0, bank: false, layer: 'objects' }];
+    app.refresh();
+    await app.renderer.settled();
+  }, LAWN);
+  await resetView(page);
+  const [LAWN_AT, WAY_AT, TREE_AT] = [[2.2, 3.2], [8.2, 9.3], [5.7, 5.3]];
+  const now = () => pixelsAtGrid(page, [LAWN_AT, WAY_AT, TREE_AT] as any);
+  const before = await now();
+  expect(before.map((p: RGB) => near(p, GREEN))).toEqual([false, false, false]);
+  await bring(page);
+  await settled(page);
+  await frames(page, 2);
+  const after = await now();
+  expect([near(after[0], GREEN), near(after[1], GREEN)]).toEqual([true, true]);
+  await page.evaluate(async () => { const app = (window as any).__app; app.setDoc(app.doc); await app.renderer.settled(); });
+  await frames(page, 2);
+  // As a map drawn from the start with the pack there.
+  expect(after).toEqual(await now());
+});
+
 test('what the project uses stays when the pack goes, and no tool still holds a piece of it', async ({ page }) => {
   await website(page);
   await openApp(page);

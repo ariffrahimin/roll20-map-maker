@@ -61,7 +61,7 @@ test('each pack says how it stands and offers what helps', async ({ page }) => {
   expect(all).toEqual([
     ['A new version is here', ['Update', 'Remove']],
     ['Needs Map Maker 99.0.0 or newer', []],
-    ['Needs Map Maker 99.0.0 or newer', ['Remove']],
+    ['In your Library. The new version needs Map Maker 99.0.0 or newer.', ['Remove']],
     ["Its file can't be read", ['Download again', 'Remove']],
     ['Another program is using its file. Close Map Maker and start it again.', []],
     ['In your Library', ['Remove']],

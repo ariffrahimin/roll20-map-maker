@@ -38,6 +38,16 @@ describe('the list', () => {
     expect(await kind(fetchList(get as typeof fetch, 20))).toBe('offline');
   });
 
+  test('comes on a Mac whose web view has no AbortSignal.timeout', async () => {
+    const { timeout } = AbortSignal;
+    (AbortSignal as any).timeout = undefined;
+    try {
+      expect(await fetchList(list({ format: 1, packs: [listing] }))).toEqual([listing]);
+    } finally {
+      AbortSignal.timeout = timeout;
+    }
+  });
+
   test('leaves out entries that make no sense', async () => {
     const bad = [
       { file: '../tiny.zip' }, { file: 'https://example.com/a.zip' }, { picture: 'a b.webp' }, { size: 25_000_001 }, { size: 0 }, { id: 'A' }, { id: undefined },

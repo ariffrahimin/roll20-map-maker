@@ -14,7 +14,7 @@ function wordsFor(r: PackRow): string {
   if (r.state === 'downloading') return 'Downloading…';
   if (r.problem) return r.problem;
   switch (r.state) {
-    case 'installed': return 'In your Library';
+    case 'installed': return r.needs ? `In your Library. The new version needs Map Maker ${r.needs} or newer.` : 'In your Library';
     case 'outdated': return 'A new version is here';
     case 'needsNewer': return r.needs ? `Needs Map Maker ${r.needs} or newer` : 'Needs a newer Map Maker';
     case 'damaged': return "Its file can't be read";

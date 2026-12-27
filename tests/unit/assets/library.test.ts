@@ -150,6 +150,18 @@ test('pictures that come with a room are there at once, and the panels hear of t
   expect([await lib.readable(b(1)), await lib.readable(b(3))]).toEqual([true, false]);
 });
 
+test('art that comes in is told once, all together, to whoever drew a map without it', async () => {
+  const lib = new AssetLibrary(fakePlatform({ '/art/a.png': { group: '', bytes: b(1) }, '/art/b.png': { group: '', bytes: b(2) } }), decode), swapped = vi.fn(), meta = (id: string) => ({ id, name: 'a.png', category: 'object' as const, group: '', width: 1, height: 1, pxPerSquare: 1 });
+  lib.onSwap(swapped);
+  await lib.importFolder(folder, 'ground');
+  expect(swapped.mock.calls).toEqual([[lib.list('ground').map((m) => m.id)]]);
+  await lib.importFolder(folder, 'ground');
+  const room: [string, StoredAsset][] = [['user:a', { meta: meta('user:a'), bytes: b(1) }], ['user:b', { meta: meta('user:b'), bytes: b(2) }]];
+  lib.addArt(room);
+  lib.addArt(room);
+  expect(swapped.mock.calls.slice(1)).toEqual([[['user:a', 'user:b']]]);
+});
+
 describe('art from a pack', () => {
   const art = (name: string, ...pictures: number[]): [string, StoredAsset] =>
     [`pack:test:${name}`, { meta: piece(name), bytes: b(pictures[0]), ...(pictures.length > 1 ? { more: pictures.slice(1).map((p) => b(p)) } : {}) }];
@@ -178,15 +190,19 @@ describe('art from a pack', () => {
     expect(swapped).not.toHaveBeenCalled();
   });
 
-  test('tells which pictures a new version of the pack changed; what it lacks is off the list, but still there', () => {
+  test('tells which pictures have to be drawn anew: other ones, new ones and those with other rules; what a new version lacks is off the list, but still there', () => {
     const { lib, heard, swapped } = withPack();
     lib.setPack('test', [art('tree', 1, 2, 8), art('new', 1)]);
-    expect(swapped.mock.calls).toEqual([[['pack:test:tree']]]);
+    // A map may have been waiting for the new one.
+    expect(swapped.mock.calls).toEqual([[['pack:test:tree', 'pack:test:new']]]);
     expect(heard).toHaveBeenCalledTimes(1);
     expect(names(lib)).toEqual(['tree', 'new']);
     expect(lib.get('pack:test:stone')).toBeDefined();
     lib.setPack('test', [art('tree', 1, 2, 8), art('new', 1)]);
     expect(swapped).toHaveBeenCalledTimes(1);
+    const [id, a] = art('new', 1);
+    lib.setPack('test', [art('tree', 1, 2, 8), [id, { ...a, meta: { ...a.meta, flat: true } }]]);
+    expect(swapped.mock.calls.slice(1)).toEqual([[['pack:test:new']]]);
   });
 
   test("a project's picture gives way when the pack arrives, and one project's to another's", () => {
@@ -194,10 +210,10 @@ describe('art from a pack', () => {
     lib.onSwap(swapped);
     lib.addEmbedded('pack:test:tree', piece('tree'), b(5), [b(6)]);
     lib.addEmbedded('pack:test:tree', piece('tree'), b(5), [b(6)]);
-    expect(swapped).not.toHaveBeenCalled();
+    expect(swapped).toHaveBeenCalledTimes(1);
     lib.addEmbedded('pack:test:tree', piece('tree'), b(5));
     lib.setPack('test', [art('tree', 1)]);
-    expect(swapped.mock.calls).toEqual([[['pack:test:tree']], [['pack:test:tree']]]);
+    expect(swapped.mock.calls).toEqual([[['pack:test:tree']], [['pack:test:tree']], [['pack:test:tree']]]);
     expect(lib.bytes('pack:test:tree')).toEqual(b(1));
   });
 

@@ -104,12 +104,14 @@ export class TextureCache {
     return p;
   }
 
-  /** Lets go of these pictures and their shadows: the library has others for them now. */
-  forget(ids: Iterable<AssetId>): void {
+  /** Lets go of these pictures and their shadows: the library has others for them now. Says whether there were any. */
+  forget(ids: Iterable<AssetId>): boolean {
     const gone = new Set(ids);
+    let any = false;
     for (const kept of [this.cache, this.pending, this.shadows, this.pendingShadows]) {
-      for (const k of [...kept.keys()]) if (gone.has(k.slice(0, k.lastIndexOf('#')))) kept.delete(k);
+      for (const k of [...kept.keys()]) if (gone.has(k.slice(0, k.lastIndexOf('#')))) any = kept.delete(k);
     }
+    return any;
   }
 
   private async load(id: AssetId, version: number): Promise<Texture> {

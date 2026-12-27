@@ -50,7 +50,7 @@ export class AssetLibrary {
     return () => this.listeners.delete(cb);
   }
 
-  /** Hears which pictures are others now under the same id: whoever drew them has to draw them anew. */
+  /** Hears which pictures are others now under the same id, or were not there before: whoever drew a map with them, or without them, has to draw it anew. */
   onSwap(cb: (ids: AssetId[]) => void): () => void {
     this.swapListeners.add(cb);
     return () => this.swapListeners.delete(cb);
@@ -90,7 +90,8 @@ export class AssetLibrary {
   }
 
   async importFolder(f: FolderRef, category: AssetCategory, pxPerSquare = 256): Promise<{ added: number; skipped: number }> {
-    let added = 0, skipped = 0;
+    const added: AssetId[] = [];
+    let skipped = 0;
     for (const entry of await this.platform.listImages(f)) {
       let bytes: Uint8Array;
       let size: { width: number; height: number } | null;
@@ -109,11 +110,12 @@ export class AssetLibrary {
       if (this.metas.has(id)) continue;
       this.metas.set(id, { id, name: entry.name, category, group: entry.group, pxPerSquare, width: size.width, height: size.height });
       this.data.set(id, bytes);
-      added++;
+      added.push(id);
     }
     await this.remember({ folder: f, category, pxPerSquare });
+    this.swapped(added);
     this.changed();
-    return { added, skipped };
+    return { added: added.length, skipped };
   }
 
   /** Adds a project's embedded image only if it decodes; returns false (and adds nothing) if it doesn't. */
@@ -130,7 +132,7 @@ export class AssetLibrary {
 
   /** Adds pictures that are known to be readable, and tells the panels. */
   addArt(art: [AssetId, StoredAsset][]): void {
-    for (const [id, a] of art) this.addEmbedded(id, a.meta, a.bytes, a.more);
+    this.swapped(art.filter(([id, a]) => !this.installed.has(id) && this.put(id, a)).map(([id]) => id));
     if (art.length) this.changed();
   }
 
@@ -153,7 +155,7 @@ export class AssetLibrary {
       if (this.put(id, a)) others.push(id);
       this.installed.set(id, pack);
     }
-    if (others.length) this.swapped(others);
+    this.swapped(others);
     this.changed();
   }
 
@@ -171,10 +173,11 @@ export class AssetLibrary {
     return gone;
   }
 
-  /** Whether another picture was there under this id. */
+  /** Whether there was none under this id, or another one, or one with other rules. */
   private put(id: AssetId, { meta, bytes, more }: StoredAsset): boolean {
     const had = this.data.get(id), hadMore = this.more.get(id) ?? [];
-    const other = isPackArt(id) && !!had && !(same(had, bytes) && hadMore.length === (more?.length ?? 0) && hadMore.every((m, i) => same(m, more![i])));
+    // The GM's own pictures are named by what is in them.
+    const other = !had || (isPackArt(id) && !(same(had, bytes) && hadMore.length === (more?.length ?? 0) && hadMore.every((m, i) => same(m, more![i])) && JSON.stringify(this.metas.get(id)) === JSON.stringify(meta)));
     this.metas.set(id, meta);
     this.data.set(id, bytes);
     if (more?.length) this.more.set(id, more);
@@ -185,7 +188,7 @@ export class AssetLibrary {
   }
 
   private swapped(ids: AssetId[]): void {
-    for (const cb of this.swapListeners) cb(ids);
+    if (ids.length) for (const cb of this.swapListeners) cb(ids);
   }
 
   private changed(): void {

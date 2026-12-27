@@ -39,12 +39,16 @@ const isListing = (p: any): p is PackListing =>
 /** The packs on the website. Rejects with a NetError. */
 export async function fetchList(get: typeof fetch = fetch, stallMs = STALL): Promise<PackListing[]> {
   let text: string;
+  // Not `AbortSignal.timeout`: Macs before Safari 16 lack it.
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), stallMs);
   try {
-    const answer = await get(`${PACKS_URL}packs.json`, { ...HOW, signal: AbortSignal.timeout(stallMs) });
+    const answer = await get(`${PACKS_URL}packs.json`, { ...HOW, signal: stop.signal });
     if (!answer.ok) throw new NetError('offline');
     text = await answer.text();
   } catch {
     throw new NetError('offline');
+  } finally {
+    clearTimeout(timer);
   }
   let raw: any;
   try {

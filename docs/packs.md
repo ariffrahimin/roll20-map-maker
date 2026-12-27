@@ -25,7 +25,8 @@ computer without the pack.
 2. Those pictures are made by the app itself; run this after every change to the art, a map or a room:
 
    ```
-   npx vite build --mode test && npx vite preview --mode test &
+   npx vite build --mode test
+   npx vite preview --mode test &
    node tools/packs/pictures.mjs haunted-valley castle-nightfall 11.3,5.2,17.4
    ```
 

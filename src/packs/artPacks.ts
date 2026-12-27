@@ -22,7 +22,7 @@ export interface PackRow {
   kept: boolean;
   /** How much of it is there while it is downloading, up to 1. */
   progress: number;
-  /** The app version it needs, if it says so. */
+  /** The app version it needs, if it says so; for one that is installed, what the website's new version of it needs. */
   needs?: string;
   /** What went wrong the last time, in words. */
   problem: string | null;
@@ -134,14 +134,16 @@ export class ArtPacks {
     const pack = k?.pack ?? null, running = this.running.get(id), about = l ?? pack?.info;
     const fits = !l || atLeast(this.appVersion, l.needs);
     const state = running ? 'downloading'
-      : k?.state === 'damaged' || k?.state === 'held' ? k.state
-      : k?.state === 'newer' ? 'needsNewer'
-      : pack && (!l || l.version <= pack.info.version) ? 'installed'
+      : k?.state === 'held' ? k.state
+      : k?.state === 'newer' || (k?.state === 'damaged' && !fits) ? 'needsNewer'
+      : k?.state === 'damaged' ? k.state
+      : pack && (!l || l.version <= pack.info.version || !fits) ? 'installed'
       : !fits ? 'needsNewer'
       : pack ? 'outdated' : 'available';
-    const needs = k?.needs ?? (fits ? undefined : l!.needs);
+    const needs = state === 'needsNewer' ? k?.needs ?? (fits ? undefined : l!.needs)
+      : state === 'installed' && !fits && l!.version > pack!.info.version ? l!.needs : undefined;
     return {
-      id, state, kept: !!k, progress: running?.progress ?? 0, ...(state === 'needsNewer' && needs ? { needs } : {}), problem: this.problems.get(id) ?? null,
+      id, state, kept: !!k, progress: running?.progress ?? 0, ...(needs ? { needs } : {}), problem: this.problems.get(id) ?? null,
       name: about?.name ?? nameFrom(id), blurb: about?.blurb ?? '',
       pieces: l?.pieces ?? pack?.art.length ?? 0, maps: l?.maps ?? pack?.maps.length ?? 0, rooms: l?.rooms ?? pack?.rooms.length ?? 0, size: l?.size ?? k?.size ?? 0,
       picture: (pack && this.show(pack).cover) ?? (l ? pictureUrl(l) : null),

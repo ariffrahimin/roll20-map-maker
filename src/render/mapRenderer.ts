@@ -8,6 +8,7 @@ import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
 import { roofEaves, roofEdges } from '../model/roofGeometry';
 import { ROOF_OVERHANG, roofGroups } from '../model/roofs';
+import { carriedArt } from '../project/projectFile';
 import type { AssetId, MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
@@ -228,9 +229,10 @@ export class MapRenderer {
     this.wake();
   }
 
-  /** Other pictures have these ids now: everything is drawn anew, with them. */
-  swapArt(ids: Iterable<AssetId>): void {
-    this.textures.forget(ids);
+  /** These ids have other pictures now, or have one at last: a map that shows any of them is drawn anew. */
+  swapArt(ids: AssetId[]): void {
+    const now = new Set(ids);
+    if (!this.textures.forget(ids) && !carriedArt(this.doc).some((id) => now.has(id))) return;
     this.stack.forgetViews();
     this.refresh();
   }

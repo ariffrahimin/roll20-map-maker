@@ -63,17 +63,19 @@ test.each([
   ['installed', {}, version(1), true],
   ['installed', {}, version(2), true],
   ['outdated', { version: 2 }, version(1), true],
-  ['needsNewer', { version: 2, needs: '0.11.0' }, version(1), true],
+  ['installed', { version: 2, needs: '0.11.0' }, version(1), true],
   ['damaged', {}, tinyZip().slice(0, 300), true],
+  // Downloading it again would bring one that this app can't read.
+  ['needsNewer', { version: 2, needs: '0.11.0' }, tinyZip().slice(0, 300), true],
   ['needsNewer', {}, tinyZip(({ label }) => void (label.needs = '0.12.0')), true],
 ] as const)('a pack is %s: %o', async (state, more, kept, isKept) => {
   const t = await started({ list: [listing(more)] }, kept as Uint8Array | undefined);
   await t.packs.look();
   expect(only(t)).toMatchObject({ id: 'tiny', name: 'Tiny pack', state, kept: isKept, problem: null });
   expect(t.packs.listProblem).toBeNull();
-  if (state === 'needsNewer') expect(only(t).needs).toBe('needs' in more ? '0.11.0' : '0.12.0');
+  expect(only(t).needs).toBe('needs' in more ? '0.11.0' : state === 'needsNewer' ? '0.12.0' : undefined);
   // An older version that is kept goes on working.
-  if (isKept && 'needs' in more) expect(t.names()).toEqual([TREE]);
+  if (state === 'installed' && 'needs' in more) expect(t.names()).toEqual([TREE]);
 });
 
 test("a kept file that can't be opened is held", async () => {
