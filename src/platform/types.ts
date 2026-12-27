@@ -43,6 +43,10 @@ export interface Platform {
   openPath(path: string): Promise<{ name: string; data: Uint8Array; path: string }>;
   appDataWrite(key: string, data: Uint8Array): Promise<void>;
   appDataRead(key: string): Promise<Uint8Array | null>;
+  /** Names of the app's own files that start with `prefix`, in no order. */
+  appDataList(prefix: string): Promise<string[]>;
+  /** Deletes one of the app's own files. One that is gone already is no error. */
+  appDataDelete(key: string): Promise<void>;
   /**
    * Called once at startup: when the user tries to close the window or leave the page while
    * `isDirty()` is true (unsaved work, or a save still running), ask with `confirmClose()` (desktop) or the browser's own prompt (web).

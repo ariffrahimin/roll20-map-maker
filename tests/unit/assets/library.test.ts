@@ -18,6 +18,8 @@ function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }
     openFile: async () => null,
     appDataWrite: async (k, d) => void store.set(k, d),
     appDataRead: async (k) => store.get(k) ?? null,
+    appDataList: async (prefix) => [...store.keys()].filter((k) => k.startsWith(prefix)),
+    appDataDelete: async (k) => void store.delete(k),
     guardClose: () => {},
     checkForUpdate: async () => null,
     relaunch: async () => {},

@@ -263,3 +263,28 @@ test('an update downloads and installs in two steps', async () => {
   await u.install();
   expect(plugin.install).toHaveBeenCalledTimes(1);
 });
+
+test('the app lists and deletes its own files through its own commands', async () => {
+  const p = new TauriPlatform();
+  invoke.mockImplementationOnce((async () => ['room-a.battlemap']) as never);
+  expect(await p.appDataList('room-')).toEqual(['room-a.battlemap']);
+  expect(invoke.mock.lastCall).toEqual(['list_app_data', { prefix: 'room-' }]);
+  invoke.mockImplementationOnce((async () => undefined) as never);
+  await p.appDataDelete('room-a.battlemap');
+  expect(invoke.mock.lastCall).toEqual(['delete_app_data', { key: 'room-a.battlemap' }]);
+  invoke.mockImplementationOnce((() => Promise.reject('Another program is using this file.')) as never);
+  await expect(p.appDataDelete('room-a.battlemap')).rejects.toBe('Another program is using this file.');
+});
+
+test('a file is deleted after the write to it that is still going on', async () => {
+  const p = new TauriPlatform(), order: string[] = [];
+  let done = () => {};
+  invoke.mockImplementationOnce((async () => { await new Promise<void>((r) => (done = r)); order.push('written'); }) as never);
+  const write = p.appDataWrite('room-a.battlemap', new Uint8Array([1]));
+  invoke.mockImplementationOnce((async () => { order.push('deleted'); }) as never);
+  const del = p.appDataDelete('room-a.battlemap');
+  await Promise.resolve();
+  done();
+  await Promise.all([write, del]);
+  expect(order).toEqual(['written', 'deleted']);
+});

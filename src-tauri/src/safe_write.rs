@@ -197,6 +197,33 @@ pub fn percent_decode(text: &[u8]) -> Option<String> {
   String::from_utf8(out).ok()
 }
 
+/// Names of the files directly in `dir` that start with `prefix`. Folders and hidden files are left out, and a folder that
+/// isn't there yet has none.
+pub fn list_files(dir: &Path, prefix: &str) -> io::Result<Vec<String>> {
+  let entries = match fs::read_dir(dir) {
+    Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+    read => read?,
+  };
+  let mut names = Vec::new();
+  for entry in entries {
+    let entry = entry?;
+    if let Ok(name) = entry.file_name().into_string() {
+      if name.starts_with(prefix) && is_plain_name(&name) && entry.file_type()?.is_file() {
+        names.push(name);
+      }
+    }
+  }
+  Ok(names)
+}
+
+/// Deletes a file; one that is gone already is fine.
+pub fn remove(path: &Path) -> io::Result<()> {
+  match patient(&may_pass, || fs::remove_file(path)) {
+    Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+    done => done,
+  }
+}
+
 /// Whether `name` can only be a file directly in the folder it is put in. Hidden names are refused too: the list of
 /// files the GM let the app use is one.
 pub fn is_plain_name(name: &str) -> bool {
@@ -555,5 +582,25 @@ mod tests {
     for bad in ["", ".", "..", ".persisted-scope", "../a", "a/b", "a\\b", "/a", "C:a", "a:stream", "a\0"] {
       assert!(!is_plain_name(bad), "{bad}");
     }
+  }
+
+  #[test]
+  fn lists_plain_files_with_the_prefix() {
+    let dir = Folder::new("list");
+    for name in ["room-a.battlemap", "settings.json", ".room-b.battlemap"] {
+      fs::write(dir.file(name), b"x").unwrap();
+    }
+    fs::create_dir(dir.file("room-c")).unwrap();
+    assert_eq!(list_files(&dir.0, "room-").unwrap(), ["room-a.battlemap"]);
+    assert!(list_files(&dir.file("gone"), "room-").unwrap().is_empty());
+  }
+
+  #[test]
+  fn removing_a_file_that_is_gone_is_fine() {
+    let dir = Folder::new("remove");
+    fs::write(dir.file("room-a.battlemap"), b"x").unwrap();
+    remove(&dir.file("room-a.battlemap")).unwrap();
+    assert!(dir.names().is_empty());
+    remove(&dir.file("room-a.battlemap")).unwrap();
   }
 }

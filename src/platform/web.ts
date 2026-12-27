@@ -120,6 +120,25 @@ export class WebPlatform implements Platform {
     });
   }
 
+  async appDataList(prefix: string): Promise<string[]> {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction('kv', 'readonly').objectStore('kv').getAllKeys();
+      req.onsuccess = () => resolve(req.result.map(String).filter((k) => k.startsWith(prefix)));
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async appDataDelete(key: string): Promise<void> {
+    const db = await idb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   guardClose(isDirty: () => boolean): void {
     // Browsers only allow their own "Leave site?" prompt here.
     window.addEventListener('beforeunload', (e) => {

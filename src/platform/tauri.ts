@@ -10,7 +10,7 @@ const sepOf = (path: string) => (path.includes('\\') && !path.includes('/') ? '\
 const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 /**
- * Desktop implementation using Tauri's dialog and file-system plugins. Writing goes through the app's own two commands
+ * Desktop implementation using Tauri's dialog and file-system plugins. Writing goes through the app's own commands
  * (src-tauri/src/lib.rs) and not the plugin, which empties the old file before it writes the new one.
  */
 export class TauriPlatform implements Platform {
@@ -19,10 +19,12 @@ export class TauriPlatform implements Platform {
   /** The last write to each place, until it is done. */
   private writing = new Map<string, Promise<void>>();
 
-  /** One write at a time to each place, in the order asked, so an older one can't land last. */
   private write(cmd: 'save_file' | 'save_app_data', header: 'path' | 'key', place: string, data: Uint8Array): Promise<void> {
-    const id = `${cmd} ${place}`;
-    const send = async () => invoke<void>(cmd, data, { headers: { [header]: encodeURIComponent(place) } }); // headers take plain letters only
+    return this.inTurn(`${cmd} ${place}`, async () => invoke<void>(cmd, data, { headers: { [header]: encodeURIComponent(place) } })); // headers take plain letters only
+  }
+
+  /** One write at a time to each place, in the order asked, so an older one can't land last. */
+  private inTurn(id: string, send: () => Promise<void>): Promise<void> {
     const before = this.writing.get(id);
     const now = (before ? before.then(send, send) : send()).finally(() => {
       if (this.writing.get(id) === now) this.writing.delete(id);
@@ -94,6 +96,14 @@ export class TauriPlatform implements Platform {
   async appDataRead(key: string): Promise<Uint8Array | null> {
     if (!(await exists(key, { baseDir: BaseDirectory.AppData }))) return null;
     return readFile(key, { baseDir: BaseDirectory.AppData });
+  }
+
+  appDataList(prefix: string): Promise<string[]> {
+    return invoke('list_app_data', { prefix });
+  }
+
+  appDataDelete(key: string): Promise<void> {
+    return this.inTurn(`save_app_data ${key}`, () => invoke('delete_app_data', { key }));
   }
 
   guardClose(isDirty: () => boolean, confirmClose: () => Promise<boolean>): void {
