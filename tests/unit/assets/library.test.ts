@@ -1,5 +1,8 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { artVersions } from '../../../src/assets/artRules';
 import { AssetLibrary } from '../../../src/assets/library';
+import type { StoredAsset } from '../../../src/assets/types';
+import { piece } from './packPiece';
 import { STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
 import type { FolderRef, Platform } from '../../../src/platform/types';
 
@@ -145,4 +148,67 @@ test('pictures that come with a room are there at once, and the panels hear of t
   expect(lib.list('object').map((m) => m.id)).toEqual(['user:a', 'user:b']);
   expect(heard).toHaveBeenCalledTimes(1);
   expect([await lib.readable(b(1)), await lib.readable(b(3))]).toEqual([true, false]);
+});
+
+describe('art from a pack', () => {
+  const art = (name: string, ...pictures: number[]): [string, StoredAsset] =>
+    [`pack:test:${name}`, { meta: piece(name), bytes: b(pictures[0]), ...(pictures.length > 1 ? { more: pictures.slice(1).map((p) => b(p)) } : {}) }];
+  const names = (lib: AssetLibrary) => lib.list('object').map((m) => m.name);
+  function withPack() {
+    const lib = new AssetLibrary(fakePlatform({}), decode), heard = vi.fn(), swapped = vi.fn();
+    lib.setPack('test', [art('tree', 1, 2, 7), art('stone', 1)]);
+    lib.onChange(heard);
+    lib.onSwap(swapped);
+    return { lib, heard, swapped };
+  }
+
+  test('is listed with all its versions, and saved with them', () => {
+    const { lib } = withPack();
+    expect(names(lib)).toEqual(['tree', 'stone']);
+    expect([0, 1, 2, 3].map((v) => lib.bytes('pack:test:tree', v))).toEqual([b(1), b(2), b(7), undefined]);
+    expect([artVersions('pack:test:tree'), artVersions('pack:test:stone')]).toEqual([3, 1]);
+    expect(lib.userAssets().get('pack:test:tree')).toEqual(art('tree', 1, 2, 7)[1]);
+  });
+
+  test("wins over a project's picture of the same piece", async () => {
+    const { lib, swapped } = withPack();
+    lib.addEmbedded('pack:test:tree', piece('tree', { name: 'Old tree' }), b(5));
+    expect(await lib.addEmbeddedIfReadable('pack:test:tree', piece('tree'), b(3))).toBe(true);
+    expect([names(lib), lib.bytes('pack:test:tree'), artVersions('pack:test:tree')]).toEqual([['tree', 'stone'], b(1), 3]);
+    expect(swapped).not.toHaveBeenCalled();
+  });
+
+  test('tells which pictures a new version of the pack changed; what it lacks is off the list, but still there', () => {
+    const { lib, heard, swapped } = withPack();
+    lib.setPack('test', [art('tree', 1, 2, 8), art('new', 1)]);
+    expect(swapped.mock.calls).toEqual([[['pack:test:tree']]]);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(names(lib)).toEqual(['tree', 'new']);
+    expect(lib.get('pack:test:stone')).toBeDefined();
+    lib.setPack('test', [art('tree', 1, 2, 8), art('new', 1)]);
+    expect(swapped).toHaveBeenCalledTimes(1);
+  });
+
+  test("a project's picture gives way when the pack arrives, and one project's to another's", () => {
+    const lib = new AssetLibrary(fakePlatform({}), decode), swapped = vi.fn();
+    lib.onSwap(swapped);
+    lib.addEmbedded('pack:test:tree', piece('tree'), b(5), [b(6)]);
+    lib.addEmbedded('pack:test:tree', piece('tree'), b(5), [b(6)]);
+    expect(swapped).not.toHaveBeenCalled();
+    lib.addEmbedded('pack:test:tree', piece('tree'), b(5));
+    lib.setPack('test', [art('tree', 1)]);
+    expect(swapped.mock.calls).toEqual([[['pack:test:tree']], [['pack:test:tree']]]);
+    expect(lib.bytes('pack:test:tree')).toEqual(b(1));
+  });
+
+  test('taken away it is off the lists but for what is kept, and every picture stays for the maps that use it', () => {
+    const { lib, heard } = withPack();
+    expect(lib.dropPack('test', new Set(['pack:test:tree']))).toEqual(['pack:test:stone']);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect([names(lib), lib.groups('object')]).toEqual([['tree'], ['Test']]);
+    expect([...lib.userAssets().keys()]).toEqual(['pack:test:tree', 'pack:test:stone']);
+    // A project that carries the piece brings it back.
+    lib.addEmbedded('pack:test:stone', piece('stone'), b(5));
+    expect([names(lib), lib.bytes('pack:test:stone')]).toEqual([['tree', 'stone'], b(5)]);
+  });
 });

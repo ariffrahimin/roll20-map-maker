@@ -1,5 +1,6 @@
 import type { AssetId } from '../model/types';
 import type { FolderRef, Platform } from '../platform/types';
+import { describeArt, isPackArt } from './artRules';
 import { STARTER_PROPS, STARTER_PX_PER_SQUARE, STARTER_ROOF_TEXTURES, STARTER_TEXTURES, starterSize } from './starterArt';
 import type { AssetCategory, AssetMeta, StoredAsset } from './types';
 
@@ -25,19 +26,34 @@ async function sha256hex(bytes: Uint8Array): Promise<string> {
 
 const titleCase = (s: string) => s.replace(/(^|-)(\w)/g, (_m, sep: string, c: string) => (sep ? ' ' : '') + c.toUpperCase());
 
-/** All assets the editor can use: built-in starter art plus user-imported and project-embedded images. */
+const same = (a: Uint8Array, b: Uint8Array): boolean => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
+
+/** All assets the editor can use: built-in starter art, art from packs, and user-imported and project-embedded images. */
 export class AssetLibrary {
   private metas = new Map<AssetId, AssetMeta>();
   private data = new Map<AssetId, Uint8Array>();
+  /** The other versions of pack pictures. */
+  private more = new Map<AssetId, Uint8Array[]>();
+  /** The pack each picture of an installed pack is from. */
+  private installed = new Map<AssetId, string>();
+  /** Off the lists, though a map or a step to undo may still use them. */
+  private hidden = new Set<AssetId>();
 
   private listeners = new Set<() => void>();
+  private swapListeners = new Set<(ids: AssetId[]) => void>();
 
   constructor(private platform: Platform, private decode: Decoder) {}
 
-  /** Called after art folders are imported, so the panels can show the new art. */
+  /** Called after art comes in or goes, so the panels can show it. */
   onChange(cb: () => void): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
+  }
+
+  /** Hears which pictures are others now under the same id: whoever drew them has to draw them anew. */
+  onSwap(cb: (ids: AssetId[]) => void): () => void {
+    this.swapListeners.add(cb);
+    return () => this.swapListeners.delete(cb);
   }
 
   /** Loads again the art folders added in earlier sessions. Returns how many images came back and which folders couldn't be read. */
@@ -96,14 +112,15 @@ export class AssetLibrary {
       added++;
     }
     await this.remember({ folder: f, category, pxPerSquare });
-    for (const cb of this.listeners) cb();
+    this.changed();
     return { added, skipped };
   }
 
   /** Adds a project's embedded image only if it decodes; returns false (and adds nothing) if it doesn't. */
-  async addEmbeddedIfReadable(id: AssetId, meta: AssetMeta, bytes: Uint8Array): Promise<boolean> {
-    if (!(await this.readable(bytes))) return false;
-    this.addEmbedded(id, meta, bytes);
+  async addEmbeddedIfReadable(id: AssetId, meta: AssetMeta, bytes: Uint8Array, more?: Uint8Array[]): Promise<boolean> {
+    if (this.installed.has(id)) return true;
+    for (const picture of [bytes, ...(more ?? [])]) if (!(await this.readable(picture))) return false;
+    this.addEmbedded(id, meta, bytes, more);
     return true;
   }
 
@@ -113,17 +130,70 @@ export class AssetLibrary {
 
   /** Adds pictures that are known to be readable, and tells the panels. */
   addArt(art: [AssetId, StoredAsset][]): void {
-    for (const [id, a] of art) this.addEmbedded(id, a.meta, a.bytes);
-    if (art.length) for (const cb of this.listeners) cb();
+    for (const [id, a] of art) this.addEmbedded(id, a.meta, a.bytes, a.more);
+    if (art.length) this.changed();
   }
 
-  addEmbedded(id: AssetId, meta: AssetMeta, bytes: Uint8Array): void {
+  /** Adds a picture that a project or a room carries. An installed pack's own picture of the same piece stays. */
+  addEmbedded(id: AssetId, meta: AssetMeta, bytes: Uint8Array, more?: Uint8Array[]): void {
+    if (this.installed.has(id)) return;
+    if (this.put(id, { meta, bytes, ...(more?.length ? { more } : {}) })) this.swapped([id]);
+  }
+
+  /** Puts an installed pack's art in, in place of an older version of it and of what projects carry. */
+  setPack(pack: string, art: [AssetId, StoredAsset][]): void {
+    const now = new Set(art.map(([id]) => id));
+    for (const [id, from] of this.installed) {
+      if (from !== pack || now.has(id)) continue;
+      this.installed.delete(id);
+      this.hidden.add(id);
+    }
+    const others: AssetId[] = [];
+    for (const [id, a] of art) {
+      if (this.put(id, a)) others.push(id);
+      this.installed.set(id, pack);
+    }
+    if (others.length) this.swapped(others);
+    this.changed();
+  }
+
+  /** Takes a pack's art off the lists, but for `keep`, and says what went. The pictures stay until the app closes: maps and steps to undo may use them. */
+  dropPack(pack: string, keep: ReadonlySet<AssetId>): AssetId[] {
+    const gone: AssetId[] = [];
+    for (const [id, from] of this.installed) {
+      if (from !== pack) continue;
+      this.installed.delete(id);
+      if (keep.has(id)) continue;
+      this.hidden.add(id);
+      gone.push(id);
+    }
+    this.changed();
+    return gone;
+  }
+
+  /** Whether another picture was there under this id. */
+  private put(id: AssetId, { meta, bytes, more }: StoredAsset): boolean {
+    const had = this.data.get(id), hadMore = this.more.get(id) ?? [];
+    const other = isPackArt(id) && !!had && !(same(had, bytes) && hadMore.length === (more?.length ?? 0) && hadMore.every((m, i) => same(m, more![i])));
     this.metas.set(id, meta);
     this.data.set(id, bytes);
+    if (more?.length) this.more.set(id, more);
+    else this.more.delete(id);
+    this.hidden.delete(id);
+    if (isPackArt(id)) describeArt(meta, 1 + (more?.length ?? 0));
+    return other;
+  }
+
+  private swapped(ids: AssetId[]): void {
+    for (const cb of this.swapListeners) cb(ids);
+  }
+
+  private changed(): void {
+    for (const cb of this.listeners) cb();
   }
 
   list(category: AssetCategory): AssetMeta[] {
-    return [...this.metas.values()].filter((m) => m.category === category);
+    return [...this.metas.values()].filter((m) => m.category === category && !this.hidden.has(m.id));
   }
 
   groups(category: AssetCategory): string[] {
@@ -134,15 +204,18 @@ export class AssetLibrary {
     return this.metas.get(id);
   }
 
-  /** Image bytes of a user or embedded asset; starter assets ship with the app as files and have none. */
-  bytes(id: AssetId): Uint8Array | undefined {
-    return this.data.get(id);
+  /** Image bytes of a user, embedded or pack picture's version (0-based); starter assets ship with the app as files and have none. */
+  bytes(id: AssetId, version = 0): Uint8Array | undefined {
+    return version ? this.more.get(id)?.[version - 1] : this.data.get(id);
   }
 
-  /** Every user/embedded asset, in the shape saveProject expects. */
+  /** Every user, embedded and pack picture, in the shape saveProject expects. */
   userAssets(): Map<AssetId, StoredAsset> {
     const out = new Map<AssetId, StoredAsset>();
-    for (const [id, bytes] of this.data) out.set(id, { meta: this.metas.get(id)!, bytes });
+    for (const [id, bytes] of this.data) {
+      const more = this.more.get(id);
+      out.set(id, { meta: this.metas.get(id)!, bytes, ...(more ? { more } : {}) });
+    }
     return out;
   }
 

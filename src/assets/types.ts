@@ -29,4 +29,6 @@ export interface AssetMeta {
 export interface StoredAsset {
   meta: AssetMeta;
   bytes: Uint8Array;
+  /** The other versions of a picture from an art pack, in order. */
+  more?: Uint8Array[];
 }

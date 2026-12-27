@@ -8,6 +8,7 @@ import { writeRoom } from '../../../src/rooms/roomFile';
 import { mapOfClip } from '../../../src/rooms/roomMap';
 import { readyRoom } from '../../../src/rooms/takeRoom';
 import { TEMPLATES } from '../../../src/templates/templates';
+import { piece } from '../assets/packPiece';
 import { crate, house } from '../model/items';
 
 const meta = (id: string) => ({ id, name: `${id}.png`, category: 'object' as const, group: '', width: 8, height: 8, pxPerSquare: 8 });
@@ -66,4 +67,17 @@ test('nothing of the art in the app counts as missing', async () => {
     expect(room.lost, t.id).toBe(0);
     expect(clipIds(room.clip).length).toBeGreaterThan(10);
   }
+});
+
+test('a pack piece comes along with its versions, unless the library has it', async () => {
+  const lib = await library(), doc = house(), tree = { meta: piece('room-tree'), bytes: new Uint8Array([1, 1]), more: [new Uint8Array([1, 2])] };
+  doc.objects.push(crate('t', 4, 4, { asset: 'pack:test:room-tree', variant: 1 }));
+  const small = mapOfClip(copyItems(doc, everything(doc)).clip!, 'x', () => undefined);
+  const file = loadProject(writeRoom(small, new Map([[tree.meta.id, tree]]), { format: 1, name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1])));
+  const room = (await readyRoom('r', file, null, lib))!;
+  expect([room.lost, room.art]).toEqual([0, [['pack:test:room-tree', tree]]]);
+  expect(room.clip.objects.find((o) => o.asset === 'pack:test:room-tree')!.variant).toBe(1);
+  lib.addArt(room.art);
+  expect(lib.bytes('pack:test:room-tree', 1)).toEqual(new Uint8Array([1, 2]));
+  expect((await readyRoom('r', file, null, lib))!.art).toEqual([]);
 });

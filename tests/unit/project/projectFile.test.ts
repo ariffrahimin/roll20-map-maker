@@ -2,13 +2,14 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PRESET_LABELS } from '../../../src/model/scatterPresets';
 import { describe, expect, test } from 'vitest';
 import type { AssetMeta } from '../../../src/assets/types';
+import { piece } from '../assets/packPiece';
 import { createMap, setWeights } from '../../../src/model/mapDoc';
 import { putOrigin } from '../../../src/model/origin';
 import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
 import { packCells, stampCave } from '../../../src/model/caves';
 import type { MapPath, PaintLayer, PlacedObject, ScatterArea } from '../../../src/model/types';
-import { ProjectFormatError, loadProject, referencedUserAssets, saveProject } from '../../../src/project/projectFile';
+import { ProjectFormatError, carriedArt, cleanRules, loadProject, saveProject } from '../../../src/project/projectFile';
 import { loadProjectArchive, saveProjectArchive } from '../../../src/project/projectArchive';
 import { baseGround, ensureGround, itemLayer } from '../../../src/model/layers';
 import { readFileSync } from 'node:fs';
@@ -505,7 +506,7 @@ test('collects user assets from every paint layer', () => {
   const p: PaintLayer = { id: 'p2', kind: 'paint', name: 'P' };
   ensureGround(d, p).slots[0] = 'user:ddd';
   d.layers.splice(1, 0, p);
-  expect(referencedUserAssets(d)).toEqual(['user:ddd']);
+  expect(carriedArt(d)).toEqual(['user:ddd']);
 });
 
 function caveMap(fill = false) {
@@ -668,4 +669,54 @@ test('a pack piece keeps its version, though the pack may not be known yet; what
     return loadProject(saveProject(d, new Map())).doc.objects[0].variant;
   };
   expect([2, 0, -1, 1.5, 'x'].map(variantOf)).toEqual([2, 0, undefined, undefined, undefined]);
+});
+
+describe('pictures of art packs', () => {
+  const webp = (n: number) => new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, n]);
+  const tree = { meta: piece('tree', { words: ['oak'] }), bytes: webp(1), more: [webp(2), webp(3)] };
+  const lawn = { meta: piece('lawn', { category: 'ground' }), bytes: webp(4) };
+  const mud = { meta: piece('mud', { category: 'ground' }), bytes: webp(5) };
+  const art = new Map([tree, lawn, mud].map((a) => [a.meta.id, a]));
+  const used = () => {
+    const d = createMap({ width: 4, height: 4 });
+    d.objects.push(obj('o1', 'pack:test:tree'));
+    baseGround(d).slots[1] = 'pack:test:lawn';
+    d.paths = [{ id: 'p', points: [{ x: 0, y: 0 }, { x: 2, y: 2 }], style: 'custom', texture: 'pack:test:mud', width: 1, edges: 0.5, bank: false }];
+    return d;
+  };
+
+  test('go along with every version', () => {
+    const zip = saveProject(used(), art), out = loadProject(zip);
+    expect(out.userAssets).toEqual(art);
+    expect(out.missing).toEqual([]);
+    // As version 0.9.0 looks for them: it takes the first version.
+    expect(Object.keys(unzipSync(zip)).filter((f) => f.endsWith('.webp')).sort()).toEqual(['assets/test:lawn.webp', 'assets/test:mud.webp', 'assets/test:tree.2.webp', 'assets/test:tree.3.webp', 'assets/test:tree.webp']);
+    const project = loadProjectArchive(saveProjectArchive({ name: 'P', maps: [{ id: 'aaaaaaaa', name: 'A', doc: used() }] }, art));
+    expect(project.userAssets).toEqual(art);
+  });
+
+  test('that are not there are missing, and versions count up to the first gap', () => {
+    expect(loadProject(saveProject(used(), new Map())).missing).toEqual(['pack:test:lawn', 'pack:test:tree', 'pack:test:mud']);
+    const files = unzipSync(saveProject(used(), art));
+    delete files['assets/test:tree.2.webp'];
+    expect(loadProject(zipSync(files)).userAssets.get('pack:test:tree')).toEqual({ meta: tree.meta, bytes: webp(1) });
+    delete files['assets/test:tree.webp'];
+    const out = loadProject(zipSync(files));
+    expect([out.missing, out.names.get('pack:test:tree')]).toEqual([['pack:test:tree'], 'tree']);
+  });
+
+  test('rules that make no sense are left out', () => {
+    const ok = { flat: true, under: true, words: ['a', 'b'], outline: [[{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]] };
+    expect(cleanRules(ok)).toEqual(ok);
+    const bad = [
+      { flat: 'yes', under: 1 }, null, 'x', { words: 'a' }, { words: [1, {}, ''] }, { outline: 'x' }, { outline: [] }, { outline: [[{ x: 'a' }]] },
+      { outline: [[{ x: 0, y: 0 }, { x: 1, y: 0 }]] }, { outline: [[{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: Infinity, y: 1 }]] }, { outline: Array(9).fill(ok.outline[0]) },
+      { outline: [Array(65).fill({ x: 0, y: 0 })] },
+    ];
+    for (const raw of bad) expect(cleanRules(raw), JSON.stringify(raw)?.slice(0, 80)).toEqual({});
+    expect(cleanRules({ words: Array(10_000).fill('w'.repeat(100)) }).words).toEqual(Array(40).fill('w'.repeat(40)));
+    const files = unzipSync(saveProject(used(), art));
+    files['assets/index.json'] = strToU8(JSON.stringify([{ ...tree.meta, words: ['oak', 7], flat: 'yes', extra: 1 }]));
+    expect(loadProject(zipSync(files)).userAssets.get('pack:test:tree')!.meta).toEqual(tree.meta);
+  });
 });

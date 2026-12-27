@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../m
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
 import { MAX_PAINT_LAYERS } from '../model/types';
-import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset, WallKind } from '../model/types';
+import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset, Vec2, WallKind } from '../model/types';
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {
@@ -27,12 +27,13 @@ export class NewerFormatError extends ProjectFormatError {}
 export interface LoadedProject {
   doc: MapDoc;
   userAssets: Map<AssetId, StoredAsset>;
-  /** User assets the map uses that the file does not contain. */
+  /** Pictures the map uses that the file does not contain. */
   missing: AssetId[];
-  /** Display names of the user assets listed in the file, including ones whose image is missing. */
+  /** Display names of the pictures listed in the file, including ones whose image is missing. */
   names: Map<AssetId, string>;
 }
 
+/** The id as it is in a file's name: without `user:` or `pack:`, which are as long. Up to 0.9.0 only the first are known, but both are found. */
 const hashOf = (id: AssetId) => id.slice('user:'.length);
 
 function extFor(bytes: Uint8Array): string {
@@ -42,10 +43,10 @@ function extFor(bytes: Uint8Array): string {
   return 'bin';
 }
 
-/** User assets the map refers to (ground slots, objects, scatter area props, path textures), in first-use order. */
-export function referencedUserAssets(doc: MapDoc): AssetId[] {
+/** The pictures a map needs that don't come with the app, the GM's own and those of packs (ground slots, objects, scatter area props, path textures), in first-use order. */
+export function carriedArt(doc: MapDoc): AssetId[] {
   const ids = [...doc.layers.flatMap((l) => (l.kind === 'paint' ? l.ground?.slots ?? [] : [])), ...doc.objects.map((o) => o.asset), ...(doc.scatter ?? []).flatMap((a) => a.picks.map((p) => p.asset)), ...(doc.paths ?? []).map((p) => p.texture)];
-  return [...new Set(ids.filter((id): id is AssetId => !!id && id.startsWith('user:')))];
+  return [...new Set(ids.filter((id): id is AssetId => !!id && (id.startsWith('user:') || isPackArt(id))))];
 }
 
 /** A map's zip entries (paths as in a .battlemap), without assets. */
@@ -96,6 +97,7 @@ export function assetEntries(ids: Iterable<AssetId>, userAssets: Map<AssetId, St
     if (!a) continue;
     index.push(a.meta);
     files[`assets/${hashOf(id)}.${extFor(a.bytes)}`] = a.bytes;
+    a.more?.forEach((bytes, i) => (files[`assets/${hashOf(id)}.${i + 2}.${extFor(bytes)}`] = bytes));
   }
   files['assets/index.json'] = strToU8(JSON.stringify(index));
   return files;
@@ -111,7 +113,7 @@ export function zipEntries(files: Record<string, Uint8Array>): Uint8Array {
 }
 
 export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
-  return zipEntries({ ...mapEntries(doc), ...assetEntries(referencedUserAssets(doc), userAssets) });
+  return zipEntries({ ...mapEntries(doc), ...assetEntries(carriedArt(doc), userAssets) });
 }
 
 const PRESETS_KNOWN = Object.keys(PRESET_LABELS) as ScatterPreset[];
@@ -389,6 +391,25 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   return doc;
 }
 
+const MAX_WORDS = 40, MAX_LETTERS = 40, MAX_LOOPS = 8, MAX_CORNERS = 64;
+
+/** What a file says a pack picture does on a map, without what makes no sense. */
+export function cleanRules(raw: any): Pick<AssetMeta, 'flat' | 'under' | 'outline' | 'words'> {
+  const isCorner = (p: any): p is Vec2 => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+  const words = Array.isArray(raw?.words) ? raw.words.filter((w: unknown): w is string => typeof w === 'string' && !!w).slice(0, MAX_WORDS).map((w: string) => w.slice(0, MAX_LETTERS)) : [];
+  const loops: unknown = raw?.outline;
+  const isOutline = Array.isArray(loops) && loops.length > 0 && loops.length <= MAX_LOOPS &&
+    loops.every((l) => Array.isArray(l) && l.length >= 3 && l.length <= MAX_CORNERS && l.every(isCorner));
+  return {
+    ...(raw?.flat === true ? { flat: true } : {}),
+    ...(raw?.under === true ? { under: true } : {}),
+    ...(isOutline ? { outline: (loops as Vec2[][]).map((l) => l.map(({ x, y }) => ({ x, y }))) } : {}),
+    ...(words.length ? { words } : {}),
+  };
+}
+
+const packMeta = ({ id, name, category, group, pxPerSquare, width, height, ...rest }: AssetMeta): AssetMeta => ({ id, name, category, group, pxPerSquare, width, height, ...cleanRules(rest) });
+
 export function readAssetEntries(files: Record<string, Uint8Array>): { userAssets: Map<AssetId, StoredAsset>; names: Map<AssetId, string> } {
   const userAssets = new Map<AssetId, StoredAsset>();
   let index: AssetMeta[] = [];
@@ -399,8 +420,17 @@ export function readAssetEntries(files: Record<string, Uint8Array>): { userAsset
   }
   for (const meta of index) {
     const prefix = `assets/${hashOf(meta.id)}.`;
-    const name = Object.keys(files).find((f) => f.startsWith(prefix));
-    if (name && files[name].length > 0) userAssets.set(meta.id, { meta, bytes: files[name] });
+    const there = Object.keys(files).filter((f) => f.startsWith(prefix) && files[f].length > 0);
+    if (!isPackArt(meta.id)) {
+      if (there.length) userAssets.set(meta.id, { meta, bytes: files[there[0]] });
+      continue;
+    }
+    // `.webp` is the first version, `.2.webp` the second.
+    const version = (n: number) => there.find((f) => (n === 1 ? /^[a-z]+$/ : new RegExp(`^${n}\\.[a-z]+$`)).test(f.slice(prefix.length)));
+    const pictures: Uint8Array[] = [];
+    for (let name = version(1); name; name = version(pictures.length + 1)) pictures.push(files[name]);
+    const [bytes, ...more] = pictures;
+    if (bytes) userAssets.set(meta.id, { meta: packMeta(meta), bytes, ...(more.length ? { more } : {}) });
   }
   const names = new Map(index.map((m) => [m.id, m.name] as const));
   return { userAssets, names };
@@ -415,6 +445,6 @@ export function loadProject(zip: Uint8Array): LoadedProject {
   }
   const doc = readMapEntries(files);
   const { userAssets, names } = readAssetEntries(files);
-  const missing = referencedUserAssets(doc).filter((id) => !userAssets.has(id));
+  const missing = carriedArt(doc).filter((id) => !userAssets.has(id));
   return { doc, userAssets, missing, names };
 }

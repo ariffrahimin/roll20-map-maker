@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
-import { assetEntries, mapEntries, referencedUserAssets, zipEntries } from '../project/projectFile';
+import { assetEntries, carriedArt, mapEntries, zipEntries } from '../project/projectFile';
 
 /** The label of a saved room. */
 export interface RoomInfo {
@@ -19,7 +19,7 @@ const LABEL = 'room.json', PICTURE = 'room.webp', MAX_LETTERS = 60;
 
 /** A saved room's file: a .battlemap with a label and a picture in it, which the app's own map reader passes over. */
 export function writeRoom(doc: MapDoc, art: Map<AssetId, StoredAsset>, info: RoomInfo, picture: Uint8Array): Uint8Array {
-  return zipEntries({ ...mapEntries(doc), ...assetEntries(referencedUserAssets(doc), art), [LABEL]: strToU8(JSON.stringify(info)), [PICTURE]: picture });
+  return zipEntries({ ...mapEntries(doc), ...assetEntries(carriedArt(doc), art), [LABEL]: strToU8(JSON.stringify(info)), [PICTURE]: picture });
 }
 
 function readLabel(bytes: Uint8Array | undefined): RoomInfo | null {

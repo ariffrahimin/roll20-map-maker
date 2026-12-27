@@ -1,7 +1,7 @@
 import { unzipSync, strFromU8, strToU8 } from 'fflate';
 import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
-import { ProjectFormatError, assetEntries, loadProject, mapEntries, readAssetEntries, readMapEntries, referencedUserAssets, zipEntries } from './projectFile';
+import { ProjectFormatError, assetEntries, carriedArt, loadProject, mapEntries, readAssetEntries, readMapEntries, zipEntries } from './projectFile';
 
 export const PROJECT_FORMAT = 1;
 export const PROJECT_FILTER = { name: 'Map project', extensions: ['mapproject'] };
@@ -48,7 +48,7 @@ export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, S
   for (const m of p.maps) {
     const entries = m.doc ? mapEntries(m.doc) : (m.raw ?? {});
     for (const [path, bytes] of Object.entries(entries)) files[`maps/${m.id}/${path}`] = bytes;
-    if (m.doc) for (const id of referencedUserAssets(m.doc)) ids.add(id);
+    if (m.doc) for (const id of carriedArt(m.doc)) ids.add(id);
   }
   for (const id of keepAssets ?? []) ids.add(id);
   Object.assign(files, assetEntries(ids, userAssets));
@@ -98,7 +98,7 @@ export function loadProjectArchive(zip: Uint8Array): LoadedArchive {
   });
 
   const { userAssets, names } = readAssetEntries(files);
-  const missing = [...new Set(maps.flatMap((m) => (m.doc ? referencedUserAssets(m.doc) : [])))].filter((id) => !userAssets.has(id));
+  const missing = [...new Set(maps.flatMap((m) => (m.doc ? carriedArt(m.doc) : [])))].filter((id) => !userAssets.has(id));
   return { name: raw.name, maps, userAssets, missing, names, fileAssets: new Set(names.keys()) };
 }
 

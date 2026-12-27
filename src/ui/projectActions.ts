@@ -186,8 +186,8 @@ export function createProjectActions(app: App, ui: {
     const missing: string[] = [];
     try {
       ({ loaded, project } = readArchive(data));
-      missing.push(...loaded.missing);
-      for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes))) missing.push(id);
+      missing.push(...loaded.missing.filter((id) => !app.library.get(id)));
+      for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes, a.more))) missing.push(id);
       if (!(await mayGo())) return null;
       s = ProjectSession.fromArchive(app, loaded, project ? path : null);
     } catch (e) {
@@ -355,8 +355,8 @@ export function createProjectActions(app: App, ui: {
         await messageDialog('Could not import map', e instanceof ProjectFormatError ? e.message : `${f.name} could not be read.`);
         return;
       }
-      const missing = [...loaded.missing];
-      for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes))) missing.push(id);
+      const missing = loaded.missing.filter((id) => !app.library.get(id));
+      for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes, a.more))) missing.push(id);
       s.addMap(loaded.doc);
       const names = loaded.names;
       if (missing.length) await messageDialog('Some images are missing', missingMessage(missing.length, missing.map((id) => names.get(id) ?? 'an unnamed image'), 'map'));
