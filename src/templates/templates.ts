@@ -37,9 +37,9 @@ export function templateById(id: string): MapTemplate | undefined {
 /** What the New map window asks for: a name, and a template's id or a blank map's size. */
 export type NewMapChoice = { name: string; width: number; height: number; template?: string };
 
-/** The new map for a New map window choice: the template built and given the chosen name, or a blank map. */
-export function mapFromChoice(c: NewMapChoice): MapDoc {
-  const t = c.template ? templateById(c.template) : undefined;
+/** The new map for a New map window choice: the template or a pack's map built and given the chosen name, or a blank map. */
+export function mapFromChoice(c: NewMapChoice, packMaps: readonly MapTemplate[] = []): MapDoc {
+  const t = c.template ? templateById(c.template) ?? packMaps.find((m) => m.id === c.template) : undefined;
   if (!t) return createMap({ name: c.name, width: c.width, height: c.height });
   const doc = t.build();
   doc.name = c.name;

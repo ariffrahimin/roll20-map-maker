@@ -43,7 +43,10 @@ import { setCave, setRooms } from './model/commands';
 import { stampCave } from './model/caves';
 import { caveShape, distanceAt } from './model/caveShape';
 import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
+import { ArtPacks } from './packs/artPacks';
+import { PackStore } from './packs/packStore';
 import type { Platform } from './platform/types';
+import { carriedArt } from './project/projectFile';
 import { MapRenderer } from './render/mapRenderer';
 import { mapOfClip } from './rooms/roomMap';
 import { READY_ROOMS } from './rooms/readyRooms';
@@ -51,6 +54,7 @@ import { drawRoom } from './rooms/roomPicture';
 import { readyRoom, type RoomInHand } from './rooms/takeRoom';
 import { SavedRooms } from './rooms/savedRooms';
 import type { ThemeController } from './ui/theme';
+import { forgetThumbnails } from './ui/thumbnails';
 import { ZOOM_STEP, type MapView } from './render/viewport';
 
 type Listener = () => void;
@@ -64,6 +68,8 @@ export class App implements ToolContext {
   history: History;
   /** The rooms the GM keeps on this computer. */
   readonly saved: SavedRooms;
+  /** The art packs on this computer, and those the website has. */
+  readonly packs: ArtPacks;
   readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool; path: PathTool };
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
@@ -81,6 +87,8 @@ export class App implements ToolContext {
   offer: { button: string; run: () => void } | null = null;
   /** "Save to Library…", set by the UI. */
   saveToLibrary: () => void = () => {};
+  /** The pictures the open project uses, set by the UI, which knows all its maps. */
+  usedArt: () => ReadonlySet<AssetId> = () => new Set(carriedArt(this.doc));
 
   private selection: string[] = [];
   /** The selection before and after each placement and each size change, for Undo and Redo. */
@@ -134,6 +142,13 @@ export class App implements ToolContext {
       this.emit('keys');
     });
     this.saved = new SavedRooms(platform);
+    this.packs = new ArtPacks(library, new PackStore(platform, __APP_VERSION__), __APP_VERSION__, { usedArt: () => this.usedArt(), letGoOf: (ids) => this.letGoOf(ids) });
+    // A room in the hand, or on its way there, goes with its pack.
+    this.packs.onChange(() => {
+      const held = this.roomInHand;
+      if (held?.startsWith('pack:') && !this.packs.rooms().some((p) => p.rooms.some((r) => r.id === held))) this.putRoomAway();
+    });
+    library.onSwap((ids) => this.swapArt(ids));
     this.history = new History(doc);
     this.mem = initialMemory(doc);
     this.layersBefore = doc.layers;
@@ -339,6 +354,20 @@ export class App implements ToolContext {
       select.startPlacing(asset);
     }
     select.drop(to);
+  }
+
+  /** Other pictures have these ids now: whatever shows them is drawn anew. */
+  swapArt(ids: AssetId[]): void {
+    forgetThumbnails(ids);
+    this.renderer.swapArt(ids);
+  }
+
+  /** These are no longer in the Library: a tool that holds one goes back to its first choice. */
+  letGoOf(ids: AssetId[]): void {
+    const gone = new Set(ids), { select, room, path, scatter } = this.tools;
+    if (select.placeAsset && gone.has(select.placeAsset)) select.stopPlacing();
+    for (const tool of [room, path, scatter]) tool.letGoOf(gone);
+    this.emit('tool');
   }
 
   /** Shows the textures when Paint is picked, also once more, and has none to paint with. */

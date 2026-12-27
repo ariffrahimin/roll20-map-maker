@@ -3,7 +3,7 @@ import type { Command } from '../../model/history';
 import { brushCells, emptyMask, isEmpty, maskAt, readCells, stamp, unionRect, writeCells, type CellRect } from '../../model/scatterMask';
 import { drawZ, type ScatterInstance } from '../../model/scatterPlace';
 import { DEFAULT_SETTINGS } from '../../model/scatterPresets';
-import type { MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec2 } from '../../model/types';
+import type { AssetId, MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec2 } from '../../model/types';
 import { versionOf } from '../../model/variants';
 import { isOpen, itemLayer, openInOrder } from '../../model/layers';
 import { pruneSelection } from '../../model/selection';
@@ -75,6 +75,13 @@ export class ScatterTool implements Tool {
   private pointer: Vec2 | null = null;
 
   constructor(private ctx: ToolContext) {}
+
+  /** These pictures are no longer in the Library: the next area goes without them, and with nothing left gets the first choice. */
+  letGoOf(gone: ReadonlySet<AssetId>): void {
+    const picks = this.settings.picks.filter((p) => !gone.has(p.asset));
+    if (picks.length === this.settings.picks.length) return;
+    this.settings = picks.length ? { ...this.settings, picks } : { ...this.settings, preset: DEFAULT_SETTINGS.preset, picks: copySettings(DEFAULT_SETTINGS).picks };
+  }
 
   onPointerDown(e: ToolPointer): void {
     // A stroke whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.

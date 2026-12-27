@@ -197,7 +197,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
         ? app.activeTool.id === 'select' && app.tools.select.placeAsset === m.id
         : app.activeTool.id === 'brush' && targetSlots(app)[app.tools.brush.slot] === m.id;
       const b = h('button.asset-tile', { type: 'button', title: tab === 'object' ? `${shownName(m)}, ${sizeText(m)} squares` : shownName(m), dataset: { asset: m.id } },
-        h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span', {}, shownName(m)), tab === 'object' && h('span.asset-size', {}, sizeText(m)));
+        h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false, loading: 'lazy', decoding: 'async' }), h('span', {}, shownName(m)), tab === 'object' && h('span.asset-size', {}, sizeText(m)));
       b.classList.toggle('active', active);
       b.addEventListener('click', () => (tab === 'ground' ? pickTexture(m.id, b) : pickObject(m.id)));
       return b;

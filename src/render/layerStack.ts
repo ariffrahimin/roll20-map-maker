@@ -52,7 +52,7 @@ export class LayerStack extends Container {
   /** Re-read the layers and everything on them; `preview` is an unfinished path drawn as a real one. */
   sync(doc: MapDoc, preview: MapPath | null = null): void {
     const grid = gridKey(doc);
-    if (this.doc !== doc || this.grid !== grid) this.clearViews();
+    if (this.doc !== doc || this.grid !== grid) this.forgetViews();
     this.doc = doc;
     this.grid = grid;
     const live = new Set<string>();
@@ -142,7 +142,7 @@ export class LayerStack extends Container {
   }
 
   override destroy(options?: Parameters<Container['destroy']>[0]): void {
-    this.clearViews();
+    this.forgetViews();
     this.walls.destroy();
     this.cave.destroy();
     this.lights.destroy({ children: true });
@@ -223,7 +223,8 @@ export class LayerStack extends Container {
     v.holder.destroy({ children: true });
   }
 
-  private clearViews(): void {
+  /** The next `sync` makes every layer's drawing anew. */
+  forgetViews(): void {
     for (const id of [...this.views.keys()]) this.dropView(id);
   }
 }

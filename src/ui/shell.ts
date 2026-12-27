@@ -73,6 +73,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     });
   }
 
+  app.usedArt = () => actions.session?.usedArt() ?? new Set();
   const exportMap = actions.guard('Export failed', async () => {
     if (!actions.session) return;
     app.finishPending();
@@ -137,6 +138,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   });
   void reloadArtFolders(app);
   void app.saved.load();
+  void loadPacks(app);
   void startUpdateCheck(platform, runUpdate, settings.get().checkUpdates);
   return app;
 }
@@ -171,6 +173,18 @@ async function reloadArtFolders(app: App): Promise<void> {
   }
   app.refresh();
 }
+
+/** Brings the kept art packs in; says which ones can't be used. */
+async function loadPacks(app: App): Promise<void> {
+  await app.packs.load();
+  const named = (state: string) => app.packs.rows().filter((r) => r.state === state).map((r) => r.name);
+  const lines: string[] = [], damaged = named('damaged'), held = named('held');
+  if (damaged.length) lines.push(`${inWords(damaged)} can't be read. Open Art packs… and download ${damaged.length > 1 ? 'them' : 'it'} again.`);
+  if (held.length) lines.push(`Another program is using the ${held.length > 1 ? 'files' : 'file'} of ${inWords(held)}. Close Map Maker and start it again.`);
+  if (lines.length) await messageDialog('Some art packs could not be loaded', [...lines, 'Your projects keep the pictures they use.'].join(' '));
+}
+
+const inWords = (names: string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** Makes the words and buttons around the map bigger or smaller; styles.css multiplies every text size by this. */
 function applyTextSize(size: Settings['textSize']): void {

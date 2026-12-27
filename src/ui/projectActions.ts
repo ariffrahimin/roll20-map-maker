@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate';
 import type { App } from '../app';
 import { createMap } from '../model/mapDoc';
+import { isPackArt } from '../assets/artRules';
 import { mapFromChoice } from '../templates/templates';
 import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
@@ -186,6 +187,8 @@ export function createProjectActions(app: App, ui: {
     const missing: string[] = [];
     try {
       ({ loaded, project } = readArchive(data));
+      // An installed pack may have what the file lacks.
+      if (loaded.missing.some(isPackArt)) await app.packs.ready;
       missing.push(...loaded.missing.filter((id) => !app.library.get(id)));
       for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes, a.more))) missing.push(id);
       if (!(await mayGo())) return null;
@@ -321,6 +324,12 @@ export function createProjectActions(app: App, ui: {
     };
   };
   const save = saver(false);
+  /** Asks for the new map: a blank one, a template or a pack's map; null when it was cancelled. */
+  const askNewMap = async () => {
+    await app.packs.ready;
+    const packMaps = app.packs.maps(), choice = await showNewMapDialog(packMaps);
+    return choice && mapFromChoice(choice, packMaps);
+  };
   /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
     if (session) await fn(session);
@@ -335,15 +344,15 @@ export function createProjectActions(app: App, ui: {
       if (!(await leaving()()) || !(await restoreOk())) return;
       const name = await showNewProjectDialog();
       if (name === null) return;
-      const r = await showNewMapDialog();
-      if (!r) return;
-      setSession(ProjectSession.blank(app, name, mapFromChoice(r)));
+      const doc = await askNewMap();
+      if (!doc) return;
+      setSession(ProjectSession.blank(app, name, doc));
       ui.hideStart();
       await best(() => autosaver.clear());
     }),
     newMap: withSession('Could not add a map', async (s) => {
-      const r = await showNewMapDialog();
-      if (r) s.addMap(mapFromChoice(r));
+      const doc = await askNewMap();
+      if (doc) s.addMap(doc);
     }),
     importMap: withSession('Could not import the map', async (s) => {
       const f = await platform.openFile(MAP_FILTER);
@@ -355,6 +364,7 @@ export function createProjectActions(app: App, ui: {
         await messageDialog('Could not import map', e instanceof ProjectFormatError ? e.message : `${f.name} could not be read.`);
         return;
       }
+      if (loaded.missing.some(isPackArt)) await app.packs.ready;
       const missing = loaded.missing.filter((id) => !app.library.get(id));
       for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes, a.more))) missing.push(id);
       s.addMap(loaded.doc);

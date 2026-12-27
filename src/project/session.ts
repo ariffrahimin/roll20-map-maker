@@ -3,7 +3,7 @@ import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
 import type { MapView } from '../render/viewport';
 import { newMapId, type ArchiveMap, type LoadedArchive, type ProjectArchive } from './projectArchive';
-import { ProjectFormatError, mapEntries, readMapEntries } from './projectFile';
+import { ProjectFormatError, carriedArt, mapEntries, readMapEntries } from './projectFile';
 
 /** The editor the session swaps maps into; the App satisfies it. Whatever it holds is the open map. */
 export interface EditorHost {
@@ -137,6 +137,11 @@ export class ProjectSession {
 
   get dirty(): boolean {
     return this.changed || this.host.history.dirty || this.entries.some((e) => e.history?.dirty);
+  }
+
+  /** The user and pack pictures that any map of the project uses. */
+  usedArt(): Set<AssetId> {
+    return new Set([this.host.doc, ...this.entries.flatMap((e) => (e.id !== this.active && e.doc ? [e.doc] : []))].flatMap(carriedArt));
   }
 
   /** Images in the original file that must be kept while a map can't be read. */

@@ -8,7 +8,7 @@ import type { RoomOutline } from '../model/roomClip';
 import { smoothPath } from '../model/pathGeometry';
 import { roofEaves, roofEdges } from '../model/roofGeometry';
 import { ROOF_OVERHANG, roofGroups } from '../model/roofs';
-import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
+import type { AssetId, MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
 import type { HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool';
@@ -226,6 +226,13 @@ export class MapRenderer {
     this.drawSelection();
     this.drawHover();
     this.wake();
+  }
+
+  /** Other pictures have these ids now: everything is drawn anew, with them. */
+  swapArt(ids: Iterable<AssetId>): void {
+    this.textures.forget(ids);
+    this.stack.forgetViews();
+    this.refresh();
   }
 
   /** Resolves when every texture the map needs has loaded. */

@@ -1,5 +1,6 @@
 import { MAX_MAP_SIDE, MIN_MAP_SIDE } from '../model/types';
 import { h } from './dom';
+import type { PackMap } from '../packs/artPacks';
 import { TEMPLATES, templateById, type MapTemplate, type NewMapChoice } from '../templates/templates';
 import { templateThumb } from '../templates/thumbs';
 
@@ -121,7 +122,7 @@ export function sizeProblem(width: number, height: number): string | null {
 export type { NewMapChoice } from '../templates/templates';
 
 /** The New map window: a name, and Blank (with a size) or one of the templates, shown as cards. */
-export async function showNewMapDialog(): Promise<NewMapChoice | null> {
+export async function showNewMapDialog(packMaps: readonly PackMap[] = []): Promise<NewMapChoice | null> {
   const BLANK_NAME = 'Untitled map';
   const name = h('input', { type: 'text', name: 'name', value: BLANK_NAME });
   const width = numberField('Width (squares)', 'width', 30, MIN_MAP_SIDE, MAX_MAP_SIDE);
@@ -140,11 +141,15 @@ export async function showNewMapDialog(): Promise<NewMapChoice | null> {
       h('span.template-blurb', {}, blurb));
   const cards = h('div.template-cards', { role: 'radiogroup', 'aria-label': 'Start from' },
     card('blank', 'Blank', 'Any size', 'An empty map of grass, the size you choose.', h('span.template-picture.blank')),
+    ...packMaps.map((m) => card(m.id, m.name, `${m.pack} · ${m.width} × ${m.height} squares`, m.blurb,
+      m.picture ? h('img.template-picture', { src: m.picture, alt: '', loading: 'lazy' }) : h('span.template-picture.blank'))),
     ...TEMPLATES.map((t) => card(t.id, t.name, `${t.width} × ${t.height} squares`, t.blurb,
       h('img.template-picture', { src: templateThumb(t.id) ?? '', alt: '', loading: 'lazy' }))),
   );
-  const chosen = (): MapTemplate | undefined =>
-    templateById((cards.querySelector('input:checked') as HTMLInputElement | null)?.value ?? 'blank');
+  const chosen = (): MapTemplate | undefined => {
+    const id = (cards.querySelector('input:checked') as HTMLInputElement | null)?.value ?? 'blank';
+    return templateById(id) ?? packMaps.find((m) => m.id === id);
+  };
   cards.addEventListener('change', () => {
     const t = chosen();
     for (const i of sizeInputs) i.disabled = !!t;

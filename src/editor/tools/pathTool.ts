@@ -1,8 +1,8 @@
 import { addPath, setPathPoints } from '../../model/commands';
 import { smoothPath } from '../../model/pathGeometry';
-import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, pathHitExtent } from '../../model/pathStyles';
+import { clampPathPoint, defaultPathSettings, MAX_PATH_POINTS, PATH_STYLES, pathHitExtent } from '../../model/pathStyles';
 import { pruneSelection } from '../../model/selection';
-import type { MapPath, PathSettings, Vec2 } from '../../model/types';
+import type { AssetId, MapPath, PathSettings, Vec2 } from '../../model/types';
 import { hitPath } from '../hit';
 import { CLICK_SLOP, newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
@@ -57,6 +57,14 @@ export class PathTool implements Tool {
   private drag: Drag | null = null;
 
   constructor(private ctx: ToolContext) {}
+
+  /** These textures are no longer in the Library: the next path gets the one of the style it is otherwise like. */
+  letGoOf(gone: ReadonlySet<AssetId>): void {
+    const { width, edges, bank, texture } = this.settings;
+    if (!gone.has(texture)) return;
+    const like = Object.values(PATH_STYLES).find((s) => s.width === width && s.edges === edges && s.bank === bank);
+    this.settings = like ? { ...like } : { ...this.settings, style: 'custom', texture: defaultPathSettings().texture };
+  }
 
   onPointerDown(e: ToolPointer): void {
     // A drag whose release never arrived (e.g. lost to Alt+Tab) ends here, as its own step.

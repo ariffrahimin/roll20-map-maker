@@ -24,18 +24,21 @@ const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
 
 export type RoomShape = 'box' | 'shape' | 'cave';
 
+/** What new rooms and caves get at first. */
+const FLOOR = 'starter:flagstone', CAVE_FLOOR = 'starter:cave-rock';
+
 /**
  * Drag a box or click an orthogonal outline to make a room: floor plus walls. Alt-drag erases. The Cave shape
  * digs caves instead (see CaveBrush).
  */
 export class RoomTool implements Tool, CaveSettings {
   readonly id = 'room';
-  floor: AssetId | null = 'starter:flagstone';
+  floor: AssetId | null = FLOOR;
   /** Style and thickness of the walls rooms are made with. */
   look: WallLook = { ...DEFAULT_WALL_LOOK };
   /** The roof new rooms get; null for none (which also clears roofs a room is drawn over). */
   roof: RoofMaterial | null = null;
-  caveFloor: AssetId | null = 'starter:cave-rock';
+  caveFloor: AssetId | null = CAVE_FLOOR;
   caveWidth = 3;
 
   private shown: RoomShape = 'box';
@@ -44,6 +47,12 @@ export class RoomTool implements Tool, CaveSettings {
   private points: Vec2[] = [];
   /** Where the pointer last was while drawing an outline. */
   private at: Vec2 = { x: 0, y: 0 };
+
+  /** These textures are no longer in the Library. */
+  letGoOf(gone: ReadonlySet<AssetId>): void {
+    if (this.floor && gone.has(this.floor)) this.floor = FLOOR;
+    if (this.caveFloor && gone.has(this.caveFloor)) this.caveFloor = CAVE_FLOOR;
+  }
 
   constructor(private ctx: ToolContext) {
     this.cave = new CaveBrush(ctx, this);

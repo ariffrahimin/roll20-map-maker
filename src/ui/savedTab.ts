@@ -1,4 +1,5 @@
 import type { App } from '../app';
+import type { PackRoomTile } from '../packs/artPacks';
 import { roomName } from '../rooms/roomFile';
 import { readyPicture } from '../rooms/readyPictures';
 import { READY_ROOMS } from '../rooms/readyRooms';
@@ -23,10 +24,11 @@ export function buildSavedTab(app: App): SavedTab {
   const { saved } = app, guard = actionGuard();
   /** The rooms that come with the app, by their tile's id: a saved room's is the name of its file. */
   const ready = new Map(READY_ROOMS.map((r) => [`ready:${r.id}`, r]));
-  const pictureOf = (id: string) => (ready.has(id) ? readyPicture(ready.get(id)!.id) : saved.list().find((r) => r.key === id)?.picture) ?? null;
+  const packRoom = (id: string) => app.packs.rooms().flatMap((p) => p.rooms).find((r) => r.id === id);
+  const pictureOf = (id: string) => (ready.has(id) ? readyPicture(ready.get(id)!.id) : (packRoom(id) ?? saved.list().find((r) => r.key === id))?.picture) ?? null;
   const open = async (id: string): Promise<RoomInHand | null> => {
-    const own = ready.get(id);
-    return readyRoom(id, own ? { doc: own.build(), userAssets: new Map() } : await saved.open(id), pictureOf(id), app.library);
+    const whole = ready.get(id) ?? packRoom(id);
+    return readyRoom(id, whole ? { doc: whole.build(), userAssets: new Map() } : await saved.open(id), pictureOf(id), app.library);
   };
   const take = (id: string) => void app.takeRoom(id, () => open(id));
 
@@ -81,7 +83,26 @@ export function buildSavedTab(app: App): SavedTab {
   const ownPart = h('section', { dataset: { part: 'own' } }, h('h3.section-label', {}, 'Your rooms'), how, own);
   const readyTiles = [...ready].map(([id, room]) => ({ id, room, el: h('div.room-cell', {}, tileOf(id, room)) }));
   const readyPart = h('section', { dataset: { part: 'ready' } }, h('h3.section-label', {}, 'Ready-made'), h('div.rooms', {}, ...readyTiles.map((t) => t.el)));
-  const el = h('div.asset-list.saved-rooms', { dataset: { tab: 'saved' } }, ownPart, readyPart);
+  /** A part for each pack that has rooms, kept as long as its rooms are the same. */
+  let packParts: { rooms: PackRoomTile[]; el: HTMLElement; tiles: { room: PackRoomTile; el: HTMLElement }[] }[] = [];
+  const packsPart = h('div.pack-rooms', {});
+  function syncPacks(): void {
+    const packs = app.packs.rooms();
+    if (packs.length === packParts.length && packs.every((p, i) => p.rooms === packParts[i].rooms)) return;
+    packParts = packs.map((p) => {
+      const tiles = p.rooms.map((room) => ({ room, el: h('div.room-cell', {}, tileOf(room.id, room)) }));
+      return { rooms: p.rooms, tiles, el: h('section', { dataset: { part: p.pack } }, h('h3.section-label', {}, p.name), h('div.rooms', {}, ...tiles.map((t) => t.el))) };
+    });
+    packsPart.replaceChildren(...packParts.map((p) => p.el));
+  }
+  /** Shows the tiles that match and hides a part without any; says how many there are. */
+  const sift = (part: HTMLElement, tiles: { room: { name: string; words?: readonly string[] }; el: HTMLElement }[], query: string) => {
+    let found = 0;
+    for (const t of tiles) if (!(t.el.hidden = !matchesRoom(t.room, query))) found++;
+    part.hidden = !found;
+    return found;
+  };
+  const el = h('div.asset-list.saved-rooms', { dataset: { tab: 'saved' } }, ownPart, packsPart, readyPart);
 
   bindLibraryDrag(app, el, {
     tile: 'button.room-tile',
@@ -95,14 +116,13 @@ export function buildSavedTab(app: App): SavedTab {
 
   return {
     el,
-    count: (query) => matching(query).length + READY_ROOMS.filter((r) => matchesRoom(r, query)).length,
+    count: (query) => matching(query).length + [...READY_ROOMS, ...app.packs.rooms().flatMap((p) => p.rooms)].filter((r) => matchesRoom(r, query)).length,
     render(query) {
       const rooms = matching(query), shown = rooms.map(cellOf), none = !saved.list().length;
       for (const key of [...cells.keys()]) if (!saved.list().some((r) => r.key === key)) cells.delete(key);
       if (shown.length !== own.children.length || shown.some((c, i) => c !== own.children[i])) own.replaceChildren(...shown);
-      let found = 0;
-      for (const t of readyTiles) if (!(t.el.hidden = !matchesRoom(t.room, query))) found++;
-      readyPart.hidden = !found;
+      syncPacks();
+      const found = [{ el: readyPart, tiles: readyTiles }, ...packParts].reduce((n, p) => n + sift(p.el, p.tiles, query), 0);
       for (const tile of el.querySelectorAll<HTMLElement>('button.room-tile')) {
         const held = app.roomInHand === tile.dataset.room;
         tile.classList.toggle('active', held);

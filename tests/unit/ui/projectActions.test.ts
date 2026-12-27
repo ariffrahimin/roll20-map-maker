@@ -106,6 +106,7 @@ function setup() {
     notify,
     platform: plat.p,
     library: { userAssets: () => new Map(), addEmbeddedIfReadable: async () => true },
+    packs: { ready: Promise.resolve(), maps: () => [] },
   }) as unknown as App;
   const ui = { shown: false, showStart() { this.shown = true; }, hideStart() { this.shown = false; }, landTyping() {} };
   const actions = createProjectActions(app, ui);
