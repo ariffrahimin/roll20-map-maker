@@ -1,6 +1,6 @@
 # Starter art script
 
-Dev-only. Generates the painted starter set with Google Gemini (`gemini-3-pro-image`), cleans it, and writes a contact sheet and manifest. The shipped images live in `src/assets/starter/`; this script only produces candidates in `tools/art/out/` (gitignored).
+Dev-only. Generates the painted starter set with Google Gemini (`gemini-3-pro-image`), cleans it, and writes a contact sheet and manifest. The shipped images live in `src/assets/starter/`; this script only produces candidates in `tools/art/out/` (gitignored). An art pack's finished pictures and its `manifest.json` are copied from `out/packs/<id>/` to `packs/<id>/`, outside `src/`, so the app doesn't carry them.
 
 ## Spending limit
 
@@ -20,6 +20,7 @@ npm run art -- [flags]
 | `--dry-run` | Prints what would be generated and how many calls are used, then exits. |
 | `--prompts a,b` | Prints the exact prompt and aspect ratio of each named piece as JSON, for painting it in another service. No calls. |
 | `--pack <id>` | Works on an art pack (`packs/`) instead of the starter art, in `out/packs/<id>/`. Combine with the other flags. |
+| `--jobs <n>` | Paints up to n pictures side by side (1 to 6, default 1). |
 | `--check` | GETs the model list to test network and key. Not a generation call. |
 | `--allow-over` | Allow passing 432 calls (owner approval only). |
 

@@ -1,6 +1,6 @@
 # Art packs, starting with Haunted Valley (0.10.0): design
 
-Date: 2026-12-27. Status: waiting for the owner's approval. Agreed so far: art packs are downloaded, not built in; our own names and
+Date: 2026-12-27. Status: approved by the owner on 2026-12-27. Agreed: art packs are downloaded, not built in; our own names and
 original art instead of published adventures' names; Haunted Valley first, all its art before anything else; at most 300 new Gemini
 requests, all for this pack. The other packs (Jungle Tombs, Frozen North, Grand City) come later.
 
@@ -58,10 +58,10 @@ A number in brackets is how many versions a piece has.
   packs with app versions, and the app looks at the newest release for its updates. **(a)**, behind the tester code if packs are to be sold later.
 - **How pack art is saved in a project.** (a) As the GM's own art is; (b) only by name. With (b) a map breaks without the pack. **(a).**
 
-## Open
+## Where the pictures live
 
-- Both GitHub projects are public. Pictures put there can be copied by anyone, for good. If packs are to be sold one day, they belong in a
-  private place from the start. **The owner decides**; until then no pack picture is pushed.
+In the public app project, in `packs/haunted-valley/`, outside `src/` so that the app doesn't carry them. The owner decided on 2026-12-27
+that the pack is public; anyone can copy its pictures, for good.
 
 ## Rules
 

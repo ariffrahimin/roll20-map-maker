@@ -55,16 +55,17 @@ const KEY_LEFTOVER_RADIUS = 110;
 // Gemini's background may be a different shade of the key colour; further than this, it is not the key.
 const KEY_SHADE_MAX = 100;
 
-type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean; prompts: string[] | null; pack: string | null };
+type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean; prompts: string[] | null; pack: string | null; jobs: number };
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false, prompts: null, pack: null };
+  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false, prompts: null, pack: null, jobs: 1 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--allow-over') args.allowOver = true;
     else if (a === '--clean-only') args.cleanOnly = true;
     else if (a === '--dry-run') args.dryRun = true;
     else if (a === '--check') args.check = true;
+    else if (a === '--jobs') args.jobs = Math.min(6, Math.max(1, Number(argv[++i]) || 1));
     else if (a === '--pack') args.pack = argv[++i] ?? '';
     else if (a === '--prompts') args.prompts = (argv[++i] ?? '').split(',').filter(Boolean);
     else if (a === '--only') args.only = (argv[++i] ?? '').split(',').filter(Boolean);
@@ -109,7 +110,7 @@ type GeminiResponse = {
 async function generate(job: Job): Promise<{ bytes: Buffer; ext: string }> {
   const { piece } = job;
   const imageConfig: Record<string, string> = { aspectRatio: aspectFor(piece) };
-  if (piece.kind === 'texture') imageConfig.imageSize = '2K';
+  if (resolutionFor(piece) === '2K') imageConfig.imageSize = '2K';
   const body = {
     contents: [{ parts: [{ text: buildPrompt(piece, job.version) }] }],
     generationConfig: { responseModalities: ['IMAGE'], imageConfig },
@@ -296,7 +297,7 @@ async function main(): Promise<void> {
     for (const j of plan.elsewhere) console.log(`  ${stem(j)} is painted in ${j.piece.service}: see --prompts; save it in out/raw/, then use --clean-only`);
     const used = callsMade();
     console.log(`${todo.length} image(s) to generate; ${used} of ${CALL_LIMIT} calls used so far`);
-    for (const j of todo) console.log(`  ${stem(j)}  (${aspectFor(j.piece)}${j.piece.kind === 'texture' ? ', 2K' : ''})`);
+    for (const j of todo) console.log(`  ${stem(j)}  (${aspectFor(j.piece)}${resolutionFor(j.piece) === '2K' ? ', 2K' : ''})`);
     if (args.dryRun) return;
     if (used + todo.length > CALL_LIMIT && !args.allowOver) {
       throw new Error(
@@ -304,7 +305,9 @@ async function main(): Promise<void> {
           'Ask the owner; pass --allow-over only once they approve.',
       );
     }
-    for (const job of todo) {
+    let stopped = false;
+    const paint = async (job: Job): Promise<void> => {
+      // `generate` logs its call before it first waits, so jobs side by side can't pass the limit together.
       if (callsMade() >= CALL_LIMIT && !args.allowOver) {
         throw new Error(`call limit of ${CALL_LIMIT} reached; stopping (pass --allow-over only with the owner's approval)`);
       }
@@ -315,8 +318,9 @@ async function main(): Promise<void> {
         writeFileSync(join(RAW, `${stem(job)}.${ext}`), bytes);
       } catch (err) {
         report(job, err);
-        console.error('stopping: no further calls after an API error');
-        break;
+        if (!stopped) console.error('stopping: no further calls after an API error');
+        stopped = true;
+        return;
       }
       try {
         await cleanJob(job);
@@ -324,7 +328,12 @@ async function main(): Promise<void> {
       } catch (err) {
         report(job, err);
       }
-    }
+    };
+    const queue = [...todo];
+    const worker = async (): Promise<void> => {
+      for (let job = queue.shift(); job && !stopped; job = queue.shift()) await paint(job);
+    };
+    await Promise.all(Array.from({ length: args.jobs }, worker));
   }
 
   await writeOutputs();
