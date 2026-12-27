@@ -45,7 +45,7 @@ export const HAUNTED_VALLEY_GROUPS: Record<string, Piece[]> = {
   Graveyard: [
     thing('headstone', 1, 1, [
       `one old weathered headstone lying flat on its back, ${OVERHEAD} a tall grey stone slab with a rounded top at the upper end and a straight lower end, a worn carved skull with two small wings on it, chipped edges and one long crack, bare plain grey stone all over in a single grey colour, ${FLAT}, no writing, no earth, no ground`,
-      `one old headstone lying flat on its back, ${OVERHEAD} perfectly upright in the image like a playing card: a plain grey stone slab with a pointed gothic arch at the upper end, straight parallel sides and a straight lower end, a simple carved border, cracked once across the middle, a few dead brown ivy stems over one lower corner, ${FLAT}, no writing`,
+      `one old headstone lying flat on its back, ${OVERHEAD} perfectly upright in the image like a playing card: one dark blue-grey stone slab whose outline itself is a pointed gothic arch at the upper end, straight parallel sides and a straight lower end, a simple carved border, cracked once across the middle, a few dead brown ivy stems over one lower corner, ${FLAT}, no writing`,
       `one broken old headstone lying flat, ${OVERHEAD} a grey rounded stone slab snapped into two large pieces with a dark gap between them and a few chips beside it, a small worn carved raven on the upper piece, ${FLAT}, no writing`,
     ]),
     thing('stone-cross', 1, 1, `a fallen stone grave cross lying flat on its back, ${OVERHEAD} one upright ring cross of plain weathered grey stone with its long arm pointing straight down to the bottom of the image, worn carved knotwork, chipped arms, a crack and pale lichen, grey stone only, ${FLAT}, no writing`),

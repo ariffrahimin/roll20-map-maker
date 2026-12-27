@@ -96,4 +96,16 @@ describe('MapBuilder', () => {
     expect(new MapBuilder('T', 16, 12, 'grass').cave([[3, 6]], 4, null).doc.layers[0]).toMatchObject({ ground: { slots: ['starter:grass', null, null, null, null, null, null, null] } });
     expect(new MapBuilder('T', 16, 12, 'grass').cave([[3, 6]], 4).fillRock().doc.cave!.fill).toBe(true);
   });
+
+  it('rooms makes one room of several rectangles, with no wall between them', () => {
+    const { doc } = new MapBuilder('T', 12, 12, 'grass').rooms([[4, 1, 6, 9], [2, 4, 8, 6]], { floor: 'flagstone' });
+    const length = doc.walls.flatMap(segmentsOf).reduce((n, { a, b }) => n + Math.hypot(b.x - a.x, b.y - a.y), 0);
+    expect(length).toBe(2 * (9 + 7));
+  });
+
+  it('takes the art of a pack by its whole id', () => {
+    const { doc } = new MapBuilder('T', 4, 4, 'pack:some-pack:moor').obj('pack:some-pack:owl', 1, 1);
+    expect(baseGround(doc).slots[0]).toBe('pack:some-pack:moor');
+    expect(doc.objects[0].asset).toBe('pack:some-pack:owl');
+  });
 });

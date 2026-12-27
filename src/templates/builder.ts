@@ -16,8 +16,10 @@ import { floorSlotFor } from '../model/floorSlot';
 import { SEGMENT_HIT } from '../editor/tools/wallTool';
 
 export type Pt = [number, number];
+type RoomLook = { floor?: string | null; style?: WallStyle; thickness?: WallThickness; roof?: RoofMaterial | null };
 
-const starter = (name: string) => `starter:${name}`;
+/** A bare name is a starter piece; an id with a colon ('pack:haunted-valley:coffin') stays as it is. */
+const starter = (name: string) => (name.includes(':') ? name : `starter:${name}`);
 const vec = (pts: Pt[]) => pts.map(([x, y]) => ({ x, y }));
 
 /**
@@ -97,10 +99,16 @@ export class MapBuilder {
   /** A room over squares x0..x1, y0..y1 inclusive, exactly as the Rooms tool makes it. */
   room(
     x0: number, y0: number, x1: number, y1: number,
-    opts: { floor?: string | null; style?: WallStyle; thickness?: WallThickness; roof?: RoofMaterial | null } = {},
+    opts: RoomLook = {},
   ): this {
+    return this.rooms([[x0, y0, x1, y1]], opts);
+  }
+
+  /** One room made of several rectangles of squares (x0, y0, x1, y1, inclusive), such as a cross. */
+  rooms(rects: [number, number, number, number][], opts: RoomLook = {}): this {
     const { floor = 'flagstone', style = 'masonry', thickness = 'standard', roof = null } = opts;
-    const squares = rectSquares({ x: x0, y: y0 }, { x: x1, y: y1 });
+    const all = rects.flatMap(([x0, y0, x1, y1]) => rectSquares({ x: x0, y: y0 }, { x: x1, y: y1 }));
+    const squares = [...new Map(all.map((s) => [`${s.x},${s.y}`, s])).values()];
     const { next, added, removed } = planRoomChange(this.doc, squares, 'add', roof);
     if (floor) this.fill(squares, floor);
     setRooms(next, applyEdgeChanges(this.doc.walls, added, removed, () => this.id('w'), { style, thickness })).do(this.doc);
