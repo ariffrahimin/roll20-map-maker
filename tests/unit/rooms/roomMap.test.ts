@@ -1,0 +1,127 @@
+import { describe, expect, test } from 'vitest';
+import { clipOfMap, copyItems, turnClip, type Clip } from '../../../src/model/clipboard';
+import { objectLayers } from '../../../src/model/layers';
+import { createMap } from '../../../src/model/mapDoc';
+import type { TurnWay } from '../../../src/model/placement';
+import { pickRooms } from '../../../src/model/roomPick';
+import type { MapDoc } from '../../../src/model/types';
+import { loadProject, saveProject } from '../../../src/project/projectFile';
+import { clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
+import { MapBuilder } from '../../../src/templates/builder';
+import { TEMPLATES } from '../../../src/templates/templates';
+import { crate, house, light, path, wall } from '../model/items';
+import { sameClip } from './sameClip';
+
+const one: SizeOf = () => ({ w: 1, h: 1 });
+const everything = (d: MapDoc) => [...d.objects, ...d.walls, ...d.lights, ...(d.paths ?? [])].map((x) => x.id);
+const clipOf = (d: MapDoc, ids = everything(d)): Clip => copyItems(d, ids).clip!;
+/** Saved, closed and opened again. */
+const kept = (clip: Clip): Clip => clipOfMap(loadProject(saveProject(mapOfClip(clip, 'Kept', one), new Map())).doc)!;
+
+describe('a room that was kept is still what it was', () => {
+  test('every room of the finished maps, also turned and mirrored', () => {
+    let tried = 0;
+    for (const t of TEMPLATES) {
+      const doc = t.build();
+      for (const id of new Set(doc.rooms?.ids ?? [])) {
+        if (!id) continue;
+        const clip = clipOf(doc, pickRooms(doc, [id])), back = kept(clip);
+        sameClip(back, clip, `${t.id} ${id}`);
+        for (const way of ['right', 'left', 'mirror'] as TurnWay[]) sameClip(turnClip(back, way), turnClip(clip, way), `${t.id} ${id} ${way}`);
+        sameClip(turnClip(turnClip(back, 'right'), 'right'), turnClip(turnClip(clip, 'right'), 'right'));
+        tried++;
+      }
+    }
+    expect(tried).toBeGreaterThanOrEqual(28);
+  });
+
+  test('a floor of eight textures', () => {
+    const b = new MapBuilder('M', 20, 10, 'grass').room(2, 2, 9, 4, { floor: 'wood-planks' });
+    // One more texture than fits beside the grass, on a layer of its own.
+    const doc = b.doc, floor = ['dirt', 'mud', 'sand', 'flagstone', 'cobblestone', 'snow', 'gravel', 'wood-planks'].map((t) => `starter:${t}`);
+    const w = doc.width * 16, n = w * doc.height * 16, weights: [Uint8ClampedArray, Uint8ClampedArray] = [new Uint8ClampedArray(n * 4), new Uint8ClampedArray(n * 4)];
+    for (let y = 32; y < 80; y++) for (let x = 32; x < 160; x++) { const k = Math.floor((x - 32) / 16); weights[k >> 2][(y * w + x) * 4 + (k & 3)] = 255; }
+    doc.layers.splice(1, 0, { id: 'top', kind: 'paint', name: 'Top', ground: { slots: floor, weights } });
+    const clip = clipOf(doc);
+    expect(clip.rooms!.floor.textures).toHaveLength(8);
+    sameClip(kept(clip), clip);
+  });
+
+  test('a room with one wall left keeps its floor', () => {
+    const doc = new MapBuilder('M', 20, 12, 'grass').room(3, 3, 7, 6, { floor: 'wood-planks', roof: 'thatch' }).doc, clip = clipOf(doc);
+    // Two walls standing is the least that can be picked as a room; kept, they may be joined into one.
+    clip.rooms!.walls = clip.rooms!.walls.filter((e) => e.dir === 'h' && e.y === 3);
+    const back = kept(clip);
+    expect(back.rooms!.walls).toHaveLength(5);
+    sameClip(back, clip);
+  });
+
+  test('two rooms with a wall between them, a door and a roof', () => {
+    const clip = clipOf(house());
+    expect(new Set(clip.rooms!.ids)).toEqual(new Set([1, 2]));
+    sameClip(kept(clip), clip);
+  });
+
+  test('a group without rooms', () => {
+    const doc = createMap({ width: 30, height: 30 });
+    doc.objects.push(crate('a', 20.25, 11.5, { rotation: 33, scale: 1.4, flipX: true, variant: 1 }), crate('b', 22, 13));
+    doc.walls.push(wall('w', [21, 10], [24, 10], [24, 12]));
+    doc.lights.push(light('l', 20.5, 12.5));
+    const back = kept(clipOf(doc));
+    expect(back.rooms).toBeUndefined();
+    sameClip(back, clipOf(doc));
+  });
+
+  test("a road that runs off the map, with a house on it", () => {
+    const doc = house();
+    doc.paths = [path('road', [-30, 9], [5, 9.5], [90, 8])];
+    const map = mapOfClip(clipOf(doc), 'x', one);
+    expect(map.width).toBeLessThanOrEqual(doc.width + 2);
+    sameClip(kept(clipOf(doc)), clipOf(doc));
+  });
+
+  test('a whole map of 100 × 100 squares', () => {
+    const doc = createMap({ width: 100, height: 100 });
+    doc.objects.push(crate('a', 0, 0), crate('b', 100, 100));
+    doc.walls.push(wall('w', [0, 0], [100, 0]));
+    sameClip(kept(clipOf(doc)), clipOf(doc));
+    const room = new MapBuilder('M', 100, 100, 'grass').room(0, 0, 99, 99).doc, map = mapOfClip(clipOf(room), 'x', one);
+    expect([map.width, map.height]).toEqual([100, 100]);
+    sameClip(clipOfMap(map)!, clipOf(room));
+  });
+
+  test('things of several layers keep the order they are seen in', () => {
+    const doc = createMap({ width: 20, height: 20 }), under = objectLayers(doc)[0].id;
+    doc.layers.splice(2, 0, { id: 'over', kind: 'objects', name: 'Over' });
+    doc.objects.push(crate('over', 5, 5, { layer: 'over', z: 0, asset: 'starter:barrel' }), crate('under', 5, 5, { layer: under, z: 5 }));
+    expect(mapOfClip(clipOf(doc), 'x', one).objects.sort((a, b) => a.z - b.z).map((o) => o.asset)).toEqual(['starter:crate', 'starter:barrel']);
+  });
+});
+
+test('its map has a margin of one square, and its things stay where they are in their square', () => {
+  const doc = createMap({ width: 30, height: 30 });
+  doc.objects.push(crate('a', 10.25, 11.75));
+  const big: SizeOf = () => ({ w: 3, h: 1 }), map = mapOfClip(clipOf(doc), 'Table', big);
+  expect(map.name).toBe('Table');
+  // It covers 8.75 to 11.75 across and 11.25 to 12.25 down: squares 8 to 11, and 11 to 12.
+  expect([map.width, map.height]).toEqual([6, 4]);
+  expect(map.objects[0].pos).toEqual({ x: 3.25, y: 1.75 });
+});
+
+test('nothing is on an empty map', () => {
+  expect(clipOfMap(createMap({ width: 5, height: 5 }))).toBeNull();
+});
+
+test('how large a saved room is', () => {
+  const table: SizeOf = (a) => (a === 'starter:table' ? { w: 2, h: 1 } : undefined), doc = house();
+  doc.objects.push(crate('t', 11, 7, { asset: 'starter:table' }));
+  expect(clipSize(clipOf(doc), table)).toEqual({ w: 9, h: 5 });
+  const size = (over: object) => { const d = createMap({ width: 9, height: 9 }); d.objects.push(crate('t', 4.3, 4.3, { asset: 'starter:table', ...over })); return clipSize(clipOf(d), table); };
+  expect(size({})).toEqual({ w: 2, h: 1 });
+  expect(size({ rotation: 90 })).toEqual({ w: 1, h: 2 });
+  expect(size({ scale: 2 })).toEqual({ w: 4, h: 2 });
+  expect(size({ asset: 'user:gone' })).toEqual({ w: 1, h: 1 });
+  const lamp = createMap({ width: 9, height: 9 });
+  lamp.lights.push(light('l', 4, 4));
+  expect(clipSize(clipOf(lamp), table)).toEqual({ w: 1, h: 1 });
+});

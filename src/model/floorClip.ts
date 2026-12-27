@@ -85,6 +85,20 @@ export function putFloor(p: Placement, f: FloorClip): FloorClip {
   return { w, h, textures: [...f.textures], weights: f.weights.map((g) => putGrid(p, g, f.w * PX, f.h * PX)) };
 }
 
+/** The floor with `to` in place of the textures `gone`. */
+export function swapTextures(f: FloorClip, gone: ReadonlySet<AssetId>, to: AssetId): FloorClip {
+  if (!f.textures.some((t) => gone.has(t))) return f;
+  const textures: AssetId[] = [], weights: Uint8ClampedArray[] = [];
+  f.textures.forEach((t, k) => {
+    const now = gone.has(t) ? to : t, i = textures.indexOf(now);
+    if (i < 0) {
+      textures.push(now);
+      weights.push(f.weights[k].slice());
+    } else f.weights[k].forEach((w, at) => { weights[i][at] += w; });
+  });
+  return { ...f, textures, weights };
+}
+
 /**
  * Commands that paint the clip on `squares` of `layer`, moved so that its top-left is `at`, and the
  * mask area they touch. A notice instead when the layer has no free place for one of the textures.

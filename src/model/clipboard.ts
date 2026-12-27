@@ -1,19 +1,21 @@
 import { STARTER_UNDER, starterVersions } from '../assets/starterArt';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
-import { putFloor } from './floorClip';
+import { putFloor, swapTextures } from './floorClip';
 import { movedBy } from './geometry';
 import type { Command } from './history';
 import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
-import { putObject, putPoint, squaresAround, turnBox, type TurnWay } from './placement';
+import { andThen, putObject, putPoint, squaresAround, turnBox, type Placement, type TurnWay } from './placement';
 import { copyRooms, landRooms, putShape, roomOutline, type RoomClip, type RoomOutline } from './roomClip';
 import { roofGroupById } from './roofs';
+import { roomsOf } from './rooms';
+import { unitEdges } from './roomWalls';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
-import type { Layer, Light, MapDoc, MapPath, PlacedObject, Vec2, Wall } from './types';
+import type { AssetId, Layer, Light, MapDoc, MapPath, PlacedObject, Vec2, Wall } from './types';
 import { versionOf } from './variants';
-import { wholeRooms } from './wholeRooms';
+import { wholeRooms, type WholeRooms } from './wholeRooms';
 
 /** What Copy remembers: its own copies of the things, so later changes to the map don't reach it. */
 export interface Clip {
@@ -31,6 +33,8 @@ export interface Clip {
    * one it had: its own middle can lie half a square away, and then it would land a square beside itself.
    */
   middle?: Vec2;
+  /** How it lies now against how it was copied, once it has been turned. */
+  turned?: Placement;
 }
 
 /** The layers a paste may use: for things whose own layer is not there, and for floors. */
@@ -53,10 +57,25 @@ const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (starte
  * scatter areas, or roofs of rooms that aren't copied: those can't be.
  */
 export function copyItems(doc: MapDoc, ids: string[]): { clip: Clip | null; leftOut: boolean } {
-  const picked = new Set(pruneSelection(doc, ids));
-  const take = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => picked.has(x.id));
-  const whole = wholeRooms(doc, ids), lifted = whole && copyRooms(doc, whole), around = new Set(whole?.walls);
-  const clip: Clip = {
+  const picked = new Set(pruneSelection(doc, ids)), whole = wholeRooms(doc, ids), clip = lift(doc, (id) => picked.has(id), whole);
+  const taken = new Set(clipIds(clip)), copied = new Set(whole?.squares.map((s) => s.y * doc.width + s.x));
+  const leftOut = [...picked].some((id) => !taken.has(id) && !roofGroupById(doc, id)?.squares.every((i) => copied.has(i)));
+  return { clip: taken.size ? clip : null, leftOut };
+}
+
+/** Everything on a map that can be copied, whatever is hidden or locked; null when there is nothing. A room counts also with fewer walls than it takes to pick one. */
+export function clipOfMap(doc: MapDoc): Clip | null {
+  const { ids } = roomsOf(doc), rooms = [...new Set(ids)].filter((id) => id).sort((a, b) => a - b), squares: WholeRooms['squares'] = [];
+  ids.forEach((id, i) => { if (id) squares.push({ x: i % doc.width, y: Math.floor(i / doc.width) }); });
+  const clip = lift(doc, () => true, rooms.length ? { rooms, squares, walls: doc.walls.filter((w) => w.room && unitEdges(w)).map((w) => w.id) } : null);
+  return clip.rooms || clipIds(clip).length ? clip : null;
+}
+
+/** Copies of the things `picked` names, and of the rooms in `whole`. */
+function lift(doc: MapDoc, picked: (id: string) => boolean, whole: WholeRooms | null): Clip {
+  const take = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => picked(x.id));
+  const lifted = whole && copyRooms(doc, whole), around = new Set(whole?.walls);
+  return {
     from: doc,
     objects: take(doc.objects).map((o) => ({ ...o, ...versionShown(o), pos: { ...o.pos }, layer: itemLayer(doc, o)?.id })),
     walls: [...take(doc.walls).filter((w) => !around.has(w.id)), ...(lifted?.rest ?? [])].map(({ room: _room, ...w }) => ({ ...w, points: copyPoints(w.points), kinds: [...w.kinds] })),
@@ -64,9 +83,13 @@ export function copyItems(doc: MapDoc, ids: string[]): { clip: Clip | null; left
     lights: take(doc.lights).map((l) => ({ ...l, pos: { ...l.pos } })),
     ...(lifted && { rooms: lifted.clip }),
   };
-  const taken = new Set(clipIds(clip)), copied = new Set(whole?.squares.map((s) => s.y * doc.width + s.x));
-  const leftOut = [...picked].some((id) => !taken.has(id) && !roofGroupById(doc, id)?.squares.every((i) => copied.has(i)));
-  return { clip: taken.size ? clip : null, leftOut };
+}
+
+/** The clip without the objects and roads that use the pictures `gone`; floor made of them becomes flagstone, so that it has no holes. Null when nothing is left. */
+export function withoutArt(clip: Clip, gone: ReadonlySet<AssetId>): Clip | null {
+  const left: Clip = { ...clip, objects: clip.objects.filter((o) => !gone.has(o.asset)), paths: clip.paths.filter((p) => !gone.has(p.texture)) };
+  if (clip.rooms) left.rooms = { ...clip.rooms, floor: swapTextures(clip.rooms.floor, gone, 'starter:flagstone') };
+  return left.rooms || clipIds(left).length ? left : null;
 }
 
 /** Ids of what a clip holds, in the map it was copied from. */
@@ -145,6 +168,12 @@ function stack(doc: MapDoc, added: PlacedObject[]): void {
   for (const o of order) if (!STARTER_UNDER.has(o.asset)) o.z = z++;
 }
 
+/** The clip's objects from the bottom up: layer over layer, and by height within one. */
+function inOrder(clip: Clip): PlacedObject[] {
+  const height = new Map(clip.from.layers.map((l, i) => [l.id, i])), of = (o: PlacedObject) => height.get(o.layer ?? '') ?? 0;
+  return [...clip.objects].sort((a, b) => of(a) - of(b) || a.z - b.z);
+}
+
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */
 function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => string, label: string): Paste {
   const layerFor = (x: { layer?: string }) => ownLayer(doc, clip, x)?.id ?? to.objects;
@@ -158,6 +187,8 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   const rooms = clip.rooms && landRooms(doc, clip.rooms, d, to.paint, newId);
   if (rooms && 'notice' in rooms) return rooms;
   const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), layer: layerFor(o) }));
+  // Off their own map all go on one layer, in the order they were seen in there.
+  if (clip.from !== doc) inOrder(clip).forEach((o, z) => { objects[clip.objects.indexOf(o)].z = z; });
   stack(doc, objects);
   const paths = clip.paths.map((p): MapPath => ({ ...p, id: newId(), points: p.points.map((q) => clampPathPoint(movedBy(q, d), doc.width, doc.height)), layer: layerFor(p) }));
   const walls = clip.walls.map((w): Wall => ({ ...w, id: newId(), points: w.points.map((q) => movedBy(q, d)), kinds: [...w.kinds] }));
@@ -190,7 +221,12 @@ export function landing(doc: MapDoc, clip: Clip, at: Vec2): Vec2 | Refusal {
  */
 export function pasteAt(doc: MapDoc, clip: Clip, at: Vec2, to: Targets, newId: () => string): Paste {
   const d = landing(doc, clip, at);
-  return 'notice' in d ? d : place(doc, clip, d, to, newId, 'Paste');
+  return 'notice' in d ? d : pasteBy(doc, clip, d, to, newId);
+}
+
+/** Like `pasteAt`, but moved by exactly `d`: whole squares where it has walls or rooms. */
+export function pasteBy(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => string): Paste {
+  return place(doc, clip, d, to, newId, 'Paste');
 }
 
 /**
@@ -210,6 +246,7 @@ export function turnClip(clip: Clip, way: TurnWay): Clip {
     lights: clip.lights.map((l) => ({ ...l, pos: put(l.pos) })),
     ...(r && { rooms: { ...putShape(p, r), floor: putFloor(p, r.floor) } }),
     middle: clip.middle ?? middleOf(clipBounds(clip)),
+    turned: clip.turned ? andThen(clip.turned, p) : p,
   };
 }
 

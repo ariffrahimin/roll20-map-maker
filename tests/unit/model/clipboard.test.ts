@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste } from '../../../src/model/clipboard';
+import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, pasteBy, turnClip, withoutArt, type Clip, type Paste } from '../../../src/model/clipboard';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import { putPoint } from '../../../src/model/placement';
 import { roofGroups } from '../../../src/model/roofs';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { PRESETS } from '../../../src/model/scatterPresets';
@@ -270,4 +271,50 @@ test('a pasted cart stays on the bridge it was copied with, and the bridge goes 
   const z = (x: string) => doc.objects.find((o) => o.id === x)!.z;
   expect(z(bridge)).toBeLessThan(z('barrel'));
   expect(z(cart)).toBeGreaterThan(z('barrel'));
+});
+
+test('a turned clip knows how it lies now against how it was copied', () => {
+  const doc = furnished(), clip = clipOf(doc, allIds(doc));
+  const points = (c: Clip) => [...c.objects.map((o) => o.pos), ...c.walls.flatMap((w) => w.points), ...c.lights.map((l) => l.pos)];
+  expect(clip.turned).toBeUndefined();
+  for (const ways of [['right'], ['left', 'left'], ['mirror', 'right'], ['right', 'mirror', 'right', 'left', 'mirror', 'right']] as const) {
+    const now = ways.reduce<Clip>((c, way) => turnClip(c, way), clip);
+    points(clip).forEach((p, i) => {
+      const at = putPoint(now.turned!, p);
+      expect(at.x).toBeCloseTo(points(now)[i].x, 9);
+      expect(at.y).toBeCloseTo(points(now)[i].y, 9);
+    });
+  }
+});
+
+test('a clip can be pasted by an exact step', () => {
+  const doc = map(), other = map();
+  doc.objects.push(crate('a', 5.25, 5.75));
+  const [id] = run(other, pasteBy(other, clipOf(doc, ['a']), { x: -3, y: 2 }, { objects: layerId(other), paint: 'base' }, nextId));
+  expect(other.objects.find((o) => o.id === id)!.pos).toEqual({ x: 2.25, y: 7.75 });
+});
+
+describe('a clip without art that is gone', () => {
+  const gone = new Set(['user:x']);
+  test('loses the objects and roads made of it, and only those', () => {
+    const doc = furnished();
+    doc.objects.push(crate('lost', 6, 6, { asset: 'user:x' }));
+    doc.paths!.push({ ...path('road', [1, 1], [9, 1]), texture: 'user:x' });
+    const all = clipOf(doc, allIds(doc)), left = withoutArt(all, gone)!;
+    expect(clipIds(all).filter((id) => !clipIds(left).includes(id)).sort()).toEqual(['lost', 'road']);
+  });
+  test('is nothing when nothing is left', () => {
+    const doc = map();
+    doc.objects.push(crate('lost', 6, 6, { asset: 'user:x' }));
+    expect(withoutArt(clipOf(doc, ['lost']), gone)).toBeNull();
+  });
+  test('has flagstone where the floor was made of it', () => {
+    const doc = new MapBuilder('M', 12, 12, 'grass').room(2, 2, 5, 5, { floor: 'wood-planks' }).paint(4, 2, 6, 6, 'flagstone').doc;
+    const clip = clipOf(doc, allIds(doc)), f = clip.rooms!.floor;
+    f.textures[f.textures.indexOf('starter:wood-planks')] = 'user:x';
+    const now = withoutArt(clip, gone)!.rooms!.floor;
+    expect(now.textures).toEqual(['starter:flagstone']);
+    expect(now.weights[0].every((w) => w === 255)).toBe(true);
+    expect(f.textures).toContain('user:x');
+  });
 });

@@ -1,0 +1,24 @@
+import { expect } from 'vitest';
+import type { Clip } from '../../../src/model/clipboard';
+import { squaresAround } from '../../../src/model/placement';
+import { unitEdges } from '../../../src/model/roomWalls';
+import type { Vec2 } from '../../../src/model/types';
+import { lookOf } from '../../../src/model/wallLook';
+
+/** What a clip holds, as seen from its top-left square: ids, layers and the order of walls don't matter, the order of objects does. */
+export function shape(clip: Clip): unknown {
+  const r = clip.rooms;
+  const from = r ? { x: r.x, y: r.y } : squaresAround([...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.walls.flatMap((w) => w.points), ...clip.paths.flatMap((p) => p.points)]);
+  const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0, at = (p: Vec2) => [round(p.x - from.x), round(p.y - from.y)];
+  const edge = (e: { dir: string; x: number; y: number; kind: string; look: object }) => `${e.dir}${e.x - from.x},${e.y - from.y} ${e.kind} ${JSON.stringify(e.look)}`;
+  const code = (a: Uint8ClampedArray) => a.reduce((h, v, i) => (h * 31 + v * ((i % 97) + 1)) % 1e9, 7);
+  return {
+    objects: [...clip.objects].sort((a, b) => a.z - b.z).map((o) => [o.asset, ...at(o.pos), round(o.rotation), o.scale, o.flipX, o.variant]),
+    lights: clip.lights.map(({ id: _id, pos, ...l }) => [at(pos), l]),
+    paths: clip.paths.map(({ id: _id, layer: _layer, points, ...p }) => [points.map(at), p]),
+    // Edge by edge: walls that touch may have been joined.
+    walls: clip.walls.flatMap((w) => unitEdges(w)?.map((e) => edge({ ...e, look: lookOf(w) })) ?? [JSON.stringify([w.points.map(at), w.kinds, lookOf(w)])]).sort(),
+    rooms: r && { w: r.w, h: r.h, ids: [...r.ids].join(), roofs: [...r.roofs].join(), edges: r.walls.map(edge).sort(), floor: r.floor.textures.map((t, i) => `${t} ${code(r.floor.weights[i])}`).sort() },
+  };
+}
+export const sameClip = (a: Clip, b: Clip, what = ''): void => expect(shape(a), what).toEqual(shape(b));
