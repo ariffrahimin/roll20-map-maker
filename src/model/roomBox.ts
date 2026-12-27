@@ -1,11 +1,13 @@
 import { squareAt, type Square } from './squares';
 import type { MapDoc, Vec2 } from './types';
 
-/** Squares: an end of a drag this close to a line that a room ends on counts as on it. */
+/** Squares: an end of a drag this close to a grid line counts as on it. */
+export const NEAR_LINE = 0.25;
+/** The same for a line that a room ends on, when rooms are drawn. */
 const ON_LINE = 0.4;
 
-/** The grid line that `v` counts as on, whether or not a room ends there; null between lines. */
-const lineBy = (v: number): number | null => (Math.abs(v - Math.round(v)) <= ON_LINE + 1e-9 ? Math.round(v) + 0 : null); // + 0: never -0
+/** The grid line within `reach` of `v`; null when none is. */
+const lineBy = (v: number, reach = ON_LINE): number | null => (Math.abs(v - Math.round(v)) <= reach + 1e-9 ? Math.round(v) + 0 : null); // + 0: never -0
 
 /** Whether a room ends on line `at` across `axis`, somewhere along the box's extent `from`..`to` on the other axis or right at the end of it. */
 function roomEndsOn(doc: MapDoc, axis: 'x' | 'y', at: number, from: number, to: number): boolean {
@@ -19,16 +21,17 @@ function roomEndsOn(doc: MapDoc, axis: 'x' | 'y', at: number, from: number, to: 
 }
 
 /**
- * The squares a dragged box covers, corner to corner. An end by a line where a room ends counts as on that line, so that
- * the box starts or stops at the room's wall and the new room stands beside the old one; anywhere else it is the square
- * under the pointer. With both ends on one line it is one square wide, on the side where the drag ends. An end on a wall
- * at the map's edge stays on the map, unless the whole drag is off it.
+ * The squares a dragged box covers, corner to corner. An end near a grid line counts as on that line; further in it is the
+ * square under the pointer. With `walls`, a line where a room ends reaches further, so that the box starts or stops at the
+ * room's wall and the new room stands beside the old one. With both ends on one line it is one square wide, on the side
+ * where the drag ends. An end on a line at the map's edge stays on the map, unless the whole drag is off it.
  */
-export function roomBox(doc: MapDoc, start: Vec2, end: Vec2): { from: Square; to: Square } {
+export function dragBox(doc: MapDoc, start: Vec2, end: Vec2, walls = false): { from: Square; to: Square } {
   const from = squareAt(start), to = squareAt(end);
   for (const [axis, other] of [['x', 'y'], ['y', 'x']] as const) {
     const lineAt = (v: number) => {
-      const line = lineBy(v);
+      const near = lineBy(v, NEAR_LINE), line = lineBy(v);
+      if (near !== null || !walls) return near;
       return line !== null && roomEndsOn(doc, axis, line, start[other], end[other]) ? line : null;
     };
     const a = lineAt(start[axis]), b = lineAt(end[axis]), up = end[axis] >= start[axis];

@@ -151,6 +151,23 @@ test('rectangle shows a preview while dragging and fills on release', async () =
   expect(getWeight(ctx.doc, 2, 4 * 16 + 8, 24)).toBe(0);
 });
 
+test('a rectangle from corner to corner paints that box, and a click the square it is in; the pencil goes by the square', async () => {
+  const ctx = await inked(), t = new BrushTool(ctx), has = (x: number, y: number) => getWeight(ctx.doc, 2, x * 16 + 8, y * 16 + 8) === 255;
+  t.slot = 2; t.shape = 'rect';
+  t.onPointerDown(ptr(4.9, 3.1));
+  t.onPointerMove(ptr(2.1, 0.9));
+  expect([ctx.calls.previewRect, ctx.calls.previewLabel!.text]).toEqual([{ x: 2, y: 1, w: 3, h: 2 }, '3 × 2']);
+  t.onPointerUp(ptr(2.1, 0.9));
+  expect([has(2, 1), has(4, 2), has(1, 1), has(5, 1), has(2, 3), has(2, 0)]).toEqual([true, true, false, false, false, false]);
+  t.onPointerDown(ptr(6.95, 6.95));
+  expect(ctx.calls.previewRect).toEqual({ x: 6, y: 6, w: 1, h: 1 });
+  t.onPointerUp(ptr(6.96, 6.95));
+  expect([has(6, 6), has(7, 6), has(7, 7)]).toEqual([true, false, false]);
+  t.shape = 'pencil';
+  t.onPointerDown(ptr(8.95, 8.95)); t.onPointerUp(ptr(8.95, 8.95));
+  expect([has(8, 8), has(9, 9)]).toEqual([true, false]);
+});
+
 test('Escape or undo during a rectangle drag drops it without recording anything', async () => {
   const ctx = await inked();
   const t = new BrushTool(ctx);

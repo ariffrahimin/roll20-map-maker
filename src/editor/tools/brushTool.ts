@@ -1,9 +1,10 @@
 import { paintCoverage, paintGround, paintWeights } from '../../model/commands';
 import { maskSize, readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
 import { gridKey } from '../../model/origin';
+import { dragBox } from '../../model/roomBox';
 import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
-import { showBox, stepped, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { isClick, showBox, stepped, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { baseLayer, ensureGround } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
@@ -31,8 +32,8 @@ export class BrushTool implements Tool {
   erase = false;
 
   private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2; lastSquare: BrushTool['lastSquare'] } | null = null;
-  /** Start square of a rectangle being dragged. */
-  private rectStart: Square | null = null;
+  /** Where the rectangle being dragged starts. */
+  private rectStart: Vec2 | null = null;
   /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on, at its size then. */
   private lastSquare: { doc: MapDoc; grid: string; square: Square } | null = null;
   /** Where the brush shows; null while the pointer isn't over the map. */
@@ -68,8 +69,8 @@ export class BrushTool implements Tool {
       const last = this.lastSquare?.doc === doc && this.lastSquare.grid === gridKey(doc) ? this.lastSquare.square : null;
       if (inMap(this.ctx.doc, sq)) this.pencilLine(e.shift && last ? last : sq, sq);
     } else if (this.shape === 'rect') {
-      this.rectStart = sq;
-      showBox(this.ctx, { from: sq, to: sq }, e.grid);
+      this.rectStart = e.grid;
+      showBox(this.ctx, this.rectTo(e.grid), e.grid);
     } else {
       this.paintSquares(floodSquares(this.ctx.doc, sq, this.stroke.ground));
       this.commitPending();
@@ -100,7 +101,7 @@ export class BrushTool implements Tool {
         if (from.x !== sq.x || from.y !== sq.y) this.pencilLine(from, sq);
         this.stroke.last = e.grid;
       } else if (this.shape === 'rect' && this.rectStart) {
-        showBox(this.ctx, { from: this.rectStart, to: sq }, e.grid);
+        showBox(this.ctx, this.rectTo(e.grid), e.grid);
       }
       return;
     }
@@ -119,7 +120,8 @@ export class BrushTool implements Tool {
     if (this.rectStart && this.stroke) {
       // A key may have changed the floor since the press, say by turning a house.
       this.stroke.before = copyWeights(this.stroke.ground);
-      this.paintSquares(rectSquares(this.rectStart, squareAt(e.grid)));
+      const { from, to } = this.rectTo(e.grid);
+      this.paintSquares(rectSquares(from, to));
       this.rectStart = null;
       showBox(this.ctx, null);
     }
@@ -195,6 +197,12 @@ export class BrushTool implements Tool {
     if (!r) return;
     this.growBounds(r);
     this.ctx.markGroundDirty(r, s.layer.id);
+  }
+
+  /** The rectangle dragged to `end`: what is shown, and what letting go there paints. A click paints the square it is in. */
+  private rectTo(end: Vec2): { from: Square; to: Square } {
+    const start = this.rectStart!;
+    return isClick(this.ctx, start, end) ? { from: squareAt(end), to: squareAt(end) } : dragBox(this.ctx.doc, start, end);
   }
 
   private dropRect(): void {

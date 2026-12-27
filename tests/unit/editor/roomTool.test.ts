@@ -636,15 +636,40 @@ test('a box that starts or ends at another room’s wall makes a neighbour: prev
   }
 });
 
-test('Alt-drag erases the squares under the pointer, also beside a wall', async () => {
+test('from corner to corner, a box makes, roofs and erases just those squares', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx), squares = () => Array.from(ctx.doc.rooms!.ids).flatMap((v, i) => (v ? [i] : []));
+  t.roof = 'slate';
+  t.onPointerDown(ptr(1.1, 0.9));
+  t.onPointerMove(ptr(4.9, 4.1));
+  expect([ctx.calls.previewRect, ctx.calls.previewLabel!.text]).toEqual([{ x: 1, y: 1, w: 4, h: 3 }, '4 × 3']);
+  t.onPointerUp(ptr(4.9, 4.1));
+  expect(squares()).toEqual([11, 12, 13, 14, 21, 22, 23, 24, 31, 32, 33, 34]);
+  expect(Array.from(ctx.doc.rooms!.roofs!).filter((v) => v)).toHaveLength(12);
+  t.onPointerDown(ptr(5.1, 0.9, { alt: true }));
+  t.onPointerMove(ptr(3.1, 4.1, { alt: true }));
+  expect(ctx.calls.previewRect).toEqual({ x: 3, y: 1, w: 2, h: 3 });
+  t.onPointerUp(ptr(3.1, 4.1, { alt: true }));
+  expect(squares()).toEqual([11, 12, 21, 22, 31, 32]);
+});
+
+test('Alt-drag from a room’s wall goes by the wall, as drawing does', async () => {
   const ctx = await fakeCtx(), t = new RoomTool(ctx);
   drag(t, [1.5, 1.5], [3.5, 3.5]);
   t.onPointerDown(ptr(3.7, 1.5, { alt: true }));
+  t.onPointerMove(ptr(2.5, 2.5, { alt: true }));
+  expect(ctx.calls.previewRect).toEqual({ x: 2, y: 1, w: 2, h: 2 });
   t.onPointerMove(ptr(5.5, 2.5, { alt: true }));
-  expect(ctx.calls.previewRect).toEqual({ x: 3, y: 1, w: 3, h: 2 });
-  expect(ctx.calls.previewLabel!.text).toBe('3 × 2');
-  t.onPointerUp(ptr(5.5, 2.5, { alt: true }));
-  expect(inRooms(ctx.doc, [[3, 1], [3, 2], [3, 3], [2, 1]])).toEqual([false, false, true, true]);
+  expect(ctx.calls.previewRect).toEqual({ x: 4, y: 1, w: 2, h: 2 });
+  t.onPointerMove(ptr(2.5, 2.5, { alt: true }));
+  t.onPointerUp(ptr(2.5, 2.5, { alt: true }));
+  expect(inRooms(ctx.doc, [[3, 1], [3, 2], [2, 2], [3, 3], [1, 1]])).toEqual([false, false, false, true, true]);
+});
+
+test('Alt-click by a line erases the square it is in', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  drag(t, [1.5, 1.5], [3.5, 3.5]);
+  drag(t, [2.95, 2.95], [2.96, 2.95], { alt: true });
+  expect(inRooms(ctx.doc, [[2, 2], [3, 2], [3, 3], [2, 3]])).toEqual([false, true, true, true]);
 });
 
 test('a roof drawn from just outside a finished house to just outside covers the house and joins nothing', async () => {

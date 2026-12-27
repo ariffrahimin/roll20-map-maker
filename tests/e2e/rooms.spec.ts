@@ -47,6 +47,24 @@ test('dragging a box with the Rooms tool makes a floored, walled room that expor
   expect(runs).toHaveLength(4);
 });
 
+test('a box dragged from grid corner to grid corner says 6 × 4 and is 6 × 4, as a room and as paint', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  const at = (x: number, y: number) => page.evaluate(([x, y]) => { const { renderer } = (window as any).__app, s = renderer.viewport.gridToScreen({ x, y }), r = renderer.canvas.getBoundingClientRect(); return [r.left + s.x, r.top + s.y] as const; }, [x, y]);
+  for (const tool of ['room', 'brush']) {
+    await page.click(`[data-tool="${tool}"]`);
+    if (tool === 'brush') { await page.click('[data-square-shape="rect"]'); await page.locator('aside.library [data-asset="starter:dirt"]').click(); }
+    await page.mouse.move(...await at(4, 4));
+    await page.mouse.down();
+    await page.mouse.move(...await at(7, 7), { steps: 3 });
+    await page.mouse.move(...await at(10, 8));
+    await expect.poll(() => page.evaluate(() => document.querySelector('.preview-label')?.textContent)).toBe('6 × 4');
+    await page.mouse.up();
+  }
+  const got = await page.evaluate(() => { const { doc } = (window as any).__app, all = [...doc.rooms.ids].flatMap((v: number, i: number) => (v ? [[i % doc.width, Math.floor(i / doc.width)]] : [])); return [all.length, all[0], all.at(-1)]; });
+  expect(got).toEqual([24, [4, 4], [9, 7]]);
+});
+
 test('a corridor across two rooms keeps the door between them', async ({ page }) => {
   await openApp(page);
   await resetView(page);
@@ -88,9 +106,9 @@ test('the panel offers floors and warns when slots are full', async ({ page }) =
     app.refresh();
   });
   await page.selectOption('[data-room-floor]', { label: 'Snow' });
-  await expect(page.locator('p.warning')).toContainText("All 8 ground slots are in use");
+  await expect(page.locator('p.warning')).toContainText("already has 8 textures");
   await drag(page, [2.5, 2.5], [4.5, 4.5]);
-  await expect(page.locator('p.warning')).toContainText("All 8 ground slots are in use");
+  await expect(page.locator('p.warning')).toContainText("already has 8 textures");
   await page.selectOption('[data-room-floor]', '');
   await expect(page.locator('p.warning')).toHaveCount(0);
 });

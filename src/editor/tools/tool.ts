@@ -130,6 +130,9 @@ export const stepped = (size: number, way: 'bigger' | 'smaller', { min, max, ste
 /** Screen pixels a press may move and still count as a click. */
 export const CLICK_SLOP = 4;
 
+/** Whether a press on `start` that is at `end` now is still a click. */
+export const isClick = (ctx: ToolContext, start: Vec2, end: Vec2): boolean => Math.hypot(end.x - start.x, end.y - start.y) * ctx.pxPerSquare() < CLICK_SLOP;
+
 /** Shows the box of squares between two corners, as far as it lies on the map, with its size beside the pointer at `at`; null clears both. */
 export function showBox(ctx: ToolContext, box: { from: Square; to: Square } | null, at?: Vec2): void {
   let r: { x: number; y: number; w: number; h: number } | null = null;

@@ -2,7 +2,7 @@ import { caveWithout } from '../../model/caves';
 import { batch, paintGround, setCave, setGroundSlot, setRooms } from '../../model/commands';
 import { clampToMap, snapPoint } from '../../model/geometry';
 import { readGroundRect, writeGroundRect, type GroundRect } from '../../model/mapDoc';
-import { roomBox } from '../../model/roomBox';
+import { dragBox } from '../../model/roomBox';
 import { planRoomChange, roomsOf } from '../../model/rooms';
 import { applyEdgeChanges } from '../../model/roomWalls';
 import { DEFAULT_WALL_LOOK, type WallLook } from '../../model/wallLook';
@@ -11,7 +11,7 @@ import type { Command } from '../../model/history';
 import { MASK_PX_PER_SQUARE, type AssetId, type PaintLayer, type RoomState, type Vec2 } from '../../model/types';
 import { CaveBrush, type CaveSettings } from './caveBrush';
 import { floorSlotFor } from '../../model/floorSlot';
-import { CLICK_SLOP, newId, showBox, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { isClick, newId, showBox, type Tool, type ToolContext, type ToolPointer } from './tool';
 import { ensureGround, roofsLayer } from '../../model/layers';
 import { roofCode, withRoofs, type RoofMaterial } from '../../model/roofs';
 import { pickedAfter } from '../../model/wholeRooms';
@@ -179,11 +179,11 @@ export class RoomTool implements Tool, CaveSettings {
     this.ctx.setPreviewWall(!last ? null : last.x === next.x && last.y === next.y ? [...this.points] : [...this.points, next], 'wall');
   }
 
-  /** The box dragged to `end`: what is shown, and what letting go there makes or erases. Null for a click, which makes nothing. */
+  /** The box dragged to `end`: what is shown, and what letting go there makes or erases. A click erases its square and makes nothing: null. */
   private boxTo(end: Vec2): { from: Square; to: Square } | null {
     const { start, erase } = this.box!;
-    if (erase) return { from: squareAt(start), to: squareAt(end) };
-    return Math.hypot(end.x - start.x, end.y - start.y) * this.ctx.pxPerSquare() < CLICK_SLOP ? null : roomBox(this.ctx.doc, start, end);
+    if (isClick(this.ctx, start, end)) return erase ? { from: squareAt(end), to: squareAt(end) } : null;
+    return dragBox(this.ctx.doc, start, end, true);
   }
 
   private finish(): void {
