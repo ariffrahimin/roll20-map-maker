@@ -7,6 +7,7 @@ import { KEY_CLEAR, KEY_RGB, PX_PER_SQUARE, patchScore, seamScore } from '../../
 import { PACKS } from '../../../tools/art/packs';
 import { stemFor } from '../../../tools/art/pieces';
 import { allJobs } from '../../../tools/art/plan';
+import { SOURCES } from '../../../tools/packs/sources';
 
 type Entry = { file: string; id: string; version: number; width: number; height: number };
 
@@ -15,9 +16,11 @@ describe.each(Object.entries(PACKS))('the pictures of %s', (id, pieces) => {
   const jobs = allJobs(pieces).map((j) => ({ ...j, file: `${stemFor(j.piece, j.version)}.webp` }));
   const entries = (JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { entries: Entry[] }).entries;
 
-  it('are all there, with nothing else, in at most 15 MB', () => {
-    const files = readdirSync(dir).filter((f) => f !== 'manifest.json').sort();
-    expect(files).toEqual(jobs.map((j) => j.file).sort());
+  it('are all there, with those of its maps, its rooms and itself and nothing else, in at most 15 MB', () => {
+    const files = readdirSync(dir, { recursive: true }).map(String).filter((f) => f.includes('.') && f !== 'manifest.json').sort();
+    const { maps, rooms } = SOURCES[id];
+    const shown = ['cover.webp', ...maps.map((m) => `maps/${m.id}.webp`), ...rooms.map((r) => `rooms/${r.id}.webp`)];
+    expect(files.map((f) => f.replaceAll('\\', '/'))).toEqual([...jobs.map((j) => j.file), ...shown].sort());
     expect(files.reduce((n, f) => n + statSync(join(dir, f)).size, 0)).toBeLessThanOrEqual(15 * 1024 * 1024);
   });
 

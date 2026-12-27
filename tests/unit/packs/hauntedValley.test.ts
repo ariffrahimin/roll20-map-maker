@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
+import sharp from 'sharp';
 import { describe, expect, test } from 'vitest';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { clipOfMap } from '../../../src/model/clipboard';
@@ -26,6 +27,13 @@ describe('Haunted Valley', () => {
     expect(pack.art.reduce((n, [, a]) => n + 1 + (a.more?.length ?? 0), 0)).toBe(112);
     expect(listing.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(zip.length).toBeLessThan(15_000_000);
+  });
+
+  test('shows a picture of itself, every map and every room', async () => {
+    const size = async (b: Uint8Array | null) => { const { width, height, format } = await sharp(b!).metadata(); return { width, height, format }; };
+    expect(await size(pack.cover)).toEqual({ width: 720, height: 450, format: 'webp' });
+    for (const m of pack.maps) expect(await size(m.picture), m.name).toMatchObject({ width: 360, format: 'webp' });
+    for (const r of pack.rooms) expect((await size(r.picture)).width, r.name).toBeGreaterThanOrEqual(300);
   });
 
   test('comes out the same every time', () => {
