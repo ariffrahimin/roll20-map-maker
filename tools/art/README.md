@@ -4,7 +4,7 @@ Dev-only. Generates the painted starter set with Google Gemini (`gemini-3-pro-im
 
 ## Spending limit
 
-Every generation call costs money. At most **300** calls in total are allowed, counted in `tools/art/.calls.log` (gitignored; one line per call, written before the request). The script refuses to start a run that would pass 300 and stops mid-run at 300. `--allow-over` lifts the limit; use it only with the owner's approval. Cleaning (`--clean-only`), `--dry-run` and `--check` make no generation calls.
+Every generation call costs money. At most **432** calls in total are allowed (the 132 used up to 0.9.0, and 300 more the owner agreed to on 2026-12-27, all for the Haunted Valley pack), counted in `tools/art/.calls.log` (gitignored; one line per call, written before the request). The script refuses to start a run that would pass 432 and stops mid-run at 432. `--allow-over` lifts the limit; use it only with the owner's approval. Cleaning (`--clean-only`), `--dry-run` and `--check` make no generation calls.
 
 ## Running
 
@@ -19,8 +19,9 @@ npm run art -- [flags]
 | `--clean-only` | Rebuilds cleaned images, sheet and manifest from `out/raw/` with zero calls. Combine with `--only` to redo some pieces. Use it after changing `clean.ts`. |
 | `--dry-run` | Prints what would be generated and how many calls are used, then exits. |
 | `--prompts a,b` | Prints the exact prompt and aspect ratio of each named piece as JSON, for painting it in another service. No calls. |
+| `--pack <id>` | Works on an art pack (`packs/`) instead of the starter art, in `out/packs/<id>/`. Combine with the other flags. |
 | `--check` | GETs the model list to test network and key. Not a generation call. |
-| `--allow-over` | Allow passing 300 calls (owner approval only). |
+| `--allow-over` | Allow passing 432 calls (owner approval only). |
 
 A piece whose cleaned image fails its checks is not written (and any older cleaned file for it is removed); its raw file is kept in `out/raw/`, the failure is reported at the end and the exit code is 1. After an API error the run stops making calls.
 

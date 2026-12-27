@@ -18,15 +18,29 @@ import {
   seamScore,
   type Img,
 } from './clean';
-import { MODEL, aspectFor, buildPrompt, resolutionFor, stemFor, type Piece } from './pieces';
+import { PACKS } from './packs';
+import { MODEL, PIECES, aspectFor, buildPrompt, resolutionFor, stemFor, type Piece } from './pieces';
 import { allJobs, planRun, selectJobs, type Job } from './plan';
 import { buildSheet, type SheetItem } from './sheet';
 
 const ART_DIR = dirname(fileURLToPath(import.meta.url));
-const OUT = join(ART_DIR, 'out');
-const RAW = join(OUT, 'raw');
+/** What this run paints: the starter art, or with `--pack <id>` an art pack, in a folder of its own. */
+let pieces: Piece[] = PIECES;
+let idPrefix = 'starter:';
+let OUT = join(ART_DIR, 'out');
+let RAW = join(OUT, 'raw');
+
+function usePack(id: string): void {
+  if (!Object.hasOwn(PACKS, id)) throw new Error(`--pack: no pack called "${id}"`);
+  pieces = PACKS[id];
+  idPrefix = `pack:${id}:`;
+  OUT = join(ART_DIR, 'out', 'packs', id);
+  RAW = join(OUT, 'raw');
+}
+
 const CALLS_LOG = join(ART_DIR, '.calls.log');
-const CALL_LIMIT = 300;
+/** The 132 used up to 0.9.0, and the 300 more the owner agreed to on 2026-12-27 for the Haunted Valley pack. */
+const CALL_LIMIT = 432;
 const TEXTURE_PX = 1536;
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 const MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
@@ -41,16 +55,17 @@ const KEY_LEFTOVER_RADIUS = 110;
 // Gemini's background may be a different shade of the key colour; further than this, it is not the key.
 const KEY_SHADE_MAX = 100;
 
-type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean; prompts: string[] | null };
+type Args = { only: string[] | null; allowOver: boolean; cleanOnly: boolean; dryRun: boolean; check: boolean; prompts: string[] | null; pack: string | null };
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false, prompts: null };
+  const args: Args = { only: null, allowOver: false, cleanOnly: false, dryRun: false, check: false, prompts: null, pack: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--allow-over') args.allowOver = true;
     else if (a === '--clean-only') args.cleanOnly = true;
     else if (a === '--dry-run') args.dryRun = true;
     else if (a === '--check') args.check = true;
+    else if (a === '--pack') args.pack = argv[++i] ?? '';
     else if (a === '--prompts') args.prompts = (argv[++i] ?? '').split(',').filter(Boolean);
     else if (a === '--only') args.only = (argv[++i] ?? '').split(',').filter(Boolean);
     else if (a.startsWith('--only=')) args.only = a.slice(7).split(',').filter(Boolean);
@@ -212,13 +227,13 @@ async function cleanJob(job: Job): Promise<void> {
 async function writeOutputs(): Promise<void> {
   const entries: Array<Record<string, unknown>> = [];
   const sheetItems: SheetItem[] = [];
-  for (const job of allJobs()) {
+  for (const job of allJobs(pieces)) {
     const file = outPath(job);
     if (!existsSync(file)) continue;
     const meta = await sharp(file).metadata();
     entries.push({
       file: `${stem(job)}.webp`,
-      id: `starter:${job.piece.name}`,
+      id: `${idPrefix}${job.piece.name}`,
       version: job.version,
       width: meta.width,
       height: meta.height,
@@ -232,7 +247,7 @@ async function writeOutputs(): Promise<void> {
   }
   writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify({ entries }, null, 2)}\n`);
   if (sheetItems.length > 0) writeFileSync(join(OUT, 'sheet.png'), await buildSheet(sheetItems));
-  console.log(`manifest.json: ${entries.length} of ${allJobs().length} images${sheetItems.length ? '; sheet.png written' : ''}`);
+  console.log(`manifest.json: ${entries.length} of ${allJobs(pieces).length} images${sheetItems.length ? '; sheet.png written' : ''}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -240,13 +255,14 @@ async function writeOutputs(): Promise<void> {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.check) return checkConnectivity();
+  if (args.pack !== null) usePack(args.pack);
   if (args.prompts) {
-    console.log(JSON.stringify(selectJobs(args.prompts).map((j) => ({ stem: stem(j), aspect: aspectFor(j.piece), resolution: resolutionFor(j.piece), prompt: buildPrompt(j.piece, j.version) })), null, 2));
+    console.log(JSON.stringify(selectJobs(args.prompts, pieces).map((j) => ({ stem: stem(j), aspect: aspectFor(j.piece), resolution: resolutionFor(j.piece), prompt: buildPrompt(j.piece, j.version) })), null, 2));
     return;
   }
   mkdirSync(RAW, { recursive: true });
 
-  const named = args.only ? selectJobs(args.only) : null;
+  const named = args.only ? selectJobs(args.only, pieces) : null;
   const failures: string[] = [];
   const report = (job: Job, err: unknown): void => {
     failures.push(`${stem(job)}: ${err instanceof Error ? err.message : String(err)}`);
@@ -254,7 +270,7 @@ async function main(): Promise<void> {
   };
 
   if (args.cleanOnly) {
-    for (const job of named ?? allJobs()) {
+    for (const job of named ?? allJobs(pieces)) {
       if (!rawPath(job)) {
         console.log(`skip ${stem(job)}: no raw file`);
         continue;
@@ -267,7 +283,7 @@ async function main(): Promise<void> {
       }
     }
   } else {
-    const plan = planRun(args.only, { cleaned: (j) => existsSync(outPath(j)), raw: (j) => rawPath(j) !== null });
+    const plan = planRun(args.only, { cleaned: (j) => existsSync(outPath(j)), raw: (j) => rawPath(j) !== null }, pieces);
     const todo = plan.generate;
     for (const job of plan.reclean) {
       try {
