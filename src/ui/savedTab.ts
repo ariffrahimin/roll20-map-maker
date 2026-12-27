@@ -1,5 +1,7 @@
 import type { App } from '../app';
 import { roomName } from '../rooms/roomFile';
+import { readyPicture } from '../rooms/readyPictures';
+import { READY_ROOMS } from '../rooms/readyRooms';
 import type { SavedRoom } from '../rooms/savedRooms';
 import { readyRoom, type RoomInHand } from '../rooms/takeRoom';
 import { actionGuard, confirmDialog, showRenameDialog } from './dialogs';
@@ -19,8 +21,13 @@ export interface SavedTab {
 /** The Library's third tab: rooms to take in the hand. */
 export function buildSavedTab(app: App): SavedTab {
   const { saved } = app, guard = actionGuard();
-  const pictureOf = (id: string) => saved.list().find((r) => r.key === id)?.picture ?? null;
-  const open = async (id: string): Promise<RoomInHand | null> => readyRoom(id, await saved.open(id), pictureOf(id), app.library);
+  /** The rooms that come with the app, by their tile's id: a saved room's is the name of its file. */
+  const ready = new Map(READY_ROOMS.map((r) => [`ready:${r.id}`, r]));
+  const pictureOf = (id: string) => (ready.has(id) ? readyPicture(ready.get(id)!.id) : saved.list().find((r) => r.key === id)?.picture) ?? null;
+  const open = async (id: string): Promise<RoomInHand | null> => {
+    const own = ready.get(id);
+    return readyRoom(id, own ? { doc: own.build(), userAssets: new Map() } : await saved.open(id), pictureOf(id), app.library);
+  };
   const take = (id: string) => void app.takeRoom(id, () => open(id));
 
   const label = (r: SavedRoom) => r.name || 'this room';
@@ -45,20 +52,21 @@ export function buildSavedTab(app: App): SavedTab {
     showMenu(at, items, from);
   };
 
+  /** A tile that is a button: a click takes the room. */
+  const tileOf = (id: string, { name, w, h: high }: { name: string; w: number; h: number }) =>
+    h('button.room-tile', { type: 'button', title: `${name}, ${w} × ${high} squares`, 'aria-label': `${name}, ${w} by ${high} squares`, dataset: { room: id }, onclick: () => take(id) }, ...insideOf(pictureOf(id), name, `${w} × ${high}`));
+  const insideOf = (picture: string | null, name: string, size: string) => [
+    picture ? h('img', { src: picture, alt: '', draggable: false, decoding: 'async' }) : h('span.no-picture', {}),
+    h('span.room-name', {}, name), h('span.room-size', {}, size),
+  ];
+
   /** The tiles by room, kept while they stay the same: a picture that is made anew blinks, and loses the keyboard. */
   const cells = new Map<string, { el: HTMLElement; room: SavedRoom }>();
   function cellOf(r: SavedRoom): HTMLElement {
     const had = cells.get(r.key);
     if (had?.room === r) return had.el;
-    const ok = r.state === 'ok', size = ok ? `${r.w} × ${r.h}` : r.state === 'newer' ? 'Made by a newer version' : "Can't be read";
-    const name = r.name || 'Unknown room';
-    const inside = [
-      r.picture ? h('img', { src: r.picture, alt: '', draggable: false, decoding: 'async' }) : h('span.no-picture', {}),
-      h('span.room-name', {}, name), h('span.room-size', {}, size),
-    ];
-    const tile = ok
-      ? h('button.room-tile', { type: 'button', title: `${name}, ${size} squares`, 'aria-label': `${name}, ${r.w} by ${r.h} squares`, dataset: { room: r.key }, onclick: () => take(r.key) }, ...inside)
-      : h('div.room-tile.broken', { title: `${name}: ${size}` }, ...inside);
+    const name = r.name || 'Unknown room', wrong = r.state === 'newer' ? 'Made by a newer version' : "Can't be read";
+    const tile = r.state === 'ok' ? tileOf(r.key, { ...r, name }) : h('div.room-tile.broken', { title: `${name}: ${wrong}` }, ...insideOf(r.picture, name, wrong));
     const more = r.state !== 'newer' && h('button.room-more', { type: 'button', dataset: { roomMenu: r.key }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
       onclick: (e: MouseEvent) => { const b = e.currentTarget as HTMLElement, at = b.getBoundingClientRect(); menu(r, { x: at.left, y: at.bottom + 2 }, b); } }, icon('more', 14));
     const el = h('div.room-cell', {}, tile, more);
@@ -70,7 +78,9 @@ export function buildSavedTab(app: App): SavedTab {
   const matching = (query: string) => saved.list().filter((r) => matchesRoom(r, query));
   const own = h('div.rooms'), how = h('p.hint', {}, 'Pick a room on the map, then Save to Library.');
   const ownPart = h('section', { dataset: { part: 'own' } }, h('h3.section-label', {}, 'Your rooms'), how, own);
-  const el = h('div.asset-list.saved-rooms', { dataset: { tab: 'saved' } }, ownPart);
+  const readyTiles = [...ready].map(([id, room]) => ({ id, room, el: h('div.room-cell', {}, tileOf(id, room)) }));
+  const readyPart = h('section', { dataset: { part: 'ready' } }, h('h3.section-label', {}, 'Ready-made'), h('div.rooms', {}, ...readyTiles.map((t) => t.el)));
+  const el = h('div.asset-list.saved-rooms', { dataset: { tab: 'saved' } }, ownPart, readyPart);
 
   bindLibraryDrag(app, el, {
     tile: 'button.room-tile',
@@ -84,20 +94,23 @@ export function buildSavedTab(app: App): SavedTab {
 
   return {
     el,
-    count: (query) => matching(query).length,
+    count: (query) => matching(query).length + READY_ROOMS.filter((r) => matchesRoom(r, query)).length,
     render(query) {
       const rooms = matching(query), shown = rooms.map(cellOf), none = !saved.list().length;
       for (const key of [...cells.keys()]) if (!saved.list().some((r) => r.key === key)) cells.delete(key);
       if (shown.length !== own.children.length || shown.some((c, i) => c !== own.children[i])) own.replaceChildren(...shown);
-      for (const [key, { el }] of cells) {
-        const held = app.roomInHand === key, tile = el.querySelector('button.room-tile');
-        tile?.classList.toggle('active', held);
-        tile?.setAttribute('aria-pressed', String(held));
+      let found = 0;
+      for (const t of readyTiles) if (!(t.el.hidden = !matchesRoom(t.room, query))) found++;
+      readyPart.hidden = !found;
+      for (const tile of el.querySelectorAll<HTMLElement>('button.room-tile')) {
+        const held = app.roomInHand === tile.dataset.room;
+        tile.classList.toggle('active', held);
+        tile.setAttribute('aria-pressed', String(held));
       }
       ownPart.hidden = !rooms.length && !!query.trim();
       if (none && saved.loaded) own.before(how);
       else how.remove();
-      return rooms.length;
+      return rooms.length + found;
     },
   };
 }

@@ -360,7 +360,7 @@ test('a room is saved under its name, and Show goes there', async ({ page }) => 
   await page.locator('[data-tab-button="object"]').click();
   await page.locator('.map-notice [data-notice-button]').click();
   await expect(page.locator('[data-tab-button="saved"]')).toHaveClass(/active/);
-  await expect(page.locator('.room-tile', { hasText: 'Tavern bar' })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('[data-part="own"] .room-tile', { hasText: 'Tavern bar' })).toBeInViewport({ ratio: 1 });
   await expect(noticeText(page)).toHaveText('');
   // Names: one that is free is suggested, and a blank one takes the suggestion.
   await saveButton(page).click();
@@ -443,8 +443,8 @@ test('saved in one project, there in the next one after the app was closed, in t
   await page.reload();
   await openApp(page);
   await page.locator('[data-tab-button="saved"]').click();
-  await page.locator('.room-tile', { hasText: 'Tavern bar' }).click();
-  await expect(page.locator('.room-tile', { hasText: 'Tavern bar' })).toHaveClass(/active/);
+  await page.locator('[data-part="own"] .room-tile', { hasText: 'Tavern bar' }).click();
+  await expect(page.locator('[data-part="own"] .room-tile', { hasText: 'Tavern bar' })).toHaveClass(/active/);
   await expect(page.locator('[data-set-down]')).toBeVisible();
   await click(page, 12, 9);
   expect(await seen(page)).toEqual(was);

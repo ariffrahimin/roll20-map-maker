@@ -46,6 +46,7 @@ import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind }
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 import { mapOfClip } from './rooms/roomMap';
+import { READY_ROOMS } from './rooms/readyRooms';
 import { drawRoom } from './rooms/roomPicture';
 import { readyRoom, type RoomInHand } from './rooms/takeRoom';
 import { SavedRooms } from './rooms/savedRooms';
@@ -157,7 +158,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer, settings);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom, readyRoom } });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom, readyRoom, READY_ROOMS } });
     }
     app.ready = true;
     return app;

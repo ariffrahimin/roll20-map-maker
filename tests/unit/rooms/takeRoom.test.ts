@@ -62,7 +62,7 @@ test('a room with nothing left is none', async () => {
 test('nothing of the art in the app counts as missing', async () => {
   const lib = await library();
   for (const t of TEMPLATES) {
-    const doc = t.build(), room = (await readyRoom(t.id, { doc, userAssets: new Map(), missing: [], names: new Map() }, null, lib))!;
+    const doc = t.build(), room = (await readyRoom(t.id, { doc, userAssets: new Map() }, null, lib))!;
     expect(room.lost, t.id).toBe(0);
     expect(clipIds(room.clip).length).toBeGreaterThan(10);
   }

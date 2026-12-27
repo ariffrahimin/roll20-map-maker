@@ -226,6 +226,46 @@ test('search finds rooms by name, and each tab says what the others have', async
   await expect(tab(page, 'object')).toHaveClass(/active/);
 });
 
+test('ten ready-made rooms stand below, without a menu, and are found by other words too', async ({ page }) => {
+  await withRooms(page, 'Kitchen');
+  const ready = list(page).locator('[data-part="ready"]'), shown = () => ready.locator('.room-tile:visible .room-name').allTextContents();
+  await expect(ready.locator('h3')).toHaveText('Ready-made');
+  expect(await shown()).toEqual(['Tavern bar', 'Bedroom', 'Kitchen', 'Study', 'Guard post', 'Chapel', 'Cells', 'Crypt', 'Stable', 'Campsite']);
+  await expect(ready.locator('[data-room-menu]')).toHaveCount(0);
+  await expect(ready.locator('.room-tile').first()).toHaveAttribute('title', 'Tavern bar, 8 × 6 squares');
+  expect(await ready.locator('img').evaluateAll((is) => Promise.all(is.map((i) => (i as HTMLImageElement).decode().then(() => true))))).toHaveLength(10);
+  await search(page).fill('jail');
+  expect([await shown(), await names(page)]).toEqual([['Cells'], []]);
+  await expect(list(page).locator('[data-part="own"]')).toBeHidden();
+  await search(page).fill('inn');
+  expect(await shown()).toEqual(['Tavern bar', 'Bedroom']);
+  await search(page).fill('kitchen');
+  expect([await shown(), await names(page)]).toEqual([['Kitchen'], ['Kitchen']]);
+  await tab(page, 'ground').click();
+  await expect(page.locator('aside.library [data-search-other-tab="saved"]')).toHaveText('2 in Saved');
+  await tab(page, 'saved').click();
+  await search(page).fill('zzz');
+  await expect(ready).toBeHidden();
+});
+
+test('a click and a click set each ready-made room down, one step each', async ({ page }) => {
+  await openApp(page);
+  await tab(page, 'saved').click();
+  const counts = () => page.evaluate(() => { const { doc } = (window as any).__app; return [doc.objects.length, doc.walls.length, doc.lights.length]; });
+  const none = await counts(), mid = await mapPoint(page, 12, 9);
+  for (const t of await list(page).locator('[data-part="ready"] .room-tile').all()) {
+    const id = (await t.getAttribute('data-room'))!;
+    await t.click();
+    await expect.poll(() => inHand(page)).toBe(id);
+    await page.mouse.click(mid.x, mid.y);
+    const now = await counts();
+    expect([now[0] > 0, now[1] > 0, now[2] > 0], id).toEqual([true, id !== 'ready:campsite', true]);
+    expect(await inHand(page), id).toBeNull();
+    await page.evaluate(() => (window as any).__app.undo());
+    expect(await counts(), id).toEqual(none);
+  }
+});
+
 test('picking Select keeps Saved open, Paint shows the textures', async ({ page }) => {
   await withRooms(page, 'Kitchen');
   await page.locator('[data-tool="select"]').click();

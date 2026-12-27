@@ -17,7 +17,7 @@ export interface RoomInHand {
 }
 
 /** Null when nothing of the room can be used. It adds nothing to the library: only a room that is set down brings its pictures along. */
-export async function readyRoom(id: string, room: LoadedProject, picture: string | null, library: AssetLibrary): Promise<RoomInHand | null> {
+export async function readyRoom(id: string, room: Pick<LoadedProject, 'doc' | 'userAssets'>, picture: string | null, library: AssetLibrary): Promise<RoomInHand | null> {
   const whole = clipOfMap(room.doc);
   if (!whole) return null;
   const used = new Set([...whole.objects.map((o) => o.asset), ...whole.paths.map((p) => p.texture), ...(whole.rooms?.floor.textures ?? [])]);
