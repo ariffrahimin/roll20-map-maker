@@ -16,6 +16,9 @@ export type PreviewLook = 'paint' | 'select' | 'brush';
 /** How an object looks before it is on the map. The id is the one it will be placed with: its version comes from that. */
 export type ObjectLook = Pick<PlacedObject, 'id' | 'asset' | 'pos' | 'rotation' | 'scale' | 'flipX'>;
 
+/** A saved room's picture as it lies in the hand: it shows its whole small map, `w` × `h` squares from 0, 0, put as `turned` says. */
+export interface HandPicture { url: string; w: number; h: number; turned?: Placement }
+
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {
   readonly doc: MapDoc;
@@ -34,6 +37,8 @@ export interface ToolContext {
   setPreviewCells(mask: Uint8Array | null): void;
   /** Outline of rooms about to be set down, where they come from (or null to clear it). With `marks`, the marks of what is selected are shown turned as it says, and move with it. */
   setPreviewCopy(o: RoomOutline | null, marks?: Placement): void;
+  /** A saved room's picture, faint beneath that outline and moving with it (or null to clear it). */
+  setPreviewPicture(p: HandPicture | null): void;
   /** Shows that outline moved by `d` squares. */
   movePreviewCopy(d: Vec2): void;
   /** A small box of text beside grid point `at`, the same size at every zoom (or null to clear it). */

@@ -12,14 +12,14 @@ import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
 import { newId, placedNotice } from './editor/tools/tool';
-import type { ObjectLook, PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
+import type { HandPicture, ObjectLook, PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { WallTool } from './editor/tools/wallTool';
 import { itemsInBox } from './model/boxSelect';
-import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, type Clip, type Paste, type Targets } from './model/clipboard';
+import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
@@ -45,6 +45,8 @@ import { caveShape, distanceAt } from './model/caveShape';
 import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
+import { mapOfClip } from './rooms/roomMap';
+import { drawRoom } from './rooms/roomPicture';
 import { SavedRooms } from './rooms/savedRooms';
 import type { ThemeController } from './ui/theme';
 import { ZOOM_STEP, type MapView } from './render/viewport';
@@ -141,7 +143,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer, settings);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES } });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom } });
     }
     app.ready = true;
     return app;
@@ -171,6 +173,9 @@ export class App implements ToolContext {
   }
   setPreviewCopy(o: RoomOutline | null, marks?: Placement): void {
     this.renderer.setPreviewCopy(o, marks);
+  }
+  setPreviewPicture(p: HandPicture | null): void {
+    this.renderer.setPreviewPicture(p);
   }
   movePreviewCopy(d: Vec2): void {
     this.renderer.movePreviewCopy(d);

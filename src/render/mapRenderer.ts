@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, type Renderer } from 'pixi.js';
+import { Application, Container, Graphics, ImageSource, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
 import type { GroundRect } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
@@ -11,7 +11,7 @@ import { ROOF_OVERHANG, roofGroups } from '../model/roofs';
 import type { MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
-import type { ObjectLook, PreviewLook } from '../editor/tools/tool';
+import type { HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { Awake } from './awake';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
@@ -49,6 +49,12 @@ export class MapRenderer {
   private previewCircle = new Graphics();
   private previewCells = new Graphics();
   private previewCopy = new Graphics();
+  /** The picture of a saved room, under its outline. */
+  private previewPicture = new Container({ alpha: 0.6 });
+  /** Both, so that one move takes both. */
+  private inHand = new Container();
+  private handPicture: HandPicture | null = null;
+  private pictureReady: Promise<void> = Promise.resolve();
   private previewWall = new Graphics();
   private previewLabel: PreviewLabel;
   private previewDot = new Graphics();
@@ -98,7 +104,8 @@ export class MapRenderer {
     this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
     // The marks go over the grid: walls and whole-square objects lie right on its lines.
-    this.world.addChild(this.stack, this.previewObject, this.grid, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.previewCopy, this.previewCircle, this.previewDot, this.handles);
+    this.world.addChild(this.stack, this.previewObject, this.grid, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.inHand, this.previewCircle, this.previewDot, this.handles);
+    this.inHand.addChild(this.previewPicture, this.previewCopy);
     this.setDoc(doc);
     // PixiJS would draw every frame; `frame` draws those that are due.
     app.ticker.remove(app.render, app);
@@ -223,7 +230,7 @@ export class MapRenderer {
 
   /** Resolves when every texture the map needs has loaded. */
   async settled(): Promise<void> {
-    await this.stack.settled();
+    await Promise.all([this.stack.settled(), this.pictureReady]);
   }
 
   setSelection(ids: string[]): void {
@@ -366,7 +373,7 @@ export class MapRenderer {
   /** Show where rooms would go, at the place they come from, or null to clear it. With `marks`, the marks of the selection are turned as it says and move with it. */
   setPreviewCopy(o: RoomOutline | null, marks: Placement | null = null): void {
     this.copyOutline = o;
-    this.previewCopy.position.set(0, 0);
+    this.inHand.position.set(0, 0);
     this.selection.position.set(marks?.d.x ?? 0, marks?.d.y ?? 0);
     this.selection.scale.x = marks?.mirror ? -1 : 1;
     this.selection.rotation = ((marks?.quarters ?? 0) * Math.PI) / 2;
@@ -379,9 +386,41 @@ export class MapRenderer {
 
   /** Move that outline by `d` squares. It isn't drawn again, so it keeps up with the pointer. */
   movePreviewCopy(d: Vec2): void {
-    this.previewCopy.position.set(d.x, d.y);
+    this.inHand.position.set(d.x, d.y);
     if (this.marks) this.selection.position.set(this.marks.d.x + d.x, this.marks.d.y + d.y);
     this.wake();
+  }
+
+  /** Show a saved room's picture faintly under that outline, moving with it, or null to clear it. */
+  setPreviewPicture(p: HandPicture | null): void {
+    const shown = this.previewPicture.children[0] as Sprite | undefined, same = p?.url === this.handPicture?.url;
+    this.handPicture = p;
+    if (shown && !same) shown.destroy({ texture: true, textureSource: true });
+    if (p && !same) this.pictureReady = this.loadPicture(p.url);
+    this.placePicture();
+    this.wake();
+  }
+
+  /** A picture that can't be read is left out: the outline shows where the room goes. */
+  private async loadPicture(url: string): Promise<void> {
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch { return; }
+    // Put away, or another one is in the hand by now.
+    if (this.handPicture?.url !== url || this.previewPicture.children.length) return;
+    this.previewPicture.addChild(new Sprite(new Texture({ source: new ImageSource({ resource: img, scaleMode: 'linear', autoGenerateMipmaps: true }) })));
+    this.placePicture();
+    this.wake();
+  }
+
+  private placePicture(): void {
+    const s = this.previewPicture.children[0] as Sprite | undefined, p = this.handPicture;
+    if (!s || !p) return;
+    const t = p.turned;
+    s.setSize(p.w, p.h);
+    this.previewPicture.position.set(t?.d.x ?? 0, t?.d.y ?? 0);
+    this.previewPicture.scale.x = t?.mirror ? -1 : 1;
+    this.previewPicture.rotation = ((t?.quarters ?? 0) * Math.PI) / 2;
   }
 
   private drawCopy(): void {
