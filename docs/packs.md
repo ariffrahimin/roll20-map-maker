@@ -45,6 +45,13 @@ computer without the pack.
 
 ## Onto the website
 
-The three files from `packs/out/` go to `public/packs/` in the site's repository. `packs.json` lists the packs
-that were built together, so name them all: `npm run pack -- haunted-valley another-pack`. Merge the site **before** publishing an app release that needs the pack.
-Leave the previous version's zip there for a week: someone may be downloading it.
+The website hands the packs out from a private R2 bucket at Cloudflare, `map-maker-packs`; its own repository doesn't
+hold them. Upload the three files from `packs/out/` there: the zip and its picture first, `packs.json` last, because
+the app offers a pack as soon as the list names it. `packs.json` lists the packs that were built together, so name them
+all: `npm run pack -- haunted-valley another-pack`. Then run `node tools/check-packs.mjs` in the site's repository.
+
+Do this **before** publishing an app release that needs the pack. Leave the previous version's zip there for a week:
+someone may be downloading it.
+
+This repository is public. The pictures of a pack that isn't meant for everyone must never be put in it, not even on a
+branch.
