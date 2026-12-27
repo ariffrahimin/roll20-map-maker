@@ -122,6 +122,27 @@ test('the pack is there the next time without the website, with its map and its 
   expect(site.asked).toEqual([]);
 });
 
+test('the start screen is on show before a kept pack is read', async ({ page }) => {
+  await website(page);
+  await openApp(page);
+  await bring(page);
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get, w = window as any;
+    // A frame that starts with the start screen on the page is drawn before the next timer.
+    const look = () => (document.querySelector('section.start-screen button') ? setTimeout(() => (w.__startDrawn = true)) : requestAnimationFrame(look));
+    requestAnimationFrame(look);
+    IDBObjectStore.prototype.get = function (key) {
+      if (String(key).startsWith('pack-')) w.__packRead ??= { startDrawn: !!w.__startDrawn };
+      return get.call(this, key);
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__packRead);
+  expect(await page.evaluate(() => (window as any).__packRead)).toEqual({ startDrawn: true });
+  await page.evaluate(() => (window as any).__app.packs.ready);
+  expect(await page.evaluate(() => (window as any).__app.packs.maps().length)).toBe(1);
+});
+
 test('a project with pack art looks the same where the pack is not', async ({ page, browser }) => {
   await website(page);
   await openApp(page);
