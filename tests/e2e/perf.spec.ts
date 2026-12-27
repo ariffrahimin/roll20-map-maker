@@ -34,14 +34,14 @@ function expectMoveAdds(r: { median: number; idle: number }) {
   if (TIMING_CHECKED) expect(added, 'time a move adds to an idle frame').toBeLessThan(ADDED_MS);
 }
 
-async function measure(page: import('@playwright/test').Page, setup: string, moves: number, alt = false) {
-  return page.evaluate(async ([setup, moves, alt]) => {
+async function measure(page: import('@playwright/test').Page, setup: string, moves: number, alt = false, hover = false) {
+  return page.evaluate(async ([setup, moves, alt, hover]) => {
     const app = (window as any).__app;
     const canvas: HTMLCanvasElement = app.renderer.canvas;
     const r = canvas.getBoundingClientRect();
     const ev = (type: string, gx: number, gy: number) => {
       const s = app.renderer.viewport.gridToScreen({ x: gx, y: gy });
-      canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: 1, pointerId: 1, bubbles: true, altKey: alt }));
+      canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + s.x, clientY: r.top + s.y, button: 0, buttons: hover ? 0 : 1, pointerId: 1, bubbles: true, altKey: alt }));
     };
     const frame = () => new Promise((res) => requestAnimationFrame(res));
     // Time the real work of one move: input handling, the frame's layer updates, the draw,
@@ -50,7 +50,7 @@ async function measure(page: import('@playwright/test').Page, setup: string, mov
     const gl: WebGL2RenderingContext = r20.pixi.gl;
     const px = new Uint8Array(4);
     const start = (new Function('app', setup) as (a: any) => [number, number])(app);
-    ev('pointerdown', start[0], start[1]);
+    if (!hover) ev('pointerdown', start[0], start[1]);
     await frame();
     r20.app.ticker.stop(); // we draw each frame ourselves below, so nothing is counted twice
     const times: number[] = [];
@@ -63,7 +63,7 @@ async function measure(page: import('@playwright/test').Page, setup: string, mov
       times.push(performance.now() - t0);
       await frame();
     }
-    ev('pointerup', start[0], start[1]);
+    if (!hover) ev('pointerup', start[0], start[1]);
     // The same frames with no input: what drawing this scene costs on this machine.
     const idle: number[] = [];
     for (let i = 0; i < 40; i++) {
@@ -80,7 +80,7 @@ async function measure(page: import('@playwright/test').Page, setup: string, mov
     const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
     times.sort((a, b) => a - b);
     return { median: median(times), p95: times[Math.floor(times.length * 0.95)], idle: median(idle) };
-  }, [setup, moves, alt] as const);
+  }, [setup, moves, alt, hover] as const);
 }
 
 test('painting on a 50x50 map stays responsive', async ({ page }) => {
@@ -932,4 +932,52 @@ test('the panels follow a pick on the fullest finished map within 50 ms', async 
   const median = times[10];
   test.info().annotations.push({ type: 'time of a pick', description: `${median.toFixed(1)} ms, slowest ${times[19].toFixed(1)} ms` });
   if (TIMING_CHECKED) expect(median).toBeLessThanOrEqual(50);
+});
+
+test('the largest ready-made room in the hand follows the pointer over the fullest finished map', async ({ page }) => {
+  await openApp(page);
+  const [map, room] = await page.evaluate(() => {
+    const w = window as any, things = (d: any) => d.objects.length + d.walls.length + d.lights.length + (d.paths?.length ?? 0);
+    const docs = w.__templates.TEMPLATES.map((t: any) => t.build()).sort((a: any, b: any) => things(b) - things(a));
+    w.__app.setDoc(docs[0]);
+    return [docs[0].name, [...w.__rooms.READY_ROOMS].sort((a: any, b: any) => b.w * b.h - a.w * a.h)[0].id];
+  });
+  await page.locator('aside.library [data-tab-button="saved"]').click();
+  await page.locator(`[data-room="ready:${room}"]`).click();
+  await page.waitForFunction((id) => (window as any).__app.roomInHand === id, `ready:${room}`);
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const r = await measure(page, 'return [3, 3];', 100, false, true);
+  expect(await page.evaluate(() => (window as any).__app.roomInHand), 'still in the hand').toBe(`ready:${room}`);
+  console.log(`${room} in the hand over ${map}: median ${r.median.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  expectMoveAdds(r);
+  expect(r.median).toBeLessThan(BUDGET_MS);
+});
+
+test('Saved opens at once with 100 rooms', async ({ page }) => {
+  await openApp(page);
+  const ms = await page.evaluate(async () => {
+    const w = window as any, app = w.__app, { READY_ROOMS, drawRoom } = w.__rooms;
+    const made: any[] = [];
+    for (const r of READY_ROOMS) { const doc = r.build(); made.push([r, doc, await drawRoom(app.renderer, doc, app.library)]); }
+    for (let i = 0; i < 100; i++) { const [r, doc, picture] = made[i % 10]; await app.saved.add(doc, new Map(), { name: `${r.name} ${i}`, w: r.w, h: r.h }, picture); }
+    // As after a start: read from the disk, never shown before.
+    await app.saved.load();
+    const button = (t: string) => document.querySelector<HTMLElement>(`aside.library [data-tab-button="${t}"]`)!;
+    const frame = () => new Promise((res) => requestAnimationFrame(res)), times: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      button('object').click();
+      await frame(); await frame();
+      const t = performance.now();
+      button('saved').click();
+      // The end of the next frame: a task after its drawing.
+      await frame();
+      await new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = res; c.port2.postMessage(0); });
+      times.push(performance.now() - t);
+    }
+    if (document.querySelectorAll('[data-part="own"] .room-tile').length !== 100) throw new Error('not all rooms are shown');
+    return [times[0], times.sort((a, b) => a - b)[5]];
+  });
+  console.log(`Saved with 100 rooms: first ${ms[0].toFixed(1)} ms, median ${ms[1].toFixed(1)} ms`);
+  test.info().annotations.push({ type: 'Saved with 100 rooms', description: `first ${ms[0].toFixed(1)} ms, median ${ms[1].toFixed(1)} ms` });
+  if (TIMING_CHECKED) expect(ms[1], 'opening Saved').toBeLessThan(100);
 });
