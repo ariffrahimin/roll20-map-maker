@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "sample:uvtt": "tsx tools/make-sample-uvtt.ts",
-    "art": "tsx tools/art/generate.ts"
+    "art": "tsx tools/art/generate.ts",
+    "pack": "node tools/packs/build.mjs"
   },
   "dependencies": {
     "@fontsource/eb-garamond": "^5.3.1",

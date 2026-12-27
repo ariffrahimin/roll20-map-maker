@@ -3,6 +3,7 @@ import { PACKS } from '../../../tools/art/packs';
 import { HAUNTED_VALLEY_GROUPS } from '../../../tools/art/packs/hauntedValley';
 import { PIECES, buildPrompt } from '../../../tools/art/pieces';
 import { allJobs } from '../../../tools/art/plan';
+import { ADVENTURE_NAMES } from './adventureNames';
 
 describe.each(Object.entries(PACKS))('art pack %s', (id, pieces) => {
   it('has an id that is safe in a file name and an address', () => {
@@ -17,7 +18,7 @@ describe.each(Object.entries(PACKS))('art pack %s', (id, pieces) => {
 
   it('names nothing from published adventures', () => {
     const words = JSON.stringify([id, allJobs(pieces).map((j) => [j.piece.name, buildPrompt(j.piece, j.version)])]);
-    expect(words).not.toMatch(/strahd|barovia|ravenloft|vistani|zarovich|vallaki|dungeons (&|and) dragons|d&d|wizards of the coast/i);
+    expect(words).not.toMatch(ADVENTURE_NAMES);
   });
 });
 
