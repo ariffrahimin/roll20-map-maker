@@ -42,11 +42,12 @@ function openingSection(p: Panel, o: Opening): HTMLElement {
     pickKeys(p, { turns: false, sized: false, many: false }));
 }
 
-/** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */
+/** A selection of two or more kinds of thing, or of several paths or scatter areas: how many of each, and one Delete for all of it. */
 function mixedSection(p: Panel, ids: string[]): HTMLElement | null {
   const { app } = p;
   const kinds = kindsAmong(p, ids);
-  if (kinds.length < 2 && (app.doc.paths ?? []).filter((p) => ids.includes(p.id)).length < 2) return null;
+  const several = (list: { id: string }[] = []) => list.filter((x) => ids.includes(x.id)).length > 1;
+  if (kinds.length < 2 && !several(app.doc.paths) && !several(app.doc.scatter)) return null;
   const turns = turnRow(p), total = kinds.reduce((sum, [n]) => sum + n, 0);
   return h('section', {}, h('h2', {}, `${total} things selected`),
     summaryOf(kinds),

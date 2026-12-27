@@ -42,6 +42,11 @@ export function makeUpdateRunner(platform: Pick<Platform, 'relaunch'>, actions: 
   return (u) => updater.run(u);
 }
 
+/** The app's messages keep above the card, as high as it is; without one this is nothing (see .map-notice). */
+function keepClear(card: HTMLElement): void {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--update-card', `${card.isConnected ? card.offsetHeight + 20 : 0}px`)).observe(card);
+}
+
 /** Shows the notice for `update` (replacing any shown); returns a function that removes it. */
 export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void {
   shown?.el.remove();
@@ -91,6 +96,7 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
   };
   if (update.version === installed) showInstalled();
   document.body.append(el);
+  keepClear(el);
   return remove;
 }
 

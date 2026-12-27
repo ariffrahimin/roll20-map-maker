@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { frames, openApp, resetView } from './helpers';
+import { frames, openApp, pushForest, resetView } from './helpers';
 
 const panel = (page: Page) => page.locator('aside.properties .props');
 const headings = (page: Page) => panel(page).locator('h2').allTextContents();
@@ -211,6 +211,30 @@ test('the cursor stays in a number box and in the map\'s name after a change by 
   expect((await thing(page, 'objects', 'barrel')).rotation).toBe(30);
 });
 
+test('Esc leaves a box, puts back what was only half typed, and gives the keys to the map', async ({ page }) => {
+  await furnish(page);
+  await select(page, ['barrel']);
+  const before = await thing(page, 'objects', 'barrel'), steps = await page.evaluate(() => (window as any).__app.history.revision);
+  await field(page, 'object-angle').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('77');
+  await page.keyboard.press('Escape');
+  await expect(field(page, 'object-angle')).not.toBeFocused();
+  await expect(field(page, 'object-angle')).toHaveValue(String(before.rotation));
+  expect(await thing(page, 'objects', 'barrel')).toEqual(before);
+  expect(await page.evaluate(() => (window as any).__app.history.revision)).toBe(steps);
+  // The barrel is still picked: this Esc was for the box, and the next key is for the barrel.
+  await page.keyboard.press('Delete');
+  expect(await thing(page, 'objects', 'barrel')).toBeUndefined();
+  // What Enter has taken stays.
+  await field(page, 'map-name').click();
+  await field(page, 'map-name').fill('Mill');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('b');
+  expect(await page.evaluate(() => { const a = (window as any).__app; return [a.doc.name, a.activeTool.id]; })).toEqual(['Mill', 'brush']);
+});
+
 test('the last line names the keys that work on what is picked, also a changed one', async ({ page }) => {
   await furnish(page);
   const line = page.locator('[data-pick-keys]');
@@ -235,4 +259,52 @@ test('Paint shows the picture and name of its texture', async ({ page }) => {
   await page.evaluate(() => { const app = (window as any).__app; app.tools.brush.slot = 5; app.setTool('select'); app.setTool('brush'); });
   await expect(field(page, 'painting')).toHaveText('Choose a texture on the left');
   await frames(page);
+});
+
+test('Tab after a number goes on to the next box, and so does a click in one', async ({ page }) => {
+  await furnish(page);
+  await select(page, ['barrel']);
+  await field(page, 'object-angle').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('45');
+  await page.keyboard.press('Tab');
+  await expect(field(page, 'object-size')).toBeFocused();
+  // Its number is marked, so that typing takes its place.
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('200');
+  await page.keyboard.press('Shift+Tab');
+  await expect(field(page, 'object-angle')).toBeFocused();
+  expect(await thing(page, 'objects', 'barrel')).toMatchObject({ rotation: 45, scale: 2 });
+  await page.keyboard.type('60');
+  await field(page, 'object-size').click();
+  await expect(field(page, 'object-size')).toBeFocused();
+  expect(await thing(page, 'objects', 'barrel')).toMatchObject({ rotation: 60, scale: 2 });
+});
+
+test('0 in a Mixed size or radius changes nothing, in a Mixed angle it is a value', async ({ page }) => {
+  await furnish(page);
+  await select(page, ['crate', 'barrel']);
+  const before = await steps(page);
+  await field(page, 'object-size').fill('0');
+  await field(page, 'object-size').press('Enter');
+  expect(await steps(page)).toBe(before);
+  await expect(field(page, 'object-size')).toHaveValue('');
+  await field(page, 'object-angle').fill('0');
+  await field(page, 'object-angle').press('Enter');
+  expect([(await thing(page, 'objects', 'crate')).rotation, (await thing(page, 'objects', 'barrel')).rotation]).toEqual([0, 0]);
+  await select(page, ['l1', 'l2']);
+  await field(page, 'light-radius').fill('0');
+  await field(page, 'light-radius').press('Enter');
+  expect((await thing(page, 'lights', 'l1')).radius).toBe(4);
+});
+
+test('two scatter areas picked together show how many, and one Delete', async ({ page }) => {
+  await furnish(page);
+  await pushForest(page, 'a', 2, 14, 5, 17);
+  await pushForest(page, 'b', 8, 14, 11, 17);
+  await select(page, ['a', 'b']);
+  expect(await page.evaluate(() => (window as any).__app.selected().length)).toBe(2);
+  expect(await headings(page)).toEqual(['2 things selected']);
+  await page.locator('[data-action="delete-selection"]').click();
+  expect(await page.evaluate(() => (window as any).__app.doc.scatter?.length ?? 0)).toBe(0);
 });

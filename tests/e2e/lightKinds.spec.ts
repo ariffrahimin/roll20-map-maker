@@ -64,11 +64,39 @@ test('strength and colour of the next light are kept too', async ({ page }) => {
   await openApp(page);
   await resetView(page);
   await page.click('[data-tool="light"]');
-  const strength = page.locator('aside.properties [data-light-strength]');
+  const strength = page.locator('aside.properties [data-light-strength]'), before = await steps(page);
   await strength.evaluate((e: HTMLInputElement) => { e.value = '0.8'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
   await page.locator('aside.properties [data-light-color]').evaluate((e: HTMLInputElement) => { e.value = '#00ff00'; e.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(await lit(page)).toEqual([]);
+  expect(await steps(page)).toBe(before);
   await put(page, 4, 4);
   expect(await lights(page)).toEqual([[4, '#00ff00', 0.8]]);
-  expect(await steps(page)).toBeGreaterThan(0);
+  expect(await steps(page)).toBe(before + 1);
+});
+
+test('a radius typed without Enter is for the light the next click places', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.click('[data-tool="light"]');
+  await radius(page).fill('9');
+  await put(page, 3, 3);
+  expect((await lights(page)).map((l: any) => l[0])).toEqual([9]);
+  // And one typed for the light just placed is for that one, and the next.
+  await radius(page).fill('3');
+  await put(page, 9, 6);
+  expect((await lights(page)).map((l: any) => l[0])).toEqual([3, 3]);
+});
+
+test('the kind a light has already makes no step; mixed strengths can all get the first one\'s', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.click('[data-tool="light"]');
+  await put(page, 3, 3);
+  const before = await steps(page);
+  await kind(page, 'torch').click();
+  expect(await steps(page)).toBe(before);
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.lights.push({ ...app.doc.lights[0], id: 'other', pos: { x: 8, y: 3 }, intensity: 0.9 }); app.setTool('select'); app.select(app.doc.lights.map((l: any) => l.id)); });
+  await page.locator('aside.properties [data-light-strength]').evaluate((e: HTMLInputElement) => { for (const [v, type] of [['0.7', 'input'], ['0.5', 'input'], ['0.5', 'change']]) { e.value = v; e.dispatchEvent(new Event(type, { bubbles: true })); } });
+  expect((await lights(page)).map((l: any) => l[2])).toEqual([0.5, 0.5]);
+  expect(await steps(page)).toBe(before + 1);
 });

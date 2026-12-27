@@ -49,21 +49,49 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   window.addEventListener('keydown', () => { byKeys = true; }, true);
   window.addEventListener('pointerdown', () => { byKeys = false; }, true);
 
+  /** What the box with the cursor held when the cursor came. Enter draws the panel anew, so it is then what Enter took. */
+  let held = '';
+  const typing = (e: Event) => (e.target instanceof HTMLInputElement && ['text', 'number'].includes(e.target.type) ? e.target : null);
+  /** The control the cursor is on its way to from a box, by Tab or a click. The box hands over its value on the way, and the panel is drawn anew. */
+  let going: HTMLElement | null = null;
+  /** The last key was Tab in a box: what it comes to is marked, so that typing takes its place. A step may draw the panel more than once. */
+  let tabbed = false;
+  body.addEventListener('focusin', (e) => {
+    held = typing(e)?.value ?? '';
+    going = null;
+  });
+  body.addEventListener('change', (e) => { held = typing(e)?.value ?? held; });
+  body.addEventListener('keydown', (e) => {
+    tabbed = e.key === 'Tab' && !!typing(e);
+    if (!tabbed) return;
+    const all = [...body.querySelectorAll<HTMLElement>('input, select, button')].filter((x) => x.offsetParent && !x.matches(':disabled'));
+    going = all[all.indexOf(e.target as HTMLElement) + (e.shiftKey ? -1 : 1)] ?? null;
+  });
+  window.addEventListener('pointerdown', (e) => { going = document.activeElement !== e.target && body.contains(document.activeElement) ? typing(e) : null; }, true);
+  // Enter keeps the cursor, so Esc is the way back to the map's keys. What was only half typed goes.
+  body.addEventListener('keydown', (e) => {
+    const box = e.key === 'Escape' ? typing(e) : null;
+    if (!box) return;
+    box.value = held;
+    box.blur();
+  });
+
   /**
    * Remembers the control in the panel that is worked by keys, and gives back what focuses the one drawn in its place.
    * After a choice with the mouse nothing gets the focus: a list would keep Delete and the other keys meant for the map.
-   * Only a search box with the cursor in it keeps that.
+   * Only a box with the cursor in it keeps that.
    */
   function keepFocus(): () => void {
-    const el = document.activeElement as HTMLElement | null;
-    const searching = el instanceof HTMLInputElement && el.type === 'search';
-    if (!(byKeys || searching) || !el || !body.contains(el) || !Object.keys(el.dataset).length) return () => {};
-    const before = alike(el), at = before.indexOf(el), cursor = searching ? [el.selectionStart, el.selectionEnd] : null;
+    const el = going ?? document.activeElement as HTMLElement | null;
+    const box = el instanceof HTMLInputElement && ['text', 'number', 'search'].includes(el.type) ? el : null;
+    if (!(byKeys || box) || !el || !body.contains(el) || !Object.keys(el.dataset).length) return () => {};
+    const before = alike(el), at = before.indexOf(el), cursor = box && box.type !== 'number' ? [box.selectionStart, box.selectionEnd] : null;
     return () => {
       const now = alike(el);
       if (now.length !== before.length) return;
       now[at].focus({ preventScroll: true });
-      if (cursor) (now[at] as HTMLInputElement).setSelectionRange(cursor[0], cursor[1]);
+      if (byKeys && tabbed) (now[at] as HTMLInputElement).select?.();
+      else if (cursor) (now[at] as HTMLInputElement).setSelectionRange(cursor[0], cursor[1]);
     };
   }
 

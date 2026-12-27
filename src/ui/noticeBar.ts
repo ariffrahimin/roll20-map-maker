@@ -1,7 +1,7 @@
 import type { App } from '../app';
-import { setLayerHidden, setLayerLocked } from '../model/layerCommands';
 import { layerById } from '../model/layers';
 import { h } from './dom';
+import { switchLayer } from './switchLayer';
 
 /** How long a message stays: long enough to read it. */
 export const noticeMs = (text: string): number => Math.min(9000, Math.max(5000, 3000 + 80 * text.length));
@@ -12,7 +12,7 @@ export function buildNoticeBar(app: App): HTMLElement {
   const open = h('button', { type: 'button', dataset: { openLayer: '' }, onclick: () => {
     const l = app.blockedLayer !== null && layerById(app.doc, app.blockedLayer);
     app.endNotice();
-    if (l && (l.locked || l.hidden)) app.history.apply(l.locked ? setLayerLocked(l.id, false) : setLayerHidden(l.id, false));
+    if (l && (l.locked || l.hidden)) switchLayer(app, l, l.locked ? 'locked' : 'hidden', false);
   } });
   const bar = h('div.map-notice', {}, text, open);
   const sync = () => {

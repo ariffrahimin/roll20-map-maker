@@ -50,10 +50,10 @@ import { ZOOM_STEP, type MapView } from './render/viewport';
 
 type Listener = () => void;
 
-/** The editor: owns the map, its undo history, the asset library, the renderer and the tools. */
 /** The kind of layer each tool puts things on. */
 const TOOL_LAYER: Partial<Record<ToolId, LayerKind>> = { brush: 'paint', room: 'walls', wall: 'walls', light: 'lights', scatter: 'objects', path: 'objects' };
 
+/** The editor: owns the map, its undo history, the asset library, the renderer and the tools. */
 export class App implements ToolContext {
   ready = false;
   history: History;
@@ -283,10 +283,7 @@ export class App implements ToolContext {
     this.finishPending();
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
-    // The layer the tool works on is selected: the paint or object layer used last, the walls or the lights. Without an object layer there is none yet.
-    const kind = TOOL_LAYER[id];
-    const layer = kind && this.layerTarget(kind);
-    if (layer) this.setMemory(remember(this.mem, layer));
+    this.markToolLayer();
     this.activeTool.sync?.();
     this.pointAgain();
     this.emit('pick-tool');
@@ -345,6 +342,13 @@ export class App implements ToolContext {
     this.otherPlace();
   }
 
+  /** Selects the layer the tool works on: the paint or object layer used last, the walls or the lights. Without an object layer there is none yet. */
+  private markToolLayer(): void {
+    const kind = TOOL_LAYER[this.activeTool.id];
+    const layer = kind && this.layerTarget(kind);
+    if (layer) this.setMemory(remember(this.mem, layer));
+  }
+
   private showDoc(doc: MapDoc, history: History, view: MapView | null, mem: LayerMemory): void {
     this.endNotice();
     this.doc = doc;
@@ -355,6 +359,7 @@ export class App implements ToolContext {
     this.shownGrid = gridKey(doc);
     this.watchHistory();
     this.select([]);
+    this.markToolLayer();
     this.emit('layer');
     this.renderer.setDoc(doc);
     if (view) this.renderer.viewport.setView(view);
@@ -776,7 +781,11 @@ export class App implements ToolContext {
       if (e.button === 1 || this.panKey !== null) {
         e.preventDefault();
         this.panning = { last: { x: e.clientX, y: e.clientY } };
-      } else this.activeTool.onPointerDown(this.hover);
+      } else {
+        // What is typed in a box counts from here on, as the next light's radius does for the light placed now.
+        if (fieldKind(document.activeElement) === 'text') (document.activeElement as HTMLElement).blur();
+        this.activeTool.onPointerDown(this.hover);
+      }
       this.follow();
     });
     canvas.addEventListener('pointerleave', () => this.leaveMap());

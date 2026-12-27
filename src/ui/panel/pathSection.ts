@@ -1,5 +1,5 @@
 import { updatePath } from '../../model/commands';
-import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../../model/pathStyles';
+import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, pathName, styleOf, WIDTH_RANGE } from '../../model/pathStyles';
 import type { MapPath, PathSettings, PathStyle } from '../../model/types';
 import { h } from '../dom';
 import { shownName } from '../libraryFilter';
@@ -95,7 +95,7 @@ function pathControls(p: Panel, t: PathTarget): HTMLElement[] {
 
 /** A picked road or river. */
 export function pathSection(p: Panel, path: MapPath): HTMLElement {
-  return h('section', {}, h('h2', {}, path.style === 'custom' ? 'Road or river' : PATH_STYLE_LABELS[path.style]), ...pathControls(p, pathTarget(p, path)),
+  return h('section', {}, h('h2', {}, pathName(path)), ...pathControls(p, pathTarget(p, path)),
     deleteButton(p, [path.id]),
     pickKeys(p, { turns: false, sized: false, many: false }));
 }

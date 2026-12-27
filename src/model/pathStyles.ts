@@ -62,3 +62,6 @@ export function styleOf(s: Omit<PathSettings, 'style'>): PathStyle {
   }
   return 'custom';
 }
+
+/** What a road or river is called where a GM sees it. */
+export const pathName = (p: { style: PathStyle }): string => (p.style === 'custom' ? 'Road or river' : PATH_STYLE_LABELS[p.style]);

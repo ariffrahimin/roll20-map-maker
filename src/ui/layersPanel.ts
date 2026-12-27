@@ -2,9 +2,9 @@ import type { App } from '../app';
 import { isOpeningId } from '../model/openings';
 import { newId } from '../editor/tools/tool';
 import type { Command } from '../model/history';
-import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer, setLayerHidden, setLayerLocked } from '../model/layerCommands';
+import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer } from '../model/layerCommands';
 import { canAddPaintLayer, cleanLayerName, isBase, isFixedKind, layerById, layerContents, layerIndex, layerListing, layerOfItem, layerSummary, newLayerName } from '../model/layers';
-import { PATH_STYLE_LABELS } from '../model/pathStyles';
+import { pathName } from '../model/pathStyles';
 import { PRESET_LABELS } from '../model/scatterPresets';
 import type { Layer } from '../model/types';
 import { confirmDialog } from './dialogs';
@@ -12,6 +12,7 @@ import { h } from './dom';
 import { icon, type IconName } from './icons';
 import { pictureName } from './libraryFilter';
 import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
+import { switchLayer } from './switchLayer';
 import { thumbnailUrl } from './thumbnails';
 
 export const MAX_PAINT_MESSAGE = 'A map can have at most 8 paint layers.';
@@ -40,6 +41,8 @@ export function buildLayersPanel(app: App): HTMLElement {
   /** The layer whose name is being edited; the list waits to redraw until it is done. */
   let renaming: string | null = null;
   let drag: Drag | null = null;
+  /** A row of the list is being picked by a click in it, so the list is where the GM wants it. */
+  let clicked = false;
 
   const apply = (c: Command) => {
     app.history.apply(c);
@@ -143,8 +146,7 @@ export function buildLayersPanel(app: App): HTMLElement {
       disabled: hide && isBase(app.doc, layer),
       onclick: (e: Event) => {
         e.stopPropagation();
-        apply(hide ? setLayerHidden(layer.id, !on) : setLayerLocked(layer.id, !on));
-        if (hide && layer.kind === 'paint') app.markGroundDirty();
+        switchLayer(app, layer, hide ? 'hidden' : 'locked', !on);
       },
     }, icon(hide ? (on ? 'eye-off' : 'eye') : (on ? 'lock' : 'unlock'), 16));
     if (on) b.classList.add('on');
@@ -160,7 +162,7 @@ export function buildLayersPanel(app: App): HTMLElement {
         return [o.id, h('span.item-label', {}, meta ? h('img', { src: thumbnailUrl(app.library, o.asset), alt: '' }) : h('span.item-missing'), pictureName(app.library, o.asset))];
       }),
       ...c.areas.map((a): [string, HTMLElement] => [a.id, h('span.item-label', {}, icon('scatter', 14), `Scatter: ${PRESET_LABELS[a.preset]}`)]),
-      ...c.paths.map((p): [string, HTMLElement] => [p.id, h('span.item-label', {}, icon('paths', 14), `Path: ${PATH_STYLE_LABELS[p.style]}`)]),
+      ...c.paths.map((p): [string, HTMLElement] => [p.id, h('span.item-label', {}, icon('paths', 14), pathName(p))]),
     ];
     const shown = showAll.has(layer.id) ? rows : rows.slice(0, FIRST_ITEMS);
     const ul = h('ul.layer-contents', {}, ...shown.map(([id, label]) => {
@@ -168,10 +170,12 @@ export function buildLayersPanel(app: App): HTMLElement {
         dataset: { item: id }, draggable: true, title: label.textContent ?? '',
         onclick: (e: MouseEvent) => {
           e.stopPropagation();
+          clicked = true;
           app.setTool('select');
           // As on the map: a door or window that is picked makes way.
           const now = app.selected().filter((x) => !isOpeningId(x));
           app.select(!e.shiftKey ? [id] : now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
+          clicked = false;
         },
         ondragstart: (e: DragEvent) => {
           e.stopPropagation();
@@ -265,7 +269,7 @@ export function buildLayersPanel(app: App): HTMLElement {
 
   /** Scrolls the list, and nothing round it, just far enough to show a row. */
   function show(el: Element | null | undefined): void {
-    if (!el) return;
+    if (!el || clicked) return;
     const r = el.getBoundingClientRect(), l = list.getBoundingClientRect();
     if (r.top < l.top) list.scrollTop += r.top - l.top;
     else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
@@ -287,7 +291,9 @@ export function buildLayersPanel(app: App): HTMLElement {
   app.on('selection', () => {
     listPicked();
     render();
-    if (app.selected().length) show(list.querySelector('li.layer-item.selected') ?? layerLine());
+    const ids = app.selected();
+    // What was picked last, when it is in the list.
+    if (ids.length) show(list.querySelector(`li.layer-item[data-item="${CSS.escape(ids[ids.length - 1])}"]`) ?? list.querySelector('li.layer-item.selected') ?? layerLine());
   });
   app.library.onChange(() => render());
   render();

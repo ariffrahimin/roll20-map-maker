@@ -101,3 +101,48 @@ test('the longest message is there in full in a small window with large text', a
   expect([t.x + t.width <= o.x, o.x + o.width <= b.x + b.width, t.height <= b.height]).toEqual([true, true, true]);
   expect(await text(page).evaluate((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline')).toBe(true);
 });
+
+test('Show brings the layer back on the map', async ({ page }) => {
+  await openApp(page);
+  const seen = (id: string) => page.evaluate(async (id) => {
+    const { renderer } = (window as any).__app, canvas = renderer.canvas;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    renderer.app.render();
+    const s = renderer.viewport.gridToScreen(id === 'top' ? { x: 3.5, y: 3.5 } : { x: 8.5, y: 3.5 }), gl = renderer.pixi.gl as WebGL2RenderingContext, k = canvas.width / canvas.clientWidth, px = new Uint8Array(4);
+    gl.readPixels(Math.round(s.x * k), canvas.height - Math.round(s.y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [...px].join();
+  }, id);
+  await page.evaluate(async () => {
+    const w = window as any, app = w.__app;
+    app.doc.lights.push({ id: 'l', pos: { x: 8.5, y: 3.5 }, radius: 3, color: '#ff0000', intensity: 1 });
+    app.refresh();
+    await app.renderer.settled();
+  });
+  await resetView(page);
+  const lit = await seen('lights');
+  await set(page, 'lights', 'Hidden');
+  await page.evaluate(() => (window as any).__app.refresh());
+  const dark = await seen('lights');
+  expect(dark).not.toBe(lit);
+  await says(page, 'Lights is hidden', 'lights');
+  await open(page).click();
+  expect(await seen('lights')).toBe(lit);
+});
+
+test('a message and the card of an update leave each other in sight', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => (window as any).__updates.offer({ version: '9.9.9', notes: '' }));
+  await set(page, 'walls', 'Locked');
+  await says(page, 'Walls is locked', 'walls');
+  const card = page.locator('section.update-notice');
+  await expect(card).toBeVisible();
+  const gap = async () => { const c = (await card.boundingBox())!, b = (await bar(page).boundingBox())!; return c.y - b.y - b.height; };
+  await expect.poll(gap).toBeGreaterThanOrEqual(6);
+  await open(page).click();
+  expect((await layer(page, 'walls')).locked).toBe(false);
+  // Without the card, the message is where it was.
+  await card.locator('[data-update="later"]').click();
+  await says(page, 'Copied');
+  const low = async () => { const m = (await page.locator('main.stage').boundingBox())!, b = (await bar(page).boundingBox())!; return Math.round(m.y + m.height - b.y - b.height); };
+  await expect.poll(low).toBe(16);
+});

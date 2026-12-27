@@ -113,6 +113,7 @@ test('work done during the download is asked about before the restart: Cancel ke
   // A light, and a name that is still being typed when the download ends.
   await editMap(page);
   await page.click('[data-tool="select"]');
+  await page.evaluate(() => (window as any).__app.select([]));
   await page.locator('aside.properties label.field', { hasText: 'Name' }).locator('input').fill('Old mill');
   await page.evaluate(() => (window as any).__updates.release());
   await expect(dlg.locator('h2')).toHaveText('Unsaved changes');

@@ -10,12 +10,12 @@ function lightControls(p: Panel, looks: readonly LightLook[], change: (patch: Pa
   const [first] = looks, kind = shared(looks, lightKindOf);
   const color = h('input', { type: 'color', value: first.color, dataset: { lightColor: '' } });
   color.addEventListener('change', () => change({ color: color.value }));
-  const start = first.intensity;
+  const start = first.intensity, mixed = shared(looks, (l) => l.intensity) === 'mixed';
   const strength = slider('Strength', start, 0.05, 1, 0.05, (v) => { p.slideStart(); show(v === start ? null : v); }, undefined, (v) => {
     p.slideEnd();
     show(null);
-    if (v !== start) change({ intensity: v });
-  }, shared(looks, (l) => l.intensity) === 'mixed');
+    if (v !== start || mixed) change({ intensity: v });
+  }, mixed);
   strength.querySelector('input')!.dataset.lightStrength = '';
   return [
     h('div.segmented.cols-2', { role: 'group', 'aria-label': 'Kind of light' }, ...(Object.keys(LIGHT_KINDS) as LightKind[]).map((k) => h('button', {
@@ -35,7 +35,8 @@ export function lightSection(p: Panel, lights: Light[]): HTMLElement {
     // A value typed in a box is recorded when the box goes, and by then a light may be gone.
     const on = lights.filter((l) => app.doc.lights.some((x) => x.id === l.id)), tool = app.tools.light;
     if (app.activeTool === tool) tool.settings = { ...tool.settings, ...patch };
-    if (on.length) p.apply(batch('Change light', on.map((l) => updateLight(l.id, patch))));
+    // What they all have already is no step.
+    if (on.some((l) => (Object.keys(patch) as (keyof LightLook)[]).some((k) => l[k] !== patch[k]))) p.apply(batch('Change light', on.map((l) => updateLight(l.id, patch))));
   };
   // Shown on the map while dragging, then recorded as one step.
   const show = (v: number | null) => {

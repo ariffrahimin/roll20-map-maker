@@ -114,8 +114,9 @@ test('selected walls can be restyled together in one undo step', async ({ page }
     { id: 'b', points: [{ x: 1, y: 4 }, { x: 4, y: 4 }], kinds: ['wall'], style: 'wood', thickness: 'thin' },
   ]);
   await page.evaluate(() => (window as any).__app.select(['a', 'b']));
-  // Shows the first selected wall's look: plain, standard.
-  await expect(page.locator('[data-wall-style="plain"]')).toHaveClass(/active/);
+  // They differ in both, so no button is lit.
+  await expect(page.locator('[data-wall-style], [data-wall-thickness]')).toHaveCount(8);
+  await expect(page.locator('[data-wall-style].active, [data-wall-thickness].active')).toHaveCount(0);
   await page.click('[data-wall-style="rough"]');
   await page.click('[data-wall-thickness="thick"]');
   const looks = () => page.evaluate(() => (window as any).__app.doc.walls.map((w: any) => [w.style ?? null, w.thickness ?? null]));

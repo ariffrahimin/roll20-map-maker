@@ -51,7 +51,8 @@ export function numberInput(key: string, label: string, value: number | 'mixed',
   const input = h('input', { type: 'number', min, max, step, value: shown, placeholder: value === 'mixed' ? 'Mixed' : '', dataset: { [key]: '' } });
   input.addEventListener('change', () => {
     const v = input.value.trim() === '' ? NaN : Number(input.value);
-    if (Number.isFinite(v)) onchange(Math.min(max, Math.max(min, v)));
+    // For things that differ, 0 where 0 can't be is no number to give them all.
+    if (Number.isFinite(v) && !(value === 'mixed' && v === 0 && min > 0)) onchange(Math.min(max, Math.max(min, v)));
     else input.value = shown;
   });
   return h('label.field', {}, h('span', {}, label), input);

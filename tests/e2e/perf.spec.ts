@@ -906,3 +906,30 @@ test('dragging the side of a room that fills a 100x100 map keeps up with the poi
   console.log(`room side dragged, the event alone: ${way.near.toFixed(1)} ms after 3 squares, ${way.far.toFixed(1)} ms after 91, ${(way.far / way.near).toFixed(2)} times`);
   if (TIMING_CHECKED) expect(way.far / way.near, 'the event after 91 squares, against 3').toBeLessThan(1.75);
 });
+
+// The panels alone: drawing the map after a pick takes ~83 ms here without a GPU, in 0.8.0 as in 0.8.1.
+test('the panels follow a pick on the fullest finished map within 50 ms', async ({ page }) => {
+  await openApp(page);
+  const times = await page.evaluate(async () => {
+    const w = window as any, app = w.__app, size = (d: any) => d.objects.length + d.walls.length + d.lights.length;
+    const [full] = w.__templates.TEMPLATES.map((t: any) => t.build()).sort((a: any, b: any) => size(b) - size(a));
+    app.setDoc(full);
+    app.setTool('select');
+    await app.renderer.settled();
+    // The layer is open, so that its list is drawn anew as well.
+    for (const b of document.querySelectorAll<HTMLElement>('.layers-panel [data-action="expand"][aria-expanded="false"]')) b.click();
+    const { doc } = app;
+    const ids = Array.from({ length: 20 }, (_, i) => (i % 4 === 3 ? doc.walls : doc.objects)[i].id), out: number[] = [];
+    for (const id of ids) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const t0 = performance.now();
+      app.select([id]);
+      void document.body.offsetHeight;
+      out.push(performance.now() - t0);
+    }
+    return out.sort((a, b) => a - b);
+  });
+  const median = times[10];
+  test.info().annotations.push({ type: 'time of a pick', description: `${median.toFixed(1)} ms, slowest ${times[19].toFixed(1)} ms` });
+  if (TIMING_CHECKED) expect(median).toBeLessThanOrEqual(50);
+});

@@ -395,3 +395,49 @@ for (const scheme of ['light', 'dark'] as const) test(`layout: the right panel f
   const aside = (await page.locator('aside.panel.properties').boundingBox())!;
   expect(box.height).toBeLessThanOrEqual(aside.height * 0.45 + 1);
 });
+
+test('a pick in a long list leaves the list where it is, also on a layer that is not the marked one', async ({ page }) => {
+  await openApp(page);
+  await addCrates(page, 40);
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  await page.locator('.show-more').click();
+  await items(page).nth(0).click();
+  const top = () => page.locator('ol.layer-list').evaluate((e) => Math.round(e.scrollTop));
+  await items(page).nth(33).scrollIntoViewIfNeeded();
+  const there = await top();
+  expect(there).toBeGreaterThan(200);
+  await items(page).nth(33).click({ modifiers: ['Shift'] });
+  expect(await picked(page)).toEqual(['c39', 'c6']);
+  expect(await top()).toBe(there);
+  // No text of the page is marked by it: Ctrl+C is for the picked things.
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+  await page.evaluate(() => (window as any).__app.selectLayer('walls'));
+  await items(page).nth(33).scrollIntoViewIfNeeded();
+  const again = await top();
+  await items(page).nth(33).click();
+  expect(await picked(page)).toEqual(['c6']);
+  expect(await top()).toBe(again);
+  // Picked on the map: the list goes to the thing picked last.
+  await page.evaluate(() => (window as any).__app.select(['c39', 'c3']));
+  const list = (await page.locator('ol.layer-list').boundingBox())!, last = (await page.locator('li.layer-item[data-item="c3"]').boundingBox())!;
+  expect(last.y >= list.y - 1 && last.y + last.height <= list.y + list.height + 1).toBe(true);
+});
+
+test('roads and rivers go by their own names in the list', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app, layer = app.doc.layers.find((l: any) => l.kind === 'objects').id, of = (id: string, style: string, y: number) => ({ id, layer, points: [{ x: 1, y }, { x: 9, y }], style, texture: 'starter:water', width: 2, edges: 0.5, bank: true });
+    app.doc.paths = [of('a', 'river', 3), of('b', 'custom', 6)];
+    app.refresh();
+  });
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  expect(await items(page).allTextContents()).toEqual(['Road or river', 'River']);
+});
+
+test('another map marks the layer the tool in the hand works on', async ({ page }) => {
+  await openApp(page);
+  for (const [tool, layer] of [['room', 'walls'], ['light', 'lights'], ['brush', 'base'], ['scatter', 'objects']]) {
+    await page.evaluate((tool) => { const w = window as any; w.__app.setTool(tool); w.__app.setDoc(w.__mapDoc.createMap({ width: 12, height: 9 })); }, tool);
+    await expect(page.locator('li.layer-row.selected')).toHaveAttribute('data-layer', layer);
+  }
+});

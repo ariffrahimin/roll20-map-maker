@@ -202,7 +202,7 @@ export async function showImportFolderDialog(label: string): Promise<{ category:
   const body = h('div.form', {},
     h('p', {}, `Add images from “${label}”.`),
     h('label.field', {}, h('span', {}, 'These images are'),
-      h('select', { name: 'category' }, h('option', { value: 'object' }, 'Objects (props, furniture, trees)'), h('option', { value: 'ground' }, 'Ground textures (tileable)'))),
+      h('select', { name: 'category' }, h('option', { value: 'object' }, 'Objects (furniture, crates, trees)'), h('option', { value: 'ground' }, 'Ground textures (tileable)'))),
     numberField('Pixels per square in this art', 'pxPerSquare', 256, 8, 2048),
     h('p.hint', {}, 'Most battle-map art packs use 256 or 300 pixels per square. Check the pack’s readme if unsure.'),
   );
