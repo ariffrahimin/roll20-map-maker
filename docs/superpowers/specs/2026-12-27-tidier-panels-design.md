@@ -1,7 +1,7 @@
 # Tidier panels (0.8.1): design
 
-Date: 2026-12-27. Status: waiting for the owner's approval. The owner agreed to the outline and chose that **Layers stay on
-top** of the right panel.
+Date: 2026-12-27. Status: approved by the owner on 2026-12-27, who also chose that **Layers stay on top** of the right
+panel.
 
 ## Intent
 
