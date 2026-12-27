@@ -124,15 +124,15 @@ test('Erase shows only for upper layers and clears paint', async ({ page }) => {
   await expect(page.locator('[data-brush-op]')).toHaveCount(0);
 });
 
-test('a locked layer\'s notice appears in the status bar and goes away', async ({ page }) => {
+test('a locked layer\'s notice appears over the map and goes away', async ({ page }) => {
   await openApp(page);
   await resetView(page);
   await page.locator('li.layer-row[data-layer="base"] [data-action="toggle-locked"]').click();
   await page.evaluate(() => (window as any).__app.setTool('brush'));
   await clickMap(page, 3.5, 3.5);
-  const notice = page.locator('footer.status-bar span.status-notice[role="status"]');
+  const notice = page.locator('.map-notice .notice-text[role="status"]');
   await expect(notice).toHaveText('Base ground is locked');
-  await expect(notice).toHaveText('', { timeout: 6000 });
+  await expect(notice).toHaveText('', { timeout: 7000 });
 });
 
 test('the library footer stays in view, and the selected layer row scrolls into view', async ({ page }) => {

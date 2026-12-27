@@ -7,7 +7,7 @@ import { isOpeningId, openingById, setWalls, slideOpeningTo } from '../../model/
 import { clampPathPoint } from '../../model/pathStyles';
 import type { AssetId, Light, MapPath, PlacedObject, Vec2, Wall } from '../../model/types';
 import { clampDelta } from '../../model/wallEdit';
-import { blockedReason, isOpen, roofsLayer, wallsLayer } from '../../model/layers';
+import { isOpen, refusal, type Refusal, roofsLayer, wallsLayer } from '../../model/layers';
 import { movedWall, placeItems } from '../../model/placeItems';
 import { andThen, moveBy, putBox, putOutline, putPoint, turnBox, type Placement, type TurnWay } from '../../model/placement';
 import { ROOF_OVERHANG } from '../../model/roofs';
@@ -18,7 +18,7 @@ import { sideOf } from '../../model/roomSide';
 import { pruneSelection } from '../../model/selection';
 import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
-import { hitAt, hitsAt, type Hit } from '../hit';
+import { hitAt, hitsAt, lockedAt, type Hit } from '../hit';
 import { actOnPicked, turnsOnce } from '../picked';
 import { Placing, TURNS } from './placing';
 import { SideDrag } from './sideDrag';
@@ -128,6 +128,8 @@ export class SelectTool implements Tool {
 
   /** A press on empty ground, or on what doesn't move until it is picked, which becomes a selection box once it moves. */
   private box: {
+    /** Without Shift or Alt. */
+    plain: boolean;
     start: Vec2;
     /** Where the pointer last was; a cancelled press reports no usable place of its own. */
     to: Vec2;
@@ -244,7 +246,7 @@ export class SelectTool implements Tool {
         if (cur.includes(hit.id)) return take(hit.id);
     }
     // Rivers and scatter areas cover a lot of ground: a drag from one is a box, unless it is a river to be moved.
-    this.box = { start: e.grid, to: e.grid, before: cur, base: e.shift ? others : [], on: hit?.id ?? null, moved: false };
+    this.box = { start: e.grid, to: e.grid, before: cur, base: e.shift ? others : [], on: hit?.id ?? null, plain: !e.shift && !e.alt, moved: false };
     if (!e.shift) this.ctx.select([]);
   }
 
@@ -262,10 +264,14 @@ export class SelectTool implements Tool {
   }
 
   /** Selects what the box holds, or what was clicked when it never became one. */
-  private endBox({ base, on, moved, start, to }: NonNullable<SelectTool['box']>): void {
+  private endBox({ base, on, plain, moved, start, to }: NonNullable<SelectTool['box']>): void {
     this.dropBox();
     if (moved) this.ctx.select([...new Set([...base, ...itemsInBox(this.ctx.doc, boxBetween(start, to))])]);
     else if (on) this.ctx.select(toggle(base, on));
+    else if (plain) {
+      const locked = lockedAt(this.ctx, start), why = locked && refusal(locked);
+      if (why) this.ctx.notify(why.notice, why.blocked);
+    }
   }
 
   /** Undo while a box is being dragged: it goes, and what was picked before it is picked again. */
@@ -401,7 +407,8 @@ export class SelectTool implements Tool {
     const { doc } = this.ctx, whole = wholeRooms(doc, ids);
     // The map can change meanwhile, say by locking a layer. Without its rooms only the furniture would move.
     if (whole?.rooms.join() !== rooms.join()) {
-      this.ctx.notify(blockedReason(wallsLayer(doc)) ?? 'The rooms changed while you dragged them, so nothing moved');
+      const why = refusal(wallsLayer(doc));
+      this.ctx.notify(why?.notice ?? 'The rooms changed while you dragged them, so nothing moved', why?.blocked);
       return false;
     }
     const placed = placeItems(doc, ids, p, newId);
@@ -728,7 +735,7 @@ export class SelectTool implements Tool {
   }
 
   /** Turns what is being dragged where it is now. It is one step with the drag, recorded when that ends. */
-  private turnDrag(turned: Exclude<Turned, { notice: string }>): void {
+  private turnDrag(turned: Exclude<Turned, Refusal>): void {
     const d = this.drag!, { pushed } = turned;
     turned.command.do(this.ctx.doc);
     d.from = this.held(d.ids);

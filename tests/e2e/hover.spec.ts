@@ -290,6 +290,37 @@ test('what is in the hand, the dot of the next wall point and a door to come hid
   await whileMoving('a door to come', [false, false, true], [false, false, false]);
 });
 
+test('a door that a click would close hides while the map is moved; a wall being drawn stays', async ({ page }) => {
+  await furnished(page);
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.walls.push({ id: 'w', points: [{ x: 1, y: 7 }, { x: 3, y: 7 }, { x: 4, y: 7 }, { x: 8, y: 7 }], kinds: ['wall', 'door', 'wall'], style: 'dungeon', closed: false }); app.setTool('wall'); app.refresh(); });
+  const shown = () => page.evaluate(() => { const { previewWall } = (window as any).__app.renderer; return previewWall.visible && previewWall.getLocalBounds().width > 0; });
+  await go(page, [3.5, 7]);
+  expect(await shown()).toBe(true);
+  await page.keyboard.down('Space');
+  expect(await shown()).toBe(false);
+  await page.keyboard.up('Space');
+  expect(await shown()).toBe(true);
+  const p = await at(page, [2, 10]);
+  await page.mouse.click(p.x, p.y);
+  await go(page, [5, 10]);
+  await page.keyboard.down('Space');
+  expect(await shown()).toBe(true);
+  await page.keyboard.up('Space');
+});
+
+test('the ring in the middle of a light is round, also close up', async ({ page }) => {
+  await furnished(page);
+  const corners = await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.lights.push({ id: 'l', pos: { x: 3, y: 3 }, radius: 4, color: '#ffc27a', intensity: 0.5 });
+    app.zoomTo(2);
+    app.refresh();
+    const path = app.renderer.stack.lights.handles.context.instructions[0].data.path;
+    return path.shapePath.shapePrimitives[0].shape.points?.length / 2;
+  });
+  expect(corners).toBeGreaterThanOrEqual(16);
+});
+
 test('a press that is cancelled ends where the pointer was last, not where the browser says', async ({ page }) => {
   await furnished(page);
   // As the browser sends it: with no usable place.

@@ -1,5 +1,10 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { MapDoc } from '../model/types';
+import { roundIn } from './marks';
+import { MAX_ZOOM } from './viewport';
+
+/** A screen pixel in squares with the map as close as it goes: rings drawn for that are round at every zoom. */
+const FINEST_PX = 1 / (70 * MAX_ZOOM);
 
 let glowTexture: Texture | null = null;
 function glow(): Texture {
@@ -38,7 +43,7 @@ export class LightLayer extends Container {
       s.tint = l.color;
       s.alpha = 0.55 * l.intensity;
       this.glows.addChild(s);
-      this.handles.circle(l.pos.x, l.pos.y, 0.16).fill({ color: l.color }).stroke({ width: 0.04, color: 0x000000, alpha: 0.7 });
+      roundIn(this.handles, l.pos.x, l.pos.y, 0.16, FINEST_PX).fill({ color: l.color }).stroke({ width: 0.04, color: 0x000000, alpha: 0.7 });
     }
   }
 }

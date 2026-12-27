@@ -9,10 +9,11 @@ import { LightTool } from '../../../src/editor/tools/lightTool';
 import { placedNotice } from '../../../src/editor/tools/tool';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
-import { house, light, path, snapshot, wall } from '../model/items';
+import { crate as crateAt, house, light, path, snapshot, wall } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
 import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
+import { objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { placeItems } from '../../../src/model/placeItems';
 import { placeOpening, setRooms } from '../../../src/model/commands';
@@ -148,7 +149,7 @@ test('light tool adds, selects, drags and deletes lights', async () => {
   const t = new LightTool(ctx);
   t.onPointerDown(ptr(3, 3)); t.onPointerUp(ptr(3, 3));
   expect(ctx.doc.lights).toHaveLength(1);
-  expect(ctx.doc.lights[0]).toMatchObject({ pos: { x: 3, y: 3 }, radius: 6, color: '#ffd9a0', intensity: 0.8 });
+  expect(ctx.doc.lights[0]).toMatchObject({ pos: { x: 3, y: 3 }, radius: 4, color: '#ffc27a', intensity: 0.5 });
   const id = ctx.doc.lights[0].id;
   expect(ctx.calls.selected).toEqual([id]);
   t.onPointerDown(ptr(3.1, 3.1));
@@ -2006,4 +2007,23 @@ describe('nothing moves until the pointer has gone 4 screen pixels', () => {
       expect(e.doc.objects[0].pos.x).toBeCloseTo(3.5 + 2 / px, 9);
     }
   });
+});
+
+test('a click that takes nothing says so when it lies on something locked', async () => {
+  const ctx = await fakeCtx(), t = new SelectTool(ctx), { doc } = ctx, [layer] = objectLayers(doc);
+  const click = (x: number, y: number, mods = {}) => { t.onPointerDown(ptr(x, y, mods)); t.onPointerUp(ptr(x, y, mods)); };
+  doc.objects.push(crateAt('a', 5, 5));
+  layer.locked = true;
+  click(8, 8);
+  click(5, 5, { shift: true });
+  click(5, 5, { alt: true });
+  drag(t, [5, 5], [7, 7]);
+  expect(ctx.calls.notices).toEqual([]);
+  click(5, 5);
+  expect([ctx.calls.notices, ctx.calls.blocked, ctx.calls.selected]).toEqual([[`${layer.name} is locked`], layer.id, []]);
+  // What lies open beneath is picked, and nothing is said.
+  doc.layers.push({ id: 'low', kind: 'objects', name: 'Low' });
+  doc.objects.push(crateAt('b', 5, 5, { layer: 'low' }));
+  click(5, 5);
+  expect([ctx.calls.notices.length, ctx.calls.selected]).toEqual([1, ['b']]);
 });

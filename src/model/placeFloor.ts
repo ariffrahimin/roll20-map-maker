@@ -1,6 +1,6 @@
 import { paintGround } from './commands';
 import type { Command } from './history';
-import { paintLayers } from './layers';
+import { paintLayers, type Refusal, refusal } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { gridSteps, putSquare, type Placement } from './placement';
 import { dominantSlot, type Square } from './squares';
@@ -22,7 +22,7 @@ const rowAt = (maskWidth: number, s: Square, y: number): number => ((s.y * PX + 
  * textures run as they do everywhere on the map. Each layer keeps its own paint, so no texture needs a free
  * place. The squares left behind get what lies around them. `ground` is what is painted.
  */
-export function placeFloor(doc: MapDoc, squares: Square[], p: Placement): { commands: Command[]; ground: { rect: GroundRect; layer: string }[] } | { notice: string } {
+export function placeFloor(doc: MapDoc, squares: Square[], p: Placement): { commands: Command[]; ground: { rect: GroundRect; layer: string }[] } | Refusal {
   const to = squares.map((s) => putSquare(p, s));
   const beside = outside(doc, squares);
   const layers = paintLayers(doc).filter((l) => !l.hidden).map((layer) => around(doc, layer, beside));
@@ -36,7 +36,7 @@ export function placeFloor(doc: MapDoc, squares: Square[], p: Placement): { comm
     const patches = rects.map((rect) => ({ rect, before: readGroundRect(doc, rect, layer.ground), after: patchOf(doc, layer.ground!, rect, squares, to, p, look) }))
       .filter((x) => x.before.some((map, m) => !sameBytes(map, x.after[m])));
     // A locked layer that would stay as it is isn't in the way.
-    if (patches.length && layer.locked) return { notice: `${layer.name} is locked` };
+    if (patches.length && layer.locked) return refusal(layer)!;
     for (const x of patches) {
       commands.push(paintGround(x.rect, x.before, x.after, layer.id));
       ground.push({ rect: x.rect, layer: layer.id });

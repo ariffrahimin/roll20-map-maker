@@ -227,7 +227,7 @@ export class RoomTool implements Tool, CaveSettings {
     // Roofs are drawn on the Roofs layer: a locked one refuses the change, a hidden one takes it out of sight.
     const roofs = roofsChanged ? roofsLayer(doc) : null;
     if (roofs?.locked) {
-      this.ctx.notify(`${roofs.name} is locked`);
+      this.ctx.notify(`${roofs.name} is locked`, roofs.id);
       return;
     }
     const cmds: Command[] = [];

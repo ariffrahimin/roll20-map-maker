@@ -26,19 +26,17 @@ function media(dark: boolean) {
 
 test('every text colour passes 4.5:1 on every surface it sits on', () => {
   for (const t of Object.values(THEMES)) {
-    for (const bg of [t.bg, t.bar, t.panel, t.raised, t.field]) {
+    for (const bg of [t.bg, t.bar, t.panel, t.raised, t.field, t.selected]) {
       expect(contrastRatio(t.text, bg)).toBeGreaterThanOrEqual(4.5);
+      if (bg === t.bg) continue; // nothing small and grey stands on it
       expect(contrastRatio(t.muted, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.faint, bg)).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrastRatio(t.accent, t.panel)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.accent, t.selected)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.accentText, t.accent)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.danger, t.panel)).toBeGreaterThanOrEqual(4.5);
   }
-});
-
-test('icons and control edges pass 3:1', () => {
-  for (const t of Object.values(THEMES)) for (const bg of [t.bar, t.panel]) expect(contrastRatio(t.faint, bg)).toBeGreaterThanOrEqual(3);
 });
 
 test('tokens are the spec values', () => {

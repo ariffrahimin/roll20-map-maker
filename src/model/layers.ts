@@ -147,3 +147,15 @@ export function blockedReason(layer: Layer): string | null {
   if (layer.hidden) return `${layer.name} is hidden`;
   return null;
 }
+
+/** Why something can't be done, in words for the GM; `blocked` is the id of the locked or hidden layer they are about. */
+export interface Refusal {
+  notice: string;
+  blocked?: string;
+}
+
+/** `blockedReason` with the layer it is about. */
+export function refusal(layer: Layer): Refusal | null {
+  const notice = blockedReason(layer);
+  return notice === null ? null : { notice, blocked: layer.id };
+}

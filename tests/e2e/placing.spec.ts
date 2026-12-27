@@ -206,7 +206,7 @@ test('a tile dropped on a locked layer adds nothing, says why and is put away', 
   await pull(page, 30);
   await moveTo(page, 5, 5);
   await page.mouse.up();
-  await expect(page.locator('footer.status-bar span.status-notice')).toHaveText('Objects is locked');
+  await expect(page.locator('.map-notice .notice-text')).toHaveText('Objects is locked');
   expect(await objects(page)).toEqual([]);
   expect(await inHand(page)).toBe(null);
 });

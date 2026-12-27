@@ -3,7 +3,7 @@ import { openingId, segmentsNear } from '../model/openings';
 import { buildPathIndex, type PathIndex } from '../model/pathGeometry';
 import { roofAt } from '../model/roofs';
 import type { ScatterInstance } from '../model/scatterPlace';
-import type { Light, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../model/types';
+import type { Layer, Light, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../model/types';
 import { cornerAt } from '../model/wallEdit';
 import type { ToolContext } from './tools/tool';
 import { SEGMENT_HIT } from './tools/wallTool';
@@ -96,3 +96,17 @@ export function* hitsAt(ctx: ToolContext, p: Vec2): Generator<Hit> {
 }
 
 export const hitAt = (ctx: ToolContext, p: Vec2): Hit | null => hitsAt(ctx, p).next().value ?? null;
+
+/** The locked, visible layer of the topmost thing under `p` that would be hit if nothing were locked; null when that thing is open, or nothing lies there. */
+export function lockedAt(ctx: ToolContext, p: Vec2): Layer | null {
+  const { doc } = ctx;
+  if (!doc.layers.some((l) => l.locked && !l.hidden)) return null;
+  const open: MapDoc = { ...doc, layers: doc.layers.map((l) => ({ ...l, locked: false })) };
+  // The App is the context: its methods stay where they are.
+  const hit = hitAt(Object.create(ctx, { doc: { value: open } }) as ToolContext, p);
+  if (!hit) return null;
+  const on = (list: { id: string; layer?: string }[] = []) => itemLayer(doc, list.find((x) => x.id === hit.id)!);
+  const layer = hit.kind === 'roof' ? roofsLayer(doc) : hit.kind === 'light' ? lightsLayer(doc)
+    : hit.kind === 'object' ? on(doc.objects) : hit.kind === 'area' ? on(doc.scatter) : hit.kind === 'path' ? on(doc.paths) : wallsLayer(doc);
+  return layer?.locked ? layer : null;
+}

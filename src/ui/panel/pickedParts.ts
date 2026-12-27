@@ -15,7 +15,7 @@ export function trapNote(objs: PlacedObject[]): HTMLElement | null {
 export function remove(p: Panel, ids: string[]): void {
   const { app } = p;
   const c = deleteItems(app.doc, ids, newId);
-  if (c && 'notice' in c) return app.notify(c.notice);
+  if (c && 'notice' in c) return app.notify(c.notice, c.blocked);
   if (c) app.applyPlaced({ command: c, ids: [], ground: [] });
   else app.select([]);
 }

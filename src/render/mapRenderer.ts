@@ -252,7 +252,8 @@ export class MapRenderer {
   }
 
   private drawPreviewWall(): void {
-    this.previewWall.visible = this.pointerShown || this.preview?.kind === 'wall';
+    // With a width it is a door that a click would close: that is what the pointer shows, not a wall being drawn.
+    this.previewWall.visible = this.pointerShown || (this.preview?.kind === 'wall' && this.preview.width === undefined);
     drawWallPreview(this.previewWall, this.preview, this.screenPx, this.mark, this.markEdge);
   }
 

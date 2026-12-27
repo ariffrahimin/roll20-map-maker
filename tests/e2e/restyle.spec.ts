@@ -14,7 +14,9 @@ test('scatter picker is one row per prop with a thumbnail', async ({ page }) => 
   for (const b of boxes) expect(b).toMatchObject({ img: true, box: true, more: true });
   for (let i = 1; i < boxes.length; i++) expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 0.5);
   // Clicking a row's name ticks its box.
-  const first = rows.first();
+  // It is the row of one object: ticking moves it in the list.
+  const id = await rows.first().locator('input').getAttribute('data-scatter-pick');
+  const first = page.locator('label.scatter-pick-row', { has: page.locator(`[data-scatter-pick="${id}"]`) });
   const was = await first.locator('input').isChecked();
   await first.locator('.pick-name').click();
   expect(await first.locator('input').isChecked()).toBe(!was);

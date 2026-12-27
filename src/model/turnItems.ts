@@ -1,3 +1,4 @@
+import { type Refusal } from './layers';
 import type { Box } from './boxSelect';
 import { batch, updateObject } from './commands';
 import type { Command } from './history';
@@ -20,7 +21,7 @@ export const turnOne = (o: Pick<PlacedObject, 'rotation' | 'flipX'>, way: TurnWa
 export const resized = (scale: number, way: 'bigger' | 'smaller'): number => (way === 'bigger' ? Math.min(20, scale * 1.1) : Math.max(0.1, scale * 0.9));
 
 /** A turn ready to apply, or the reason there is none. `pushed` is the step that brought it back onto the map, 0, 0 when it fitted. */
-export type Turned = (Extract<Placed, { command: Command }> & { pushed: Vec2 }) | Extract<Placed, { notice: string }>;
+export type Turned = (Extract<Placed, { command: Command }> & { pushed: Vec2 }) | Extract<Placed, Refusal>;
 export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
 
 /**

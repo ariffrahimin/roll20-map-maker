@@ -3,7 +3,7 @@ import { addLight, addObject, addPath, addWall, batch } from './commands';
 import { putFloor } from './floorClip';
 import { movedBy } from './geometry';
 import type { Command } from './history';
-import { blockedReason, itemLayer, layerById, lightsLayer, wallsLayer } from './layers';
+import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
 import { putObject, putPoint, squaresAround, turnBox, type TurnWay } from './placement';
@@ -40,7 +40,7 @@ export type Targets = { objects: string; paint: string };
  * A paste ready to apply, with the ids of the copies, or the reason there is none. `ground` is what
  * it paints; `roofsHidden` says that it changes roofs on a hidden layer.
  */
-export type Paste = { command: Command; ids: string[]; ground?: { rect: GroundRect; layer: string }; roofsHidden?: true } | { notice: string };
+export type Paste = { command: Command; ids: string[]; ground?: { rect: GroundRect; layer: string }; roofsHidden?: true } | Refusal;
 
 const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((p) => ({ ...p }));
 
@@ -152,8 +152,8 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   if (clip.walls.length) needed.add(wallsLayer(doc));
   if (clip.lights.length) needed.add(lightsLayer(doc));
   for (const l of needed) {
-    const why = l && blockedReason(l);
-    if (why) return { notice: why };
+    const why = l && refusal(l);
+    if (why) return why;
   }
   const rooms = clip.rooms && landRooms(doc, clip.rooms, d, to.paint, newId);
   if (rooms && 'notice' in rooms) return rooms;
@@ -174,7 +174,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
  * The step that brings the clip's middle to `at`, shifted back onto the map where the copy would
  * leave it, or why there is none. The outline shown before a room is set down and the paste agree on it.
  */
-export function landing(doc: MapDoc, clip: Clip, at: Vec2): Vec2 | { notice: string } {
+export function landing(doc: MapDoc, clip: Clip, at: Vec2): Vec2 | Refusal {
   const pts = anchors(clip), unit = stepOf(clip);
   const b = clipBounds(clip), middle = clip.middle ?? middleOf(b), want = { x: at.x - middle.x, y: at.y - middle.y };
   if (!pts.length) return { x: Math.round(want.x / unit) * unit, y: Math.round(want.y / unit) * unit };

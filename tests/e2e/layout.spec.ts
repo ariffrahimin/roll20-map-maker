@@ -41,7 +41,7 @@ test('status bar shows the map size, export size and zoom', async ({ page }) => 
   await openApp(page);
   const bar = page.locator('footer.status-bar');
   await expect(bar).toContainText('squares');
-  await expect(bar).toContainText('Exports at 70 px a square');
+  await expect(bar).toContainText('70 px a square');
   const before = await page.locator('[data-zoom]').textContent();
   await page.locator('[data-action="zoom-in"]').click();
   const after = await page.locator('[data-zoom]').textContent();
@@ -111,4 +111,15 @@ test('clicking an open menu\'s button closes it; another menu button switches to
   await page.locator('[data-menu="edit"]').click();
   await expect(page.locator('div.menu [data-action="undo"]')).toBeVisible();
   await expect(page.locator('div.menu')).toHaveCount(1);
+});
+
+test('the status bar shows what fits, whole, and leaves out the rest', async ({ page }) => {
+  await openApp(page);
+  const facts = page.locator('.status-facts');
+  const seen = (sel: string) => facts.evaluate((box, sel) => { const b = box.getBoundingClientRect(), e = box.querySelector(sel)!.getBoundingClientRect(); return e.bottom <= b.bottom + 1 && e.right <= b.right + 1 ? 'whole' : e.top >= b.bottom - 1 ? 'out' : 'cut'; }, sel);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  expect([await seen('.status-size'), await seen('.status-ppg')]).toEqual(['whole', 'whole']);
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await page.evaluate(() => (window as any).__settings.set({ textSize: 'large' }));
+  expect([await seen('.status-size'), await seen('.status-ppg')]).toEqual(['whole', 'out']);
 });

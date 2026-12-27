@@ -4,7 +4,7 @@ import type { MapPath, PathSettings, PathStyle } from '../../model/types';
 import { h } from '../dom';
 import { shownName } from '../libraryFilter';
 import { deleteButton } from './pickedParts';
-import { pickKeys, slider, squares, type Panel } from './fields';
+import { pickKeys, slider, squares, tickBox, type Panel } from './fields';
 
 /** Where path controls read from and write to: a selected path (with history) or the tool's settings for the next one. */
 interface PathTarget {
@@ -84,14 +84,12 @@ function pathControls(p: Panel, t: PathTarget): HTMLElement[] {
     s.querySelector('input')!.setAttribute(attr, '');
     return s;
   };
-  const bank = h('input', { type: 'checkbox', checked: v.bank, dataset: { pathBank: '' } });
-  bank.addEventListener('change', () => t.commit({ bank: bank.checked }));
   return [
     h('label.field', {}, h('span', {}, 'Style'), style),
     h('label.field', {}, h('span', {}, 'Texture'), texture),
     rangeSlider('Width', 'width', WIDTH_RANGE, WIDTH_RANGE.step, 'data-path-width', squares),
     rangeSlider('Edges', 'edges', EDGES_RANGE, 0.05, 'data-path-edges'),
-    h('label.field', {}, bank, h('span', {}, 'Bank'), h('span.hint', {}, 'darker edge')),
+    tickBox('pathBank', 'Darker banks', v.bank, (bank) => t.commit({ bank })),
   ];
 }
 

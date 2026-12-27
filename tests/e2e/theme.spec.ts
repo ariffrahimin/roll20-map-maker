@@ -187,3 +187,37 @@ test('backdrop follows the theme', async ({ page }) => {
   const [dark] = await pixelsAtGrid(page, [[-0.4, -0.4]]);
   expect(dist(dark, hex('#0b0d10'))).toBeLessThanOrEqual(6);
 });
+
+test('nothing a GM reads is half see-through, and a menu choice reached by keys has a ring', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => { const w = window as any; w.__app.history.apply(w.__layerCommands.setLayerHidden('walls', true)); });
+  const row = page.locator('li.layer-row[data-layer="walls"]');
+  for (const part of ['.layer-name', '[data-action="toggle-locked"]']) expect(await row.locator(part).evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+  const colour = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).color);
+  expect(await colour('li.layer-row[data-layer="walls"] .layer-name')).not.toBe(await colour('li.layer-row[data-layer="roofs"] .layer-name'));
+  await page.locator('.menu-button', { hasText: 'Edit' }).click();
+  const off = page.locator('.menu button:disabled').first();
+  expect(await off.evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+  await page.keyboard.press('ArrowDown');
+  const ring = await page.locator('.menu button:focus').evaluate((e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth]; });
+  expect(ring).toEqual(['solid', '2px']);
+});
+
+test('tick boxes stand right before their words', async ({ page }) => {
+  await openApp(page);
+  const gap = (key: string) => page.locator(`aside.properties [data-${key}]`).evaluate((box) => {
+    const words = document.createRange();
+    words.selectNodeContents(box.nextElementSibling!);
+    const b = box.getBoundingClientRect(), w = words.getBoundingClientRect();
+    return [w.left - b.right, Math.abs((b.top + b.bottom - w.top - w.bottom) / 2)];
+  });
+  await page.click('[data-tool="brush"]');
+  const borders = await gap('borders');
+  await page.click('[data-tool="path"]');
+  await expect(page.locator('aside.properties label', { hasText: 'Darker banks' })).toBeVisible();
+  for (const [left, off] of [borders, await gap('path-bank')]) {
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left).toBeLessThanOrEqual(12);
+    expect(off).toBeLessThan(4);
+  }
+});

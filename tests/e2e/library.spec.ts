@@ -81,7 +81,7 @@ test('search and source chips filter the tiles; no match says so', async ({ page
   await openApp(page);
   const tiles = page.locator('aside.library .asset-list:not([hidden]) .asset-tile');
   const all = await tiles.count();
-  await page.locator('[data-library-search]').fill('barr');
+  await page.locator('[data-library-search]').fill('ches');
   await expect(tiles).toHaveCount(1);
   await page.locator('[data-library-search]').fill('zzzz');
   await expect(tiles).toHaveCount(0);

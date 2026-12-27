@@ -1,6 +1,6 @@
 import type { History } from '../model/history';
 import { addLayer } from '../model/layerCommands';
-import { baseLayer, blockedReason, layerById, objectLayers } from '../model/layers';
+import { baseLayer, refusal, layerById, objectLayers } from '../model/layers';
 import type { Layer, LayerKind, MapDoc, ObjectsLayer } from '../model/types';
 
 /** The selected layer, and the paint and object layers used last. */
@@ -69,7 +69,7 @@ export function afterLayersChanged(doc: MapDoc, mem: LayerMemory, before?: reado
  * if needed (its own undo step), selects it unless `select` is false, and gives a notice instead of
  * the layer when it is hidden or locked.
  */
-export function claimLayer(doc: MapDoc, history: History, mem: LayerMemory, kind: LayerKind, select = true): { layer: Layer | null; mem: LayerMemory; notice?: string } {
+export function claimLayer(doc: MapDoc, history: History, mem: LayerMemory, kind: LayerKind, select = true): { layer: Layer | null; mem: LayerMemory; notice?: string; blocked?: string } {
   const t = resolveTarget(doc, mem, kind);
   let layer = t.layer;
   if (!layer && t.create) {
@@ -79,6 +79,6 @@ export function claimLayer(doc: MapDoc, history: History, mem: LayerMemory, kind
   }
   if (!layer) return { layer: null, mem };
   const next = remember(mem, layer, select);
-  const notice = blockedReason(layer);
-  return notice ? { layer: null, mem: next, notice } : { layer, mem: next };
+  const why = refusal(layer);
+  return why ? { layer: null, mem: next, ...why } : { layer, mem: next };
 }

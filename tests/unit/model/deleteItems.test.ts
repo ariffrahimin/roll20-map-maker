@@ -101,7 +101,7 @@ test('a hidden roofs layer lets the roof go; a locked one stops the whole delete
   const doc = house(), roofs = doc.layers.find((l) => l.kind === 'roofs')!, all = doc.walls.map((w) => w.id);
   roofs.locked = true;
   doc.objects.push(crate('o', 4, 4));
-  expect(deleteItems(doc, [...all, 'o'], nextId)).toEqual({ notice: 'Roofs is locked' });
+  expect(deleteItems(doc, [...all, 'o'], nextId)).toEqual({ notice: 'Roofs is locked', blocked: 'roofs' });
   expect(deleteItems(doc, ['o'], nextId)).toHaveProperty('do');
   roofs.locked = false; roofs.hidden = true;
   new History(doc).apply(del(doc, all));

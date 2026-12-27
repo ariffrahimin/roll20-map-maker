@@ -1,7 +1,7 @@
 import { paintGround, setGroundSlot } from './commands';
 import { floorSlotFor } from './floorSlot';
 import type { Command } from './history';
-import { baseLayer, paintLayers } from './layers';
+import { baseLayer, paintLayers, type Refusal } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { putGrid, type Placement } from './placement';
 import type { Square } from './squares';
@@ -89,7 +89,7 @@ export function putFloor(p: Placement, f: FloorClip): FloorClip {
  * Commands that paint the clip on `squares` of `layer`, moved so that its top-left is `at`, and the
  * mask area they touch. A notice instead when the layer has no free place for one of the textures.
  */
-export function pasteFloor(doc: MapDoc, clip: FloorClip, squares: Square[], at: Square, layer: PaintLayer): { commands: Command[]; rect: GroundRect } | { notice: string } {
+export function pasteFloor(doc: MapDoc, clip: FloorClip, squares: Square[], at: Square, layer: PaintLayer): { commands: Command[]; rect: GroundRect } | Refusal {
   const slots = layer.ground?.slots.slice() ?? new Array<AssetId | null>(GROUND_SLOTS).fill(null);
   const commands: Command[] = [], places: number[] = [];
   for (const asset of clip.textures) {

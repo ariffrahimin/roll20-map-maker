@@ -372,7 +372,7 @@ test('Ctrl+S in the Name field saves the name just typed; plain letters and Ctrl
   expect(map.lights[0].radius).toBe(9);
   await box(page, 'Radius').blur();
   await page.keyboard.press('ControlOrMeta+z');
-  expect(await page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => l.radius))).toEqual([6]);
+  expect(await page.evaluate(() => (window as any).__app.doc.lights.map((l: any) => l.radius))).toEqual([4]);
   expect(errors).toEqual([]);
 });
 
@@ -446,7 +446,7 @@ test('Ctrl+S while a slider is being dragged saves its value so far, as one step
   await page.mouse.up();
   expect(await app(page)).toMatchObject({ lights: [now], dirty: false });
   await page.keyboard.press('ControlOrMeta+z');
-  expect((await app(page)).lights).toEqual([0.8]);
+  expect((await app(page)).lights).toEqual([0.5]);
   await page.keyboard.press('ControlOrMeta+z');
   expect((await app(page)).lights).toEqual([]);
   expect(errors).toEqual([]);

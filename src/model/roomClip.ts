@@ -4,7 +4,7 @@ import { setCave, setRooms } from './commands';
 import { copyFloor, pasteFloor, type FloorClip } from './floorClip';
 import { movedBy } from './geometry';
 import type { Command } from './history';
-import { baseLayer, blockedReason, layerById, roofsLayer, wallsLayer } from './layers';
+import { baseLayer, layerById, refusal, type Refusal, roofsLayer, wallsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { putBox, putEdge, putGrid, type Placement } from './placement';
 import { planRoomChange, roomsOf, type Edge } from './rooms';
@@ -73,7 +73,7 @@ export function putShape(p: Placement, { x, y, w, h, ids, roofs, walls, wallIds 
 }
 
 /** What setting rooms down does, or why it can't be done. */
-type Landed = { commands: Command[]; ids: string[]; ground: { rect: GroundRect; layer: string }; roofsHidden: boolean } | { notice: string };
+type Landed = { commands: Command[]; ids: string[]; ground: { rect: GroundRect; layer: string }; roofsHidden: boolean } | Refusal;
 
 /** The top-left square of the clip's box once it is moved by `d`. */
 const landedAt = (clip: RoomShape, d: Vec2): Square => movedBy({ x: clip.x, y: clip.y }, d);
@@ -91,10 +91,10 @@ function landedSquares(clip: RoomShape, d: Vec2): Square[] {
 /** Sets the rooms down with their floor on `paintLayer`; see `landShape`. */
 export function landRooms(doc: MapDoc, clip: RoomClip, d: Vec2, paintLayer: string, newId: () => string): Landed {
   const paint = layerById(doc, paintLayer) ?? baseLayer(doc);
-  const why = blockedReason(paint) ?? blockedReason(wallsLayer(doc));
-  if (paint.kind !== 'paint' || why) return { notice: why ?? `${paint.name} can't hold a floor` };
+  const why = refusal(paint) ?? refusal(wallsLayer(doc));
+  if (paint.kind !== 'paint' || why) return why ?? { notice: `${paint.name} can't hold a floor` };
   const { rooms, walls, cave, roofsChange } = landShape(doc, clip, d, newId), roofs = roofsLayer(doc);
-  if (roofs.locked && roofsChange) return { notice: `${roofs.name} is locked` };
+  if (roofs.locked && roofsChange) return refusal(roofs)!;
   const floor = pasteFloor(doc, clip.floor, landedSquares(clip, d), landedAt(clip, d), paint);
   if ('notice' in floor) return floor;
   const mine = new Set(clip.walls.map((e) => edgeKey(landedEdge(e, d))));

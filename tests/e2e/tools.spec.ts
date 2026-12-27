@@ -178,7 +178,7 @@ test('the Borders checkbox switches texture borders and undo brings them back', 
 test('Paint without a texture shows the textures and says so instead of painting white; the texture picked then paints', async ({ page }) => {
   await openApp(page);
   await resetView(page);
-  const tab = (t: string) => page.locator(`aside.library [data-tab-button="${t}"]`), notice = page.locator('footer.status-bar span.status-notice');
+  const tab = (t: string) => page.locator(`aside.library [data-tab-button="${t}"]`), notice = page.locator('.map-notice .notice-text');
   const canUndo = () => page.evaluate(() => (window as any).__app.history.canUndo());
   const stroke = async () => {
     const a = await screenOf(page, 3.5, 3.5), b = await screenOf(page, 6.5, 3.5);

@@ -215,7 +215,7 @@ describe('a house', () => {
     expect(p.stayed).toEqual(['Upstairs']);
     expect(doc.objects.at(-1)!.pos).toEqual({ x: 11.5, y: 6.5 });
     doc.layers[0].locked = true;
-    expect(turnItems(doc, p.ids, 'right', nextId)).toEqual({ notice: `${doc.layers[0].name} is locked` });
+    expect(turnItems(doc, p.ids, 'right', nextId)).toEqual({ notice: `${doc.layers[0].name} is locked`, blocked: doc.layers[0].id });
   });
 });
 

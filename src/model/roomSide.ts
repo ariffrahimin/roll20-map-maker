@@ -1,7 +1,7 @@
 import { caveWithout } from './caves';
 import { batch, paintGround, setCave, setRooms } from './commands';
 import type { Command } from './history';
-import { blockedReason, paintLayers, roofsLayer, wallsLayer } from './layers';
+import { paintLayers, refusal, roofsLayer, wallsLayer } from './layers';
 import { readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import type { Placed } from './placeItems';
 import { edgeKey, roomOutline, roomShape, type RoomOutline } from './roomClip';
@@ -238,8 +238,8 @@ export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => s
   };
   if (!go) return { command: batch('Move side', []), ids: standing(doc.walls), ground: [] };
 
-  const why = blockedReason(wallsLayer(doc));
-  if (why) return { notice: why };
+  const why = refusal(wallsLayer(doc));
+  if (why) return why;
   const { rooms, walls, roofsChange } = change(doc, side, go, newId), owner = ownerIn(doc, roomsOf(doc).ids);
   // At the edge of the map nothing is behind the line: the ground at an end of the side comes in, else the nearest to each square.
   const beside = [side.from - 1, side.to].map((row) => square(row, 0)).find((s) => inMap(doc, s) && !owner(s));
@@ -253,13 +253,13 @@ export function moveSide(doc: MapDoc, side: RoomSide, by: number, newId: () => s
     if (!layer.ground) continue;
     const before = readGroundRect(doc, rect, layer.ground), after = floorAfter(doc, layer.ground, rect, before, taken);
     if (!after) continue;
-    const shut = blockedReason(layer);
-    if (shut) return { notice: shut };
+    const shut = refusal(layer);
+    if (shut) return shut;
     commands.push(paintGround(rect, before, after, layer.id));
     ground.push({ rect, layer: layer.id });
   }
   const roofs = roofsLayer(doc);
-  if (roofs.locked && roofsChange) return { notice: `${roofs.name} is locked` };
+  if (roofs.locked && roofsChange) return refusal(roofs)!;
 
   // Ground outside that changes hands always goes to a room.
   const cave = caveWithout(doc, taken.filter((t) => !owner(t.to)).map((t) => t.to));

@@ -66,7 +66,7 @@ test('what the panel shows for each tool, with and without something picked', as
   await select(page, ['l1']);
   expect(await headings(page)).toEqual(['Light']);
   await select(page, ['crate']);
-  expect(await headings(page)).toEqual(['Lights', 'Crate']);
+  expect(await headings(page)).toEqual(['Next light', 'Crate']);
   await page.keyboard.press('v');
   await page.evaluate(() => (window as any).__app.tools.select.startPlacing('starter:barrel'));
   expect(await headings(page)).toEqual(['Barrel']);

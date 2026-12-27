@@ -95,10 +95,10 @@ test('the same floor again is no step, and a locked or full layer says why', () 
   expect(setFloor(doc, LEFT, WOOD)).toBeNull();
   expect(setFloor(doc, [], STONE)).toBeNull();
   base.ground!.slots = base.ground!.slots.map((s, i) => s ?? `user:${i}`);
-  expect(setFloor(doc, LEFT, STONE)).toEqual({ notice: 'All 8 ground slots are in use on Base ground. Pick a texture already on the map.' });
+  expect(setFloor(doc, LEFT, STONE)).toEqual({ notice: 'Base ground already has 8 textures. Pick one that is on the map.' });
   expect(floor(doc, LEFT, GRASS).layer).toBe('base');
   base.locked = true;
-  expect(setFloor(doc, LEFT, STONE)).toEqual({ notice: 'Base ground is locked' });
+  expect(setFloor(doc, LEFT, STONE)).toEqual({ notice: 'Base ground is locked', blocked: 'base' });
 });
 
 test('the roof of a room, of two that differ, and none', () => {
@@ -127,7 +127,7 @@ test('a roof changes over the squares only, also to none and when Roofs is hidde
     }
   }
   layer(doc, 'roofs', { hidden: undefined, locked: true });
-  expect(setRoof(doc, LEFT, 'slate')).toEqual({ notice: 'Roofs is locked' });
+  expect(setRoof(doc, LEFT, 'slate')).toEqual({ notice: 'Roofs is locked', blocked: 'roofs' });
   layer(doc, 'roofs', { locked: undefined });
   expect(setRoof(doc, LEFT, 'thatch')).toBeNull();
   expect(snapshot(doc)).toEqual(before);

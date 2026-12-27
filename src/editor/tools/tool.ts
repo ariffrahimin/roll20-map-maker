@@ -1,7 +1,7 @@
 import type { AssetLibrary } from '../../assets/library';
 import type { ActionId } from '../keymap';
 import type { History } from '../../model/history';
-import { roofsLayer } from '../../model/layers';
+import { type Refusal, roofsLayer } from '../../model/layers';
 import type { GroundRect } from '../../model/mapDoc';
 import type { Placed } from '../../model/placeItems';
 import type { Placement } from '../../model/placement';
@@ -65,8 +65,8 @@ export interface ToolContext {
   free(alt: boolean): boolean;
   /** What a key press means now (see `src/editor/keymap.ts`). */
   keyAction(e: KeyboardEvent): ActionId | null;
-  /** A short notice in the status bar. */
-  notify(text: string): void;
+  /** A short message over the map. `blocked`: the id of the locked or hidden layer it is about, which it then offers to open. */
+  notify(text: string, blocked?: string): void;
   /** Paint was asked for where no texture is chosen: says so and shows the textures. */
   needTexture(): void;
   /** The props an area shows now (empty for an unknown area). */
@@ -146,7 +146,7 @@ export function showBox(ctx: ToolContext, box: { from: Square; to: Square } | nu
 }
 
 /** What to say once `p` is applied, or null: a hidden roof that changed, and layers whose things didn't come along. */
-export function placedNotice(doc: MapDoc, p: Exclude<Placed, { notice: string }>): string | null {
+export function placedNotice(doc: MapDoc, p: Exclude<Placed, Refusal>): string | null {
   const says: string[] = p.roofsHidden ? [`${roofsLayer(doc).name} is hidden`] : [], stayed = p.stayed ?? [];
   if (stayed.length) says.push(`What is on ${[stayed.slice(0, -1).join(', '), ...stayed.slice(-1)].filter(Boolean).join(' and ')} stayed where it was`);
   return says.length > 1 ? `${says.join('. ')}.` : says[0] ?? null;

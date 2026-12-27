@@ -133,7 +133,7 @@ test('the wall rows change the walls on the outline, also a shared one, and leav
 test('a locked layer says so and the panel shows what the room still has; Delete takes the room away', async ({ page }) => {
   await house(page);
   await double(page, 4.5, 6.2);
-  const { heading, floor, roof } = panel(page), notice = page.locator('span.status-notice');
+  const { heading, floor, roof } = panel(page), notice = page.locator('.map-notice .notice-text');
   const lock = (id: string, patch: object) => page.evaluate(([id, patch]) => { const app = (window as any).__app; Object.assign(app.doc.layers.find((l: any) => l.id === id), patch); }, [id, patch] as const);
   await lock('base', { locked: true });
   await floor.selectOption('user:water');

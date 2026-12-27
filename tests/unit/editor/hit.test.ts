@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { hitAt, hitsAt, type Hit } from '../../../src/editor/hit';
+import { hitAt, hitsAt, lockedAt, type Hit } from '../../../src/editor/hit';
 import { lightsLayer, objectLayers, roofsLayer, wallsLayer } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { emptyMask } from '../../../src/model/scatterMask';
@@ -75,4 +75,30 @@ test('beside a door it is the wall that is hit; at its end dots, and where walls
   expect(names(hitsAt(ctx, at(2.9, 2.05)))).toEqual(['wall over', 'wall w']);
   // Next comes the door's own wall.
   expect([...hitsAt(ctx, at(3.5, 2))].slice(1)).toEqual([{ kind: 'wall', id: 'w', index: 1 }, { kind: 'wall', id: 'over', index: 0 }]);
+});
+
+test('the locked layer of what a click would take, were it open', async () => {
+  const doc = createMap({ width: 10, height: 10 }), ctx = await fakeCtx(doc), layer = objectLayers(doc)[0];
+  doc.objects.push(crate('a', 5, 5));
+  expect(lockedAt(ctx, at(5, 5))).toBeNull();
+  layer.locked = true;
+  expect(lockedAt(ctx, at(5, 5))).toBe(layer);
+  expect(lockedAt(ctx, at(8, 8))).toBeNull();
+  layer.hidden = true;
+  expect(lockedAt(ctx, at(5, 5))).toBeNull();
+  // The ground is nothing to click on.
+  doc.layers[0].locked = true;
+  expect(lockedAt(ctx, at(5, 5))).toBeNull();
+});
+
+test('each kind of thing names its own layer', async () => {
+  const doc = pile(), ctx = await fakeCtx(doc), named = () => lockedAt(ctx, at(5, 5))?.id;
+  for (const l of doc.layers) l.locked = true;
+  expect(named()).toBe(roofsLayer(doc).id);
+  roofsLayer(doc).hidden = true;
+  expect(named()).toBe(lightsLayer(doc).id);
+  lightsLayer(doc).hidden = true;
+  expect(named()).toBe(objectLayers(doc)[0].id);
+  objectLayers(doc)[0].hidden = true;
+  expect(named()).toBe(wallsLayer(doc).id);
 });

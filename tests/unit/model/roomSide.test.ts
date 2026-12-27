@@ -511,10 +511,10 @@ describe('layers', () => {
   test.each(['locked', 'hidden'] as const)('a %s paint layer or walls layer stops it, when its paint would change', (how) => {
     const doc = drawn('AA..', 'AA..'), two: PaintLayer = { id: 'two', kind: 'paint', name: 'Paint layer 2' }, before = snapshot(doc);
     doc.layers[0][how] = true;
-    expect(try1(doc)).toEqual({ notice: `Base ground is ${how}` });
+    expect(try1(doc)).toEqual({ notice: `Base ground is ${how}`, blocked: 'base' });
     delete doc.layers[0][how];
     doc.layers.find((l) => l.kind === 'walls')![how] = true;
-    expect(try1(doc)).toEqual({ notice: `Walls is ${how}` });
+    expect(try1(doc)).toEqual({ notice: `Walls is ${how}`, blocked: 'walls' });
     delete doc.layers.find((l) => l.kind === 'walls')![how];
     expect(snapshot(doc)).toEqual(before);
     // An upper layer that is empty here, never painted or painted elsewhere, isn't in the way.
@@ -525,7 +525,7 @@ describe('layers', () => {
     fillSquares(doc, [{ x: 3, y: 0 }], 2, g);
     expect(try1(doc)).toHaveProperty('command');
     fillSquares(doc, [{ x: 1, y: 1 }], 2, g);
-    expect(try1(doc)).toEqual({ notice: `Paint layer 2 is ${how}` });
+    expect(try1(doc)).toMatchObject({ notice: `Paint layer 2 is ${how}` });
   });
   test('every paint layer goes along, and only the ones that change are painted', () => {
     const doc = drawn('AA..', 'AA..'), two: PaintLayer = { id: 'two', kind: 'paint', name: 'Paint layer 2' }, three: PaintLayer = { id: 'three', kind: 'paint', name: 'Paint layer 3' };
@@ -545,7 +545,7 @@ describe('layers', () => {
     expect(try1(doc)).toHaveProperty('command');
     expect(try1(doc)).not.toHaveProperty('roofsHidden');
     doc.rooms = withRoofs(doc.rooms!, [2, 3, 6, 7], 0);
-    expect(try1(doc)).toEqual({ notice: `${layer.name} is locked` });
+    expect(try1(doc)).toEqual({ notice: `${layer.name} is locked`, blocked: layer.id });
     delete layer.locked;
     expect(try1(doc)).toHaveProperty('roofsHidden', true);
     delete layer.hidden;

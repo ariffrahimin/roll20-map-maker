@@ -233,9 +233,9 @@ describe('layers', () => {
     base.locked = true; three.locked = true;
     move(structuredClone(doc), box(HOUSE), FAR);
     // Landing on the river would lie under it.
-    expect(placeFloor(doc, box(HOUSE), moveBy({ x: 0, y: 10 }))).toEqual({ notice: 'three is locked' });
+    expect(placeFloor(doc, box(HOUSE), moveBy({ x: 0, y: 10 }))).toMatchObject({ notice: 'three is locked' });
     two.locked = true;
-    expect(placeFloor(doc, box(HOUSE), moveBy(FAR))).toEqual({ notice: 'two is locked' });
+    expect(placeFloor(doc, box(HOUSE), moveBy(FAR))).toMatchObject({ notice: 'two is locked' });
   });
   test('places that overlap share one patch, and what lies between them stays', () => {
     const doc = map(), base = baseLayer(doc);

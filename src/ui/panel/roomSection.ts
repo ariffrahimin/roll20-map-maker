@@ -5,7 +5,7 @@ import type { Command } from '../../model/history';
 import { roofGroupById, roofGroups, type RoofMaterial } from '../../model/roofs';
 import { lookOf, type WallLook } from '../../model/wallLook';
 import { h } from '../dom';
-import { roofsLayer } from '../../model/layers';
+import { type Refusal, roofsLayer } from '../../model/layers';
 import type { Placed } from '../../model/placeItems';
 import { choice, groundOptions, pickKeys, roofOptions, turnRow, shared, wallLookRows, type Panel } from './fields';
 import { deleteButton, kindsAmong, summaryOf, trapNoteFor } from './pickedParts';
@@ -14,7 +14,7 @@ import { deleteButton, kindsAmong, summaryOf, trapNoteFor } from './pickedParts'
 export function roomSection(p: Panel, { rooms, squares, walls }: WholeRooms, ids: string[]): HTMLElement {
   const { app } = p;
   /** One step that leaves `keep` picked. A notice, or nothing to change, puts back what the choice showed. */
-  const change = (c: Omit<Extract<Placed, { command: Command }>, 'ids'> | { notice: string } | null, keep = app.selected()) => {
+  const change = (c: Omit<Extract<Placed, { command: Command }>, 'ids'> | Refusal | null, keep = app.selected()) => {
     if (!c || !app.applyPlaced('notice' in c ? c : { ...c, ids: keep })) p.render();
   };
   const floor = choice('roomFloorNow', floorOf(app.doc, squares) ?? '', groundOptions(app), (v) => {

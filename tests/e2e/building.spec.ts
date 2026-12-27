@@ -90,7 +90,7 @@ test('two rooms drawn side by side with sloppy starts are neighbours, and a door
   }
   // On the grass it says what to do; with Wall chosen the door closes.
   await click(page, 13, 9);
-  await expect(page.locator('footer.status-bar span.status-notice')).toHaveText('Click a wall to make an opening');
+  await expect(page.locator('.map-notice .notice-text')).toHaveText('Click a wall to make an opening');
   await page.click('[data-kind="wall"]');
   await go(page, 7.1, 4.5);
   expect(await shown(page)).toEqual({ wall: 'wall 7,4 7,5', dot: null, box: null });

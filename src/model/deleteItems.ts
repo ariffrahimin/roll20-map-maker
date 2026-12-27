@@ -1,6 +1,6 @@
 import { batch, deleteArea, deleteLight, deleteObjects, deletePath, deleteWall, setRoofMaterial, setRooms } from './commands';
 import type { Command } from './history';
-import { roofsLayer } from './layers';
+import { refusal, type Refusal, roofsLayer } from './layers';
 import { closeOpening } from './openings';
 import { roofGroupById, withRoofs } from './roofs';
 import { planRoomChange } from './rooms';
@@ -15,7 +15,7 @@ import { wholeRooms, type WholeRooms } from './wholeRooms';
  * are kept. A door, window or opening, which is only ever picked alone, leaves plain wall. Null when there
  * is nothing to delete, a notice when a locked roof stops all of it.
  */
-export function deleteItems(doc: MapDoc, ids: string[], newId: () => string): Command | { notice: string } | null {
+export function deleteItems(doc: MapDoc, ids: string[], newId: () => string): Command | Refusal | null {
   const gone = new Set(pruneSelection(doc, ids));
   const closed = gone.size === 1 ? closeOpening(doc, [...gone][0], newId) : null;
   if (closed) return closed;
@@ -25,7 +25,7 @@ export function deleteItems(doc: MapDoc, ids: string[], newId: () => string): Co
   const whole = wholeRooms(doc, ids);
   if (whole) {
     const roofs = roofsLayer(doc);
-    if (roofs.locked && whole.squares.some((s) => doc.rooms?.roofs?.[s.y * doc.width + s.x])) return { notice: `${roofs.name} is locked` };
+    if (roofs.locked && whole.squares.some((s) => doc.rooms?.roofs?.[s.y * doc.width + s.x])) return refusal(roofs)!;
     cmds.push(deleteRooms(doc, whole, gone, roofIds, newId));
   } else {
     const roofs = setRoofMaterial(doc, roofIds, null);

@@ -1,6 +1,6 @@
 import { batch, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
 import type { Command } from './history';
-import { isOpen, itemLayer, lightsLayer, roofsLayer } from './layers';
+import { isOpen, itemLayer, lightsLayer, refusal, type Refusal, roofsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { clampPathPoint } from './pathStyles';
 import { hiddenFloors, placeFloor } from './placeFloor';
@@ -19,9 +19,9 @@ import { wholeRooms, type WholeRooms } from './wholeRooms';
  * paints; `roofsHidden` says that a roof that isn't being moved gives way on a hidden layer. `stayed` names the
  * hidden and locked layers with objects, lights or a floor in the moved rooms, which are left behind, bottom layer first.
  */
-export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[] } | { notice: string };
+export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[] } | Refusal;
 /** The same for whole rooms, before the things in them are added to the command. */
-type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Command }>, 'command'> | { notice: string };
+type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Command }>, 'command'> | Refusal;
 
 /**
  * Moves everything among `ids` as `p` says, except on hidden or locked layers. Rooms that `ids` hold whole go
@@ -85,7 +85,7 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placemen
   const without: MapDoc = { ...doc, rooms: next, walls: applyEdgeChanges(walls, added, gone, noId) };
 
   const roofs = roofsLayer(doc), givesWay = landed.some((s) => next.roofs?.[s.y * w + s.x]);
-  if (roofs.locked && (givesWay || clip.roofs.some((c) => c))) return { notice: `${roofs.name} is locked` };
+  if (roofs.locked && (givesWay || clip.roofs.some((c) => c))) return refusal(roofs)!;
   const floor = placeFloor(doc, whole.squares, p);
   if ('notice' in floor) return floor;
 

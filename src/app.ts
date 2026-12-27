@@ -29,7 +29,8 @@ import { createMap, type GroundRect } from './model/mapDoc';
 import { keptAfterSize, resizeMap, type SizeChange } from './model/mapSize';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
-import { layerById, layerOfItem } from './model/layers';
+import { layerById, layerOfItem, roofsLayer } from './model/layers';
+import { noticeMs } from './ui/noticeBar';
 import { openingById, watchOpenings } from './model/openings';
 import { gridKey } from './model/origin';
 import type { Placement } from './model/placement';
@@ -65,8 +66,10 @@ export class App implements ToolContext {
   /** The light or dark look, set by the shell before the window is built. */
   theme!: ThemeController;
 
-  /** A short message for the status bar ("House floor is locked"), cleared after 4 s. */
+  /** The message over the map ("House floor is locked"), null when it has had its time (see `noticeMs`). */
   notice: string | null = null;
+  /** The locked or hidden layer the message is about. */
+  blockedLayer: string | null = null;
 
   private selection: string[] = [];
   /** The selection before and after each placement and each size change, for Undo and Redo. */
@@ -217,7 +220,7 @@ export class App implements ToolContext {
   useLayer(kind: LayerKind, opts?: { select?: boolean }): Layer | null {
     const r = claimLayer(this.doc, this.history, this.mem, kind, opts?.select ?? true);
     this.setMemory(r.mem);
-    if (r.notice) this.notify(r.notice);
+    if (r.notice) this.notify(r.notice, r.blocked);
     return r.layer;
   }
   free(alt: boolean): boolean {
@@ -226,13 +229,17 @@ export class App implements ToolContext {
   keyAction(e: KeyboardEvent): ActionId | null {
     return this.keys.actionFor(e);
   }
-  notify(text: string): void {
-    this.notice = text;
+  notify(text: string, blocked?: string): void {
     clearTimeout(this.noticeTimer);
-    this.noticeTimer = setTimeout(() => {
-      this.notice = null;
-      this.emit('notice');
-    }, 4000);
+    this.notice = text;
+    this.blockedLayer = blocked ?? null;
+    this.noticeTimer = setTimeout(() => this.endNotice(), noticeMs(text));
+    this.emit('notice');
+  }
+  endNotice(): void {
+    clearTimeout(this.noticeTimer);
+    if (this.notice === null) return;
+    this.notice = this.blockedLayer = null;
     this.emit('notice');
   }
 
@@ -339,6 +346,7 @@ export class App implements ToolContext {
   }
 
   private showDoc(doc: MapDoc, history: History, view: MapView | null, mem: LayerMemory): void {
+    this.endNotice();
     this.doc = doc;
     this.history = history;
     this.mem = mem;
@@ -526,7 +534,7 @@ export class App implements ToolContext {
     const clip = this.take('Cut');
     const del = clip && deleteItems(this.doc, clipIds(clip), newId);
     if (!del) return;
-    if ('notice' in del) return this.notify(del.notice);
+    if ('notice' in del) return this.notify(del.notice, del.blocked);
     this.history.apply(del);
     // A wall that stays with the room next door is no longer picked: the next Delete would take it.
     const cut = new Set(clipIds(clip));
@@ -566,7 +574,7 @@ export class App implements ToolContext {
 
   /** Whether a paste can be done; if not, a notice says why. Asked first, so that a stroke or drag goes on when nothing will come of it. */
   private fits(p: Paste): boolean {
-    if ('notice' in p) this.notify(p.notice);
+    if ('notice' in p) this.notify(p.notice, p.blocked);
     return !('notice' in p);
   }
 
@@ -619,7 +627,7 @@ export class App implements ToolContext {
 
   applyPlaced(p: Placed): boolean {
     if ('notice' in p) {
-      this.notify(p.notice);
+      this.notify(p.notice, p.blocked);
       return false;
     }
     const before = this.selection;
@@ -630,7 +638,7 @@ export class App implements ToolContext {
     this.picks.note(p.command, before, this.selection);
     this.refresh();
     const says = placedNotice(this.doc, p);
-    if (says) this.notify(says);
+    if (says) this.notify(says, p.roofsHidden && roofsLayer(this.doc).id);
     return true;
   }
 

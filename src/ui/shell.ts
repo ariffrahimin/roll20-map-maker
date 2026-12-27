@@ -9,6 +9,7 @@ import { openSettings, type Settings } from '../settings/settings';
 import { openSettingsWindow } from './settingsWindow';
 import { exportWithDialog, forgetExportChoice } from './exportDialog';
 import { messageDialog } from './dialogs';
+import { buildNoticeBar } from './noticeBar';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
 import { buildLibraryPanel } from './libraryPanel';
@@ -41,7 +42,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   theme.onChange(mapColours);
 
   let start: ReturnType<typeof buildStartScreen> | null = null;
-  const actions = createProjectActions(app, { showStart: () => start?.show(), hideStart: () => start?.hide(), landTyping });
+  const actions = createProjectActions(app, { showStart: () => { app.endNotice(); start?.show(); }, hideStart: () => start?.hide(), landTyping });
   start = buildStartScreen(app, actions);
   let relaunches = 0;
   const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
@@ -108,6 +109,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     openMapName = app.doc.name;
     redraw();
   }), buildLayersPanel(app)));
+  stage.append(buildNoticeBar(app));
   root.append(buildStatusBar(app));
   root.append(start.el);
   start.show();

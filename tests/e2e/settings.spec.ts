@@ -45,7 +45,7 @@ test('the export window starts from the settings, and keeps a choice made in it'
   await openApp(page);
   await change(page, { exportKind: 'image', exportPpg: 140, exportFormat: 'webp' });
   const bar = page.locator('.status-ppg');
-  await expect(bar).toHaveText('Exports at 140 px a square');
+  await expect(bar).toHaveText('140 px a square');
   const dlg = page.locator('dialog.modal');
   const chosen = async () => {
     await menuAction(page, 'export');
