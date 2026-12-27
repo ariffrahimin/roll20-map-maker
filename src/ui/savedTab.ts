@@ -65,9 +65,10 @@ export function buildSavedTab(app: App): SavedTab {
   function cellOf(r: SavedRoom): HTMLElement {
     const had = cells.get(r.key);
     if (had?.room === r) return had.el;
-    const name = r.name || 'Unknown room', wrong = r.state === 'newer' ? 'Made by a newer version' : "Can't be read";
-    const tile = r.state === 'ok' ? tileOf(r.key, { ...r, name }) : h('div.room-tile.broken', { title: `${name}: ${wrong}` }, ...insideOf(r.picture, name, wrong));
-    const more = r.state !== 'newer' && h('button.room-more', { type: 'button', dataset: { roomMenu: r.key }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
+    const name = r.name || 'Unknown room', wrong = { newer: 'Made by a newer version', held: "Can't be opened now", damaged: "Can't be read", ok: '' }[r.state];
+    const why = r.state === 'held' ? "Another program is using this room's file. Close Map Maker and start it again." : `${name}: ${wrong}`;
+    const tile = r.state === 'ok' ? tileOf(r.key, { ...r, name }) : h('div.room-tile.broken', { title: why }, ...insideOf(r.picture, name, wrong));
+    const more = (r.state === 'ok' || r.state === 'damaged') && h('button.room-more', { type: 'button', dataset: { roomMenu: r.key }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
       onclick: (e: MouseEvent) => { const b = e.currentTarget as HTMLElement, at = b.getBoundingClientRect(); menu(r, { x: at.left, y: at.bottom + 2 }, b); } }, icon('more', 14));
     const el = h('div.room-cell', {}, tile, more);
     if (more) el.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(r, { x: e.clientX, y: e.clientY }); });
@@ -76,7 +77,7 @@ export function buildSavedTab(app: App): SavedTab {
   }
 
   const matching = (query: string) => saved.list().filter((r) => matchesRoom(r, query));
-  const own = h('div.rooms'), how = h('p.hint', {}, 'Pick a room on the map, then Save to Library.');
+  const own = h('div.rooms'), how = h('p.hint', {});
   const ownPart = h('section', { dataset: { part: 'own' } }, h('h3.section-label', {}, 'Your rooms'), how, own);
   const readyTiles = [...ready].map(([id, room]) => ({ id, room, el: h('div.room-cell', {}, tileOf(id, room)) }));
   const readyPart = h('section', { dataset: { part: 'ready' } }, h('h3.section-label', {}, 'Ready-made'), h('div.rooms', {}, ...readyTiles.map((t) => t.el)));
@@ -108,6 +109,7 @@ export function buildSavedTab(app: App): SavedTab {
         tile.setAttribute('aria-pressed', String(held));
       }
       ownPart.hidden = !rooms.length && !!query.trim();
+      how.textContent = saved.unread ? "Your rooms can't be read now. Close Map Maker and start it again." : 'Pick a room on the map, then Save to Library.';
       if (none && saved.loaded) own.before(how);
       else how.remove();
       return rooms.length + found;

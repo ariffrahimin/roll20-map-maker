@@ -166,6 +166,13 @@ test("a saved room goes on another project's map in one step", async ({ page }) 
   expect(await inHand(page)).toBeNull();
   expect(await seen(page)).toEqual(was);
   expect(await page.evaluate(() => { const a = (window as any).__app; return [a.doc.objects[0].layer, a.history.revision, [...a.doc.walls, ...a.doc.objects, ...a.doc.lights].every((x: any) => a.selected().includes(x.id))]; })).toEqual(['top', steps + 1, true]);
+  // With that one still picked, the panel is about the next one in the hand.
+  await expect(page.locator('aside [data-action="save-room"]').first()).toBeVisible();
+  await take(page, key);
+  await expect(page.locator('[data-set-down]')).toBeVisible();
+  await expect(page.locator('aside [data-action="save-room"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('aside [data-action="save-room"]').first()).toBeVisible();
   await page.keyboard.press('Control+z');
   expect(await things(page)).toBe(0);
   expect(await page.evaluate(() => !(window as any).__app.doc.rooms?.ids.some((i: number) => i))).toBe(true);

@@ -4,6 +4,9 @@ import type { Platform } from '../platform/types';
 import { loadProject, NewerFormatError, type LoadedProject } from '../project/projectFile';
 import { readRoomInfo, renameRoom, writeRoom, type RoomInfo } from './roomFile';
 
+/** How long to wait before a list or a room that couldn't be read is tried again, in ms: a virus scanner may have it for a moment. */
+const WAITS = [100, 400, 1500];
+
 /** Saved rooms are the app's own files with names like this, one for each room. */
 const PREFIX = 'room-';
 
@@ -18,32 +21,52 @@ export interface SavedRoom {
   saved: number;
   /** The URL of its picture; null without one. */
   picture: string | null;
-  /** 'newer': made by a later version of the app, and left alone. */
-  state: 'ok' | 'damaged' | 'newer';
+  /** 'newer': made by a later version of the app. 'held': its file couldn't be opened, and may be whole. Both are left alone. */
+  state: 'ok' | 'damaged' | 'newer' | 'held';
 }
 
 /** The rooms the GM keeps on this computer, for every project. */
 export class SavedRooms {
   /** Whether the rooms on the computer have been read. */
   loaded = false;
+  /** Whether there may be rooms here that couldn't be listed. */
+  unread = false;
   private rooms: SavedRoom[] = [];
   /** Deleted while the others were still being read. */
   private gone = new Set<string>();
   private listeners = new Set<() => void>();
 
-  constructor(private readonly platform: Pick<Platform, 'appDataList' | 'appDataRead' | 'appDataWrite' | 'appDataDelete'>) {}
+  constructor(private readonly platform: Pick<Platform, 'appDataList' | 'appDataRead' | 'appDataWrite' | 'appDataDelete'>, private readonly wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))) {}
 
-  /** Reads what is on the computer. Never rejects: a room that can't be read is listed as damaged. */
+  /** Reads what is on the computer. Never rejects: what is wrong with a room is in its `state`. */
   async load(): Promise<void> {
-    const keys = await this.platform.appDataList(PREFIX).catch(() => []), found: SavedRoom[] = [];
-    for (const key of keys) {
-      const file = await this.platform.appDataRead(key).catch(() => null);
-      found.push(read(key, file ?? new Uint8Array()));
+    let keys: string[] | null = null, held: string[] = [];
+    for (const ms of [0, ...WAITS]) {
+      if (ms) await this.wait(ms);
+      keys ??= await this.platform.appDataList(PREFIX).then((all) => (held = all), () => null);
+      if (!keys) continue;
+      held = await this.readAll(held);
+      // The others needn't wait for those that are held.
+      this.loaded = true;
+      this.changed();
+      if (!held.length) return;
     }
-    // One saved meanwhile is listed already, one deleted meanwhile isn't there any more.
-    this.rooms.push(...found.filter((r) => !this.gone.has(r.key) && !this.rooms.some((x) => x.key === r.key)));
+    this.unread = !keys;
+    for (const key of held) this.rooms.push({ key, name: '', w: 0, h: 0, saved: 0, picture: null, state: 'held' });
     this.loaded = true;
     this.changed();
+  }
+
+  /** Lists these rooms, but for those whose files couldn't be opened: it gives those back. */
+  private async readAll(keys: string[]): Promise<string[]> {
+    const held: string[] = [];
+    for (const key of keys) {
+      const file = await this.platform.appDataRead(key).catch(() => 'held' as const);
+      if (file === 'held') held.push(key);
+      // One saved meanwhile is listed already, one deleted meanwhile isn't there any more.
+      else if (file && !this.gone.has(key) && !this.rooms.some((r) => r.key === key)) this.rooms.push(read(key, file));
+    }
+    return held;
   }
 
   /** The newest first. */
@@ -71,6 +94,7 @@ export class SavedRooms {
 
   async remove(key: string): Promise<void> {
     const room = this.get(key);
+    if (room.state === 'held') throw new Error("This room's file can't be opened now.");
     if (room.state === 'newer') throw new Error('This room was made by a newer version of Map Maker.');
     await this.platform.appDataDelete(key);
     this.gone.add(key);

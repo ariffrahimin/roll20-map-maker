@@ -210,6 +210,26 @@ test("a damaged room can only be deleted, and a newer one is left alone", async 
   expect(await inHand(page)).toBeNull();
 });
 
+test("a room that another program holds isn't called damaged, and can't be deleted", async ({ page }) => {
+  await withRooms(page, 'Whole');
+  // As at the next start, with its file held.
+  const load = () => page.evaluate(async () => {
+    const { saved } = (window as any).__app, fresh = new saved.constructor(saved.platform, async () => {});
+    await fresh.load();
+    for (const k of ['rooms', 'unread']) saved[k] = fresh[k];
+    saved.changed();
+  });
+  await page.evaluate(() => { const p = (window as any).__app.platform; (window as any).__read = p.appDataRead; p.appDataRead = async () => { throw new Error('held'); }; });
+  await load();
+  const held = list(page).locator('.room-cell', { hasText: "Can't be opened now" });
+  await expect(held).toHaveCount(1);
+  await expect(held.locator('.room-tile')).toHaveAttribute('title', "Another program is using this room's file. Close Map Maker and start it again.");
+  await expect(held.locator('[data-room-menu]')).toHaveCount(0);
+  await page.evaluate(() => { (window as any).__app.platform.appDataList = async () => { throw new Error('no'); }; });
+  await load();
+  await expect(list(page).locator('[data-part="own"] .hint')).toHaveText("Your rooms can't be read now. Close Map Maker and start it again.");
+});
+
 test('search finds rooms by name, and each tab says what the others have', async ({ page }) => {
   await withRooms(page, 'Tavern bar', 'Zorn tavern', 'Barrel store');
   const other = (t: string) => page.locator(`aside.library [data-search-other-tab="${t}"]`);

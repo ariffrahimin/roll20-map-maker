@@ -168,10 +168,10 @@ function stack(doc: MapDoc, added: PlacedObject[]): void {
   for (const o of order) if (!STARTER_UNDER.has(o.asset)) o.z = z++;
 }
 
-/** The clip's objects from the bottom up: layer over layer, and by height within one. */
-function inOrder(clip: Clip): PlacedObject[] {
-  const height = new Map(clip.from.layers.map((l, i) => [l.id, i])), of = (o: PlacedObject) => height.get(o.layer ?? '') ?? 0;
-  return [...clip.objects].sort((a, b) => of(a) - of(b) || a.z - b.z);
+/** Things of the clip from the bottom up: layer over layer, and by `within` in one. */
+function inOrder<T extends { layer?: string }>(clip: Clip, things: T[], within: (a: T, b: T) => number = () => 0): T[] {
+  const height = new Map(clip.from.layers.map((l, i) => [l.id, i])), of = (x: T) => height.get(x.layer ?? '') ?? 0;
+  return [...things].sort((a, b) => of(a) - of(b) || within(a, b));
 }
 
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */
@@ -188,9 +188,9 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   if (rooms && 'notice' in rooms) return rooms;
   const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), layer: layerFor(o) }));
   // Off their own map all go on one layer, in the order they were seen in there.
-  if (clip.from !== doc) inOrder(clip).forEach((o, z) => { objects[clip.objects.indexOf(o)].z = z; });
+  if (clip.from !== doc) inOrder(clip, clip.objects, (a, b) => a.z - b.z).forEach((o, z) => { objects[clip.objects.indexOf(o)].z = z; });
   stack(doc, objects);
-  const paths = clip.paths.map((p): MapPath => ({ ...p, id: newId(), points: p.points.map((q) => clampPathPoint(movedBy(q, d), doc.width, doc.height)), layer: layerFor(p) }));
+  const paths = (clip.from === doc ? clip.paths : inOrder(clip, clip.paths)).map((p): MapPath => ({ ...p, id: newId(), points: p.points.map((q) => clampPathPoint(movedBy(q, d), doc.width, doc.height)), layer: layerFor(p) }));
   const walls = clip.walls.map((w): Wall => ({ ...w, id: newId(), points: w.points.map((q) => movedBy(q, d)), kinds: [...w.kinds] }));
   const lights = clip.lights.map((l): Light => ({ ...l, id: newId(), pos: movedBy(l.pos, d) }));
   return {

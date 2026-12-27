@@ -69,16 +69,13 @@ test("a damaged file doesn't hide the others", async () => {
   store.set('room-4.battlemap', changed(file('Broken map', 5), 'map.json', '{"version":2'));
   store.set('room-5.battlemap', zipSync(Object.fromEntries(Object.entries(unzipSync(file('No picture', 7))).filter(([k]) => k !== 'room.webp'))));
   const p = disk(), r = new SavedRooms(p);
-  const read = p.appDataRead.getMockImplementation()!;
-  store.set('room-6.battlemap', file('Held'));
-  p.appDataRead.mockImplementation((k) => (k === 'room-6.battlemap' ? Promise.reject(new Error('held')) : read(k)));
   await r.load();
   const by = Object.fromEntries(r.list().map((x) => [x.key.slice(5, 6), x]));
-  expect(Object.keys(by)).toHaveLength(6);
+  expect(Object.keys(by)).toHaveLength(5);
   expect(by[1]).toMatchObject({ name: 'Whole', state: 'ok' });
   expect(by[5]).toMatchObject({ name: 'No picture', state: 'ok', picture: null });
   expect(by[4]).toMatchObject({ name: 'Broken map', state: 'damaged' });
-  for (const k of [2, 3, 6]) expect(by[k]).toMatchObject({ name: '', state: 'damaged' });
+  for (const k of [2, 3]) expect(by[k]).toMatchObject({ name: '', state: 'damaged' });
   // A room that is whole comes before those that aren't.
   expect(names(r).slice(0, 3)).toEqual(['Whole', 'No picture', 'Broken map']);
   await r.remove('room-4.battlemap');
@@ -112,11 +109,50 @@ test('what is done while the rooms are still being read holds', async () => {
   expect(names(r)).toEqual(['New', 'Old']);
 });
 
-test('no folder yet, or one that cannot be read, is an empty list', async () => {
-  const p = disk(), r = new SavedRooms(p);
-  p.appDataList.mockRejectedValue(new Error('no'));
+/** Another program has the files for the first `times` tries. */
+const heldFor = <A extends unknown[], R>(times: number, does: (...a: A) => Promise<R>) => (...a: A) => (times-- > 0 ? Promise.reject(new Error('held')) : does(...a));
+
+test('a file that is held for a moment is read again, and the others are there meanwhile', async () => {
+  store.set('room-1.battlemap', file('Free'));
+  store.set('room-2.battlemap', file('Held', 2));
+  const p = disk(), waits: string[][] = [], r = new SavedRooms(p, async () => void waits.push(names(r)));
+  const read = p.appDataRead.getMockImplementation()!, held = heldFor(2, read);
+  p.appDataRead.mockImplementation((k) => (k === 'room-2.battlemap' ? held(k) : read(k)));
   await r.load();
-  expect([r.loaded, r.list()]).toEqual([true, []]);
+  expect(waits).toEqual([['Free'], ['Free']]);
+  expect(r.list().map((x) => [x.name, x.state])).toEqual([['Held', 'ok'], ['Free', 'ok']]);
+});
+
+test("one that stays held isn't called damaged, and can't be deleted by mistake", async () => {
+  store.set('room-1.battlemap', file('Held'));
+  const p = disk(), r = new SavedRooms(p, async () => {});
+  p.appDataRead.mockRejectedValue(new Error('held'));
+  await r.load();
+  const key = 'room-1.battlemap';
+  expect(r.list()).toMatchObject([{ key, name: '', state: 'held' }]);
+  await expect(r.remove(key)).rejects.toThrow();
+  await expect(r.rename(key, 'x')).rejects.toThrow();
+  expect(store.has(key)).toBe(true);
+});
+
+test('a list that cannot be read is tried again, and is not the same as no rooms', async () => {
+  store.set('room-1.battlemap', file('There'));
+  const p = disk(), all = p.appDataList.getMockImplementation()!;
+  p.appDataList.mockImplementation(heldFor(1, all));
+  const once = new SavedRooms(p, async () => {});
+  await once.load();
+  expect([names(once), once.unread]).toEqual([['There'], false]);
+  p.appDataList.mockRejectedValue(new Error('no'));
+  const never = new SavedRooms(p, async () => {});
+  await never.load();
+  expect([never.loaded, never.list(), never.unread]).toEqual([true, [], true]);
+});
+
+test('one that is gone before it is read is not listed', async () => {
+  const p = disk(), r = new SavedRooms(p);
+  p.appDataList.mockResolvedValue(['room-1.battlemap']);
+  await r.load();
+  expect([r.loaded, r.list(), r.unread]).toEqual([true, [], false]);
 });
 
 test('names: two rooms may have the same one, and the suggestion is one that is free', async () => {

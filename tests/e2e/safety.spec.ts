@@ -1073,7 +1073,7 @@ for (const how of ['Ctrl+S', 'the menu'] as const) {
     await actionsIdle(page);
     expect(await saves.count()).toBe(2);
     expect(await dirtyNow(page)).toBe(false);
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(page.locator('.notice-text')).toHaveText('Saved');
     await clickGrid(page, 6, 11);
     await page.keyboard.press('Enter');
     expect((await walls(page)).map((w: any) => w.points)[2]).toEqual([{ x: 2, y: 8 }, { x: 6, y: 8 }, { x: 6, y: 11 }]);

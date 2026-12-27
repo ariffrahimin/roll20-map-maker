@@ -95,6 +95,9 @@ describe('a room that was kept is still what it was', () => {
     doc.layers.splice(2, 0, { id: 'over', kind: 'objects', name: 'Over' });
     doc.objects.push(crate('over', 5, 5, { layer: 'over', z: 0, asset: 'starter:barrel' }), crate('under', 5, 5, { layer: under, z: 5 }));
     expect(mapOfClip(clipOf(doc), 'x', one).objects.sort((a, b) => a.z - b.z).map((o) => o.asset)).toEqual(['starter:crate', 'starter:barrel']);
+    // The road over the river was drawn first.
+    doc.paths = [{ ...path('road', [2, 2], [8, 8]), layer: 'over', width: 1 }, { ...path('river', [2, 8], [8, 2]), layer: under, width: 3 }];
+    expect(mapOfClip(clipOf(doc), 'x', one).paths!.map((p) => p.width)).toEqual([3, 1]);
   });
 });
 
