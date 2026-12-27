@@ -108,7 +108,7 @@ export function toolSection(p: Panel): HTMLElement | null {
       noSlot);
   }
   if (t === 'light') return app.doc.lights.some((l) => app.selected().includes(l.id)) ? null : nextLightSection(p);
-  if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set the room down. Esc cancels.'), turnRow(p));
+  if (app.tools.select.setDown) return h('section', {}, h('h2', {}, 'Select'), h('p.hint', { dataset: { setDown: '' } }, 'Click to set it down, Shift-click to keep it in the hand. Esc puts it away.'), turnRow(p));
   const inHand = app.tools.select.placeAsset;
   if (inHand) return h('section', {}, h('h2', {}, pictureName(app.library, inHand)), h('p.hint', {}, 'Click the map to place the object. Hold Shift to place more. Esc stops placing.'), turnRow(p));
   return h('section', {}, h('h2', {}, 'Select'), h('p.hint', {},

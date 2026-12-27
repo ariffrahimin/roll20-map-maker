@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
 import { STARTER_PROPS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
 import type { FolderRef, Platform } from '../../../src/platform/types';
@@ -134,4 +134,15 @@ test('the library tells listeners when art is added', async () => {
   lib.onChange(() => n++);
   await lib.importFolder(folder, 'object');
   expect(n).toBe(1);
+});
+
+test('pictures that come with a room are there at once, and the panels hear of them once', async () => {
+  const lib = new AssetLibrary(fakePlatform({}), decode), heard = vi.fn(), meta = (id: string) => ({ id, name: 'a.png', category: 'object' as const, group: '', width: 1, height: 1, pxPerSquare: 1 });
+  lib.onChange(heard);
+  lib.addArt([]);
+  expect(heard).not.toHaveBeenCalled();
+  lib.addArt([['user:a', { meta: meta('user:a'), bytes: b(1) }], ['user:b', { meta: meta('user:b'), bytes: b(2) }]]);
+  expect(lib.list('object').map((m) => m.id)).toEqual(['user:a', 'user:b']);
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect([await lib.readable(b(1)), await lib.readable(b(3))]).toEqual([true, false]);
 });

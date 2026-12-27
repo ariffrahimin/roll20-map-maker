@@ -22,7 +22,7 @@ import { hitAt, hitsAt, lockedAt, type Hit } from '../hit';
 import { actOnPicked, turnsOnce } from '../picked';
 import { Placing, TURNS } from './placing';
 import { SideDrag } from './sideDrag';
-import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { newId, type HandPicture, type Tool, type ToolContext, type ToolPointer } from './tool';
 
 const snapHalf = (v: number) => Math.round(v * 2) / 2;
 /** Pointer travel, in screen pixels, below which a press is a click and nothing moves. */
@@ -85,7 +85,7 @@ export class SelectTool implements Tool {
   /** The object in the hand. */
   private placing: Placing;
   /** Copied rooms, turned as they will land, waiting for a click that says where. `land` puts them there, or returns false. */
-  setDown: { clip: Clip; at: Vec2; land: (clip: Clip, at: Vec2) => boolean } | null = null;
+  setDown: { clip: Clip; at: Vec2; land: (clip: Clip, at: Vec2) => boolean; picture?: Omit<HandPicture, 'turned'> } | null = null;
   /** Whole rooms being dragged, with everything picked along with them. The map stays as it is until they land. */
   carry: {
     ids: string[];
@@ -177,9 +177,7 @@ export class SelectTool implements Tool {
     if (e.button !== 0) return;
     this.clicks = this.setDown || this.placeAsset ? 0 : this.clicks + 1;
     if (this.setDown) {
-      this.moveSetDown(e.grid);
-      if (this.setDown.land(this.setDown.clip, e.grid)) this.stopSetDown();
-      return;
+      return this.landAt(e.grid, e.shift);
     }
     if (this.placeAsset) return this.place(e, e.shift);
     this.down = { at: e, under: e.alt && !e.shift ? this.ctx.selected() : null, moved: false };
@@ -774,13 +772,27 @@ export class SelectTool implements Tool {
     this.onPlacingChange();
   }
 
-  /** Shows the outline of copied rooms under the pointer, first at `at`, until a click says where they go. */
-  startSetDown(clip: Clip, at: Vec2, land: (clip: Clip, at: Vec2) => boolean): void {
+  /** Shows the outline of copied rooms under the pointer, first at `at`, until a click says where they go; for a saved room, its picture too. */
+  startSetDown(clip: Clip, at: Vec2, land: (clip: Clip, at: Vec2) => boolean, picture?: Omit<HandPicture, 'turned'>): void {
     this.stopPlacing();
-    this.setDown = { clip, at, land };
-    this.ctx.setPreviewCopy(outlineOf(clip));
-    this.moveSetDown(at);
+    this.setDown = { clip, at, land, picture };
+    this.showSetDown();
     this.onPlacingChange();
+  }
+
+  private showSetDown(): void {
+    const { clip, at, picture } = this.setDown!;
+    this.ctx.setPreviewCopy(outlineOf(clip));
+    this.ctx.setPreviewPicture(picture ? { ...picture, ...(clip.turned && { turned: clip.turned }) } : null);
+    this.moveSetDown(at);
+  }
+
+  /** Sets down what is in the hand; with `keep` it stays there for another. */
+  landAt(at: Vec2, keep = false): void {
+    const s = this.setDown;
+    if (!s) return;
+    this.moveSetDown(at);
+    if (s.land(s.clip, at) && !keep) this.stopSetDown();
   }
 
   private moveSetDown(at: Vec2): void {
@@ -794,8 +806,7 @@ export class SelectTool implements Tool {
     const s = this.setDown!, clip = turnClip(s.clip, way);
     if ('notice' in landing(this.ctx.doc, clip, s.at)) return this.ctx.notify(NO_ROOM.notice);
     s.clip = clip;
-    this.ctx.setPreviewCopy(outlineOf(clip));
-    this.moveSetDown(s.at);
+    this.showSetDown();
   }
 
   /** Drops the outline without pasting anything; false when there was none. */
@@ -803,6 +814,7 @@ export class SelectTool implements Tool {
     if (!this.setDown) return false;
     this.setDown = null;
     this.ctx.setPreviewCopy(null);
+    this.ctx.setPreviewPicture(null);
     this.onPlacingChange();
     return true;
   }

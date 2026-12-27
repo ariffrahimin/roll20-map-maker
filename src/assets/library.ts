@@ -102,9 +102,19 @@ export class AssetLibrary {
 
   /** Adds a project's embedded image only if it decodes; returns false (and adds nothing) if it doesn't. */
   async addEmbeddedIfReadable(id: AssetId, meta: AssetMeta, bytes: Uint8Array): Promise<boolean> {
-    if (!(await this.decode(bytes))) return false;
+    if (!(await this.readable(bytes))) return false;
     this.addEmbedded(id, meta, bytes);
     return true;
+  }
+
+  async readable(bytes: Uint8Array): Promise<boolean> {
+    return (await this.decode(bytes)) !== null;
+  }
+
+  /** Adds pictures that are known to be readable, and tells the panels. */
+  addArt(art: [AssetId, StoredAsset][]): void {
+    for (const [id, a] of art) this.addEmbedded(id, a.meta, a.bytes);
+    if (art.length) for (const cb of this.listeners) cb();
   }
 
   addEmbedded(id: AssetId, meta: AssetMeta, bytes: Uint8Array): void {

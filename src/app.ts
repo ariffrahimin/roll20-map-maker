@@ -47,6 +47,7 @@ import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
 import { mapOfClip } from './rooms/roomMap';
 import { drawRoom } from './rooms/roomPicture';
+import { readyRoom, type RoomInHand } from './rooms/takeRoom';
 import { SavedRooms } from './rooms/savedRooms';
 import type { ThemeController } from './ui/theme';
 import { ZOOM_STEP, type MapView } from './render/viewport';
@@ -94,6 +95,10 @@ export class App implements ToolContext {
   private panKey: string | null = null;
   /** What Copy or Cut last took. It outlives map switches, not the project. */
   private clip: Clip | null = null;
+  /** The saved room in the hand. */
+  private held: string | null = null;
+  /** The saved room that is still being read; `drop` is where to set it down at once, null to take it in the hand. */
+  private wish: { id: string; drop: { x: number; y: number } | null } | null = null;
   /** The pointer over the canvas, as it last moved there; null when it is elsewhere. */
   private hover: ToolPointer | null = null;
   /** Whether `followSoon` is about to run. */
@@ -132,7 +137,12 @@ export class App implements ToolContext {
     this.watchHistory();
     this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this) };
     this.activeTool = this.tools.select;
-    this.tools.select.onPlacingChange = () => this.emit('tool');
+    this.tools.select.onPlacingChange = () => {
+      const { setDown, placeAsset } = this.tools.select;
+      if (!setDown) this.held = null;
+      if (setDown || placeAsset) this.wish = null;
+      this.emit('tool');
+    };
     this.bindInput();
   }
 
@@ -143,7 +153,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer, settings);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom } });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom, readyRoom } });
     }
     app.ready = true;
     return app;
@@ -280,6 +290,7 @@ export class App implements ToolContext {
   }
 
   setTool(id: Exclude<ToolId, 'pan'>): void {
+    this.dropWish();
     if (id === 'brush') this.offerTextures();
     // Picking Select again while placing an object, or setting a copied room down, stops that.
     if (this.activeTool.id === id) {
@@ -334,6 +345,7 @@ export class App implements ToolContext {
    * Throws when the map can't be shown; the one before is back then, as it was.
    */
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void {
+    this.dropWish();
     this.activeTool.cancel();
     const was = { doc: this.doc, history: this.history, view: this.currentView(), mem: this.mem, selection: this.selection };
     try {
@@ -498,7 +510,7 @@ export class App implements ToolContext {
   undo(): void {
     // Undo while a wall, road or room outline is being drawn takes back its last point only; it doesn't also undo the step
     // before it. With a copied room still to be set down, or a box being dragged, it drops that.
-    if (this.tools.select.stopSetDown() || this.activeTool.takeBack?.() || this.activeTool.commitPending()) return;
+    if (this.dropWish() || this.tools.select.stopSetDown() || this.activeTool.takeBack?.() || this.activeTool.commitPending()) return;
     this.takeStep('undo');
   }
 
@@ -592,24 +604,81 @@ export class App implements ToolContext {
     return !('notice' in p);
   }
 
+  /** The saved room in the hand, or on its way there. */
+  get roomInHand(): string | null {
+    return this.wish?.id ?? this.held;
+  }
+
+  /** Forgets the room that is still being read; false when there is none. */
+  private dropWish(): boolean {
+    if (!this.wish) return false;
+    this.wish = null;
+    this.emit('tool');
+    return true;
+  }
+
+  /** Takes a saved room in the hand, or puts it away when it is the one there. False when it couldn't, with a notice, or when something else was wanted before it was read. */
+  async takeRoom(id: string, open: () => Promise<RoomInHand | null>): Promise<boolean> {
+    const again = this.roomInHand === id, { select } = this.tools;
+    this.dropWish();
+    select.stopPlacing();
+    select.stopSetDown();
+    if (again) return true;
+    const wish: NonNullable<App['wish']> = this.wish = { id, drop: null };
+    this.emit('tool');
+    const room = await open().catch(() => null);
+    if (this.wish !== wish) return false;
+    if (!room) this.notify("This room can't be read");
+    if (!room || !this.fits(pasteAt(this.doc, room.clip, this.pastePoint(), this.pasteTargets(), newId))) {
+      this.dropWish();
+      return false;
+    }
+    this.finishPending();
+    // From being read to being held in one go: whoever watches never sees it gone.
+    this.wish = null;
+    this.held = id;
+    this.setTool('select');
+    let { lost } = room;
+    select.startSetDown(room.clip, this.pastePoint(), (turned, to) => {
+      if (!this.paste(turned, to, true, room.art)) return false;
+      if (lost) this.notify(`${lost} picture${lost === 1 ? '' : 's'} of this room can't be read and ${lost === 1 ? 'is' : 'are'} left out`);
+      lost = 0;
+      return true;
+    }, room.picture ?? undefined);
+    if (wish.drop) this.dropRoom(wish.drop);
+    return true;
+  }
+
+  /** The end of a drag from the Library: sets the room down at a point of the window, as soon as it has been read. Beside the map it is only put away. */
+  dropRoom(at: { x: number; y: number }): void {
+    const { select } = this.tools, to = this.mapPoint(at);
+    if (this.wish && to) return void (this.wish.drop = at);
+    this.dropWish();
+    if (to && this.held) select.landAt(to);
+    // Also when it couldn't land: nobody holds it any more.
+    select.stopSetDown();
+  }
+
   /** Lets the pointer choose where the clip's rooms go: they replace the floor there. */
   private setRoomsDown(clip: Clip): void {
     this.setTool('select');
-    this.tools.select.startSetDown(clip, this.pastePoint(), (turned, to) => this.paste(turned, to));
+    this.tools.select.startSetDown(clip, this.pastePoint(), (turned, to) => this.paste(turned, to, true));
   }
 
   private pasteTargets(): Targets {
     return { objects: this.layerTarget('objects')?.id ?? '', paint: this.layerTarget('paint')!.id };
   }
 
-  private paste(clip: Clip, at: Vec2): boolean {
+  /** `inHand`: the pointer chose the place, and the tool says whether it stays in the hand. `art` is what the project doesn't have yet. */
+  private paste(clip: Clip, at: Vec2, inHand = false, art: RoomInHand['art'] = []): boolean {
     let p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
     if (!('notice' in p) && !this.layerTarget('objects') && needsObjectLayer(this.doc, clip)) {
       // The map has no object layer: one is added, as when placing an object.
       if (!this.useLayer('objects')) return false;
       p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
     }
-    return this.finishPaste(p);
+    if (!('notice' in p)) this.library.addArt(art.splice(0));
+    return this.finishPaste(p, inHand);
   }
 
   /** Adds a copy of the selection beside it, or lets the pointer choose the place when it holds rooms; what Paste adds stays as it was. */
@@ -631,9 +700,10 @@ export class App implements ToolContext {
     } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantCopy(clip)}.`);
   }
 
-  private finishPaste(p: Paste): boolean {
+  private finishPaste(p: Paste, inHand = false): boolean {
     if ('notice' in p) return this.applyPlaced(p);
-    this.setTool('select');
+    // Picking Select again would put away what is in the hand.
+    if (!inHand) this.setTool('select');
     this.applyPlaced({ ...p, ground: p.ground ? [p.ground] : [] });
     this.selectLayerOf(p.ids);
     return true;
@@ -883,7 +953,7 @@ export class App implements ToolContext {
         this.runAction(action);
         return;
       }
-      if (keyOnMap(this, this.activeTool, e)) e.preventDefault();
+      if ((e.key === 'Escape' && this.dropWish()) || keyOnMap(this, this.activeTool, e)) e.preventDefault();
     });
     bindClipboardEvents((a) => (a === 'paste' ? this.canPaste() : this.canCopy()), (a) => {
       if (this.onePress.takes(a, 'event', performance.now())) this.runAction(a);

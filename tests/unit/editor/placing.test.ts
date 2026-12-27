@@ -4,6 +4,8 @@ import type { ObjectLook } from '../../../src/editor/tools/tool';
 import type { PlacedObject } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { house } from '../model/items';
+import { copyItems, turnClip, type Clip } from '../../../src/model/clipboard';
+import type { HandPicture } from '../../../src/editor/tools/tool';
 
 const look = ({ id, asset, pos, rotation, scale, flipX }: PlacedObject): ObjectLook => ({ id, asset, pos, rotation, scale, flipX });
 const unnamed = ({ id: _id, ...rest }: ObjectLook) => rest;
@@ -295,4 +297,56 @@ test('a click lands where the object was seen, also when Alt changed unnoticed',
     click(t, 3.6, 4.2, { alt: !alt });
     expect(ctx.doc.objects.map(look)).toEqual(shown);
   }
+});
+
+const picture: HandPicture = { url: 'blob:room', w: 11, h: 7 };
+/** A Select tool with a saved house in the hand at (12, 10); what lands is noted. */
+async function roomInHand(lands = true) {
+  const ctx = await fakeCtx(house()), t = new SelectTool(ctx), landed: Clip[] = [];
+  const clip = copyItems(ctx.doc, ctx.doc.walls.map((w) => w.id)).clip!;
+  t.startSetDown(clip, { x: 12, y: 10 }, (c) => { landed.push(c); return lands; }, picture);
+  return { ctx, t, clip, landed };
+}
+
+test('Shift-click sets a room down and keeps it, turned as it is', async () => {
+  const { ctx, t, clip, landed } = await roomInHand();
+  t.onKey(key('r'));
+  const { previewCopy, previewPicture } = ctx.calls;
+  click(t, 9, 9, { shift: true });
+  expect(t.setDown).not.toBeNull();
+  expect([ctx.calls.previewCopy, ctx.calls.previewPicture]).toEqual([previewCopy, previewPicture]);
+  click(t, 10, 9, { shift: true });
+  expect(landed).toHaveLength(2);
+  for (const c of landed) expect(c.turned).toEqual(turnClip(clip, 'right').turned);
+  click(t, 9, 9);
+  expect(landed).toHaveLength(3);
+  expect(t.setDown).toBeNull();
+});
+
+test.each<[string, (t: SelectTool) => unknown]>([
+  ['a plain click', (t) => click(t, 9, 9)],
+  ['Esc', (t) => t.onKey(key('Escape'))],
+  ['another tool', (t) => t.cancel()],
+])('after %s it is gone, with its picture', async (_name, act) => {
+  const { ctx, t } = await roomInHand();
+  expect(ctx.calls.previewPicture).toEqual(picture);
+  act(t);
+  expect([t.setDown, ctx.calls.previewCopy, ctx.calls.previewPicture]).toEqual([null, null, null]);
+});
+
+test('R, Shift+R and F turn the picture with the outline', async () => {
+  const { ctx, t, clip } = await roomInHand();
+  let now = clip;
+  for (const [k, way] of [['r', 'right'], ['f', 'mirror'], ['R', 'left'], ['f', 'mirror']] as const) {
+    t.onKey(key(k, { shiftKey: k === 'R' }));
+    now = turnClip(now, way);
+    expect(ctx.calls.previewPicture).toEqual({ ...picture, turned: now.turned });
+  }
+});
+
+test('copied rooms have no picture, also not that of the one before', async () => {
+  const { ctx, t, clip } = await roomInHand();
+  t.startSetDown(clip, { x: 9, y: 9 }, () => true);
+  expect(ctx.calls.previewCopy).not.toBeNull();
+  expect(ctx.calls.previewPicture).toBeNull();
 });
