@@ -72,8 +72,7 @@ export class ArtPacks {
   listProblem: string | null = null;
 
   private loaded!: () => void;
-  /** The website's list, once it has been asked for. */
-  private listed: PackListing[] = [];
+  private list: PackListing[] | null = null;
   private shown = new Map<Pack, Shown>();
   private running = new Map<string, Running>();
   private problems = new Map<string, string>();
@@ -109,10 +108,15 @@ export class ArtPacks {
     }
   }
 
+  /** Whether the website has told its list since the app started. */
+  get listed(): boolean {
+    return this.list !== null;
+  }
+
   /** Asks the website for its list. */
   async look(): Promise<void> {
     try {
-      this.listed = await this.net.fetchList();
+      this.list = await this.net.fetchList();
       this.listProblem = null;
     } catch (e) {
       this.listProblem = wordsOf(e);
@@ -122,8 +126,8 @@ export class ArtPacks {
 
   /** The website's packs in its order, then those it doesn't list. */
   rows(): PackRow[] {
-    const kept = this.store.list(), listed = new Set(this.listed.map((l) => l.id));
-    return [...this.listed.map((l) => this.row(l.id, l, kept.find((k) => k.id === l.id))), ...kept.filter((k) => !listed.has(k.id)).map((k) => this.row(k.id, undefined, k))];
+    const kept = this.store.list(), list = this.list ?? [], listed = new Set(list.map((l) => l.id));
+    return [...list.map((l) => this.row(l.id, l, kept.find((k) => k.id === l.id))), ...kept.filter((k) => !listed.has(k.id)).map((k) => this.row(k.id, undefined, k))];
   }
 
   private row(id: string, l?: PackListing, k?: KeptPack): PackRow {
@@ -165,7 +169,7 @@ export class ArtPacks {
 
   private async bring(id: string, run: Running): Promise<void> {
     await this.ready;
-    const l = this.listed.find((x) => x.id === id);
+    const l = this.list?.find((x) => x.id === id);
     if (!l) throw new NetError('unreadable');
     const zip = await this.net.fetchPack(l, (f) => { run.progress = f; this.changed(); }, run.stop.signal);
     const before = this.store.list().find((k) => k.id === id)?.pack, pack = await this.store.keep(zip);

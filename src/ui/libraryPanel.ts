@@ -5,6 +5,7 @@ import { setGroundSlot } from '../model/commands';
 import { GROUND_SLOTS, type AssetId, type PaintLayer } from '../model/types';
 import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
 import { h } from './dom';
+import { openPacksWindow } from './packsWindow';
 import { icon } from './icons';
 import { bindLibraryDrag } from './libraryDrag';
 import { chooseSlotFor, filterAssets, groupLabel, hintFor, pictureName, shownName, sizeText } from './libraryFilter';
@@ -308,6 +309,6 @@ export function buildLibraryPanel(app: App): HTMLElement {
     lists.ground,
     lists.object,
     lists.saved,
-    h('div.library-foot', {}, addFolder, footer),
+    h('div.library-foot', {}, h('div.foot-buttons', {}, addFolder, h('button', { type: 'button', dataset: { action: 'art-packs' }, onclick: () => openPacksWindow(app) }, 'Art packs…')), footer),
   );
 }

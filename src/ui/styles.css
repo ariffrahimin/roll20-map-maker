@@ -172,8 +172,8 @@ body.dragging-tile { -webkit-user-select: none; user-select: none; }
 .library-answer p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .library-answer button { font-size: inherit; padding: 2px 8px; }
 .library-foot { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
-.add-folder { margin: 8px 10px; }
-.add-folder[hidden] + .library-footer { padding-top: 8px; }
+.foot-buttons { display: flex; gap: 6px; margin: 8px 10px; }
+.foot-buttons button { flex: 1 1 auto; white-space: nowrap; padding-inline: 6px; }
 
 .props { padding: 4px 16px 16px; }
 .props section { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
@@ -265,6 +265,34 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .key-foot { padding: 16px 0 10px; }
 .settings-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 22px; border-top: 1px solid var(--line); }
 .settings-foot .settings-note { margin: 0; color: var(--danger); }
+.packs { max-width: none; width: min(calc(640px * var(--text-scale)), calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; }
+.packs[open] { display: flex; flex-direction: column; }
+.packs h2 { margin: 0; padding: 16px 22px 14px; border-bottom: 1px solid var(--line); }
+.packs-body { flex: 1 1 auto; min-height: calc(150px * var(--text-scale)); overflow-y: auto; padding: 0 22px; }
+.packs-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; }
+.packs-note p { margin: 0; }
+.packs-note button { flex: none; }
+.packs-list { display: flex; flex-direction: column; }
+.pack { display: grid; grid-template-columns: calc(168px * var(--text-scale)) minmax(0, 1fr) auto; gap: 4px 16px; padding: 16px 0; }
+.pack + .pack, .packs-note:not([hidden]) + .packs-list .pack:first-child { border-top: 1px solid var(--line); }
+.pack > img, .pack > .no-picture { grid-row: 1 / span 3; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); }
+.pack h3 { margin: 0; font-size: calc(16px * var(--text-scale)); font-weight: 600; }
+.pack p { margin: 4px 0 0; }
+.pack .pack-facts { font-size: calc(12px * var(--text-scale)); }
+.pack-buttons { display: flex; flex-direction: column; gap: 6px; }
+.pack-says, .pack-progress { grid-column: 2 / -1; }
+/* Empty it keeps its place: a screen reader hears only what is put into something already there. */
+.pack .pack-says:empty { margin: 0; }
+.pack .pack-says { color: var(--text); font-size: calc(13px * var(--text-scale)); }
+.pack .pack-says.good { font-weight: 600; }
+.pack .pack-says.bad { color: var(--danger); }
+.pack-progress { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; font-size: calc(13px * var(--text-scale)); }
+.pack-progress[hidden] { display: none; }
+.pack-bar { flex: 1; height: 8px; overflow: hidden; background: var(--field); border: 1px solid var(--line); border-radius: 4px; }
+.pack-bar span { display: block; height: 100%; background: var(--accent); }
+.pack-percent { min-width: 3.2em; text-align: right; }
+.packs-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 22px; border-top: 1px solid var(--line); }
+.packs-foot .hint { margin: 0; }
 .new-map .template-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 2px;
   max-height: calc(100vh - 300px); overflow-y: auto; }
 .template-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px; cursor: pointer;
