@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { chooseSlotFor, filterAssets } from '../../../src/ui/libraryFilter';
+import { AssetLibrary } from '../../../src/assets/library';
+import type { AssetMeta } from '../../../src/assets/types';
+import { chooseSlotFor, filterAssets, groupLabel, hintFor, matches, shownName, sizeText } from '../../../src/ui/libraryFilter';
+import type { Platform } from '../../../src/platform/types';
 
 const items = [
-  { name: 'Table', group: 'Starter' },
-  { name: 'Chair', group: 'Starter' },
-  { name: 'Tavern sign', group: 'My art' },
+  { id: 'starter:table', name: 'Table', group: 'Starter' },
+  { id: 'starter:chair', name: 'Chair', group: 'Starter' },
+  { id: 'user:1', name: 'Tavern sign', group: 'My art' },
 ];
+const library = async () => {
+  const l = new AssetLibrary({} as Platform, async () => null);
+  await l.loadStarter();
+  return l;
+};
+const added = (name: string, width = 256, height = 256): AssetMeta => ({ id: 'user:x', name, category: 'object', group: '', pxPerSquare: 256, width, height });
 
 describe('filterAssets', () => {
   it('keeps names containing the query, ignoring case', () => {
@@ -19,6 +28,47 @@ describe('filterAssets', () => {
   it('an empty or blank query with no group keeps everything', () => {
     expect(filterAssets(items, '', null)).toEqual(items);
     expect(filterAssets(items, '   ', null)).toEqual(items);
+  });
+  it('finds built-in pieces by other words, by group, and by every word typed', async () => {
+    const l = await library(), find = (q: string, tab: 'object' | 'ground' = 'object') => filterAssets(l.list(tab), q, null).map((m) => m.id.slice(8)).sort();
+    const fire = ['brazier', 'campfire', 'forge', 'hearth', 'stove', 'torch-stand'];
+    expect(find('fire')).toEqual(fire);
+    expect(find('FIRE ')).toEqual(fire);
+    expect(find('stone bridge')).toEqual(['stone-bridge']);
+    expect(find('furniture')).toEqual(l.list('object').filter((m) => m.group === 'Furniture').map((m) => m.id.slice(8)).sort());
+    expect(find('basics')).toEqual(['barrel', 'crate', 'door-frame', 'statue', 'torch-stand']);
+    for (const q of ['(', '.', '\\', '[a', '*']) expect(find(q), q).toEqual([]);
+    expect(find('wood-pl', 'ground')).toEqual(['wood-planks']);
+    // Only the start of another word counts, and every word has to be found.
+    expect(find('ire')).toEqual(['campfire']);
+    expect(find('fire zzz')).toEqual([]);
+    expect(find('door')).toEqual(['door-frame', 'trapdoor']);
+  });
+});
+
+describe('what the Library shows', () => {
+  it('names groups and pictures for the GM', () => {
+    expect(['Starter', '', 'My art'].map(groupLabel)).toEqual(['Basics', 'Imported', 'My art']);
+    expect(['Oak.png', 'Oak.JPG', 'a.b.jpeg', 'x.webp', 'Mr. Tree', '.png', 'png'].map((n) => shownName(added(n)))).toEqual(['Oak', 'Oak', 'a.b', 'x', 'Mr. Tree', '.png', 'png']);
+    expect(shownName({ id: 'starter:house', name: 'House' })).toBe('House');
+    expect(matches(added('Oak.png'), 'png')).toBe(false);
+    expect(['art', 'my', 'rt'].map((q) => matches({ ...added('Oak.png'), group: 'My art/Trees' }, q))).toEqual([true, true, false]);
+  });
+  it('gives sizes in squares', async () => {
+    const l = await library();
+    expect(sizeText(l.get('starter:house')!)).toBe('6 × 8');
+    expect(sizeText(added('a', 300, 200))).toBe('1.2 × 0.8');
+    expect(sizeText(added('a', 4, 2560))).toBe('0.1 × 10');
+  });
+  it('points to the tool for things that are not pictures', () => {
+    expect(hintFor('window')?.go).toEqual({ tool: 'wall', kind: 'window' });
+    expect(hintFor(' Oak DOORS')?.go).toEqual({ tool: 'wall', kind: 'door' });
+    expect(hintFor('roof')?.go).toEqual({ tool: 'room', shape: 'box' });
+    expect(hintFor('cave')?.go).toEqual({ tool: 'room', shape: 'cave' });
+    expect(hintFor('river')?.go).toEqual({ tool: 'path' });
+    expect(hintFor('lamp')?.go).toEqual({ tool: 'light' });
+    expect(hintFor('forest')?.go).toEqual({ tool: 'scatter' });
+    for (const q of ['do', '', '  ', 'trapdoor', 'chair', 'doorway']) expect(hintFor(q), q).toBeNull();
   });
 });
 

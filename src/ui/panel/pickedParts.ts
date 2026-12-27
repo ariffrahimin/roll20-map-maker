@@ -32,4 +32,5 @@ export function kindsAmong(p: Panel, ids: string[]): [number, string][] {
 
 export const summaryOf = (kinds: [number, string][]) => h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', '));
 export const trapNoteFor = (p: Panel, ids: string[]) => trapNote(p.app.doc.objects.filter((o) => ids.includes(o.id)));
-export const deleteAll = (p: Panel, ids: string[]) => h('button.danger', { type: 'button', dataset: { action: 'delete-selection' }, onclick: () => remove(p, ids) }, 'Delete');
+/** Delete for everything picked, as its key does it. */
+export const deleteButton = (p: Panel, ids: string[]) => h('button.danger', { type: 'button', title: p.app.keys.title('Delete', 'delete'), dataset: { action: 'delete-selection' }, onclick: () => remove(p, ids) }, 'Delete');

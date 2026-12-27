@@ -2,13 +2,13 @@ import { setRoofMaterial, setWallLook } from '../../model/commands';
 import { floorOf, roofOf, setFloor, setRoof } from '../../model/roomSettings';
 import type { WholeRooms } from '../../model/wholeRooms';
 import type { Command } from '../../model/history';
-import { ROOF_LABELS, ROOF_MATERIALS, roofGroupById, roofGroups, type RoofMaterial } from '../../model/roofs';
+import { roofGroupById, roofGroups, type RoofMaterial } from '../../model/roofs';
 import { lookOf, type WallLook } from '../../model/wallLook';
 import { h } from '../dom';
 import { roofsLayer } from '../../model/layers';
 import type { Placed } from '../../model/placeItems';
-import { groundOptions, roofOptions, turnRow, wallLookRows, type Panel } from './fields';
-import { deleteAll, kindsAmong, summaryOf, trapNoteFor } from './pickedParts';
+import { choice, groundOptions, pickKeys, roofOptions, turnRow, shared, wallLookRows, type Panel } from './fields';
+import { deleteButton, kindsAmong, summaryOf, trapNoteFor } from './pickedParts';
 
 /** Rooms picked whole, with what else is picked: their floor, roof and the walls around them. */
 export function roomSection(p: Panel, { rooms, squares, walls }: WholeRooms, ids: string[]): HTMLElement {
@@ -16,14 +16,6 @@ export function roomSection(p: Panel, { rooms, squares, walls }: WholeRooms, ids
   /** One step that leaves `keep` picked. A notice, or nothing to change, puts back what the choice showed. */
   const change = (c: Omit<Extract<Placed, { command: Command }>, 'ids'> | { notice: string } | null, keep = app.selected()) => {
     if (!c || !app.applyPlaced('notice' in c ? c : { ...c, ids: keep })) p.render();
-  };
-  /** A list showing what the rooms have now, also when that is none of `options`, and "Mixed" when they differ. */
-  const choice = (key: string, now: string, options: HTMLElement[], pick: (v: string) => void) => {
-    const known = options.some((o) => (o as HTMLOptionElement).value === now);
-    const select = h('select', { dataset: { [key]: '' } }, known ? null : h('option', { value: now, disabled: true }, now === 'mixed' ? 'Mixed' : now ? 'Missing image' : 'Not showing'), ...options);
-    select.value = now;
-    select.addEventListener('change', () => pick(select.value));
-    return select;
   };
   const floor = choice('roomFloorNow', floorOf(app.doc, squares) ?? '', groundOptions(app), (v) => {
     const c = setFloor(app.doc, squares, v);
@@ -47,17 +39,16 @@ export function roomSection(p: Panel, { rooms, squares, walls }: WholeRooms, ids
     h('label.field', {}, h('span', {}, 'Roof'), roof),
     ...wallLookRows(p, { ...(has({ style }) && { style }), ...(has({ thickness }) && { thickness }) }, (patch) => { if (!has(patch)) change({ command: setWallLook(walls, patch), ground: [] }); }),
     turnRow(p),
-    deleteAll(p, ids));
+    deleteButton(p, ids),
+    pickKeys(p, { turns: true, sized: false, many: true }));
 }
 
 /** Picked roofs. */
 export function roofSection(p: Panel, roofIds: string[]): HTMLElement {
   const { app } = p;
   const groups = roofIds.map((id) => roofGroupById(app.doc, id)!);
-  const material = h('select', { dataset: { roofMaterial: '' } }, ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m])));
-  material.value = groups[0].material;
-  material.addEventListener('change', () => {
-    const c = setRoofMaterial(app.doc, roofIds, material.value as RoofMaterial);
+  const material = choice('roofMaterial', shared(groups, (g) => g.material), roofOptions().slice(1), (v) => {
+    const c = setRoofMaterial(app.doc, roofIds, v as RoofMaterial);
     if (!c) return;
     app.history.apply(c);
     // A roof that now matches its neighbour joins it, and the joined roof may go by another id: keep it selected.
@@ -68,9 +59,10 @@ export function roofSection(p: Panel, roofIds: string[]): HTMLElement {
   });
   return h('section', {}, h('h2', {}, roofIds.length > 1 ? `${roofIds.length} roofs` : 'Roof'),
     h('label.field', {}, h('span', {}, 'Material'), material),
-    h('button.danger', { type: 'button', dataset: { action: 'remove-roof' }, onclick: () => {
+    h('button.danger', { type: 'button', title: app.keys.title('Remove', 'delete'), dataset: { action: 'remove-roof' }, onclick: () => {
       const c = setRoofMaterial(app.doc, roofIds, null);
       if (c) p.apply(c);
       app.select([]);
-    } }, roofIds.length > 1 ? 'Remove roofs' : 'Remove roof'));
+    } }, roofIds.length > 1 ? 'Remove roofs' : 'Remove roof'),
+    pickKeys(p, { turns: false, sized: false, many: roofIds.length > 1 }));
 }

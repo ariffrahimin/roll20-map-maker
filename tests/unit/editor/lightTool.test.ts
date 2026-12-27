@@ -3,6 +3,7 @@ import { keyOnMap } from '../../../src/editor/picked';
 import { LightTool } from '../../../src/editor/tools/lightTool';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { light } from '../model/items';
+import { LIGHT_KINDS, lightKindOf } from '../../../src/model/lights';
 
 test('Escape while dragging a light puts it back', async () => {
   const ctx = await fakeCtx(), t = new LightTool(ctx);
@@ -39,4 +40,18 @@ test('Delete before the drag is let go ends the drag first: two Undos bring the 
   ctx.history.undo();
   expect(ctx.doc.lights.map((l) => l.pos)).toEqual([{ x: 3, y: 3 }]);
   expect(ctx.history.canUndo()).toBe(false);
+});
+
+test('the first light is a Torch; the next ones have what the tool is set to', async () => {
+  const ctx = await fakeCtx(), t = new LightTool(ctx);
+  const put = (x: number) => { t.onPointerDown(ptr(x, 1)); t.onPointerUp(ptr(x, 1)); };
+  put(1);
+  const { label: _, ...candle } = LIGHT_KINDS.candle;
+  t.settings = candle;
+  put(3); put(5);
+  expect(ctx.doc.lights.map(lightKindOf)).toEqual(['torch', 'candle', 'candle']);
+  expect(ctx.doc.lights.map((l) => Object.keys(l).sort())).toEqual(Array(3).fill(['color', 'id', 'intensity', 'pos', 'radius']));
+  // A light changed later doesn't change the tool, nor the other way round.
+  ctx.doc.lights[1].radius = 9;
+  expect(t.settings.radius).toBe(LIGHT_KINDS.candle.radius);
 });

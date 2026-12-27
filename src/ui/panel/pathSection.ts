@@ -1,8 +1,10 @@
-import { deletePath, updatePath } from '../../model/commands';
+import { updatePath } from '../../model/commands';
 import { EDGES_RANGE, PATH_STYLES, PATH_STYLE_LABELS, styleOf, WIDTH_RANGE } from '../../model/pathStyles';
 import type { MapPath, PathSettings, PathStyle } from '../../model/types';
 import { h } from '../dom';
-import { slider, type Panel } from './fields';
+import { shownName } from '../libraryFilter';
+import { deleteButton } from './pickedParts';
+import { pickKeys, slider, squares, type Panel } from './fields';
 
 /** Where path controls read from and write to: a selected path (with history) or the tool's settings for the next one. */
 interface PathTarget {
@@ -70,7 +72,7 @@ function pathControls(p: Panel, t: PathTarget): HTMLElement[] {
   const grounds = app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name));
   const texture = h('select', { dataset: { pathTexture: '' } },
     ...(grounds.some((m) => m.id === v.texture) ? [] : [h('option', { value: v.texture }, 'Missing image')]),
-    ...grounds.map((m) => h('option', { value: m.id }, m.name)));
+    ...grounds.map((m) => h('option', { value: m.id }, shownName(m))));
   texture.value = v.texture;
   texture.addEventListener('change', () => { if (texture.value !== v.texture) t.commit({ texture: texture.value }); });
   const rangeSlider = (label: string, key: 'width' | 'edges', r: { min: number; max: number }, step: number, attr: string, fmt?: (x: number) => string) => {
@@ -87,7 +89,7 @@ function pathControls(p: Panel, t: PathTarget): HTMLElement[] {
   return [
     h('label.field', {}, h('span', {}, 'Style'), style),
     h('label.field', {}, h('span', {}, 'Texture'), texture),
-    rangeSlider('Width', 'width', WIDTH_RANGE, WIDTH_RANGE.step, 'data-path-width', (x) => `${x} sq`),
+    rangeSlider('Width', 'width', WIDTH_RANGE, WIDTH_RANGE.step, 'data-path-width', squares),
     rangeSlider('Edges', 'edges', EDGES_RANGE, 0.05, 'data-path-edges'),
     h('label.field', {}, bank, h('span', {}, 'Bank'), h('span.hint', {}, 'darker edge')),
   ];
@@ -95,9 +97,9 @@ function pathControls(p: Panel, t: PathTarget): HTMLElement[] {
 
 /** A picked road or river. */
 export function pathSection(p: Panel, path: MapPath): HTMLElement {
-  const { app } = p;
-  return h('section', {}, h('h2', {}, 'Path'), ...pathControls(p, pathTarget(p, path)),
-    h('button.danger', { type: 'button', dataset: { pathDelete: '' }, onclick: () => { p.apply(deletePath(path.id)); app.select([]); } }, 'Delete path'));
+  return h('section', {}, h('h2', {}, path.style === 'custom' ? 'Road or river' : PATH_STYLE_LABELS[path.style]), ...pathControls(p, pathTarget(p, path)),
+    deleteButton(p, [path.id]),
+    pickKeys(p, { turns: false, sized: false, many: false }));
 }
 
 /** The next road or river, with the Paths tool: hidden while any is selected. */
@@ -105,6 +107,6 @@ export function newPathSection(p: Panel): HTMLElement | null {
   const { app } = p;
   const pathIds = new Set((app.doc.paths ?? []).map((p) => p.id));
   if (app.selected().some((id) => pathIds.has(id))) return null;
-  return h('section', {}, h('h2', {}, 'New path'), ...pathControls(p, newPathTarget(p)),
+  return h('section', {}, h('h2', {}, 'New road or river'), ...pathControls(p, newPathTarget(p)),
     h('p.hint', {}, 'Click to add points. Double-click or Enter to finish. Esc cancels.'));
 }

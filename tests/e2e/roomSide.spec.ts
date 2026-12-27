@@ -153,5 +153,5 @@ test('Undo, Save, another tool, another size and another map during the drag lea
 
 test('the panel says that a room’s wall can be dragged', async ({ page }) => {
   await openApp(page);
-  await expect(page.locator('aside.properties')).toContainText("Drag a room's wall to make the room larger or smaller.");
+  await expect(page.locator('aside.properties')).toContainText("drag a room's wall to make it larger or smaller.");
 });

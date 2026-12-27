@@ -55,6 +55,43 @@ test('the Paint tool selects the last paint layer, the Walls tool the walls laye
   expect(await page.evaluate(() => (window as any).__app.layerTarget('objects').id)).toBe('objects');
 });
 
+test('the marked layer is the one the tool works on; Rooms still floors the paint layer used last', async ({ page }) => {
+  await layeredMap(page);
+  const after = (tool: string) => page.evaluate((t) => { const app = (window as any).__app; app.setTool(t); return app.layerId as string; }, tool);
+  await page.evaluate(() => (window as any).__app.selectLayer('floor'));
+  await page.evaluate(() => (window as any).__app.selectLayer('props'));
+  expect(await after('room')).toBe('walls');
+  expect(await page.evaluate(() => (window as any).__app.layerTarget('paint').id)).toBe('floor');
+  expect(await after('scatter')).toBe('props');
+  expect(await after('room')).toBe('walls');
+  expect(await after('path')).toBe('props');
+  // Select has no layer of its own.
+  await after('room');
+  expect(await after('select')).toBe('walls');
+  const grid = await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.setTool('room');
+    app.tools.room.floor = 'starter:flagstone';
+    const p = (x: number, y: number) => ({ grid: { x, y }, screen: { x: x * 70, y: y * 70 }, shift: false, alt: false, mod: false, button: 0 });
+    app.tools.room.onPointerDown(p(2.5, 4.5)); app.tools.room.onPointerMove(p(3.5, 5.5)); app.tools.room.onPointerUp(p(3.5, 5.5));
+    return app.doc.layers.map((l: any) => [l.id, !!l.ground?.slots.includes('starter:flagstone')]).filter((x: any) => x[1]).map((x: any) => x[0]);
+  });
+  expect(grid).toEqual(['floor']);
+});
+
+test('without an object layer, Scatter and Paths add none until one is needed', async ({ page }) => {
+  await openApp(page);
+  const got = await page.evaluate(() => {
+    const app = (window as any).__app, doc = (window as any).__mapDoc.createMap({ width: 10, height: 8 });
+    doc.layers = doc.layers.filter((l: any) => l.kind !== 'objects');
+    app.setDoc(doc);
+    app.setTool('scatter'); const a = app.layerId;
+    app.setTool('path');
+    return [a, app.layerId, app.doc.layers.map((l: any) => l.kind), app.history.canUndo()];
+  });
+  expect(got).toEqual([got[0], got[0], ['paint', 'lights', 'walls', 'roofs'], false]);
+});
+
 test('deleting the selected layer selects the one below', async ({ page }) => {
   await layeredMap(page);
   const after = await page.evaluate(() => {

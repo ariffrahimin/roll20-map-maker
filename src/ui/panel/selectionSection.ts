@@ -1,30 +1,22 @@
 import { starterVersions } from '../../assets/starterArt';
-import { batch, deleteObjects, reorderObjects, setSegmentKind, setWallLook, updateLight, updateObject } from '../../model/commands';
+import { batch, reorderObjects, setSegmentKind, setWallLook, updateObject, type OrderWay } from '../../model/commands';
 import { wholeRooms } from '../../model/wholeRooms';
 import { roofGroupById } from '../../model/roofs';
 import { openingById, type Opening } from '../../model/openings';
 import { versionOf } from '../../model/variants';
-import type { Light, MapPath, ScatterArea } from '../../model/types';
+import type { MapPath, PlacedObject, ScatterArea, Wall } from '../../model/types';
 import { lookOf } from '../../model/wallLook';
 import { h } from '../dom';
+import { pictureName } from '../libraryFilter';
 import { layerOfItem, objectLayers } from '../../model/layers';
 import { moveToLayer } from '../../model/layerCommands';
-import { numberInput, segmented, slider, turnRow, wallLookRows, type Panel } from './fields';
+import type { ActionId } from '../../editor/keymap';
+import { choice, numberInput, pickKeys, segmented, shared, turnRow, wallLookRows, type Panel } from './fields';
+import { lightSection } from './lightSection';
 import { pathSection } from './pathSection';
-import { deleteAll, kindsAmong, remove, summaryOf, trapNote, trapNoteFor } from './pickedParts';
+import { deleteButton, kindsAmong, summaryOf, trapNote, trapNoteFor } from './pickedParts';
 import { roofSection, roomSection } from './roomSection';
 import { scatterSection } from './scatterSection';
-
-/** Previews the intensity of all the lights live while dragging, then records one undoable step on release. */
-function intensitySlider(p: Panel, lights: Light[], change: (patch: Partial<Light>) => void): HTMLElement {
-  const starts = lights.map((l) => l.intensity), [start] = starts;
-  // Back where the slider began, each light has its own again: letting go there tells nobody.
-  const show = (v: number) => lights.forEach((l, i) => { l.intensity = v === start ? starts[i] : v; });
-  return slider('Intensity', start, 0.05, 1, 0.05, (v) => { show(v); p.app.refresh(); }, undefined, (v) => {
-    show(start);
-    if (v !== start) change({ intensity: v });
-  });
-}
 
 /** The one selected area, if the selection is exactly one id and it is an area. */
 function selectedArea(p: Panel): ScatterArea | null {
@@ -46,7 +38,8 @@ function openingSection(p: Panel, o: Opening): HTMLElement {
   const row = segmented(p, 'openingKind', kinds, o.kind, (v) => { if (v !== o.kind) p.apply(setSegmentKind(o.wallId, o.index, v)); });
   row.classList.add('cols-3');
   return h('section', {}, h('h2', {}, kinds.find(([k]) => k === o.kind)![1]), row,
-    h('button.danger', { type: 'button', onclick: () => remove(p, [o.id]) }, 'Delete'));
+    deleteButton(p, [o.id]),
+    pickKeys(p, { turns: false, sized: false, many: false }));
 }
 
 /** A selection of two or more kinds of thing, or of several paths: how many of each, and one Delete for all of it. */
@@ -54,12 +47,13 @@ function mixedSection(p: Panel, ids: string[]): HTMLElement | null {
   const { app } = p;
   const kinds = kindsAmong(p, ids);
   if (kinds.length < 2 && (app.doc.paths ?? []).filter((p) => ids.includes(p.id)).length < 2) return null;
-  const total = kinds.reduce((sum, [n]) => sum + n, 0);
+  const turns = turnRow(p), total = kinds.reduce((sum, [n]) => sum + n, 0);
   return h('section', {}, h('h2', {}, `${total} things selected`),
     summaryOf(kinds),
     trapNoteFor(p, ids),
-    turnRow(p),
-    deleteAll(p, ids));
+    turns,
+    deleteButton(p, ids),
+    pickKeys(p, { turns: !!turns, sized: kinds.some(([, what]) => what === 'object'), many: true }));
 }
 
 /** "Layer": the object layer the selected objects, areas and paths sit on; changing it moves them there (one step). */
@@ -69,15 +63,49 @@ function layerField(p: Panel): HTMLElement | null {
   const items = [...doc.objects, ...(doc.scatter ?? []), ...(doc.paths ?? [])].filter((x) => ids.has(x.id)).map((x) => x.id);
   if (!items.length) return null;
   const on = new Set(items.map((id) => layerOfItem(doc, id)?.id));
-  const several = on.size > 1;
-  const select = h('select', { dataset: { layerSelect: '' } },
-    several ? h('option', { value: '', disabled: true }, 'Several layers') : null,
-    ...objectLayers(doc).reverse().map((l) => h('option', { value: l.id }, l.name)));
-  select.value = several ? '' : [...on][0] ?? '';
-  select.addEventListener('change', () => {
-    if (select.value) p.apply(moveToLayer(items, select.value));
-  });
+  const select = choice('layerSelect', on.size > 1 ? 'mixed' : [...on][0] ?? '', objectLayers(doc).reverse().map((l) => h('option', { value: l.id }, l.name)), (v) => p.apply(moveToLayer(items, v)));
   return h('label.field', {}, h('span', {}, 'Layer'), select);
+}
+
+/** Those of `items` still on the map: a value typed in a box is recorded when the box goes, and by then the thing may be gone. */
+const still = <T extends { id: string }>(list: readonly { id: string }[], items: T[]): T[] => items.filter((x) => list.some((y) => y.id === x.id));
+
+function objectSection(p: Panel, objs: PlacedObject[]): HTMLElement {
+  const { app } = p, [o] = objs, ids = objs.map((x) => x.id), many = objs.length > 1;
+  const count = many ? 0 : starterVersions(o.asset);
+  const step = (d: number) => p.apply(updateObject(o.id, { variant: (versionOf(o.asset, o.id, o.variant) + d + count) % count }));
+  const all = (label: string, patch: Partial<PlacedObject>) => {
+    const on = still(app.doc.objects, objs);
+    if (on.length) p.apply(batch(label, on.map((x) => updateObject(x.id, patch))));
+  };
+  const round = (deg: number) => ((deg % 360) + 360) % 360;
+  const orders: [OrderWay, string, ActionId?][] = [['up', 'Bring forward', 'forward'], ['down', 'Send back', 'backward'], ['top', 'To front'], ['bottom', 'To back']];
+  return h('section', {}, h('h2', {}, many ? `${objs.length} objects` : pictureName(app.library, o.asset)),
+    count > 1 ? h('div.row', {},
+      h('button', { type: 'button', dataset: { objectVersion: 'prev' }, 'aria-label': 'Previous version', onclick: () => step(-1) }, '‹'),
+      h('span', { dataset: { objectVersionLabel: '' } }, `Version ${versionOf(o.asset, o.id, o.variant) + 1} of ${count}`),
+      h('button', { type: 'button', dataset: { objectVersion: 'next' }, 'aria-label': 'Next version', onclick: () => step(1) }, '›')) : null,
+    trapNote(objs),
+    numberInput('objectAngle', 'Angle (°)', shared(objs, (x) => round(x.rotation)), -360, 360, 15, (v) => all('Rotate', { rotation: round(v) })),
+    numberInput('objectSize', 'Size (%)', shared(objs, (x) => x.scale * 100), 10, 2000, 10, (v) => all('Scale', { scale: v / 100 })),
+    turnRow(p),
+    h('div.order-row', {}, ...orders.map(([way, label, key]) => h('button', {
+      type: 'button', dataset: { order: way }, title: key ? app.keys.title(label, key) : label,
+      onclick: () => { const c = reorderObjects(app.doc, ids, way); if (c) p.apply(c); },
+    }, label))),
+    deleteButton(p, ids),
+    pickKeys(p, { turns: true, sized: true, many }));
+}
+
+function wallSection(p: Panel, walls: Wall[]): HTMLElement {
+  const ids = walls.map((w) => w.id), style = shared(walls, (w) => lookOf(w).style), thickness = shared(walls, (w) => lookOf(w).thickness);
+  return h('section', {}, h('h2', {}, walls.length > 1 ? `${walls.length} walls` : 'Wall'),
+    ...wallLookRows(p, { ...(style !== 'mixed' && { style }), ...(thickness !== 'mixed' && { thickness }) }, (patch) => {
+      if ((patch.style ?? style) !== style || (patch.thickness ?? thickness) !== thickness) p.apply(setWallLook(ids, patch));
+    }),
+    turnRow(p),
+    deleteButton(p, ids),
+    pickKeys(p, { turns: true, sized: false, many: walls.length > 1 }));
 }
 
 function pickedSection(p: Panel): HTMLElement | null {
@@ -98,48 +126,9 @@ function pickedSection(p: Panel): HTMLElement | null {
   const objs = app.doc.objects.filter((o) => ids.includes(o.id));
   const lights = app.doc.lights.filter((l) => ids.includes(l.id));
   const walls = app.doc.walls.filter((w) => ids.includes(w.id));
-  if (objs.length) {
-    const o = objs[0];
-    const name = app.library.get(o.asset)?.name ?? 'Missing image';
-    const count = objs.length === 1 ? starterVersions(o.asset) : 0;
-    const order = (way: 'top' | 'bottom') => {
-      const c = reorderObjects(app.doc, objs.map((x) => x.id), way);
-      if (c) p.apply(c);
-    };
-    const step = (d: number) => p.apply(updateObject(o.id, { variant: (versionOf(o.asset, o.id, o.variant) + d + count) % count }));
-    return h('section', {}, h('h2', {}, objs.length > 1 ? `${objs.length} objects` : name),
-      count > 1 ? h('div.row', {},
-        h('button', { type: 'button', dataset: { objectVersion: 'prev' }, 'aria-label': 'Previous version', onclick: () => step(-1) }, '‹'),
-        h('span', { dataset: { objectVersionLabel: '' } }, `Version ${versionOf(o.asset, o.id, o.variant) + 1} of ${count}`),
-        h('button', { type: 'button', dataset: { objectVersion: 'next' }, 'aria-label': 'Next version', onclick: () => step(1) }, '›')) : null,
-      trapNote(objs),
-      numberInput('Rotation (°)', o.rotation, -360, 360, 15, (v) => p.apply(batch('Rotate', objs.map((x) => updateObject(x.id, { rotation: ((v % 360) + 360) % 360 }))))),
-      numberInput('Scale', o.scale, 0.1, 20, 0.1, (v) => p.apply(batch('Scale', objs.map((x) => updateObject(x.id, { scale: v }))))),
-      turnRow(p),
-      h('div.row', {},
-        h('button', { type: 'button', onclick: () => order('top') }, 'To front'),
-        h('button', { type: 'button', onclick: () => order('bottom') }, 'To back')),
-      h('button.danger', { type: 'button', onclick: () => { p.apply(deleteObjects(objs.map((x) => x.id))); app.select([]); } }, 'Delete'));
-  }
-  if (lights.length) {
-    const [light] = lights, change = (patch: Partial<Light>) => p.apply(batch('Change light', lights.map((l) => updateLight(l.id, patch))));
-    const color = h('input', { type: 'color', value: light.color });
-    color.addEventListener('change', () => change({ color: color.value }));
-    return h('section', {}, h('h2', {}, lights.length > 1 ? `${lights.length} lights` : 'Light'),
-      numberInput('Radius (squares)', light.radius, 0.5, 100, 0.5, (v) => change({ radius: v })),
-      h('label.field', {}, h('span', {}, 'Colour'), color),
-      intensitySlider(p, lights, change),
-      turnRow(p),
-      h('button.danger', { type: 'button', onclick: () => remove(p, lights.map((l) => l.id)) }, 'Delete'));
-  }
-  if (walls.length) {
-    const ids = walls.map((w) => w.id);
-    return h('section', {}, h('h2', {}, walls.length > 1 ? `${walls.length} walls` : 'Wall'),
-      walls.length === 1 ? h('p', {}, `${walls[0].points.length - 1} segment(s)`) : null,
-      ...wallLookRows(p, lookOf(walls[0]), (patch) => p.apply(setWallLook(ids, patch))),
-      turnRow(p),
-      h('button.danger', { type: 'button', onclick: () => remove(p, walls.map((w) => w.id)) }, 'Delete'));
-  }
+  if (objs.length) return objectSection(p, objs);
+  if (lights.length) return lightSection(p, lights);
+  if (walls.length) return wallSection(p, walls);
   const roofs = ids.map((id) => roofGroupById(app.doc, id)).filter((g) => g !== null);
   if (roofs.length) return roofSection(p, roofs.map((g) => g.id));
   return null;

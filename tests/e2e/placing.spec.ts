@@ -43,9 +43,9 @@ test('while an object is in the hand, the panel is about that object, not about 
   await moveTo(page, 3.5, 3.5);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(sections).toHaveText(['Layers', 'Select', 'Barrel', 'Map']);
+  await expect(sections).toHaveText(['Layers', 'Barrel']);
   await page.locator(CHEST).click();
-  await expect(sections).toHaveText(['Layers', 'Chest', 'Map']);
+  await expect(sections).toHaveText(['Layers', 'Chest']);
   await expect(panel.locator('button.danger')).toHaveCount(0);
   // Delete, with a chest in the hand, is not for the barrel.
   await page.keyboard.press('Delete');
@@ -57,7 +57,7 @@ test('while an object is in the hand, the panel is about that object, not about 
   await page.mouse.down();
   await page.mouse.up();
   expect((await objects(page)).map((o: { rotation: number }) => o.rotation)).toEqual([0, 15]);
-  await expect(sections).toHaveText(['Layers', 'Select', 'Chest', 'Map']);
+  await expect(sections).toHaveText(['Layers', 'Chest']);
   await page.locator(CHEST).click();
   await page.keyboard.press('Escape');
   await expect(sections).toHaveText(['Layers', 'Select', 'Map']);

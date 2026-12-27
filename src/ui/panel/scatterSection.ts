@@ -1,10 +1,12 @@
-import { deleteArea, updateArea } from '../../model/commands';
+import { updateArea } from '../../model/commands';
 import { SCATTER_BRUSH, breakApart, type ScatterSettings } from '../../editor/tools/scatterTool';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../../model/scatterPresets';
 import type { ScatterArea, ScatterPick, ScatterPreset } from '../../model/types';
 import { h } from '../dom';
+import { matches, shownName } from '../libraryFilter';
 import { thumbnailUrl } from '../thumbnails';
-import { brushKeys, slider, type Panel } from './fields';
+import { deleteButton } from './pickedParts';
+import { brushKeys, pickKeys, slider, squares, type Panel } from './fields';
 
 /** Where scatter controls read from and write to: a selected area (with history) or the tool's settings for the next one. */
 interface ScatterTarget {
@@ -69,7 +71,10 @@ function scatterControls(p: Panel, t: ScatterTarget): HTMLElement[] {
     t.commit(k === 'custom' ? { preset: k } : { preset: k, picks: PRESETS[k].map((p) => ({ ...p })) });
   });
   const edit = (picks: ScatterPick[]) => t.commit({ preset: 'custom', picks });
-  const rows = app.library.list('object').slice().sort((a, b) => a.name.localeCompare(b.name)).map((m) => {
+  const all = app.library.list('object'), chosen = v.picks.flatMap(({ asset }) => all.find((m) => m.id === asset) ?? []);
+  const rest = all.filter((m) => !chosen.includes(m)).sort((a, b) => shownName(a).localeCompare(shownName(b)));
+  // The chosen ones come first, and show whatever is searched for.
+  const rows = [...chosen, ...rest].map((m) => {
     const pick = v.picks.find((p) => p.asset === m.id);
     const box = h('input', { type: 'checkbox', checked: !!pick, dataset: { scatterPick: m.id } });
     box.addEventListener('change', () => edit(box.checked
@@ -80,9 +85,24 @@ function scatterControls(p: Panel, t: ScatterTarget): HTMLElement[] {
       dataset: { scatterMore: m.id },
       onclick: () => edit(v.picks.map((p) => (p.asset === m.id ? { ...p, more: !p.more } : { ...p }))),
     }, 'more');
-    return h('label.scatter-pick-row', { title: m.name }, box,
-      h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span.pick-name', {}, m.name), more);
+    const row = h('label.scatter-pick-row', { title: shownName(m) }, box,
+      h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span.pick-name', {}, shownName(m)), more);
+    // A click on a row leaves the cursor in the search box.
+    row.addEventListener('mousedown', (e) => { if (document.activeElement === search) e.preventDefault(); });
+    return { m, row, chosen: !!pick };
   });
+  const search = h('input', { type: 'search', value: p.search.text, placeholder: 'Search objects', 'aria-label': 'Search objects', dataset: { scatterSearch: '' } });
+  const filter = () => { for (const r of rows) r.row.hidden = !r.chosen && !matches(r.m, p.search.text); };
+  const find = (text: string) => { p.search.text = text; filter(); list.scrollTop = 0; };
+  search.addEventListener('input', () => find(search.value));
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !search.value) return;
+    e.preventDefault();
+    e.stopPropagation();
+    find(search.value = '');
+  });
+  const list = h('div.scatter-picks', {}, ...rows.map((r) => r.row));
+  filter();
   const sizeSlider = (label: string, key: 'sizeMin' | 'sizeMax', attr: string) => {
     const start = v[key];
     const fit = (x: number) => (key === 'sizeMin' ? Math.min(x, v.sizeMax) : Math.max(x, v.sizeMin));
@@ -107,17 +127,17 @@ function scatterControls(p: Panel, t: ScatterTarget): HTMLElement[] {
   });
   density.querySelector('input')!.setAttribute('data-scatter-density', '');
   const brush = app.tools.scatter;
-  const brushSlider = slider('Brush', brush.brush, SCATTER_BRUSH.min, SCATTER_BRUSH.max, SCATTER_BRUSH.step, (x) => { p.slideStart(); brush.brush = x; }, (x) => `${x} squares`, p.slideEnd);
+  const brushSlider = slider('Brush size', brush.brush, SCATTER_BRUSH.min, SCATTER_BRUSH.max, SCATTER_BRUSH.step, (x) => { p.slideStart(); brush.brush = x; }, squares, p.slideEnd);
   brushSlider.querySelector('input')!.setAttribute('data-scatter-brush', '');
-  const all: (HTMLElement | null)[] = [
+  const controls: (HTMLElement | null)[] = [
     h('label.field', {}, h('span', {}, 'Preset'), preset),
-    h('div.field.stacked', {}, h('span', {}, 'Props'), h('div.scatter-picks', {}, ...rows)),
-    density,
-    sizeSlider('Size min', 'sizeMin', 'data-scatter-size-min'),
-    sizeSlider('Size max', 'sizeMax', 'data-scatter-size-max'),
     app.activeTool.id === 'scatter' ? brushSlider : null,
+    density,
+    sizeSlider('Smallest', 'sizeMin', 'data-scatter-size-min'),
+    sizeSlider('Largest', 'sizeMax', 'data-scatter-size-max'),
+    h('div.field.stacked', {}, h('span', {}, 'Objects'), search, list),
   ];
-  return all.filter((x): x is HTMLElement => !!x);
+  return controls.filter((x): x is HTMLElement => !!x);
 }
 
 /** A picked scatter area. */
@@ -127,7 +147,8 @@ export function scatterSection(p: Panel, area: ScatterArea): HTMLElement {
     h('div.row', {},
       h('button', { type: 'button', dataset: { scatterReshuffle: '' }, onclick: () => p.apply(updateArea(area.id, { seed: crypto.getRandomValues(new Uint32Array(1))[0] })) }, 'Reshuffle'),
       h('button', { type: 'button', dataset: { scatterBreak: '' }, onclick: () => { p.apply(breakApart(app.doc, area, app.instancesOf(area.id))); app.select([]); } }, 'Break apart'),
-      h('button.danger', { type: 'button', dataset: { scatterDelete: '' }, onclick: () => { p.apply(deleteArea(area.id)); app.select([]); } }, 'Delete area')));
+      deleteButton(p, [area.id])),
+    pickKeys(p, { turns: false, sized: false, many: false }));
 }
 
 /** The next scatter area, with the Scatter tool: shown with no area selected (an object, wall or light may be). */

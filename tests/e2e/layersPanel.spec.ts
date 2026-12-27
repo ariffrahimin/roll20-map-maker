@@ -221,12 +221,152 @@ test('clicking a contents row selects it on the map', async ({ page }) => {
   await expect(row(page, 'objects').locator('li.layer-item[data-item="c1"]')).toHaveClass(/selected/);
 });
 
-test('selecting an item on the map opens its layer and highlights it', async ({ page }) => {
+const items = (page: Page) => row(page, 'objects').locator('li.layer-item');
+const itemIds = (page: Page) => items(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.item));
+const picked = (page: Page) => page.evaluate(() => [...(window as any).__app.selected()].sort());
+/** Whether an element lies inside the part of the list that shows. */
+const inSight = (page: Page, sel: string) => page.evaluate((sel) => {
+  const a = document.querySelector(sel)!.getBoundingClientRect(), b = document.querySelector('.layer-list')!.getBoundingClientRect(), p = document.querySelector('.layers-panel')!.getBoundingClientRect();
+  return a.height > 0 && a.top >= b.top - 0.5 && a.bottom <= Math.min(b.bottom, p.bottom) + 0.5;
+}, sel);
+
+test('picking something leaves the list as it is: shut stays shut, open scrolls to it', async ({ page }) => {
   await openApp(page);
-  await addCrates(page, 2);
+  await addCrates(page, 34);
   await page.evaluate(() => (window as any).__app.select(['c0']));
-  await expect(row(page, 'objects').locator('[data-action="expand"]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(page, 'objects').locator('li.layer-item[data-item="c0"]')).toHaveClass(/selected/);
+  await expect(row(page, 'objects').locator('[data-action="expand"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(items(page)).toHaveCount(0);
+  await expect(row(page, 'objects')).toHaveClass(/selected/);
+  await page.evaluate(() => (window as any).__app.select([]));
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  await expect(items(page)).toHaveCount(5);
+  // The 30th from the top.
+  await page.evaluate(() => (window as any).__app.select(['c4']));
+  await expect(items(page)).toHaveCount(34);
+  await expect(row(page, 'objects').locator('li.layer-item[data-item="c4"]')).toHaveClass(/selected/);
+  expect(await inSight(page, 'li.layer-item[data-item="c4"]')).toBe(true);
+  await page.evaluate(() => (window as any).__app.select(['c33']));
+  expect(await inSight(page, 'li.layer-item[data-item="c33"]')).toBe(true);
+});
+
+test('the list has the topmost object first, and To front moves its row up', async ({ page }) => {
+  await openApp(page);
+  await addCrates(page, 3);
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  expect(await itemIds(page)).toEqual(['c2', 'c1', 'c0']);
+  await page.evaluate(() => (window as any).__app.select(['c0']));
+  await page.locator('[data-order="top"]').click();
+  expect(await itemIds(page)).toEqual(['c0', 'c2', 'c1']);
+});
+
+test('Shift-click in the list adds and takes away; a picked door makes way', async ({ page }) => {
+  await openApp(page);
+  await addCrates(page, 3);
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  await items(page).nth(0).click();
+  await items(page).nth(2).click({ modifiers: ['Shift'] });
+  expect(await picked(page)).toEqual(['c0', 'c2']);
+  await items(page).nth(0).click({ modifiers: ['Shift'] });
+  expect(await picked(page)).toEqual(['c0']);
+  const door = await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.walls.push({ id: 'w', points: [2, 4, 5, 8].map((x) => ({ x, y: 5 })), kinds: ['wall', 'door', 'wall'] });
+    app.history.apply({ label: 'test', do: () => {}, undo: () => {} });
+    app.refresh();
+    const id = 'opening:w@4.5,5';
+    app.select([id]);
+    return [id, [...app.selected()]];
+  });
+  expect(door[1]).toEqual([door[0]]);
+  await items(page).nth(1).click({ modifiers: ['Shift'] });
+  expect(await picked(page)).toEqual(['c1']);
+});
+
+test('dragging one of several picked rows moves them all in one step; another row moves alone', async ({ page }) => {
+  await openApp(page);
+  await addLayer(page, 'object');
+  const added = (await docLayers(page))[2], onto = `li.layer-row[data-layer="${added}"] .layer-name`;
+  await addCrates(page, 4);
+  const layers = () => page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => o.layer));
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  await page.evaluate(() => (window as any).__app.select(['c0', 'c1', 'c2']));
+  await dragOnto(page, 'li.layer-item[data-item="c1"]', onto);
+  expect(await layers()).toEqual([added, added, added, 'objects']);
+  await page.evaluate(() => (window as any).__app.undo());
+  expect(await layers()).toEqual(['objects', 'objects', 'objects', 'objects']);
+  await page.evaluate(() => (window as any).__app.select(['c0', 'c1', 'c2']));
+  await dragOnto(page, 'li.layer-item[data-item="c3"]', onto);
+  expect(await layers()).toEqual(['objects', 'objects', 'objects', added]);
+  // Let go on the layer they are on already: nothing happened.
+  const before = await page.evaluate(() => (window as any).__app.history.revision);
+  await dragOnto(page, 'li.layer-item[data-item="c1"]', 'li.layer-row[data-layer="objects"] .layer-name');
+  expect(await page.evaluate(() => (window as any).__app.history.revision)).toBe(before);
+});
+
+test('while a layer is dragged, the line shows where it lands', async ({ page }) => {
+  await openApp(page);
+  const start = await rowIds(page); // top first
+  for (const from of start.slice(0, -1)) for (const to of start) {
+    if (from === to) continue;
+    const got = await page.evaluate(([from, to]) => {
+      const app = (window as any).__app, at = (id: string) => document.querySelector<HTMLElement>(`li.layer-row[data-layer="${id}"]`)!;
+      const send = (id: string, type: string) => at(id).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+      send(from, 'dragstart'); send(to, 'dragover');
+      const c = at(to).classList, line = c.contains('drop-above') ? 'above' : c.contains('drop-below') ? 'below' : null, on = c.contains('drop-on');
+      const before = app.history.revision;
+      send(to, 'drop'); send(from, 'dragend');
+      const now = [...document.querySelectorAll<HTMLElement>('li.layer-row')].map((e) => e.dataset.layer!), moved = app.history.revision !== before;
+      if (moved) app.undo();
+      return { line, on, now, moved, left: document.querySelectorAll('.drop-above, .drop-below, .drop-on').length };
+    }, [from!, to!]);
+    // Where the line says it lands: the others as they were, with this one put in beside the row that has the line.
+    const rest = start.filter((id) => id !== from), at = rest.indexOf(to) + (got.line === 'below' ? 1 : 0);
+    const said = got.line ? [...rest.slice(0, at), from, ...rest.slice(at)] : start;
+    expect([got.now, got.on, got.moved, got.left], `${from} on ${to}`).toEqual([said, false, JSON.stringify(said) !== JSON.stringify(start), 0]);
+  }
+  expect(await rowIds(page)).toEqual(start);
+});
+
+test('things dropped on a layer mark the whole row', async ({ page }) => {
+  await openApp(page);
+  await addLayer(page, 'object');
+  const added = (await docLayers(page))[2];
+  await addCrates(page, 1);
+  await row(page, 'objects').locator('[data-action="expand"]').click();
+  const marks = await page.evaluate((added) => {
+    const send = (sel: string, type: string) => document.querySelector(sel)!.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+    send('li.layer-item', 'dragstart');
+    return [added, 'walls', 'objects'].map((id) => { send(`li.layer-row[data-layer="${id}"]`, 'dragover'); return [...document.querySelector(`li.layer-row[data-layer="${id}"]`)!.classList].filter((c) => c.startsWith('drop')); });
+  }, added);
+  expect(marks).toEqual([['drop-on'], [], []]);
+});
+
+test('"Layers" and the plus stay in sight while a long list scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await openApp(page);
+  for (let i = 0; i < 7; i++) await addLayer(page, 'object');
+  await page.locator('.layer-list').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  expect(await page.locator('.layer-list').evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  const [head, box] = [(await panel(page).locator('.layers-head').boundingBox())!, (await panel(page).boundingBox())!];
+  expect(head.y).toBeGreaterThanOrEqual(box.y);
+  expect(await inSight(page, 'li.layer-row[data-layer="base"]')).toBe(true);
+  const plus = panel(page).locator('[data-action="add-layer"]');
+  expect(await plus.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+});
+
+test('greyed-out choices in a layer’s menu say why', async ({ page }) => {
+  await openApp(page);
+  const tips = async (id: string) => {
+    await row(page, id).locator('[data-action="layer-menu"]').click();
+    const got = await page.locator('div.menu button').evaluateAll((els) => els.filter((e) => (e as HTMLButtonElement).disabled).map((e) => [(e as HTMLElement).dataset.action, (e as HTMLElement).title]));
+    await page.keyboard.press('Escape');
+    return Object.fromEntries(got);
+  };
+  const stays = 'The base layer stays at the bottom', every = 'Every map has this layer';
+  expect(await tips('base')).toEqual({ 'move-layer-up': stays, 'move-layer-down': stays, 'delete-layer': every });
+  expect(await tips('roofs')).toEqual({ 'move-layer-up': 'It is on top already', 'delete-layer': every });
+  expect(await tips('objects')).toEqual({ 'move-layer-down': "It can't go below the base layer" });
+  expect(await tips('walls')).toEqual({ 'delete-layer': every });
 });
 
 test('dropping a contents row on another object layer moves it', async ({ page }) => {

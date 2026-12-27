@@ -379,8 +379,8 @@ test('drawing a road with clicks and Enter', async ({ page }) => {
   expect(paths).toHaveLength(1);
   expect(paths[0].points).toHaveLength(3);
   expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([paths[0].id]);
-  await expect(page.locator('.properties h2', { hasText: /^Path$/ })).toBeVisible();
-  await expect(page.locator('.properties h2', { hasText: 'New path' })).toHaveCount(0);
+  await expect(page.locator('.properties h2', { hasText: /^Dirt road$/ })).toBeVisible();
+  await expect(page.locator('.properties h2', { hasText: 'New road or river' })).toHaveCount(0);
 });
 
 test('choosing River sets its values in one undo step', async ({ page }) => {
@@ -428,11 +428,11 @@ test('a width slider drag is one undo step', async ({ page }) => {
   expect((await docPaths(page))[0]).toMatchObject({ width: 2, style: 'dirt-road' });
 });
 
-test("the New path panel edits the next path's settings and never the defaults", async ({ page }) => {
+test("the panel for a new road edits the next path's settings and never the defaults", async ({ page }) => {
   await setup(page);
   await page.keyboard.press('p');
-  await expect(page.locator('.properties h2', { hasText: 'New path' })).toBeVisible();
-  await expect(page.locator('[data-path-delete]')).toHaveCount(0);
+  await expect(page.locator('.properties h2', { hasText: 'New road or river' })).toBeVisible();
+  await expect(page.locator('[data-action="delete-selection"]')).toHaveCount(0);
   await expect(page.getByText('Click to add points. Double-click or Enter to finish. Esc cancels.')).toBeVisible();
   await page.locator('select[data-path-style]').selectOption('stream');
   await slide(page, '[data-path-edges]', '0.9');
@@ -443,10 +443,10 @@ test("the New path panel edits the next path's settings and never the defaults",
   expect(defaults).toEqual(STYLES['dirt-road']);
 });
 
-test('Delete path removes it', async ({ page }) => {
+test('Delete removes a road', async ({ page }) => {
   await setup(page);
   await drawRoad(page);
-  await page.locator('[data-path-delete]').click();
+  await page.locator('[data-action="delete-selection"]').click();
   expect(await docPaths(page)).toHaveLength(0);
   expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
   await undo(page);
@@ -478,7 +478,7 @@ test('the New path section hides while any selected id is a path', async ({ page
   const id = (await docPaths(page))[0].id;
   await page.evaluate(() => { const a = (window as any).__app; a.doc.objects.push({ id: 'o1', asset: 'starter:crate', pos: { x: 3.5, y: 3.5 }, rotation: 0, scale: 1, flipX: false, z: 0 }); });
   await page.evaluate((id) => (window as any).__app.select(['o1', id]), id);
-  await expect(page.locator('.properties h2', { hasText: 'New path' })).toHaveCount(0);
+  await expect(page.locator('.properties h2', { hasText: 'New road or river' })).toHaveCount(0);
   await page.evaluate(() => (window as any).__app.select(['o1']));
-  await expect(page.locator('.properties h2', { hasText: 'New path' })).toBeVisible();
+  await expect(page.locator('.properties h2', { hasText: 'New road or river' })).toBeVisible();
 });

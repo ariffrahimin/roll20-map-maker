@@ -1,14 +1,16 @@
 import type { App } from '../app';
+import { isOpeningId } from '../model/openings';
 import { newId } from '../editor/tools/tool';
 import type { Command } from '../model/history';
 import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer, setLayerHidden, setLayerLocked } from '../model/layerCommands';
-import { canAddPaintLayer, cleanLayerName, isBase, isFixedKind, layerById, layerContents, layerIndex, layerOfItem, layerSummary, newLayerName } from '../model/layers';
+import { canAddPaintLayer, cleanLayerName, isBase, isFixedKind, layerById, layerContents, layerIndex, layerListing, layerOfItem, layerSummary, newLayerName } from '../model/layers';
 import { PATH_STYLE_LABELS } from '../model/pathStyles';
 import { PRESET_LABELS } from '../model/scatterPresets';
 import type { Layer } from '../model/types';
 import { confirmDialog } from './dialogs';
 import { h } from './dom';
 import { icon, type IconName } from './icons';
+import { pictureName } from './libraryFilter';
 import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
 import { thumbnailUrl } from './thumbnails';
 
@@ -17,8 +19,14 @@ export const MAX_PAINT_MESSAGE = 'A map can have at most 8 paint layers.';
 const FIRST_ITEMS = 5;
 const KIND_ICON: Record<Layer['kind'], IconName> = { paint: 'paint', objects: 'objects', walls: 'walls', lights: 'lights', roofs: 'roofs' };
 
+/** Where the line or frame of a drop goes on the row under the pointer. */
+const MARK = { above: 'drop-above', below: 'drop-below', on: 'drop-on' } as const;
+
 /** What is being dragged in the list: a layer row, or things from an object layer's contents. */
 type Drag = { kind: 'layer'; id: string } | { kind: 'items'; ids: string[] };
+
+/** Why a layer can't be moved or deleted. */
+const STAYS = 'The base layer stays at the bottom', EVERY_MAP = 'Every map has this layer';
 
 /** The Layers panel: one row per layer, top of the list = top of the map. */
 export function buildLayersPanel(app: App): HTMLElement {
@@ -78,9 +86,9 @@ export function buildLayersPanel(app: App): HTMLElement {
     const doc = app.doc, i = layerIndex(doc, layer.id), base = isBase(doc, layer);
     const items: MenuItem[] = [
       { id: 'rename-layer', label: 'Rename', action: () => startRename(layer.id) },
-      { id: 'move-layer-up', label: 'Move up', disabled: base || i >= doc.layers.length - 1, action: () => apply(moveLayer(layer.id, i + 1)) },
-      { id: 'move-layer-down', label: 'Move down', disabled: base || i <= 1, action: () => apply(moveLayer(layer.id, i - 1)) },
-      { id: 'delete-layer', label: 'Delete', separatorBefore: true, disabled: base || isFixedKind(layer.kind), action: () => void remove(layer) },
+      { id: 'move-layer-up', label: 'Move up', disabled: base || i >= doc.layers.length - 1, title: base ? STAYS : i >= doc.layers.length - 1 ? 'It is on top already' : undefined, action: () => apply(moveLayer(layer.id, i + 1)) },
+      { id: 'move-layer-down', label: 'Move down', disabled: base || i <= 1, title: base ? STAYS : i <= 1 ? "It can't go below the base layer" : undefined, action: () => apply(moveLayer(layer.id, i - 1)) },
+      { id: 'delete-layer', label: 'Delete', separatorBefore: true, disabled: base || isFixedKind(layer.kind), title: base || isFixedKind(layer.kind) ? EVERY_MAP : undefined, action: () => void remove(layer) },
     ];
     const r = anchor.getBoundingClientRect();
     showMenu({ x: r.left, y: r.bottom + 4 }, items, anchor);
@@ -144,12 +152,12 @@ export function buildLayersPanel(app: App): HTMLElement {
   }
 
   function contents(layer: Layer): HTMLElement {
-    const c = layerContents(app.doc, layer.id);
+    const c = layerListing(app.doc, layer.id);
     const selected = new Set(app.selected());
     const rows: [string, HTMLElement][] = [
       ...c.objects.map((o): [string, HTMLElement] => {
         const meta = app.library.get(o.asset);
-        return [o.id, h('span.item-label', {}, meta ? h('img', { src: thumbnailUrl(app.library, o.asset), alt: '' }) : h('span.item-missing'), meta ? meta.name : 'Missing image')];
+        return [o.id, h('span.item-label', {}, meta ? h('img', { src: thumbnailUrl(app.library, o.asset), alt: '' }) : h('span.item-missing'), pictureName(app.library, o.asset))];
       }),
       ...c.areas.map((a): [string, HTMLElement] => [a.id, h('span.item-label', {}, icon('scatter', 14), `Scatter: ${PRESET_LABELS[a.preset]}`)]),
       ...c.paths.map((p): [string, HTMLElement] => [p.id, h('span.item-label', {}, icon('paths', 14), `Path: ${PATH_STYLE_LABELS[p.style]}`)]),
@@ -158,14 +166,16 @@ export function buildLayersPanel(app: App): HTMLElement {
     const ul = h('ul.layer-contents', {}, ...shown.map(([id, label]) => {
       const li = h('li.layer-item', {
         dataset: { item: id }, draggable: true, title: label.textContent ?? '',
-        onclick: (e: Event) => {
+        onclick: (e: MouseEvent) => {
           e.stopPropagation();
           app.setTool('select');
-          app.select([id]);
+          // As on the map: a door or window that is picked makes way.
+          const now = app.selected().filter((x) => !isOpeningId(x));
+          app.select(!e.shiftKey ? [id] : now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
         },
         ondragstart: (e: DragEvent) => {
           e.stopPropagation();
-          drag = { kind: 'items', ids: [id] };
+          drag = { kind: 'items', ids: app.selected().includes(id) ? [...app.selected()] : [id] };
           e.dataTransfer?.setData('text/plain', id);
         },
         ondragend: () => void (drag = null),
@@ -200,16 +210,18 @@ export function buildLayersPanel(app: App): HTMLElement {
       },
       ondragend: () => void (drag = null),
       ondragover: (e: DragEvent) => {
-        if (accepts(layer)) {
-          e.preventDefault();
-          li.classList.add('drop-target');
-        }
+        const c = landing(layer);
+        if (!c) return;
+        e.preventDefault();
+        li.classList.add(MARK[c.at]);
       },
-      ondragleave: () => li.classList.remove('drop-target'),
+      ondragleave: () => li.classList.remove(...Object.values(MARK)),
       ondrop: (e: DragEvent) => {
         e.preventDefault();
-        li.classList.remove('drop-target');
-        drop(layer);
+        li.classList.remove(...Object.values(MARK));
+        const c = landing(layer);
+        drag = null;
+        if (c) apply(c.command);
       },
     },
     h('div.layer-line', {}, expand, badge(layer),
@@ -221,24 +233,18 @@ export function buildLayersPanel(app: App): HTMLElement {
     return li;
   }
 
-  /** Whether what is being dragged may land on this row. */
-  function accepts(target: Layer): boolean {
-    if (!drag) return false;
-    if (drag.kind === 'layer') return drag.id !== target.id;
-    return target.kind === 'objects';
-  }
-
-  function drop(target: Layer): void {
-    const d = drag;
-    drag = null;
-    if (!d || !layerById(app.doc, target.id)) return;
-    if (d.kind === 'layer') {
-      if (d.id !== target.id && layerById(app.doc, d.id)) apply(moveLayer(d.id, layerIndex(app.doc, target.id)));
-      return;
+  /** What letting go of the drag on this row does, and where the row shows it; null when it would change nothing. */
+  function landing(target: Layer): { at: keyof typeof MARK; command: Command } | null {
+    const doc = app.doc, d = drag;
+    if (!d || !layerById(doc, target.id)) return null;
+    if (d.kind === 'items') {
+      const ids = target.kind === 'objects' ? d.ids.filter((id) => { const on = layerOfItem(doc, id); return on?.kind === 'objects' && on.id !== target.id; }) : [];
+      return ids.length ? { at: 'on', command: moveToLayer(ids, target.id) } : null;
     }
-    if (target.kind !== 'objects') return;
-    const ids = d.ids.filter((id) => layerOfItem(app.doc, id)?.id !== target.id);
-    if (ids.length) apply(moveToLayer(ids, target.id));
+    // Nothing goes below the base layer: on its row, a layer lands just above it.
+    const from = layerIndex(doc, d.id), to = Math.max(1, layerIndex(doc, target.id));
+    if (from < 1 || from === to) return null;
+    return { at: to > from || isBase(doc, target) ? 'above' : 'below', command: moveLayer(d.id, to) };
   }
 
   function render(force = false): void {
@@ -247,22 +253,29 @@ export function buildLayersPanel(app: App): HTMLElement {
     list.replaceChildren(...[...app.doc.layers].reverse().map(row));
   }
 
-  /** Selecting something on the map opens its layer, far enough to show it. */
-  function revealSelection(): void {
+  /** A layer whose contents are open lists far enough to show what is picked. */
+  function listPicked(): void {
     for (const id of app.selected()) {
       const layer = layerOfItem(app.doc, id);
-      if (layer?.kind !== 'objects') continue;
-      open.add(layer.id);
-      const c = layerContents(app.doc, layer.id);
-      const at = [...c.objects, ...c.areas, ...c.paths].findIndex((x) => x.id === id);
-      if (at >= FIRST_ITEMS) showAll.add(layer.id);
+      if (!layer || !open.has(layer.id) || showAll.has(layer.id)) continue;
+      const c = layerListing(app.doc, layer.id);
+      if ([...c.objects, ...c.areas, ...c.paths].findIndex((x) => x.id === id) >= FIRST_ITEMS) showAll.add(layer.id);
     }
   }
 
+  /** Scrolls the list, and nothing round it, just far enough to show a row. */
+  function show(el: Element | null | undefined): void {
+    if (!el) return;
+    const r = el.getBoundingClientRect(), l = list.getBoundingClientRect();
+    if (r.top < l.top) list.scrollTop += r.top - l.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+  }
+  const layerLine = () => list.querySelector('li.layer-row.selected > .layer-line');
+
   app.on('layer', () => {
     render();
-    // A newly selected layer may sit outside the panel's scrolled view.
-    list.querySelector('li.layer-row.selected')?.scrollIntoView?.({ block: 'nearest' });
+    // A newly selected layer may sit outside the part of the list that shows.
+    show(layerLine());
   });
   app.on('history', () => render());
   app.on('doc', () => {
@@ -272,8 +285,9 @@ export function buildLayersPanel(app: App): HTMLElement {
     render();
   });
   app.on('selection', () => {
-    revealSelection();
+    listPicked();
     render();
+    if (app.selected().length) show(list.querySelector('li.layer-item.selected') ?? layerLine());
   });
   app.library.onChange(() => render());
   render();

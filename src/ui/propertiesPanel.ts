@@ -33,10 +33,13 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       }
     },
     hints: (...ids) => ids.map((id) => app.keys.hint(id)).filter(Boolean),
+    search: { text: '' },
   };
 
   /** The state of the map's history the panel was last drawn for. No two histories ever have the same. */
   let drawn = 0;
+  /** The tool and what was picked then. */
+  let about = '';
 
   /** The controls of the panel that are what `el` is, by their data attributes: two sections can each have one. */
   const alike = (el: HTMLElement) => [...body.querySelectorAll<HTMLElement>(el.tagName)].filter((x) => JSON.stringify(x.dataset) === JSON.stringify(el.dataset));
@@ -49,14 +52,18 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   /**
    * Remembers the control in the panel that is worked by keys, and gives back what focuses the one drawn in its place.
    * After a choice with the mouse nothing gets the focus: a list would keep Delete and the other keys meant for the map.
+   * Only a search box with the cursor in it keeps that.
    */
   function keepFocus(): () => void {
     const el = document.activeElement as HTMLElement | null;
-    if (!byKeys || !el || !body.contains(el) || !Object.keys(el.dataset).length) return () => {};
-    const before = alike(el), at = before.indexOf(el);
+    const searching = el instanceof HTMLInputElement && el.type === 'search';
+    if (!(byKeys || searching) || !el || !body.contains(el) || !Object.keys(el.dataset).length) return () => {};
+    const before = alike(el), at = before.indexOf(el), cursor = searching ? [el.selectionStart, el.selectionEnd] : null;
     return () => {
       const now = alike(el);
-      if (now.length === before.length) now[at].focus({ preventScroll: true });
+      if (now.length !== before.length) return;
+      now[at].focus({ preventScroll: true });
+      if (cursor) (now[at] as HTMLInputElement).setSelectionRange(cursor[0], cursor[1]);
     };
   }
 
@@ -70,7 +77,16 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
 
   function draw(): void {
     drawn = app.history.revision;
-    body.replaceChildren(...[toolSection(panel), selectionSection(panel), mapSection(panel)].filter((x): x is HTMLElement => !!x));
+    const now = [app.activeTool.id, ...app.selected()].join(), same = now === about, list = () => body.querySelector('.scatter-picks'), listTop = list()?.scrollTop ?? 0;
+    about = now;
+    if (!same) panel.search.text = '';
+    const { activeTool, tools: { select } } = app, picked = selectionSection(panel), inSelect = activeTool.id === 'select';
+    const inHand = inSelect && !!(select.setDown || select.placeAsset);
+    const sections = [inSelect && picked ? null : toolSection(panel), picked, picked || inHand ? null : mapSection(panel)];
+    body.replaceChildren(...sections.filter((x): x is HTMLElement => !!x));
+    // Something else begins at its top.
+    if (!same) body.scrollTop = 0;
+    else if (listTop) list()?.scrollTo({ top: listTop });
   }
 
   app.on('tool', render);

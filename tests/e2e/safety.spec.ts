@@ -769,6 +769,7 @@ test('the browser’s own menu opens only in text boxes', async ({ page }) => {
   await clickGrid(page, 5, 5);
   for (const at of ['li.layer-row', 'header.top-bar', '.library', '.properties input[type="range"]', 'main.stage canvas']) expect(await offers(page.locator(at).first()), at).toBe(false);
   await expect(page.locator('div.menu')).toHaveCount(0);
+  await unpick(page);
   expect(await offers(nameField(page))).toBe(true);
   expect(await offers(page.locator('[data-library-search]'))).toBe(true);
   await page.keyboard.press('Escape');
@@ -835,6 +836,7 @@ const finishSave = async (page: Page) => { await page.evaluate(() => (window as 
 test('typing on after Ctrl+S in the Name field stays in the box', async ({ page }) => {
   await openApp(page);
   await withLight(page);
+  await unpick(page);
   await nameField(page).click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Keep');
@@ -851,6 +853,7 @@ test('typing on after Ctrl+S in the Name field stays in the box', async ({ page 
 test('typing during a slow save stays in the box, changed name or not', async ({ page }) => {
   await openApp(page);
   await withLight(page);
+  await unpick(page);
   await slowSaves(page);
   await nameField(page).fill('Hall');
   await savedNow(page);
@@ -870,6 +873,8 @@ test('typing during a slow save stays in the box, changed name or not', async ({
   await expect(nameField(page)).toHaveValue('Hallzbz');
   expect(await safe(page)).toEqual({ tool: 'light', lights: 1 });
 });
+/** The map's name shows with nothing picked. */
+const unpick = (page: Page) => page.evaluate(() => (window as any).__app.select([]));
 async function savedNow(page: Page) {
   const n = await page.evaluate(() => (window as any).__saves);
   await page.keyboard.press('ControlOrMeta+s');
@@ -944,6 +949,7 @@ test('a File key never leads into a like-named box of something else', async ({ 
 test('Enter in a box takes the value and gives the keys back to the map', async ({ page }) => {
   await openApp(page);
   await withLight(page);
+  await unpick(page);
   await nameField(page).fill('Done');
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Done');

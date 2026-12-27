@@ -50,6 +50,9 @@ import { ZOOM_STEP, type MapView } from './render/viewport';
 type Listener = () => void;
 
 /** The editor: owns the map, its undo history, the asset library, the renderer and the tools. */
+/** The kind of layer each tool puts things on. */
+const TOOL_LAYER: Partial<Record<ToolId, LayerKind>> = { brush: 'paint', room: 'walls', wall: 'walls', light: 'lights', scatter: 'objects', path: 'objects' };
+
 export class App implements ToolContext {
   ready = false;
   history: History;
@@ -273,8 +276,8 @@ export class App implements ToolContext {
     this.finishPending();
     this.activeTool.cancel();
     this.activeTool = this.tools[id];
-    // The Paint tool selects the paint layer used last; Walls and Lights select their layers.
-    const kind = id === 'brush' ? 'paint' : id === 'wall' ? 'walls' : id === 'light' ? 'lights' : null;
+    // The layer the tool works on is selected: the paint or object layer used last, the walls or the lights. Without an object layer there is none yet.
+    const kind = TOOL_LAYER[id];
     const layer = kind && this.layerTarget(kind);
     if (layer) this.setMemory(remember(this.mem, layer));
     this.activeTool.sync?.();

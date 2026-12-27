@@ -9,7 +9,7 @@ import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } fro
 import { h } from './dom';
 import { icon } from './icons';
 import { bindLibraryDrag } from './libraryDrag';
-import { chooseSlotFor, filterAssets } from './libraryFilter';
+import { chooseSlotFor, filterAssets, groupLabel, hintFor, pictureName, shownName, sizeText } from './libraryFilter';
 import { showMenu } from './menu';
 import { thumbnailUrl } from './thumbnails';
 import { baseLayer } from '../model/layers';
@@ -34,8 +34,6 @@ function slotInUse(app: App, slot: number): boolean {
   return false;
 }
 
-const groupLabel = (g: string) => g || 'Imported';
-
 /**
  * Left panel: the art library. Objects arm placement; Textures go onto the map's ground (the
  * "On this map" row) and arm the Paint tool. Search and source chips filter the tiles.
@@ -56,15 +54,17 @@ export function buildLibraryPanel(app: App): HTMLElement {
     group = null;
     swapSlot = null;
     render();
+    lists[c].scrollTop = 0;
   };
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search the library', dataset: { librarySearch: '' },
-    oninput: () => { query = search.value; renderTiles(); } });
+    oninput: () => { query = search.value; refilter(); } });
   const chips = h('div.chips', { role: 'group', 'aria-label': 'Sources' });
   const onMapLabel = h('div.section-label', {}, 'On this map');
   const slotsRow = h('div.slots');
   const swapHint = h('div.swap-hint');
   const lists: Record<Tab, HTMLElement> = { ground: h('div.asset-list', { dataset: { tab: 'ground' } }), object: h('div.asset-list', { dataset: { tab: 'object' } }) };
-  const noMatches = h('p.no-matches', {}, 'No matches');
+  /** Above the results: where things that aren't pictures are made, and what to do when nothing was found. */
+  const answer = h('div.library-answer', { 'aria-live': 'polite' });
   const footer = h('p.library-footer', { dataset: { layerStatus: '' } });
 
   const chooseSlot = (slot: number) => {
@@ -79,7 +79,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     const layer = paintTarget(app);
     const cur = targetSlots(app)[slot];
     if (cur && cur !== id && slotInUse(app, slot)) {
-      const was = app.library.get(cur)?.name ?? 'This texture';
+      const was = pictureName(app.library, cur, 'This texture');
       const ok = await confirmDialog('Replace texture?', `${was} is painted on the map. Everywhere it is painted will change to the new texture.`, 'Replace');
       if (!ok) return;
     }
@@ -106,7 +106,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     if (!('full' in choice)) return void replaceSlot(choice.slot, id);
     const r = from.getBoundingClientRect();
     showMenu({ x: r.left, y: r.bottom + 2 }, targetSlots(app).map((cur, i) => ({
-      id: `replace-slot-${i}`, label: `Replace ${app.library.get(cur!)?.name ?? `texture ${i + 1}`}`, action: () => void replaceSlot(i, id),
+      id: `replace-slot-${i}`, label: `Replace ${pictureName(app.library, cur, `texture ${i + 1}`)}`, action: () => void replaceSlot(i, id),
     })));
   };
 
@@ -122,7 +122,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   function renderSlots(): void {
     slotsRow.replaceChildren(...targetSlots(app).flatMap((id, i) => {
       if (!id) return [];
-      const name = app.library.get(id)?.name ?? 'Missing texture';
+      const name = pictureName(app.library, id, 'Missing texture');
       const more = h('button.slot-more', { type: 'button', dataset: { slotMenu: String(i) }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
         onclick: () => { const r = more.getBoundingClientRect(); slotMenu(i, { x: r.left, y: r.bottom + 2 }); } }, icon('more', 14));
       const b = h('button.slot', { type: 'button', dataset: { slot: String(i) }, title: i === 0 && paintTarget(app) === baseLayer(app.doc) ? `${name} (base)` : name, 'aria-pressed': String(app.tools.brush.slot === i),
@@ -138,11 +138,41 @@ export function buildLibraryPanel(app: App): HTMLElement {
     const groups = app.library.groups(tab);
     if (group !== null && !groups.includes(group)) group = null;
     const chip = (label: string, value: string | null, key: string) => {
-      const b = h('button.chip', { type: 'button', dataset: { groupChip: key }, 'aria-pressed': String(group === value), onclick: () => { group = value; renderChips(); renderTiles(); } }, label);
+      const b = h('button.chip', { type: 'button', dataset: { groupChip: key }, 'aria-pressed': String(group === value), onclick: () => { group = value; renderChips(); refilter(); } }, label);
       b.classList.toggle('active', group === value);
       return b;
     };
+    chips.hidden = groups.length < 2;
     chips.replaceChildren(chip('All', null, ''), ...groups.map((g) => chip(groupLabel(g), g, groupLabel(g))));
+  }
+
+  /** After another search or group: the results from the top. */
+  function refilter(): void {
+    renderTiles();
+    lists[tab].scrollTop = 0;
+  }
+
+  function renderAnswer(found: number): void {
+    const other: Tab = tab === 'object' ? 'ground' : 'object', count = (t: Tab) => filterAssets(app.library.list(t), query, null).length;
+    const line = (text: string, ...buttons: HTMLElement[]) => h('p', {}, h('span', {}, text), ...buttons);
+    const button = (label: string, key: string, onclick: () => void) => h('button', { type: 'button', dataset: { [key]: '' }, onclick }, label);
+    const hint = hintFor(query), lines: HTMLElement[] = [];
+    if (hint) lines.push(line(hint.text, button(hint.button, 'openTool', () => {
+      if (hint.go.kind) app.tools.wall.kind = hint.go.kind;
+      if (hint.go.shape) app.tools.room.shape = hint.go.shape;
+      app.pickTool(hint.go.tool);
+      app.settingsChanged(); // the panel, when the tool was on already
+    })));
+    if (!found) {
+      const elsewhere = count(other);
+      const none = line(group === null ? 'No matches' : `No matches in ${groupLabel(group)}`);
+      none.classList.add('no-matches');
+      if (group !== null && count(tab)) none.append(button('Search everything', 'searchEverything', () => { group = null; renderChips(); refilter(); }));
+      if (elsewhere) none.append(button(`${elsewhere} in ${other === 'ground' ? 'Textures' : 'Objects'}`, 'searchOtherTab', () => showTab(other)));
+      lines.push(none);
+    }
+    answer.replaceChildren(...lines);
+    answer.hidden = !lines.length;
   }
 
   function renderTiles(): void {
@@ -152,13 +182,13 @@ export function buildLibraryPanel(app: App): HTMLElement {
       const active = tab === 'object'
         ? app.activeTool.id === 'select' && app.tools.select.placeAsset === m.id
         : app.activeTool.id === 'brush' && targetSlots(app)[app.tools.brush.slot] === m.id;
-      const b = h('button.asset-tile', { type: 'button', title: m.name, dataset: { asset: m.id } },
-        h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span', {}, m.name));
+      const b = h('button.asset-tile', { type: 'button', title: tab === 'object' ? `${shownName(m)}, ${sizeText(m)} squares` : shownName(m), dataset: { asset: m.id } },
+        h('img', { src: thumbnailUrl(app.library, m.id), alt: '', draggable: false }), h('span', {}, shownName(m)), tab === 'object' && h('span.asset-size', {}, sizeText(m)));
       b.classList.toggle('active', active);
       b.addEventListener('click', () => (tab === 'ground' ? pickTexture(m.id, b) : pickObject(m.id)));
       return b;
     })));
-    noMatches.hidden = items.length > 0;
+    renderAnswer(items.length);
   }
 
   function render(): void {
@@ -173,7 +203,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     onMapLabel.hidden = slotsRow.hidden = !textures;
     swapHint.hidden = swapSlot === null;
     if (swapSlot !== null) {
-      const name = app.library.get(targetSlots(app)[swapSlot]!)?.name ?? 'this texture';
+      const name = pictureName(app.library, targetSlots(app)[swapSlot], 'this texture');
       swapHint.replaceChildren(h('span', {}, `Choose a texture to put in place of ${name}.`),
         h('button', { type: 'button', dataset: { action: 'cancel-swap' }, onclick: () => { swapSlot = null; render(); } }, 'Cancel'));
     }
@@ -215,7 +245,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   });
   // Paint has no texture: the objects, and what was searched for among them, give way to the textures. So does a search that hides them all.
   app.on('need-texture', () => {
-    if (tab === 'ground' && noMatches.hidden) return;
+    if (tab === 'ground' && lists.ground.querySelector('.asset-tile')) return;
     tab = 'ground';
     group = null;
     query = search.value = '';
@@ -240,14 +270,13 @@ export function buildLibraryPanel(app: App): HTMLElement {
       h('div.tabs', { role: 'tablist' }, ...tabButtons),
       h('label.search', {}, icon('search', 16), search),
       chips,
+      answer,
     ),
     onMapLabel,
     slotsRow,
     swapHint,
     lists.ground,
     lists.object,
-    noMatches,
-    h('button.add-folder', { type: 'button', onclick: addFolder }, 'Add art folder…'),
-    footer,
+    h('div.library-foot', {}, h('button.add-folder', { type: 'button', onclick: addFolder }, 'Add art folder…'), footer),
   );
 }

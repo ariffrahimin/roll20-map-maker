@@ -6,6 +6,7 @@ import type { TurnWay } from '../../model/placement';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, type WallLook } from '../../model/wallLook';
 import type { ActionId } from '../../editor/keymap';
 import { h } from '../dom';
+import { shownName } from '../libraryFilter';
 
 /** What every section gets from the panel. */
 export interface Panel {
@@ -18,11 +19,23 @@ export interface Panel {
   slideEnd(): void;
   /** The keys these actions have now, leaving out those without one. */
   hints(...ids: ActionId[]): string[];
+  /** What is searched for in Scatter's list. Another tool or pick clears it. */
+  search: { text: string };
 }
 
-/** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. */
-export function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = (v: number) => v.toFixed(2), oncommit?: (v: number) => void) {
-  const out = h('output', {}, fmt(value));
+/** The value they all have, or 'mixed'. Numbers are the same within a millionth. */
+export function shared<T, V>(items: readonly T[], of: (item: T) => V): V | 'mixed' {
+  const [first, ...others] = items.map(of);
+  const same = (v: V) => (typeof v === 'number' && typeof first === 'number' ? Math.abs(v - first) <= 1e-6 : v === first);
+  return others.every(same) ? first : 'mixed';
+}
+
+export const percent = (v: number): string => `${Math.round(v * 100)}%`;
+export const squares = (n: number): string => (n === 1 ? '1 square' : `${n} squares`);
+
+/** A range input. `onchange` runs on every move; `oncommit`, if given, runs once when the user lets go. With `mixed`, its number says so until it is moved. */
+export function slider(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void, fmt = percent, oncommit?: (v: number) => void, mixed = false) {
+  const out = h('output', {}, mixed ? 'Mixed' : fmt(value));
   const input = h('input', { type: 'range', min, max, step, value: String(value) });
   input.addEventListener('input', () => {
     out.textContent = fmt(Number(input.value));
@@ -32,13 +45,32 @@ export function slider(label: string, value: number, min: number, max: number, s
   return h('label.field', {}, h('span', {}, label), input, out);
 }
 
-export function numberInput(label: string, value: number, min: number, max: number, step: number, onchange: (v: number) => void) {
-  const input = h('input', { type: 'number', min, max, step, value: String(Math.round(value * 100) / 100) });
+/** A box for a number; `key` becomes its data attribute. Left empty or without a number in it, it shows again what it had. */
+export function numberInput(key: string, label: string, value: number | 'mixed', min: number, max: number, step: number, onchange: (v: number) => void) {
+  const shown = value === 'mixed' ? '' : String(Math.round(value * 100) / 100);
+  const input = h('input', { type: 'number', min, max, step, value: shown, placeholder: value === 'mixed' ? 'Mixed' : '', dataset: { [key]: '' } });
   input.addEventListener('change', () => {
-    const v = Number(input.value);
+    const v = input.value.trim() === '' ? NaN : Number(input.value);
     if (Number.isFinite(v)) onchange(Math.min(max, Math.max(min, v)));
+    else input.value = shown;
   });
   return h('label.field', {}, h('span', {}, label), input);
+}
+
+/** A list showing what things have now, also when that is none of `options`, and "Mixed" when they differ. */
+export function choice(key: string, now: string, options: HTMLOptionElement[], pick: (v: string) => void): HTMLSelectElement {
+  const known = options.some((o) => o.value === now);
+  const select = h('select', { dataset: { [key]: '' } }, known ? null : h('option', { value: now, disabled: true }, now === 'mixed' ? 'Mixed' : now ? 'Missing image' : 'Not showing'), ...options);
+  select.value = now;
+  select.addEventListener('change', () => pick(select.value));
+  return select;
+}
+
+/** A tick box right before its words; `key` becomes its data attribute. */
+export function tickBox(key: string, label: string, on: boolean, change: (on: boolean) => void): HTMLElement {
+  const box = h('input', { type: 'checkbox', checked: on, dataset: { [key]: '' } });
+  box.addEventListener('change', () => change(box.checked));
+  return h('label.field.check', {}, box, h('span', {}, label));
 }
 
 /** A sentence for the end of a hint: which keys change the brush. Empty when none do. */
@@ -70,7 +102,7 @@ export function wallLookRows(p: Panel, current: Partial<WallLook>, pick: (patch:
 }
 
 /** The ground textures by name, as choices. */
-export const groundOptions = (app: App) => app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name)).map((m) => h('option', { value: m.id }, m.name));
+export const groundOptions = (app: App) => app.library.list('ground').slice().sort((a, b) => a.name.localeCompare(b.name)).map((m) => h('option', { value: m.id }, shownName(m)));
 export const roofOptions = () => [h('option', { value: '' }, 'None'), ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m]))];
 
 /** Turn left, Turn right and Mirror, which do what their keys do, or null when that is nothing: one light or road alone has nothing to turn about. */
@@ -82,4 +114,19 @@ export function turnRow(p: Panel): HTMLElement | null {
   return h('div.turn-row', {}, ...ways.map(([way, label, key]) => h('button', {
     type: 'button', dataset: { turn: way }, title: app.keys.title(label, key), onclick: () => app.tools.select.turn(way),
   }, label)));
+}
+
+/** The last line for what is picked: the keys that work on it. */
+export function pickKeys(p: Panel, { turns, sized, many }: { turns: boolean; sized: boolean; many: boolean }): HTMLElement | null {
+  const it = many ? 'them' : 'it', its = many ? 'their size' : 'its size';
+  const parts: ([string, string, string, ...ActionId[]] | false)[] = [
+    turns && [`turns ${it}`, `turn ${it}`, ' and ', 'rotate', 'rotate-back'], sized && [`changes ${its}`, `change ${its}`, ' and ', 'smaller', 'bigger'],
+    turns && [`mirrors ${it}`, '', '', 'flip'], [`removes ${it}`, '', '', 'delete'],
+  ];
+  const said = parts.flatMap((part) => {
+    if (!part) return [];
+    const [one, two, between, ...ids] = part, by = p.hints(...ids);
+    return by.length ? [`${by.join(between)} ${by.length > 1 ? two : one}`] : [];
+  });
+  return said.length ? h('p.hint', { dataset: { pickKeys: '' } }, `${said.join(', ')}.`) : null;
 }

@@ -86,6 +86,14 @@ test('cut on one map and paste on another; each map undoes its own part', async 
 test('text boxes copy and paste text, and a dialog keeps the map out of it', async ({ page }) => {
   await dining(page);
   await page.keyboard.press('Control+c');
+  // A number box of what is picked, then the map's name, which shows with nothing picked.
+  const angle = page.locator('[data-object-angle]'), ids = await page.evaluate(() => (window as any).__app.selected());
+  await angle.fill('45');
+  await angle.press('Control+a');
+  await angle.press('Control+x');
+  await expect(angle).toHaveValue('');
+  expect(await objects(page)).toHaveLength(3);
+  await page.evaluate(() => (window as any).__app.select([]));
   const name = page.locator('aside.properties label.field', { hasText: 'Name' }).locator('input');
   await name.fill('Inn');
   await name.press('Control+a');
@@ -98,6 +106,7 @@ test('text boxes copy and paste text, and a dialog keeps the map out of it', asy
   await expect(name).toHaveValue('');
   expect(await objects(page)).toHaveLength(3);
   await page.locator('header.top-bar [data-menu="file"]').focus();
+  await page.evaluate((ids) => (window as any).__app.select(ids), ids);
   await page.evaluate(() => { const d = document.createElement('dialog'); d.innerHTML = '<button>OK</button>'; document.body.append(d); d.showModal(); });
   for (const k of ['Control+v', 'Control+x', 'Control+d']) await page.keyboard.press(k);
   await page.evaluate(() => document.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true })));

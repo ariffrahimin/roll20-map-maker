@@ -106,6 +106,12 @@ export function layerContents(doc: MapDoc, id: string): { objects: PlacedObject[
   return { objects: doc.objects.filter(on), areas: (doc.scatter ?? []).filter(on), paths: (doc.paths ?? []).filter(on) };
 }
 
+/** The same as the Layers panel lists it: topmost first within each kind. */
+export function layerListing(doc: MapDoc, id: string): ReturnType<typeof layerContents> {
+  const { objects, areas, paths } = layerContents(doc, id);
+  return { objects: objects.sort((a, b) => a.z - b.z).reverse(), areas: areas.reverse(), paths: paths.reverse() };
+}
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const parts = (list: [number, string][]) => list.filter(([n]) => n > 0).map(([n, s]) => count(n, s)).join(' · ') || 'Empty';
 

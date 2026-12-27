@@ -143,10 +143,12 @@ test('reset one, and reset all', async ({ page }) => {
 test('the panel texts name the keys as they are, and the new key does the work', async ({ page }) => {
   await openApp(page);
   const panel = page.locator('aside.properties');
-  await expect(panel).toContainText('R / Shift+R turn, [ ] scale, F mirror, Delete removes.');
+  await furnish(page);
+  await pick(page, ['c']);
+  await expect(panel).toContainText('R and Shift+R turn it, [ and ] change its size, F mirrors it, Delete removes it.');
   await openTab(page);
   await rebind(page, 'rotate', 'q');
-  await expect(panel).toContainText('Q / Shift+R turn, [ ] scale');
+  await expect(panel).toContainText('Q and Shift+R turn it, [ and ] change its size');
   await done(page);
   await page.evaluate(() => {
     const app = (window as any).__app;
@@ -213,7 +215,10 @@ test('an action without keys says so, and shows none elsewhere', async ({ page }
   await expect(page.locator('[data-tool="brush"]')).toHaveAttribute('title', 'Paint');
   await expect(page.locator('[data-action="undo-button"]')).toHaveAttribute('title', 'Undo');
   await expect(page.locator('.maps-buttons [data-action="new"]')).toHaveAttribute('title', 'New map');
-  await expect(page.locator('aside.properties')).toContainText('larger or smaller. K mirror.');
+  await furnish(page);
+  await pick(page, ['c']);
+  await expect(page.locator('[data-pick-keys]')).toHaveText('K mirrors it.');
+  await pick(page, []);
   // The hints about the brush leave them out as well.
   for (const id of ['brush', 'scatter']) {
     await page.locator(`[data-tool="${id}"]`).click();
@@ -313,12 +318,20 @@ test('Delete, the turns and Esc act on what is picked while another tool is on, 
     await page.keyboard.press('Escape');
     expect(await picked(page), key).toEqual([]);
   }
+  // The number boxes of what is picked: none of these is a number's, and the crate stays as it is.
   await pick(page, ['c']);
+  const angle = page.locator('[data-object-angle]');
+  await angle.fill('12');
+  for (const key of ['Backspace', '[', ']', 'r', 'Control+0', 'Delete', 'Escape']) await angle.press(key);
+  await expect(angle).toHaveValue('1');
+  expect([await picked(page), await page.evaluate(() => (window as any).__app.history.canUndo())]).toEqual([['c'], false]);
+  await angle.fill('0');
+  await pick(page, []);
   const name = page.locator('aside.properties label.field', { hasText: 'Name' }).locator('input');
   await name.fill('Mill');
   for (const key of ['Backspace', '[', ']', 'r', 'Control+0', 'Delete', 'Escape']) await name.press(key);
   await expect(name).toHaveValue('Mil[]r');
-  expect([await picked(page), await page.evaluate(() => (window as any).__app.history.canUndo())]).toEqual([['c'], false]);
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(1);
 });
 
 test('[ and ] change the brush, and the panel follows, also from its own slider', async ({ page }) => {
@@ -329,10 +342,10 @@ test('[ and ] change the brush, and the panel follows, also from its own slider'
   await expect(page.locator('aside.properties')).toContainText('[ and ] change the brush.');
   await page.locator('[data-paint-mode="soft"]').click();
   const size = page.locator('aside.properties label.field', { hasText: 'Size' });
-  await expect(size.locator('output')).toHaveText('1.5 sq');
+  await expect(size.locator('output')).toHaveText('1.5 squares');
   await size.locator('input').focus();
   await page.keyboard.press(']');
-  await expect(size.locator('output')).toHaveText('1.75 sq');
+  await expect(size.locator('output')).toHaveText('1.75 squares');
   await page.keyboard.press('t');
   await page.keyboard.press(']');
   await expect(page.locator('[data-scatter-brush]')).toHaveValue('2.5');
@@ -414,5 +427,5 @@ test('Redo goes on with the wall being drawn and picks nothing, so Backspace onl
 
 test('the Select hint tells of the double-click and of Alt', async ({ page }) => {
   await openApp(page);
-  await expect(page.locator('aside.properties')).toContainText('Double-click picks a whole room, Alt-click what is beneath.');
+  await expect(page.locator('aside.properties')).toContainText('Double-click picks a whole room, Alt-click what lies beneath.');
 });

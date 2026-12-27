@@ -117,7 +117,7 @@ test('painting by squares through the panel gives hard edges on the grid', async
     app.tools.brush.slot = 1;
   });
   await page.keyboard.press('b');
-  await page.click('[data-borders]');   // straight cuts are the Borders-off look
+  await page.click('[data-borders]');   // (the Map section) straight cuts are the Borders-off look
   await expect(page.locator('[data-paint-mode="squares"]')).toHaveClass(/active/);
   await expect(page.locator('[data-paint-mode="soft"]')).toHaveText('Soft brush');
   await page.click('[data-square-shape="rect"]');
@@ -213,9 +213,9 @@ test('Paint without a texture shows the textures and says so instead of painting
   // The one the map has already changes nothing on the map, but it is what paints now.
   const panel = page.locator('aside.properties');
   await page.locator('aside.library [data-asset="starter:grass"]').click();
-  await expect(panel).toContainText('Painting: Grass');
+  await expect(panel.locator('[data-painting]')).toHaveText('Grass');
   await page.locator('aside.library [data-asset="starter:dirt"]').click();
-  await expect(panel).toContainText('Painting: Dirt');
+  await expect(panel.locator('[data-painting]')).toHaveText('Dirt');
   await stroke();
   await page.evaluate(() => (window as any).__app.renderer.settled());
   const painted = await pixelAtGrid(page, 5.5, 3.5);

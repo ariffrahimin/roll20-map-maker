@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp } from './helpers';
+import { addSolidAsset, openApp } from './helpers';
 
 const slots = (page: Page) => page.evaluate(() => [...(window as any).__app.doc.layers[0].ground.slots]);
 
@@ -89,7 +89,7 @@ test('search and source chips filter the tiles; no match says so', async ({ page
   await page.locator('[data-library-search]').fill('');
   await expect(tiles).toHaveCount(all);
   await expect(page.locator('[data-group-chip=""]')).toHaveClass(/active/);
-  await page.locator('[data-group-chip="Starter"]').click();
+  await page.locator('[data-group-chip="Basics"]').click();
   // Buildings, dungeon props, furniture and outdoor pieces have their own chips.
   await expect(tiles).toHaveCount(5);
   await page.locator('[data-group-chip="Buildings"]').click();
@@ -170,4 +170,96 @@ test('Duplicate, Paste and a click in the Layers panel leave the tab and the sea
   await items.first().click();
   expect(await page.evaluate(() => (window as any).__app.selected().length)).toBe(1);
   await texturesStay();
+});
+
+const shown = (page: Page) => page.locator('aside.library .asset-list:not([hidden]) .asset-tile');
+const search = (page: Page) => page.locator('[data-library-search]');
+const answer = (page: Page) => page.locator('aside.library .library-answer');
+const active = (page: Page, tab: string) => expect(page.locator(`aside.library [data-tab-button="${tab}"]`)).toHaveClass(/active/);
+
+test('other words find things, and each object says how big it is', async ({ page }) => {
+  await openApp(page);
+  await search(page).fill('fire');
+  expect((await shown(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.asset!.slice(8)))).sort()).toEqual(['brazier', 'campfire', 'forge', 'hearth', 'stove', 'torch-stand']);
+  await expect(answer(page)).toBeHidden();
+  await search(page).fill('house');
+  await expect(shown(page).first().locator('.asset-size')).toHaveText('6 × 8');
+  await expect(shown(page).first()).toHaveAttribute('title', 'House, 6 × 8 squares');
+  const file = await page.evaluate(async () => { const w = window as any; w.__app.setTool('select'); return JSON.stringify([...w.__app.library.list('object'), ...w.__app.library.list('ground')]); });
+  expect(file).not.toContain('chimney');
+});
+
+test('nothing found says where to look', async ({ page }) => {
+  await openApp(page);
+  await page.locator('[data-group-chip="Dungeon"]').click();
+  await search(page).fill('house');
+  await expect(answer(page).locator('.no-matches span')).toHaveText('No matches in Dungeon');
+  await expect(answer(page).locator('[data-search-other-tab]')).toHaveCount(0);
+  await page.locator('[data-search-everything]').click();
+  await expect(shown(page)).toHaveCount(2); // the house, and the gatehouse
+  await expect(page.locator('[data-group-chip=""]')).toHaveClass(/active/);
+  await search(page).fill('snow');
+  await expect(answer(page).locator('.no-matches span')).toHaveText('No matches');
+  await expect(page.locator('[data-search-other-tab]')).toHaveText('1 in Textures');
+  await page.locator('[data-search-other-tab]').click();
+  await active(page, 'ground');
+  await expect(search(page)).toHaveValue('snow');
+  await expect(shown(page)).toHaveCount(1);
+  await search(page).fill('throne');
+  await expect(page.locator('[data-search-other-tab]')).toHaveText('1 in Objects');
+  await search(page).fill('zzzz');
+  await expect(answer(page)).toHaveText('No matches');
+});
+
+test('things that are not pictures are pointed to, and the button goes there', async ({ page }) => {
+  await openApp(page);
+  const now = () => page.evaluate(() => { const { activeTool, tools } = (window as any).__app; return [activeTool.id, tools.wall.kind, tools.room.shape]; });
+  await search(page).fill('window');
+  await expect(answer(page)).toContainText('Doors, windows and openings are in the Walls tool.');
+  await page.locator('[data-open-tool]').click();
+  expect(await now()).toEqual(['wall', 'window', 'box']);
+  await expect(page.locator('aside.properties [data-kind="window"]')).toHaveClass(/active/);
+  // The tool is on already: its panel follows all the same.
+  await search(page).fill('door');
+  await expect(shown(page)).toHaveCount(2); // Door frame and Trapdoor stay in the results
+  await page.locator('[data-open-tool]').click();
+  expect(await now()).toEqual(['wall', 'door', 'box']);
+  await expect(page.locator('aside.properties [data-kind="door"]')).toHaveClass(/active/);
+  await search(page).fill('cave');
+  await page.locator('[data-open-tool]').click();
+  expect(await now()).toEqual(['room', 'door', 'cave']);
+  await page.locator('[data-tab-button="ground"]').click();
+  await search(page).fill('river');
+  await expect(answer(page)).toContainText('Roads and rivers are in the Paths tool.');
+  await expect(shown(page)).toHaveCount(1); // and Water below it
+  await page.locator('[data-open-tool]').click();
+  expect((await now())[0]).toBe('path');
+});
+
+test('the search and "Add art folder…" stay in sight while the pictures scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await openApp(page);
+  await page.evaluate(() => (window as any).__settings.set({ textSize: 'large' }));
+  const list = page.locator('aside.library .asset-list[data-tab="object"]');
+  await list.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  expect(await list.evaluate((e) => [e.scrollTop > 200, e.clientHeight > 150])).toEqual([true, true]);
+  for (const sel of ['[data-library-search]', 'button.add-folder', '.library-footer']) {
+    expect(await page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), sel).toBe(true);
+  }
+  const last = page.locator('aside.library .asset-list[data-tab="object"] .asset-tile').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  // Another search starts from the top.
+  await search(page).fill('t');
+  expect(await list.evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test('textures of one group show no group buttons; an added picture has no .png', async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator('aside.library .chips')).toBeVisible();
+  await page.locator('[data-tab-button="ground"]').click();
+  await expect(page.locator('aside.library .chips')).toBeHidden();
+  await addSolidAsset(page, 'user:red', '#ff0000');
+  await page.evaluate(() => { const { library } = (window as any).__app, m = library.get('user:red'); library.addEmbedded('user:red', { ...m, name: 'Red box.png' }, library.bytes('user:red')); });
+  await page.locator('[data-tab-button="object"]').click();
+  await expect(page.locator('aside.library [data-asset="user:red"] span').first()).toHaveText('Red box');
 });

@@ -188,7 +188,7 @@ test('preset, prop ticks, "more" and delete each record one undo step', async ({
   expect((await area())!.picks).toEqual(['starter:rock+']);
   await page.evaluate(() => (window as any).__app.undo());
   expect(await area()).toEqual({ preset: 'rocky', picks: ['starter:rock+', 'starter:bush'] });
-  await page.locator('[data-scatter-delete]').click();
+  await page.locator('[data-action="delete-selection"]').click();
   expect(await areaIds(page)).toEqual([]);
 });
 
@@ -237,7 +237,57 @@ test('a size slider dragged past the other end shows and keeps the clamped value
   expect(a).toEqual([0.8, 0.8]);
 });
 
-test('the Props list picks up art imported while an area is selected', async ({ page }) => {
+const pickRows = (page: Page) => page.locator('label.scatter-pick-row:visible [data-scatter-pick]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.scatterPick!.slice(8)));
+
+test('the chosen objects come first, and the list can be searched', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await paintForest(page);
+  const all = await pickRows(page), names = await page.locator('.scatter-pick-row .pick-name').allTextContents();
+  expect(all.slice(0, 3)).toEqual(['tree', 'bush', 'rock']);
+  expect(names.slice(3)).toEqual([...names.slice(3)].sort((a, b) => a.localeCompare(b)));
+  const search = page.locator('[data-scatter-search]'), steps = await page.evaluate(() => (window as any).__app.history.revision);
+  await search.click();
+  await page.keyboard.type('fire');
+  expect(await pickRows(page)).toEqual(['tree', 'bush', 'rock', 'brazier', 'campfire', 'forge', 'hearth', 'stove', 'torch-stand']);
+  expect(await page.evaluate(() => (window as any).__app.history.revision)).toBe(steps);
+  await page.keyboard.press('ArrowLeft');
+  await page.locator('[data-scatter-pick="starter:campfire"]').click();
+  expect(await pickRows(page)).toEqual(['tree', 'bush', 'rock', 'campfire', 'brazier', 'forge', 'hearth', 'stove', 'torch-stand']);
+  expect(await page.evaluate(() => (window as any).__app.history.revision)).toBe(steps + 1);
+  // The cursor is where it was.
+  await expect(search).toBeFocused();
+  await page.keyboard.type('x');
+  await expect(search).toHaveValue('firxe');
+  // Esc empties the box and leaves the area picked.
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  expect(await pickRows(page)).toHaveLength(all.length);
+  expect(await page.evaluate(() => (window as any).__app.selected().length)).toBe(1);
+  // Something else picked: the search is over.
+  await search.fill('fire');
+  await page.evaluate(() => { const app = (window as any).__app, was = app.selected(); app.select([]); app.select(was); });
+  await expect(search).toHaveValue('');
+});
+
+test('a tick far down the list leaves the list where it was', async ({ page }) => {
+  await paintForest(page);
+  const list = page.locator('.scatter-picks');
+  await page.locator('[data-scatter-pick="starter:well"]').scrollIntoViewIfNeeded();
+  const top = await list.evaluate((e) => e.scrollTop);
+  expect(top).toBeGreaterThan(300);
+  await page.locator('[data-scatter-pick="starter:well"]').check();
+  expect(await list.evaluate((e) => e.scrollTop)).toBe(top);
+});
+
+test('the brush size stands above the list, in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await setup(page);
+  await page.keyboard.press('t');
+  await expect(page.locator('[data-scatter-brush]')).toBeInViewport({ ratio: 1 });
+  expect(await page.locator('.props section').first().locator('.field > span:first-child').allTextContents()).toEqual(['Preset', 'Brush size', 'Density', 'Smallest', 'Largest', 'Objects']);
+});
+
+test('the Objects list picks up art imported while an area is selected', async ({ page }) => {
   await paintForest(page);
   await expect(page.locator('[data-scatter-pick="user:new"]')).toHaveCount(0);
   await addSolidAsset(page, 'user:new', '#f00');

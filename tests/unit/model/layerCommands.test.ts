@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { History } from '../../../src/model/history';
 import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer, setLayerHidden, setLayerLocked } from '../../../src/model/layerCommands';
-import { canAddPaintLayer, cleanLayerName, ensureGround, layerContents, layerSummary, newLayerName } from '../../../src/model/layers';
+import { canAddPaintLayer, cleanLayerName, ensureGround, layerContents, layerListing, layerSummary, newLayerName } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { emptyMask } from '../../../src/model/scatterMask';
 import type { MapDoc, MapPath, PaintLayer, PlacedObject, ScatterArea } from '../../../src/model/types';
@@ -135,6 +135,19 @@ describe('layer commands', () => {
     expect(doc.objects[0].layer).toBeUndefined();
     expect(doc.paths[0].layer).toBe('objects');
     expect(() => history.apply(moveToLayer(['a'], 'walls'))).toThrow();
+  });
+});
+
+describe('layerListing', () => {
+  it('lists each kind topmost first, and leaves the drawing order alone', () => {
+    const doc = createMap({ width: 4, height: 4 });
+    doc.objects.push({ ...obj('a'), z: 1 }, { ...obj('b'), z: 0 }, { ...obj('c'), z: 1 }, { ...obj('d', 'gone'), z: 5 });
+    doc.scatter = [area(doc, 's1'), area(doc, 's2')];
+    doc.paths = [path('p1'), path('p2'), path('p3')];
+    const got = layerListing(doc, 'objects'), drawn = layerContents(doc, 'objects');
+    expect([got.objects, got.areas, got.paths].map((l) => l.map((x) => x.id))).toEqual([['d', 'c', 'a', 'b'], ['s2', 's1'], ['p3', 'p2', 'p1']]);
+    expect([drawn.objects, drawn.areas, drawn.paths].map((l) => l.map((x) => x.id))).toEqual([['a', 'b', 'c', 'd'], ['s1', 's2'], ['p1', 'p2', 'p3']]);
+    expect(doc.objects.map((o) => o.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 });
 

@@ -41,7 +41,7 @@ test('the Layer dropdown moves the selected object to another layer', async ({ p
   expect(await page.evaluate(() => (window as any).__app.doc.objects[0].layer)).toBe('objects');
 });
 
-test('the Layer dropdown says "Several layers" for a mixed selection', async ({ page }) => {
+test('the Layer dropdown says "Mixed" for things on several layers', async ({ page }) => {
   await openApp(page);
   await page.locator('section.layers-panel [data-action="add-layer"]').click();
   await page.locator('div.menu [data-action="add-object-layer"]').click();
@@ -55,7 +55,7 @@ test('the Layer dropdown says "Several layers" for a mixed selection', async ({ 
     app.select(['a', 'b']);
   });
   const select = page.locator('aside.panel.properties select[data-layer-select]');
-  await expect(select.locator('option:checked')).toHaveText('Several layers');
+  await expect(select.locator('option:checked')).toHaveText('Mixed');
 });
 
 test('the library footer follows the target layer', async ({ page }) => {

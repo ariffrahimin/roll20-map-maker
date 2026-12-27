@@ -1,5 +1,5 @@
 import { addLight, updateLight } from '../../model/commands';
-import { DEFAULT_LIGHT } from '../../model/lights';
+import { lookOfKind, type LightLook } from '../../model/lights';
 import type { Light, Vec2 } from '../../model/types';
 import { newId, type Tool, type ToolContext, type ToolPointer } from './tool';
 
@@ -8,6 +8,8 @@ export const LIGHT_HIT = 0.35;
 /** Click empty ground to add a light, click a light to select it, drag to move it. */
 export class LightTool implements Tool {
   readonly id = 'light';
+  /** What the next light has. */
+  settings: LightLook = lookOfKind('torch');
   private drag: { id: string; start: Vec2; from: Vec2; moved: boolean } | null = null;
 
   constructor(private ctx: ToolContext) {}
@@ -22,7 +24,7 @@ export class LightTool implements Tool {
       this.drag = { id: hit.id, start: e.grid, from: { ...hit.pos }, moved: false };
       return;
     }
-    const l: Light = { id: newId(), pos: { ...e.grid }, ...DEFAULT_LIGHT };
+    const l: Light = { id: newId(), pos: { ...e.grid }, ...this.settings };
     this.ctx.history.apply(addLight(l));
     this.ctx.select([l.id]);
     this.ctx.refresh();
