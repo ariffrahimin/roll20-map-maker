@@ -322,14 +322,17 @@ test('Delete, the turns and Esc act on what is picked while another tool is on, 
   await pick(page, ['c']);
   const angle = page.locator('[data-object-angle]');
   await angle.fill('12');
-  for (const key of ['Backspace', '[', ']', 'r', 'Control+0', 'Delete', 'Escape']) await angle.press(key);
+  for (const key of ['Backspace', '[', ']', 'r', 'Control+0', 'Delete']) await angle.press(key);
   await expect(angle).toHaveValue('1');
+  // Esc is for the box alone, and drops what is half typed.
+  await angle.press('Escape');
+  await expect(angle).toHaveValue('0');
   expect([await picked(page), await page.evaluate(() => (window as any).__app.history.canUndo())]).toEqual([['c'], false]);
   await angle.fill('0');
   await pick(page, []);
   const name = page.locator('aside.properties label.field', { hasText: 'Name' }).locator('input');
   await name.fill('Mill');
-  for (const key of ['Backspace', '[', ']', 'r', 'Control+0', 'Delete', 'Escape']) await name.press(key);
+  for (const key of ['Backspace', '[', ']', 'r', 'Control+0', 'Delete']) await name.press(key);
   await expect(name).toHaveValue('Mil[]r');
   expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(1);
 });

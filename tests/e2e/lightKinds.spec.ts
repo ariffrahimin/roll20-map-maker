@@ -71,7 +71,9 @@ test('strength and colour of the next light are kept too', async ({ page }) => {
   expect(await steps(page)).toBe(before);
   await put(page, 4, 4);
   expect(await lights(page)).toEqual([[4, '#00ff00', 0.8]]);
-  expect(await steps(page)).toBe(before + 1);
+  // One step, with all three.
+  await page.evaluate(() => (window as any).__app.undo());
+  expect(await page.evaluate(() => { const app = (window as any).__app; return [app.doc.lights.length, app.history.canUndo()]; })).toEqual([0, false]);
 });
 
 test('a radius typed without Enter is for the light the next click places', async ({ page }) => {
