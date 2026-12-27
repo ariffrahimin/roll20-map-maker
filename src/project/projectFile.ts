@@ -1,5 +1,6 @@
 import { Color } from 'pixi.js';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
+import { isPackArt } from '../assets/artRules';
 import type { AssetMeta, StoredAsset } from '../assets/types';
 import { packCells, tidyCave, unpackCells } from '../model/caves';
 import { defaultLayers, layerById } from '../model/layers';
@@ -368,7 +369,9 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
     if (cave) doc.cave = cave; else delete doc.cave;
   }
 
-  for (const o of doc.objects) if ('variant' in o && !validVariant(o.asset, o.variant)) delete o.variant;
+  // How many versions a pack piece has may only be known once its picture is there: `versionOf` passes over a wrong one.
+  const isVersion = (o: { asset: AssetId; variant?: unknown }) => (isPackArt(o.asset) ? Number.isInteger(o.variant) && (o.variant as number) >= 0 : validVariant(o.asset, o.variant));
+  for (const o of doc.objects) if ('variant' in o && !isVersion(o)) delete o.variant;
 
   if (Array.isArray(raw.scatter) && raw.scatter.length) {
     doc.scatter = raw.scatter.map((a: unknown, i: number) => loadArea(doc, a, files[`scatter/area-${i}.bin`]));

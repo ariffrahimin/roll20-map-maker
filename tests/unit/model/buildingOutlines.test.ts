@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { expect, test } from 'vitest';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
+import { describeArt } from '../../../src/assets/artRules';
+import { piece } from '../assets/packPiece';
 import { BUILDING_OUTLINES, objectOutlines } from '../../../src/model/buildingOutlines';
 import { createMap } from '../../../src/model/mapDoc';
 import { FURNITURE } from '../art/furnitureSet';
@@ -132,4 +134,11 @@ test('furniture and outdoor pieces never block sight', () => {
   const doc = createMap({ width: 30, height: 30 });
   for (const kind of [...Object.keys(FURNITURE), ...Object.keys(OUTDOORS)]) place(doc, `starter:${kind}`);
   expect(objectOutlines(doc)).toEqual([]);
+});
+
+test('a house from a pack blocks sight where its outline says, turned with it', () => {
+  describeArt(piece('house', { outline: [[{ x: -1, y: -2 }, { x: 1, y: -2 }, { x: 1, y: 2 }, { x: -1, y: 2 }]] }), 1);
+  const doc = createMap({ width: 30, height: 30 });
+  place(doc, 'pack:test:house', { rotation: 90 });
+  expect(objectOutlines(doc)).toEqual([[{ x: 12, y: 9 }, { x: 12, y: 11 }, { x: 8, y: 11 }, { x: 8, y: 9 }, { x: 12, y: 9 }]]);
 });

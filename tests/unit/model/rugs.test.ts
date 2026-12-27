@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { describeArt } from '../../../src/assets/artRules';
+import { piece } from '../assets/packPiece';
 import { createMap } from '../../../src/model/mapDoc';
 import { rugZ } from '../../../src/model/rugs';
 import type { MapDoc } from '../../../src/model/types';
@@ -49,4 +51,13 @@ test('two hundred rugs stay in the order they were placed, all under the table',
   const zs = doc.objects.slice(1).map((o) => o.z);
   for (let i = 1; i < zs.length; i++) expect(zs[i]).toBeGreaterThan(zs[i - 1]);
   expect(zs[199]).toBeLessThan(3);
+});
+
+test('a circle from a pack goes under the furniture, as a rug does', () => {
+  describeArt(piece('rug-circle', { flat: true, under: true }), 1);
+  const doc = map(['table', 3]);
+  doc.objects.push(crate('circle', 5, 5, { asset: 'pack:test:rug-circle', z: 1, layer: lower(doc) }));
+  const z = rugZ(doc, lower(doc));
+  expect(z).toBeGreaterThan(1);
+  expect(z).toBeLessThan(3);
 });

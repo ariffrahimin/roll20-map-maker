@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { describeArt } from '../../../src/assets/artRules';
+import { piece } from '../assets/packPiece';
 import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, pasteBy, turnClip, withoutArt, type Clip, type Paste } from '../../../src/model/clipboard';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
@@ -317,4 +319,17 @@ describe('a clip without art that is gone', () => {
     expect(now.weights[0].every((w) => w === 255)).toBe(true);
     expect(f.textures).toContain('user:x');
   });
+});
+
+test('a pack piece pasted keeps the version it shows, and a circle from a pack stays under the furniture', () => {
+  describeArt(piece('clip-tree'), 3);
+  describeArt(piece('clip-circle', { flat: true, under: true }), 1);
+  const doc = map();
+  doc.objects.push(crate('circle', 4, 4, { asset: 'pack:test:clip-circle', z: 1 }), crate('tree', 4, 4, { asset: 'pack:test:clip-tree', z: 2 }));
+  const shown = versionOf('pack:test:clip-tree', 'tree'), ids = run(doc, paste(doc, clipOf(doc, ['circle', 'tree']), { x: 10, y: 10 }));
+  const [circle, tree] = ['clip-circle', 'clip-tree'].map((k) => doc.objects.find((o) => ids.includes(o.id) && o.asset === `pack:test:${k}`)!);
+  expect(tree.variant).toBe(shown);
+  expect('variant' in circle).toBe(false);
+  expect(circle.z).toBeLessThan(2);
+  expect(tree.z).toBeGreaterThan(2);
 });

@@ -1,4 +1,4 @@
-import { castsShadow } from '../../../src/render/textures';
+import { castsShadow } from '../../../src/assets/artRules';
 import { expect, test } from 'vitest';
 import { blurAlpha, shadowPlacement } from '../../../src/render/propShadows';
 

@@ -1,3 +1,4 @@
+import { outlineOf } from '../assets/artRules';
 import { STARTER_PROPS } from '../assets/starterArt';
 import { itemLayer } from './layers';
 import type { AssetId, MapDoc, Vec2 } from './types';
@@ -71,7 +72,7 @@ const round = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
 export function objectOutlines(doc: MapDoc): Vec2[][] {
   const out: Vec2[][] = [];
   for (const o of doc.objects) {
-    const loops = BUILDING_OUTLINES[o.asset];
+    const loops = BUILDING_OUTLINES[o.asset] ?? outlineOf(o.asset);
     const layer = itemLayer(doc, o);
     if (!loops || !layer || layer.hidden) continue;
     const a = (o.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);

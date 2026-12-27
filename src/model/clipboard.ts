@@ -1,4 +1,4 @@
-import { STARTER_UNDER, starterVersions } from '../assets/starterArt';
+import { artVersions, liesUnder } from '../assets/artRules';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
 import { putFloor, swapTextures } from './floorClip';
 import { movedBy } from './geometry';
@@ -49,7 +49,7 @@ export type Paste = { command: Command; ids: string[]; ground?: { rect: GroundRe
 const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((p) => ({ ...p }));
 
 /** The picture version an object shows, written down: unwritten it follows from the id, and a copy's id is new. */
-const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (starterVersions(o.asset) > 1 ? { variant: versionOf(o.asset, o.id, o.variant) } : {});
+const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (artVersions(o.asset) > 1 ? { variant: versionOf(o.asset, o.id, o.variant) } : {});
 
 /**
  * Copies of the objects, walls, paths and lights among `ids`, except on hidden or locked layers, and
@@ -158,14 +158,14 @@ function fitStep(want: number, lo: number, hi: number, size: number, unit: numbe
 /** Puts new objects on top of the map in their own order, but its rugs under the furniture that is there. */
 function stack(doc: MapDoc, added: PlacedObject[]): void {
   const order = [...added].sort((a, b) => a.z - b.z);
-  const rugs = order.filter((o) => STARTER_UNDER.has(o.asset));
+  const rugs = order.filter((o) => liesUnder(o.asset));
   const all = { layers: doc.layers, objects: [...doc.objects] };
   for (const o of rugs) {
     o.z = rugZ(all, o.layer ?? '');
     all.objects.push(o);
   }
   let z = topZ(all);
-  for (const o of order) if (!STARTER_UNDER.has(o.asset)) o.z = z++;
+  for (const o of order) if (!liesUnder(o.asset)) o.z = z++;
 }
 
 /** Things of the clip from the bottom up: layer over layer, and by `within` in one. */

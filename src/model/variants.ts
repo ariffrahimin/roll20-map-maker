@@ -1,4 +1,4 @@
-import { starterVersions } from '../assets/starterArt';
+import { artVersions } from '../assets/artRules';
 import type { AssetId } from './types';
 
 /** 32-bit FNV-1a hash of a string: small and stable across runs and platforms. */
@@ -10,7 +10,7 @@ export function hashString(s: string): number {
 
 /** Whether `v` names one of the asset's versions (0-based). */
 export function validVariant(asset: AssetId, v: unknown): v is number {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < starterVersions(asset);
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < artVersions(asset);
 }
 
 /**
@@ -20,5 +20,5 @@ export function validVariant(asset: AssetId, v: unknown): v is number {
  */
 export function versionOf(asset: AssetId, owner: string, stored?: unknown): number {
   if (validVariant(asset, stored)) return stored;
-  return hashString(owner) % Math.max(1, starterVersions(asset));
+  return hashString(owner) % Math.max(1, artVersions(asset));
 }

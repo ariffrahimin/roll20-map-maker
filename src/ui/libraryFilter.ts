@@ -1,3 +1,4 @@
+import { artWords } from '../assets/artRules';
 import type { AssetLibrary } from '../assets/library';
 import { searchWords, TOOL_HINTS, type ToolHint } from '../assets/searchWords';
 import type { AssetMeta } from '../assets/types';
@@ -23,7 +24,7 @@ const wordsOf = (query: string): string[] => query.toLowerCase().split(/[\s-]+/)
 
 /** Whether every word typed is part of the name, or starts a word of the group ("door" isn't about Outdoors) or one of the piece's other words. */
 export function matches(item: { id: string; name: string; group: string }, query: string): boolean {
-  const name = shownName(item).toLowerCase(), others = [...groupLabel(item.group).toLowerCase().split(/[^\p{L}\p{N}]+/u), ...searchWords(item.id)];
+  const name = shownName(item).toLowerCase(), others = [...groupLabel(item.group).toLowerCase().split(/[^\p{L}\p{N}]+/u), ...searchWords(item.id), ...artWords(item.id)];
   return wordsOf(query).every((q) => name.includes(q) || others.some((w) => w.startsWith(q)));
 }
 

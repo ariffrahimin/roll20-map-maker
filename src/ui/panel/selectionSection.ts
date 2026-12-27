@@ -1,4 +1,4 @@
-import { starterVersions } from '../../assets/starterArt';
+import { artVersions } from '../../assets/artRules';
 import { batch, reorderObjects, setSegmentKind, setWallLook, updateObject, type OrderWay } from '../../model/commands';
 import { wholeRooms } from '../../model/wholeRooms';
 import { roofGroupById } from '../../model/roofs';
@@ -73,7 +73,7 @@ const still = <T extends { id: string }>(list: readonly { id: string }[], items:
 
 function objectSection(p: Panel, objs: PlacedObject[]): HTMLElement {
   const { app } = p, [o] = objs, ids = objs.map((x) => x.id), many = objs.length > 1;
-  const count = many ? 0 : starterVersions(o.asset);
+  const count = many ? 0 : artVersions(o.asset);
   const step = (d: number) => p.apply(updateObject(o.id, { variant: (versionOf(o.asset, o.id, o.variant) + d + count) % count }));
   const all = (label: string, patch: Partial<PlacedObject>) => {
     const on = still(app.doc.objects, objs);

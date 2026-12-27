@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
+import { describeArt } from '../../../src/assets/artRules';
+import { piece } from '../assets/packPiece';
 import { AssetLibrary } from '../../../src/assets/library';
 import type { AssetMeta } from '../../../src/assets/types';
 import { chooseSlotFor, filterAssets, groupLabel, hintFor, matches, matchesRoom, shownName, sizeText } from '../../../src/ui/libraryFilter';
@@ -106,4 +108,10 @@ describe('chooseSlotFor', () => {
     expect(chooseSlotFor(s, 'starter:dirt')).toEqual({ full: true });
     expect(chooseSlotFor(s, 't:5')).toEqual({ slot: 5 });
   });
+});
+
+test('a pack piece is found by its name, its pack and the start of its other words', () => {
+  const m = piece('organ', { name: 'Pipe organ', group: 'Haunted Valley', words: ['music', 'castle'] });
+  describeArt(m, 1);
+  expect(['organ', 'haunted', 'mus', 'castle organ', 'astle', 'drum'].map((q) => matches(m, q))).toEqual([true, true, true, true, false, false]);
 });

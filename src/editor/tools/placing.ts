@@ -1,4 +1,5 @@
-import { STARTER_COMPANIONS, STARTER_UNDER } from '../../assets/starterArt';
+import { liesUnder } from '../../assets/artRules';
+import { STARTER_COMPANIONS } from '../../assets/starterArt';
 import { addObject, batch } from '../../model/commands';
 import { putObject, type TurnWay } from '../../model/placement';
 import { rugZ, topZ } from '../../model/rugs';
@@ -103,7 +104,7 @@ export class Placing {
     this.move(at);
     const { doc } = this.ctx, layer = this.ctx.useLayer('objects');
     if (!layer) return false;
-    const z = STARTER_UNDER.has(h.asset) ? rugZ(doc, layer.id) : topZ(doc);
+    const z = liesUnder(h.asset) ? rugZ(doc, layer.id) : topZ(doc);
     const placed = this.pieces(h, at).map((o, i): PlacedObject => ({ ...o, z: z + i, layer: layer.id }));
     this.ctx.applyPlaced({ command: placed.length > 1 ? batch('Place', placed.map(addObject)) : addObject(placed[0]), ids: placed.map((o) => o.id), ground: [] });
     // Another one is in the hand now.

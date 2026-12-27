@@ -660,3 +660,12 @@ describe('what a map can not do without', () => {
     expect(p.maps[1].raw!['map.json']).toEqual(bad['map.json']);
   });
 });
+
+test('a pack piece keeps its version, though the pack may not be known yet; what is no version goes', () => {
+  const variantOf = (variant: unknown) => {
+    const d = createMap({ width: 1, height: 1 });
+    d.objects.push({ ...obj('o1', 'pack:test:unknown'), variant: variant as number });
+    return loadProject(saveProject(d, new Map())).doc.objects[0].variant;
+  };
+  expect([2, 0, -1, 1.5, 'x'].map(variantOf)).toEqual([2, 0, undefined, undefined, undefined]);
+});
