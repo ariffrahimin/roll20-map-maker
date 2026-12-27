@@ -155,6 +155,14 @@ test('Rename and Delete', async ({ page }) => {
   await expect(tile(page, 'Kitchen')).toBeFocused();
   await reopen(page);
   expect(await names(page)).toEqual(['Cellar', 'Kitchen']);
+  // Without any of their own left, the first ready-made one is next.
+  for (const left of [1, 0]) {
+    await tiles(page).first().click({ button: 'right' });
+    await pick('Delete');
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await expect(tiles(page)).toHaveCount(left);
+  }
+  await expect(list(page).locator('[data-part="ready"] .room-tile').first()).toBeFocused();
 });
 
 test("what the disk refuses is said, and the list stays as it is", async ({ page }) => {

@@ -44,7 +44,7 @@ export function buildSavedTab(app: App): SavedTab {
     const cell = cells.get(r.key)?.el, next = cell?.nextElementSibling ?? cell?.previousElementSibling;
     await saved.remove(r.key);
     if (app.roomInHand === r.key) app.putRoomAway();
-    next?.querySelector('button')?.focus();
+    (next ?? readyPart).querySelector('button')?.focus();
   });
   const menu = (r: SavedRoom, at: { x: number; y: number }, from?: HTMLElement) => {
     const items: MenuItem[] = [{ label: 'Delete', action: () => void remove(r)() }];
