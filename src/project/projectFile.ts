@@ -20,6 +20,9 @@ export class ProjectFormatError extends Error {
   }
 }
 
+/** The file is whole, but made by a version after this one. */
+export class NewerFormatError extends ProjectFormatError {}
+
 export interface LoadedProject {
   doc: MapDoc;
   userAssets: Map<AssetId, StoredAsset>;
@@ -293,7 +296,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   } catch {
     throw mapDamaged();
   }
-  if (raw?.version !== 1 && raw?.version !== 2) throw new ProjectFormatError(`This map was made by a newer version of the app (format ${raw?.version}).`);
+  if (raw?.version !== 1 && raw?.version !== 2) throw new (raw?.version > 2 ? NewerFormatError : ProjectFormatError)(`This map was made by a newer version of the app (format ${raw?.version}).`);
 
   const { ground: v1Ground, layers: rawLayers, ...rest } = raw;
   // Same key order as createMap, so a saved and reopened map reads the same.

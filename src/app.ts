@@ -45,6 +45,7 @@ import { caveShape, distanceAt } from './model/caveShape';
 import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
 import type { Platform } from './platform/types';
 import { MapRenderer } from './render/mapRenderer';
+import { SavedRooms } from './rooms/savedRooms';
 import type { ThemeController } from './ui/theme';
 import { ZOOM_STEP, type MapView } from './render/viewport';
 
@@ -57,6 +58,8 @@ const TOOL_LAYER: Partial<Record<ToolId, LayerKind>> = { brush: 'paint', room: '
 export class App implements ToolContext {
   ready = false;
   history: History;
+  /** The rooms the GM keeps on this computer. */
+  readonly saved: SavedRooms;
   readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool; path: PathTool };
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
@@ -118,6 +121,7 @@ export class App implements ToolContext {
       this.panKey = this.panning = null;
       this.emit('keys');
     });
+    this.saved = new SavedRooms(platform);
     this.history = new History(doc);
     this.mem = initialMemory(doc);
     this.layersBefore = doc.layers;

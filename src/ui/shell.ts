@@ -133,6 +133,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     if (changed.has('exportKind') || changed.has('exportPpg') || changed.has('exportFormat')) forgetExportChoice();
   });
   void reloadArtFolders(app);
+  void app.saved.load();
   void startUpdateCheck(platform, runUpdate, settings.get().checkUpdates);
   return app;
 }

@@ -367,7 +367,8 @@ describe('a copy that is turned before it is set down', () => {
       const back = ways.reduce(turnClip, clip);
       expect(landing(src, back, at)).toEqual(where);
       expect(outlineOf(back)).toEqual(outline);
-      const { middle: _middle, ...rest } = back;
+      const { middle: _middle, turned, ...rest } = back;
+      expect(turned).toEqual({ mirror: false, quarters: 0, d: { x: 0, y: 0 } });
       expect({ ...rest, from: null }).toEqual(kept);
     }
     expect({ ...clip, from: null }).toEqual(kept);
