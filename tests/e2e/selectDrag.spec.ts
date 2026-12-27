@@ -137,7 +137,7 @@ test('The Crossing Inn is dragged four squares with its floor, walls, furniture 
   await frames(page);
   await page.screenshot({ path: shot('2-during.png') });
   expect(await state()).toBe(before);
-  expect(await page.evaluate(() => { const r = (window as any).__app.renderer; return [r.previewCopy, r.selection].map((g) => [g.position.x, g.position.y]); })).toEqual([[-4, 0], [-4, 0]]);
+  expect(await page.evaluate(() => { const r = (window as any).__app.renderer; return [r.inHand, r.selection].map((g) => [g.position.x, g.position.y]); })).toEqual([[-4, 0], [-4, 0]]);
   // The very first picture after letting go is the finished one.
   await page.evaluate(() => {
     const w = window as any, { renderer } = w.__app;

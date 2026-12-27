@@ -88,7 +88,7 @@ export class App implements ToolContext {
   /** The size and first corner of the map as it was last shown. */
   private shownGrid = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>(), 'pick-tool': new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>(), 'pick-tool': new Set<Listener>(), 'show-saved': new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   /** The key (`KeyboardEvent.code`) held down to move the map. */
@@ -647,6 +647,17 @@ export class App implements ToolContext {
     }, room.picture ?? undefined);
     if (wish.drop) this.dropRoom(wish.drop);
     return true;
+  }
+
+  /** Puts the saved room in the hand away, or stops waiting for it. */
+  putRoomAway(): void {
+    this.dropWish();
+    if (this.held) this.tools.select.stopSetDown();
+  }
+
+  /** Opens the Library at the GM's own rooms. */
+  showSaved(): void {
+    this.emit('show-saved');
   }
 
   /** The end of a drag from the Library: sets the room down at a point of the window, as soon as it has been read. Beside the map it is only put away. */

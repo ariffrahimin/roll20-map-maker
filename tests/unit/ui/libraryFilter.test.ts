@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
 import type { AssetMeta } from '../../../src/assets/types';
-import { chooseSlotFor, filterAssets, groupLabel, hintFor, matches, shownName, sizeText } from '../../../src/ui/libraryFilter';
+import { chooseSlotFor, filterAssets, groupLabel, hintFor, matches, matchesRoom, shownName, sizeText } from '../../../src/ui/libraryFilter';
 import type { Platform } from '../../../src/platform/types';
 
 const items = [
@@ -69,6 +69,16 @@ describe('what the Library shows', () => {
     expect(hintFor('lamp')?.go).toEqual({ tool: 'light' });
     expect(hintFor('forest')?.go).toEqual({ tool: 'scatter' });
     for (const q of ['do', '', '  ', 'trapdoor', 'chair', 'doorway']) expect(hintFor(q), q).toBeNull();
+  });
+});
+
+describe('matchesRoom', () => {
+  const bar = { name: 'Tavern bar', words: ['inn', 'pub', 'taproom'] };
+  it('goes by the name, or by the start of its other words', () => {
+    for (const q of ['tav', 'BAR', 'ern', 'inn', 'pub bar', 'tap', '', ' ']) expect(matchesRoom(bar, q), q).toBe(true);
+    for (const q of ['room', 'nn', 'tavern jail', 'x']) expect(matchesRoom(bar, q), q).toBe(false);
+    expect(matchesRoom({ name: 'My inn' }, 'inn')).toBe(true);
+    expect(matchesRoom({ name: 'Bar' }, 'inn')).toBe(false);
   });
 });
 

@@ -398,6 +398,7 @@ export class MapRenderer {
     if (shown && !same) shown.destroy({ texture: true, textureSource: true });
     if (p && !same) this.pictureReady = this.loadPicture(p.url);
     this.placePicture();
+    if (!same) this.drawCopy();
     this.wake();
   }
 
@@ -410,6 +411,7 @@ export class MapRenderer {
     if (this.handPicture?.url !== url || this.previewPicture.children.length) return;
     this.previewPicture.addChild(new Sprite(new Texture({ source: new ImageSource({ resource: img, scaleMode: 'linear', autoGenerateMipmaps: true }) })));
     this.placePicture();
+    this.drawCopy();
     this.wake();
   }
 
@@ -428,8 +430,11 @@ export class MapRenderer {
     g.clear();
     if (!o) return;
     const px = this.screenPx;
-    for (const b of o.boxes) g.rect(b.x, b.y, b.w, b.h);
-    g.fill({ color: this.accent, alpha: 0.25 });
+    // A picture of the room says more than a tint, and shows its colours as they are.
+    if (!this.previewPicture.children.length) {
+      for (const b of o.boxes) g.rect(b.x, b.y, b.w, b.h);
+      g.fill({ color: this.accent, alpha: 0.25 });
+    }
     if (!o.lines.length) return;
     // A white line around the coloured one shows the walls on dark ground as well as light.
     for (const [width, color] of [[6, 0xffffff], [3, this.accent]]) {

@@ -138,8 +138,8 @@ test('R turns a room in the middle of a drag, with its outline and marks', async
   await frames(page);
   // The chest's mark lies where the chest will be.
   const shown = await page.evaluate(() => {
-    const { selection, previewCopy, world } = (window as any).__app.renderer, p = world.toLocal({ x: 4.5, y: 4.5 }, selection), b = previewCopy.getLocalBounds();
-    return { chest: [p.x, p.y].map((v) => Math.round(v * 1e6) / 1e6), middle: [previewCopy.position.x + b.x + b.width / 2, previewCopy.position.y + b.y + b.height / 2].map((v) => Math.round(v * 1e6) / 1e6), angle: selection.rotation };
+    const { selection, previewCopy, inHand, world } = (window as any).__app.renderer, p = world.toLocal({ x: 4.5, y: 4.5 }, selection), b = previewCopy.getLocalBounds();
+    return { chest: [p.x, p.y].map((v) => Math.round(v * 1e6) / 1e6), middle: [inHand.position.x + b.x + b.width / 2, inHand.position.y + b.y + b.height / 2].map((v) => Math.round(v * 1e6) / 1e6), angle: selection.rotation };
   });
   expect(shown).toEqual({ chest: [14.5, 8.5], middle: [14.5, 10.5], angle: Math.PI / 2 });
   expect(await roomsBox(page)).toEqual([3, 3, 7, 3]);

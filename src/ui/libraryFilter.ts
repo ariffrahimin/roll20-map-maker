@@ -27,6 +27,12 @@ export function matches(item: { id: string; name: string; group: string }, query
   return wordsOf(query).every((q) => name.includes(q) || others.some((w) => w.startsWith(q)));
 }
 
+/** Whether every word typed is part of a saved room's name, or starts one of its other words. */
+export function matchesRoom(room: { name: string; words?: readonly string[] }, query: string): boolean {
+  const name = room.name.toLowerCase();
+  return wordsOf(query).every((q) => name.includes(q) || room.words?.some((w) => w.startsWith(q)));
+}
+
 /** The items that match `query`, within one group (null = every group). */
 export function filterAssets<T extends { id: string; name: string; group: string }>(items: T[], query: string, group: string | null): T[] {
   return items.filter((it) => (group === null || it.group === group) && matches(it, query));

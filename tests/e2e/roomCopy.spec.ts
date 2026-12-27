@@ -191,7 +191,7 @@ test('Duplicate from the menu waits in the middle of the view, then follows the 
   await box(page, ...HOUSE);
   await menuAction(page, 'duplicate');
   expect(await waiting(page)).toBe(true);
-  const at = () => page.evaluate(() => { const p = (window as any).__app.renderer.previewCopy.position; return [p.x, p.y]; });
+  const at = () => page.evaluate(() => { const p = (window as any).__app.renderer.inHand.position; return [p.x, p.y]; });
   const mid = await page.evaluate(() => {
     const app = (window as any).__app, { width, height } = app.renderer.screenSize, p = app.renderer.viewport.screenToGrid({ x: width / 2, y: height / 2 });
     return [Math.min(p.x, 22) - 6.5, Math.min(p.y, 20) - 4.5];

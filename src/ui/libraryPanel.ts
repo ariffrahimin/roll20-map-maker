@@ -1,8 +1,6 @@
 import type { App } from '../app';
 import type { AssetCategory } from '../assets/types';
 
-/** The Library's tabs: roof images are never listed. */
-type Tab = Exclude<AssetCategory, 'roof'>;
 import { setGroundSlot } from '../model/commands';
 import { GROUND_SLOTS, type AssetId, type PaintLayer } from '../model/types';
 import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
@@ -13,6 +11,14 @@ import { chooseSlotFor, filterAssets, groupLabel, hintFor, pictureName, shownNam
 import { showMenu } from './menu';
 import { thumbnailUrl } from './thumbnails';
 import { baseLayer } from '../model/layers';
+import { buildSavedTab } from './savedTab';
+
+/** The tabs with pictures: roof images are never listed. */
+type ArtTab = Exclude<AssetCategory, 'roof'>;
+type Tab = ArtTab | 'saved';
+const TABS: { id: Tab; name: string; search: string }[] = [
+  { id: 'object', name: 'Objects', search: 'Search objects' }, { id: 'ground', name: 'Textures', search: 'Search textures' }, { id: 'saved', name: 'Saved', search: 'Search saved rooms' },
+];
 
 /** The paint layer textures go onto now: the selected one, else the one used last, else the base. */
 function paintTarget(app: App): PaintLayer {
@@ -36,7 +42,7 @@ function slotInUse(app: App, slot: number): boolean {
 
 /**
  * Left panel: the art library. Objects arm placement; Textures go onto the map's ground (the
- * "On this map" row) and arm the Paint tool. Search and source chips filter the tiles.
+ * "On this map" row) and arm the Paint tool; Saved holds whole rooms. Search and source chips filter the tiles.
  */
 export function buildLibraryPanel(app: App): HTMLElement {
   let tab: Tab = 'object';
@@ -45,9 +51,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   /** The on-map slot whose texture the next library click replaces, after "Swap texture…". */
   let swapSlot: number | null = null;
 
-  const tabButtons = (['object', 'ground'] as Tab[]).map((c) => h('button.tab', {
-    type: 'button', dataset: { tabButton: c }, onclick: () => showTab(c),
-  }, c === 'object' ? 'Objects' : 'Textures'));
+  const tabButtons = TABS.map(({ id, name }) => h('button.tab', { type: 'button', dataset: { tabButton: id }, onclick: () => showTab(id) }, name));
   const showTab = (c: Tab) => {
     if (tab === c) return;
     tab = c;
@@ -62,7 +66,8 @@ export function buildLibraryPanel(app: App): HTMLElement {
   const onMapLabel = h('div.section-label', {}, 'On this map');
   const slotsRow = h('div.slots');
   const swapHint = h('div.swap-hint');
-  const lists: Record<Tab, HTMLElement> = { ground: h('div.asset-list', { dataset: { tab: 'ground' } }), object: h('div.asset-list', { dataset: { tab: 'object' } }) };
+  const saved = buildSavedTab(app);
+  const lists: Record<Tab, HTMLElement> = { ground: h('div.asset-list', { dataset: { tab: 'ground' } }), object: h('div.asset-list', { dataset: { tab: 'object' } }), saved: saved.el };
   /** Above the results: where things that aren't pictures are made, and what to do when nothing was found. */
   const answer = h('div.library-answer', { 'aria-live': 'polite' });
   const footer = h('p.library-footer', { dataset: { layerStatus: '' } });
@@ -135,6 +140,11 @@ export function buildLibraryPanel(app: App): HTMLElement {
   }
 
   function renderChips(): void {
+    if (tab === 'saved') {
+      group = null;
+      chips.hidden = true;
+      return;
+    }
     const groups = app.library.groups(tab);
     if (group !== null && !groups.includes(group)) group = null;
     const chip = (label: string, value: string | null, key: string) => {
@@ -153,9 +163,9 @@ export function buildLibraryPanel(app: App): HTMLElement {
   }
 
   function renderAnswer(found: number): void {
-    const other: Tab = tab === 'object' ? 'ground' : 'object', count = (t: Tab) => filterAssets(app.library.list(t), query, null).length;
+    const count = (t: Tab) => (t === 'saved' ? saved.count(query) : filterAssets(app.library.list(t), query, null).length);
     const line = (text: string, ...buttons: HTMLElement[]) => h('p', {}, h('span', {}, text), ...buttons);
-    const button = (label: string, key: string, onclick: () => void) => h('button', { type: 'button', dataset: { [key]: '' }, onclick }, label);
+    const button = (label: string, key: string, onclick: () => void, value = '') => h('button', { type: 'button', dataset: { [key]: value }, onclick }, label);
     const hint = hintFor(query), lines: HTMLElement[] = [];
     if (hint) lines.push(line(hint.text, button(hint.button, 'openTool', () => {
       if (hint.go.kind) app.tools.wall.kind = hint.go.kind;
@@ -163,12 +173,15 @@ export function buildLibraryPanel(app: App): HTMLElement {
       app.pickTool(hint.go.tool);
       app.settingsChanged(); // the panel, when the tool was on already
     })));
-    if (!found) {
-      const elsewhere = count(other);
+    // Without a search, a tab for the GM's own rooms may be empty.
+    if (!found && query.trim()) {
       const none = line(group === null ? 'No matches' : `No matches in ${groupLabel(group)}`);
       none.classList.add('no-matches');
       if (group !== null && count(tab)) none.append(button('Search everything', 'searchEverything', () => { group = null; renderChips(); refilter(); }));
-      if (elsewhere) none.append(button(`${elsewhere} in ${other === 'ground' ? 'Textures' : 'Objects'}`, 'searchOtherTab', () => showTab(other)));
+      for (const { id, name } of TABS) {
+        const elsewhere = id === tab ? 0 : count(id);
+        if (elsewhere) none.append(button(`${elsewhere} in ${name}`, 'searchOtherTab', () => showTab(id), id));
+      }
       lines.push(none);
     }
     answer.replaceChildren(...lines);
@@ -176,6 +189,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   }
 
   function renderTiles(): void {
+    if (tab === 'saved') return renderAnswer(saved.render(query));
     const el = lists[tab];
     const items = filterAssets(app.library.list(tab), query, group);
     el.replaceChildren(h('div.tiles', {}, ...items.map((m) => {
@@ -196,10 +210,10 @@ export function buildLibraryPanel(app: App): HTMLElement {
       b.classList.toggle('active', b.dataset.tabButton === tab);
       b.setAttribute('aria-selected', String(b.dataset.tabButton === tab));
     });
-    search.placeholder = tab === 'object' ? 'Search objects' : 'Search textures';
+    search.placeholder = TABS.find((t) => t.id === tab)!.search;
     const textures = tab === 'ground';
-    lists.ground.hidden = !textures;
-    lists.object.hidden = textures;
+    for (const { id } of TABS) lists[id].hidden = id !== tab;
+    addFolder.hidden = tab === 'saved';
     onMapLabel.hidden = slotsRow.hidden = !textures;
     swapHint.hidden = swapSlot === null;
     if (swapSlot !== null) {
@@ -216,6 +230,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
   /** Where the next texture or object goes. */
   function renderFooter(): void {
     if (tab === 'ground') footer.textContent = `Painting on ${paintTarget(app).name}`;
+    else if (tab === 'saved') footer.textContent = 'Click a room, then click the map';
     else {
       const l = app.layerTarget('objects');
       footer.textContent = l ? `Placing on ${l.name}` : 'Placing on a new Objects layer';
@@ -223,7 +238,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     footer.title = footer.textContent;
   }
 
-  const addFolder = actionGuard()('Could not add the art folder', async () => {
+  const addFolder = h('button.add-folder', { type: 'button', onclick: actionGuard()('Could not add the art folder', async () => {
     const folder = await app.platform.pickFolder();
     if (!folder) return;
     const opts = await showImportFolderDialog(folder.label);
@@ -233,13 +248,13 @@ export function buildLibraryPanel(app: App): HTMLElement {
     group = null;
     render();
     await messageDialog('Art folder added', `Added ${res.added} image${res.added === 1 ? '' : 's'}${res.skipped ? `, skipped ${res.skipped} file${res.skipped === 1 ? '' : 's'} that could not be used (not an image, unreadable, or larger than 8192 px)` : ''}.`);
-  });
+  }) }, 'Add art folder…');
 
   app.on('doc', render);
   app.on('tool', render);
-  // Paint is about textures, Select about objects; what was searched for among the others goes.
+  // Paint is about textures, Select about objects and rooms; what was searched for among the others goes.
   app.on('pick-tool', () => {
-    const { id } = app.activeTool, to = id === 'brush' ? 'ground' : id === 'select' ? 'object' : tab;
+    const { id } = app.activeTool, to = id === 'brush' ? 'ground' : id === 'select' && tab !== 'saved' ? 'object' : tab;
     if (to !== tab) query = search.value = '';
     showTab(to);
   });
@@ -251,6 +266,12 @@ export function buildLibraryPanel(app: App): HTMLElement {
     query = search.value = '';
     render();
   });
+  app.on('show-saved', () => {
+    query = search.value = '';
+    if (tab === 'saved') refilter();
+    else showTab('saved');
+  });
+  app.saved.onChange(renderTiles);
   // Undo can swap a texture back, and layer changes move the target: the on-map row and footer follow.
   const follow = () => {
     if (tab === 'ground') {
@@ -262,7 +283,16 @@ export function buildLibraryPanel(app: App): HTMLElement {
   app.on('history', follow);
   app.on('layer', follow);
   app.library.onChange(render);
-  bindLibraryDrag(app, lists.object);
+  const { select } = app.tools;
+  bindLibraryDrag(app, lists.object, {
+    tile: '.asset-tile',
+    id: (t) => t.dataset.asset!,
+    picture: (id) => thumbnailUrl(app.library, id),
+    start: (id) => { app.setTool('select'); select.startPlacing(id); },
+    drop: (id, at) => app.dropAsset(id, at),
+    stop: () => select.stopPlacing(),
+    held: (id) => select.placeAsset === id,
+  });
   render();
   return h('aside.panel.library', {},
     h('div.library-head', {},
@@ -277,6 +307,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     swapHint,
     lists.ground,
     lists.object,
-    h('div.library-foot', {}, h('button.add-folder', { type: 'button', onclick: addFolder }, 'Add art folder…'), footer),
+    lists.saved,
+    h('div.library-foot', {}, addFolder, footer),
   );
 }
