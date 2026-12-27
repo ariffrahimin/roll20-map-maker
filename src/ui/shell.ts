@@ -1,3 +1,4 @@
+import { saveSelection } from './saveRoom';
 import { App } from '../app';
 import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
@@ -77,6 +78,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     app.finishPending();
     await exportWithDialog(app);
   });
+  const saveToLibrary = actions.guard('Could not save the room', () => saveSelection(app));
+  app.saveToLibrary = () => void saveToLibrary();
   const toolbarActions = {
     newProject: () => void actions.newProject(),
     projects: () => void actions.closeProject(),

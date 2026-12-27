@@ -32,5 +32,11 @@ export function kindsAmong(p: Panel, ids: string[]): [number, string][] {
 
 export const summaryOf = (kinds: [number, string][]) => h('p', { dataset: { selectionSummary: '' } }, kinds.map(([n, what]) => `${n} ${what}${n > 1 ? 's' : ''}`).join(', '));
 export const trapNoteFor = (p: Panel, ids: string[]) => trapNote(p.app.doc.objects.filter((o) => ids.includes(o.id)));
+/** "Save to Library…", for rooms and for several things that can be copied; a single thing has it in the Edit menu. */
+export function saveButton(p: Panel, ids: string[]): HTMLElement | null {
+  const { app } = p, can = ids.filter((id) => !roofGroupById(app.doc, id) && !app.doc.scatter?.some((a) => a.id === id));
+  if (ids.length < 2 || !can.length) return null;
+  return h('button', { type: 'button', title: 'Keep it for every map', dataset: { action: 'save-room' }, onclick: () => app.saveToLibrary() }, 'Save to Library…');
+}
 /** Delete for everything picked, as its key does it. */
 export const deleteButton = (p: Panel, ids: string[]) => h('button.danger', { type: 'button', title: p.app.keys.title('Delete', 'delete'), dataset: { action: 'delete-selection' }, onclick: () => remove(p, ids) }, 'Delete');

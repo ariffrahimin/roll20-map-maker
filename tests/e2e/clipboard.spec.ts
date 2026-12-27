@@ -200,10 +200,10 @@ test('the Edit menu greys out what has nothing to act on; closing the project fo
   expect(await off()).toEqual(['paste']);
   await menuAction(page, 'copy');
   await select(page, []);
-  expect(await off()).toEqual(['cut', 'copy', 'duplicate']);
+  expect(await off()).toEqual(['cut', 'copy', 'duplicate', 'save-room']);
   await page.evaluate(() => (window as any).__shell.actions.startBlank());
   await actionsIdle(page);
-  expect(await off()).toEqual(['cut', 'copy', 'paste', 'duplicate']);
+  expect(await off()).toEqual(['cut', 'copy', 'paste', 'duplicate', 'save-room']);
   await page.keyboard.press('Control+v');
   expect(await objects(page)).toHaveLength(0);
 });

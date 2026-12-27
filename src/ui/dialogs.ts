@@ -197,6 +197,11 @@ export function showRenameDialog(title: string, label: string, value: string): P
   return askText(title, label, value, 'Rename');
 }
 
+/** The name to keep a room under; null when it isn't to be kept. */
+export function showSaveRoomDialog(suggested: string): Promise<string | null> {
+  return askText('Save to Library', 'Name', suggested, 'Save');
+}
+
 /** Asks which kind of art a folder holds and how big one square is in its images. */
 export async function showImportFolderDialog(label: string): Promise<{ category: 'ground' | 'object'; pxPerSquare: number } | null> {
   const body = h('div.form', {},

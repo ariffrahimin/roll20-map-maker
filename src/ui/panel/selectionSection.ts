@@ -14,7 +14,7 @@ import type { ActionId } from '../../editor/keymap';
 import { choice, numberInput, pickKeys, segmented, shared, turnRow, wallLookRows, type Panel } from './fields';
 import { lightSection } from './lightSection';
 import { pathSection } from './pathSection';
-import { deleteButton, kindsAmong, summaryOf, trapNote, trapNoteFor } from './pickedParts';
+import { deleteButton, kindsAmong, saveButton, summaryOf, trapNote, trapNoteFor } from './pickedParts';
 import { roofSection, roomSection } from './roomSection';
 import { scatterSection } from './scatterSection';
 
@@ -137,8 +137,10 @@ function pickedSection(p: Panel): HTMLElement | null {
 
 /** What is picked on the map, and what can be changed about it. */
 export function selectionSection(p: Panel): HTMLElement | null {
-  const section = pickedSection(p), layer = section && layerField(p);
+  const section = pickedSection(p);
+  if (!section) return null;
   // Below the heading, or for a room below what it says of it: with its floor and roof.
-  if (section && layer) section.insertBefore(layer, section.querySelector('[data-room-floor-now]')?.parentElement ?? section.children[1] ?? null);
+  const before = section.querySelector('[data-room-floor-now]')?.parentElement ?? section.children[1] ?? null;
+  for (const el of [saveButton(p, p.app.selected()), layerField(p)]) if (el) section.insertBefore(el, before);
   return section;
 }

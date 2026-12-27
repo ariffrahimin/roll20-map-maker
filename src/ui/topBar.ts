@@ -51,6 +51,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'copy', label: 'Copy', hint: key('copy'), disabled: !app.canCopy(), action: () => app.copySelection() },
       { id: 'paste', label: 'Paste', hint: key('paste'), disabled: !app.canPaste(), action: () => app.pasteCopy() },
       { id: 'duplicate', label: 'Duplicate', hint: key('duplicate'), disabled: !app.canCopy(), action: () => app.duplicateSelection() },
+      { id: 'save-room', label: 'Save to Library…', disabled: !app.canCopy(), action: () => app.saveToLibrary() },
       { id: 'select-all', label: 'Select all', hint: key('select-all'), action: () => app.selectAll() },
       { id: 'map-size', label: 'Map size…', action: () => void showMapSizeWindow(app, menuButtons.find((b) => b.dataset.menu === 'edit')), separatorBefore: true },
     ] },

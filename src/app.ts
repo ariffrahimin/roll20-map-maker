@@ -76,6 +76,10 @@ export class App implements ToolContext {
   notice: string | null = null;
   /** The locked or hidden layer the message is about. */
   blockedLayer: string | null = null;
+  /** What else the message offers to do. */
+  offer: { button: string; run: () => void } | null = null;
+  /** "Save to Library…", set by the UI. */
+  saveToLibrary: () => void = () => {};
 
   private selection: string[] = [];
   /** The selection before and after each placement and each size change, for Undo and Redo. */
@@ -248,17 +252,19 @@ export class App implements ToolContext {
   keyAction(e: KeyboardEvent): ActionId | null {
     return this.keys.actionFor(e);
   }
-  notify(text: string, blocked?: string): void {
+  /** `about`: the locked or hidden layer it is about, or something to do about it. */
+  notify(text: string, about?: string | { button: string; run: () => void }): void {
     clearTimeout(this.noticeTimer);
     this.notice = text;
-    this.blockedLayer = blocked ?? null;
+    this.blockedLayer = typeof about === 'string' ? about : null;
+    this.offer = typeof about === 'object' ? about : null;
     this.noticeTimer = setTimeout(() => this.endNotice(), noticeMs(text));
     this.emit('notice');
   }
   endNotice(): void {
     clearTimeout(this.noticeTimer);
     if (this.notice === null) return;
-    this.notice = this.blockedLayer = null;
+    this.notice = this.blockedLayer = this.offer = null;
     this.emit('notice');
   }
 
@@ -565,6 +571,15 @@ export class App implements ToolContext {
     // A wall that stays with the room next door is no longer picked: the next Delete would take it.
     const cut = new Set(clipIds(clip));
     this.afterHistory(this.selection.filter((id) => !cut.has(id)));
+  }
+
+  /** What Copy would take now, for keeping it as a room; null, with a notice, when that is nothing. What was copied before stays. */
+  clipToSave(): ReturnType<typeof copyItems> & { clip: Clip } | null {
+    if (!this.selection.length) return null;
+    const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
+    if (clip) return { clip, leftOut };
+    this.notify(cantTake(null, 'saved'));
+    return null;
   }
 
   /** Remembers what can be copied of the selection, and says so when part of it can't. */
@@ -978,8 +993,9 @@ export class App implements ToolContext {
   }
 }
 
-/** What Copy leaves behind: only the roofs of rooms that were copied whole come along. */
-const cantCopy = (clip: Clip | null): string => `Scatter areas and ${clip?.rooms ? 'other ' : ''}roofs can't be copied`;
+/** What Copy and Save to Library leave behind: only the roofs of rooms that are taken whole come along. */
+export const cantTake = (clip: Clip | null, how: 'copied' | 'saved'): string => `Scatter areas and ${clip?.rooms ? 'other ' : ''}roofs can't be ${how}`;
+const cantCopy = (clip: Clip | null): string => cantTake(clip, 'copied');
 
 const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|');
 

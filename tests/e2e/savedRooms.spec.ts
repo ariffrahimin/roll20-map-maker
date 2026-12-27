@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, addSolidGround, decodePng, frames, openApp, pixelsAtGrid, resetView, type RGB } from './helpers';
+import { actionsIdle, addSolidAsset, addSolidGround, decodePng, frames, menuAction, openApp, pixelsAtGrid, pushForest, resetView, type RGB } from './helpers';
 
 /** A 20 × 16 map with a 6 × 4 room at (3, 3), its floor red in the left half and blue in the right, under a thatched roof; everything picked. */
 async function redBlueRoom(page: Page) {
@@ -299,4 +299,153 @@ test('Shift-click keeps rooms in the hand, saved or pasted', async ({ page }) =>
   expect([await rooms(), await page.locator('[data-set-down]').count(), await inHand(page)]).toEqual([4, 1, null]);
   await page.keyboard.press('Escape');
   expect(await page.locator('[data-set-down]').count()).toBe(0);
+});
+
+const saveButton = (page: Page) => page.locator('aside.properties [data-action="save-room"]');
+const nameBox = (page: Page) => page.locator('dialog[open] input[name="name"]');
+const noticeText = (page: Page) => page.locator('.map-notice .notice-text');
+const savedNames = (page: Page): Promise<string[]> => page.evaluate(() => (window as any).__app.saved.list().map((r: any) => r.name));
+/** A room of 6 × 4 with a table and a chair in it and a forest beside it, picked; nothing to undo and nothing unsaved. */
+async function furnished(page: Page) {
+  await openApp(page);
+  await page.evaluate(() => {
+    const w = window as any, app = w.__app, t = app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    t.floor = 'starter:wood-planks';
+    t.onPointerDown(e(3.5, 3.5)); t.onPointerMove(e(8.5, 6.5)); t.onPointerUp(e(8.5, 6.5));
+    for (const [id, x] of [['table', 5], ['chair', 7]] as const) app.doc.objects.push({ id, asset: `starter:${id}`, pos: { x, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 0, layer: 'objects' });
+    app.setTool('select');
+  });
+  await pushForest(page, 'forest', 12, 3, 15, 6);
+  await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
+  await actionsIdle(page);
+  await pickRoom(page);
+}
+const pickRoom = (page: Page, ...more: string[]) => page.evaluate((more) => { const app = (window as any).__app; app.select([...app.doc.walls.map((x: any) => x.id), 'table', 'chair', ...more]); }, more);
+const pickOnly = (page: Page, ids: string[]) => page.evaluate((ids) => (window as any).__app.select(ids), ids);
+
+test('Save to Library… stands under the size of a room, above Layer, and with several things', async ({ page }) => {
+  await furnished(page);
+  await expect(saveButton(page)).toHaveText('Save to Library…');
+  const y = async (sel: string) => (await page.locator(`aside.properties ${sel}`).boundingBox())!.y;
+  const order = [await y('[data-room-size]'), await y('[data-action="save-room"]'), await y('[data-layer-select]'), await y('[data-room-floor-now]')];
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  await pickOnly(page, ['table', 'chair']);
+  await expect(saveButton(page)).toBeVisible();
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.lights.push({ id: 'lamp', pos: { x: 5, y: 5 }, radius: 4, color: '#ffcc88', intensity: 1 }); app.doc.walls.push({ id: 'loose', points: [{ x: 1, y: 1 }, { x: 1, y: 2 }], kinds: ['wall'] }); });
+  const menuItem = page.locator('div.menu [data-action="save-room"]');
+  for (const [ids, can] of [[['table'], true], [['loose'], true], [['lamp'], true], [['forest'], false], [[], false]] as const) {
+    await pickOnly(page, [...ids]);
+    await expect(saveButton(page), ids.join()).toHaveCount(0);
+    await page.locator('[data-menu="edit"]').click();
+    if (can) await expect(menuItem, ids.join()).toBeEnabled();
+    else await expect(menuItem, ids.join()).toBeDisabled();
+    await page.keyboard.press('Escape');
+  }
+  await pickOnly(page, ['table', 'lamp', 'forest']);
+  await expect(saveButton(page)).toBeVisible();
+});
+
+test('a room is saved under its name, and Show goes there', async ({ page }) => {
+  await furnished(page);
+  await saveButton(page).click();
+  await expect(nameBox(page)).toHaveValue('Room');
+  expect(await nameBox(page).evaluate((i: HTMLInputElement) => [i.selectionStart, i.selectionEnd])).toEqual([0, 4]);
+  await page.keyboard.type('Tavern bar');
+  await page.keyboard.press('Enter');
+  await expect(noticeText(page)).toHaveText('Tavern bar is saved in the Library');
+  const shown = await page.evaluate(() => { const r = (window as any).__app.saved.list()[0]; return [r.name, r.w, r.h]; });
+  expect(shown).toEqual(['Tavern bar', 6, 4]);
+  await page.locator('[data-tab-button="saved"]').click();
+  await page.locator('[data-library-search]').fill('zzz');
+  await page.locator('[data-tab-button="object"]').click();
+  await page.locator('.map-notice [data-notice-button]').click();
+  await expect(page.locator('[data-tab-button="saved"]')).toHaveClass(/active/);
+  await expect(page.locator('.room-tile', { hasText: 'Tavern bar' })).toBeInViewport({ ratio: 1 });
+  await expect(noticeText(page)).toHaveText('');
+  // Names: one that is free is suggested, and a blank one takes the suggestion.
+  await saveButton(page).click();
+  await nameBox(page).fill('   ');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => savedNames(page)).toEqual(['Room', 'Tavern bar']);
+  await menuAction(page, 'save-room');
+  await expect(nameBox(page)).toHaveValue('Room 2');
+  await page.keyboard.press('Escape');
+  await pickOnly(page, ['table', 'chair']);
+  await saveButton(page).click();
+  await expect(nameBox(page)).toHaveValue('Group');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  await actionsIdle(page);
+  expect(await savedNames(page)).toEqual(['Room', 'Tavern bar']);
+  // A message about a layer has its own button again.
+  await page.evaluate(() => { const w = window as any; w.__app.history.apply(w.__layerCommands.setLayerLocked('walls', true)); w.__app.notify('Walls is locked', 'walls'); });
+  await expect(page.locator('.map-notice [data-notice-button]')).toBeHidden();
+  await expect(page.locator('.map-notice [data-open-layer]')).toBeVisible();
+});
+
+test('saving changes nothing on the map', async ({ page }) => {
+  await furnished(page);
+  await pickOnly(page, ['chair']);
+  await page.keyboard.press('Control+c');
+  await pickRoom(page);
+  const state = () => page.evaluate(() => { const app = (window as any).__app; return JSON.stringify([app.doc.walls, app.doc.objects, app.doc.layers.map((l: any) => l.id), app.history.revision, app.selected()]); });
+  const before = await state();
+  await saveButton(page).click();
+  await page.keyboard.press('Enter');
+  await expect(noticeText(page)).toHaveText('Room is saved in the Library');
+  expect(await state()).toBe(before);
+  await expect(page.locator('[data-save-status]')).toHaveText('All changes saved');
+  await page.keyboard.press('Control+v');
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => o.asset))).toEqual(['starter:table', 'starter:chair', 'starter:chair']);
+});
+
+test('a drag still going on is part of it; pressed twice there is one window and one room', async ({ page }) => {
+  await furnished(page);
+  await pickOnly(page, ['table', 'chair']);
+  await page.evaluate(() => {
+    const app = (window as any).__app, t = app.tools.select, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0 });
+    t.onPointerDown(e(5, 5)); t.onPointerMove(e(5, 9)); t.onPointerMove(e(5, 9));
+    app.saveToLibrary();
+    app.saveToLibrary();
+  });
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => o.pos.y))).toEqual([9, 9]);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => savedNames(page)).toEqual(['Group']);
+  await actionsIdle(page);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  expect(await savedNames(page)).toEqual(['Group']);
+});
+
+test("what can't be saved is told", async ({ page }) => {
+  await furnished(page);
+  await pickRoom(page, 'forest');
+  await saveButton(page).click();
+  await nameBox(page).fill('Tavern bar');
+  await page.keyboard.press('Enter');
+  await expect(noticeText(page)).toHaveText("Tavern bar is saved in the Library. Scatter areas and other roofs can't be saved.");
+  await expect(page.locator('.map-notice [data-notice-button]')).toHaveText('Show');
+  await page.evaluate(() => { (window as any).__app.platform.appDataWrite = async () => { throw new Error('The disk is full.'); }; });
+  await saveButton(page).click();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog[open] h2')).toHaveText('Could not save the room');
+  await expect(page.locator('dialog[open]')).toContainText('The disk is full.');
+  await page.keyboard.press('Escape');
+  expect(await savedNames(page)).toEqual(['Tavern bar']);
+});
+
+test('saved in one project, there in the next one after the app was closed, in two clicks', async ({ page }) => {
+  await furnished(page);
+  await saveButton(page).click();
+  await page.keyboard.type('Tavern bar');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => savedNames(page)).toEqual(['Tavern bar']);
+  const was = await seen(page);
+  await page.reload();
+  await openApp(page);
+  await page.locator('[data-tab-button="saved"]').click();
+  await page.locator('.room-tile', { hasText: 'Tavern bar' }).click();
+  await expect(page.locator('.room-tile', { hasText: 'Tavern bar' })).toHaveClass(/active/);
+  await expect(page.locator('[data-set-down]')).toBeVisible();
+  await click(page, 12, 9);
+  expect(await seen(page)).toEqual(was);
 });
