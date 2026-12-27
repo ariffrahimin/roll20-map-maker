@@ -10,6 +10,8 @@ const tile = (page: Page, name: string) => list(page).locator('[data-part="own"]
 const more = (page: Page, name: string) => list(page).locator('.room-cell', { has: page.getByText(name, { exact: true }) }).locator('[data-room-menu]');
 const search = (page: Page) => page.locator('[data-library-search]');
 const inHand = (page: Page): Promise<string | null> => page.evaluate(() => (window as any).__app.roomInHand);
+/** Waits until the room has been read: its tile is marked from the click on, but the map takes it only now. */
+const taken = (page: Page) => expect(page.locator('[data-set-down]')).toBeVisible();
 const objects = (page: Page): Promise<number> => page.evaluate(() => (window as any).__app.doc.objects.length);
 const names = (page: Page) => tiles(page).locator('.room-name').allTextContents();
 
@@ -90,6 +92,7 @@ test('a click takes it, another puts it away', async ({ page }) => {
   await tile(page, 'Kitchen').press('Enter');
   await expect(tile(page, 'Kitchen')).toHaveClass(/active/);
   await expect(tile(page, 'Kitchen')).toBeFocused();
+  await taken(page);
   const p = await mapPoint(page, 10, 8);
   await page.mouse.click(p.x, p.y);
   expect([await objects(page), await inHand(page)]).toEqual([1, null]);
@@ -284,7 +287,8 @@ test('a click and a click set each ready-made room down, one step each', async (
   for (const t of await list(page).locator('[data-part="ready"] .room-tile').all()) {
     const id = (await t.getAttribute('data-room'))!;
     await t.click();
-    await expect.poll(() => inHand(page)).toBe(id);
+    await taken(page);
+    expect(await inHand(page)).toBe(id);
     await page.mouse.click(mid.x, mid.y);
     const now = await counts();
     expect([now[0] > 0, now[1] > 0, now[2] > 0], id).toEqual([true, id !== 'ready:campsite', true]);
