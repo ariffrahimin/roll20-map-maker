@@ -663,8 +663,10 @@ test('leaving the page asks about a wall being drawn, and about a name still bei
   const asked: string[] = [];
   page.on('dialog', (d) => { asked.push(d.type()); void d.dismiss(); });
   const leave = async () => {
+    const before = asked.length;
     await page.close({ runBeforeUnload: true });
-    await page.waitForTimeout(500);
+    // However long a slow machine takes to ask.
+    await expect.poll(() => asked.length).toBeGreaterThan(before);
   };
   await beginWall(page, [2, 2], [6, 2]);
   await leave();
