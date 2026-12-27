@@ -946,13 +946,15 @@ test('a File key never leads into a like-named box of something else', async ({ 
   await expect(box(page, 'Radius')).not.toBeFocused();
 });
 
-test('Enter in a box takes the value and gives the keys back to the map', async ({ page }) => {
+test('Enter in a box takes the value and keeps the cursor; Esc gives the keys back to the map', async ({ page }) => {
   await openApp(page);
   await withLight(page);
   await unpick(page);
   await nameField(page).fill('Done');
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Done');
+  await expect(nameField(page)).toBeFocused();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('v');
   expect(await safe(page)).toEqual({ tool: 'select', lights: 1 });
   await expect(nameField(page)).toHaveValue('Done');
