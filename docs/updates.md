@@ -5,7 +5,7 @@ anything after the first install.
 
 ## What the GM sees
 
-- When the app starts it asks GitHub, quietly, whether a newer version is out. If there is one, a small
+- When the app starts it asks the website, quietly, whether a newer version is out. If there is one, a small
   notice at the bottom says **Map Maker X.Y.Z is ready.** with **What's new**, **Later** and
   **Update and restart**. If the check fails (no internet), nothing is shown.
 - **File → Check for updates…** asks on demand and says either that an update is ready, that this is
@@ -34,10 +34,26 @@ anything after the first install.
    It must be a normal release: drafts and pre-releases are not offered.
 3. The **Build installers** workflow builds the installers, signs the update bundles with the
    updater key, and attaches them to the release together with `latest.json`.
-4. Running apps read
-   `https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json`.
-   They offer the update only if that version is newer than their own and the bundle's signature
-   matches the public key built into the app (`plugins.updater.pubkey` in `tauri.conf.json`).
+4. Running apps read `latest.json`, see below. They offer the update only if that version is newer than their own, and
+   install it only if the bundle's signature matches the public key built into the app (`plugins.updater.pubkey` in
+   `tauri.conf.json`), whoever handed it over.
+
+## Where the app asks
+
+The addresses are in `plugins.updater.endpoints` in `tauri.conf.json`. The app tries them in order and goes on to the next
+when one can't be reached or answers with an error status.
+
+1. `https://map-maker-site.pages.dev/api/update`, from 0.10.1 on. The website reads `latest.json` from GitHub with its own
+   token and puts its own download addresses in, which lead on to GitHub's files. It offers a release only once Windows and
+   Mac are both in `latest.json`; until then it offers the one before.
+2. `https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json`. Versions 0.2.2 to 0.10.0 know
+   only this one.
+
+**Before this repository goes private:** the second address then answers nobody, so
+
+- whoever still has 0.10.0 or older has to download the app once by hand: wait until most have 0.10.1 or later;
+- the website's GitHub token must be valid and cover this repository, because downloads and updates both hang on it (see the
+  website's README).
 
 The Windows build is the NSIS setup `.exe` only; the `.msi` was dropped so there is one installer to update.
 

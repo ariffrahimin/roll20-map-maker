@@ -121,7 +121,7 @@ export class TauriPlatform implements Platform {
     });
   }
 
-  /** Asks GitHub's latest release for a newer signed build (see docs/updates.md). Throws when offline. */
+  /** Asks the website, and GitHub when that fails, for a newer signed build (see docs/updates.md). Throws when neither answers. */
   async checkForUpdate(): Promise<AvailableUpdate | null> {
     const { check } = await import('@tauri-apps/plugin-updater');
     const u = await check();

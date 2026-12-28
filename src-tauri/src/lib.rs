@@ -109,7 +109,7 @@ pub fn run() {
     // Remembers folders and files the user picked, so remembered art folders can be read after a restart.
     // Must come after the fs plugin: it restores into the fs plugin's scope.
     .plugin(tauri_plugin_persisted_scope::init())
-    // Updates from GitHub releases (see docs/updates.md); process restarts the app after one installs.
+    // Updates through the website, or straight from GitHub's releases (see docs/updates.md); process restarts the app after one installs.
     .plugin(tauri_plugin_updater::Builder::new().build())
     .plugin(tauri_plugin_process::init())
     // Opens the website's pages in the browser. Links in the app's own page stay as they are.
