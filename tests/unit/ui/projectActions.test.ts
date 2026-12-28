@@ -92,6 +92,7 @@ function desktop() {
     guardClose: () => {},
     checkForUpdate: async () => null,
     relaunch: async () => {},
+    openWeb: async () => {},
   };
   return { p, disk, store, writes, asked, answers, pick: (path: string | null) => (picked = path) };
 }

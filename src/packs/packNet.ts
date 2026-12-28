@@ -1,7 +1,8 @@
+import { SITE } from '../site';
 import { isAppVersion, isPackId, type PackListing } from './packFile';
 
 /** Where the packs are; the tests answer for it. */
-export const PACKS_URL = 'https://map-maker-site.pages.dev/packs/';
+export const PACKS_URL = `${SITE}packs/`;
 const LIST_FORMAT = 1, MAX_SIZE = 25_000_000;
 /** How long nothing may come before a request is given up, in ms. */
 const STALL = 30_000;

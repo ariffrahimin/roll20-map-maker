@@ -152,4 +152,8 @@ export class WebPlatform implements Platform {
   }
 
   async relaunch(): Promise<void> {}
+
+  async openWeb(url: string): Promise<void> {
+    window.open(url, '_blank', 'noopener');
+  }
 }

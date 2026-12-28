@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: file dialogs, reading picked art folders and files, saving exports and projects, and app data for autosave and settings, and installing updates then restarting.",
+  "description": "Main window: file dialogs, reading picked art folders and files, saving exports and projects, and app data for autosave and settings, installing updates then restarting, and opening the website's pages in the browser.",
   "windows": [
     "main"
   ],
@@ -19,6 +19,14 @@
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://map-maker-site.pages.dev/*"
+        }
+      ]
+    }
   ]
 }

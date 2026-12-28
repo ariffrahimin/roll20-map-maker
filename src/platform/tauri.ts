@@ -150,4 +150,9 @@ export class TauriPlatform implements Platform {
     const { relaunch } = await import('@tauri-apps/plugin-process');
     await relaunch();
   }
+
+  async openWeb(url: string): Promise<void> {
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    await openUrl(url);
+  }
 }

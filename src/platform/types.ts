@@ -58,4 +58,6 @@ export interface Platform {
   checkForUpdate(): Promise<AvailableUpdate | null>;
   /** Restarts the app after an install (desktop); never called on web. */
   relaunch(): Promise<void>;
+  /** Opens a page of the app's website in the browser. On desktop it rejects when none can be opened. */
+  openWeb(url: string): Promise<void>;
 }

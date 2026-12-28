@@ -27,6 +27,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: Parameters<typeof invoke
 const plugin = { version: '9.9.9', body: 'New', download: vi.fn(), install: vi.fn() };
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: async () => plugin }));
 
+const openUrl = vi.fn(async (_url: string) => {});
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: (url: string) => openUrl(url) }));
+
 let closeHandler: ((e: { preventDefault: () => void }) => Promise<void>) | null = null;
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ onCloseRequested: async (h: typeof closeHandler) => { closeHandler = h; return () => {}; } }),
@@ -287,4 +290,12 @@ test('a file is deleted after the write to it that is still going on', async () 
   done();
   await Promise.all([write, del]);
   expect(order).toEqual(['written', 'deleted']);
+});
+
+test('a web page opens in the browser of the system; a failure is told', async () => {
+  const p = new TauriPlatform();
+  await p.openWeb('https://map-maker-site.pages.dev/guide/');
+  expect(openUrl.mock.calls).toEqual([['https://map-maker-site.pages.dev/guide/']]);
+  openUrl.mockRejectedValueOnce('no browser');
+  await expect(p.openWeb('https://map-maker-site.pages.dev/guide/')).rejects.toBe('no browser');
 });

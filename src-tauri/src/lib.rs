@@ -112,6 +112,8 @@ pub fn run() {
     // Updates from GitHub releases (see docs/updates.md); process restarts the app after one installs.
     .plugin(tauri_plugin_updater::Builder::new().build())
     .plugin(tauri_plugin_process::init())
+    // Opens the website's pages in the browser. Links in the app's own page stay as they are.
+    .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     // These need no entry in capabilities/default.json: Tauri only asks for one once build.rs lists the app's own commands.
     .invoke_handler(tauri::generate_handler![save_file, save_app_data, list_app_data, delete_app_data])
     .setup(|app| {

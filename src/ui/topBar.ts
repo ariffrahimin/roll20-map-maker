@@ -4,6 +4,7 @@ import { h } from './dom';
 import { icon } from './icons';
 import { keyTitle } from './keyTitle';
 import { showMapSizeWindow } from './mapSizeWindow';
+import { openPage } from './webPages';
 import { closeMenu, menuOpenFrom, showMenu, type MenuItem } from './menu';
 import { ZOOM_STEP } from '../render/viewport';
 import type { ThemeChoice } from './theme';
@@ -26,13 +27,13 @@ export interface TopBarActions {
   onSessionChange(cb: () => void): () => void;
 }
 
-/** The window's top bar: app name, File/Edit/View menus, the map switcher, save state, undo/redo and Export. */
+/** The window's top bar: app name, File/Edit/View/Help menus, the map switcher, save state, undo/redo and Export. */
 export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElement): HTMLElement {
   const key = (id: ActionId) => app.keys.hint(id);
   const themeItem = (c: ThemeChoice, label: string, first = false): MenuItem => ({
     id: `theme-${c}`, label, checked: app.theme.choice() === c, separatorBefore: first, action: () => void app.theme.set(c),
   });
-  const menus: Record<'file' | 'edit' | 'view', { label: string; items: () => MenuItem[] }> = {
+  const menus: Record<'file' | 'edit' | 'view' | 'help', { label: string; items: () => MenuItem[] }> = {
     file: { label: 'File', items: () => [
       { id: 'new-project', label: 'New project', hint: key('new-project'), action: actions.newProject },
       { id: 'open', label: 'Open project…', hint: key('open'), action: actions.open },
@@ -64,6 +65,11 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       themeItem('system', 'System theme', true),
       themeItem('light', 'Light theme'),
       themeItem('dark', 'Dark theme'),
+    ] },
+    help: { label: 'Help', items: () => [
+      { id: 'guide', label: 'How to use Map Maker', action: () => void openPage(app.platform, 'guide') },
+      { id: 'whats-new', label: "What's new", action: () => void openPage(app.platform, 'changelog') },
+      { id: 'report', label: 'Report something…', action: () => void openPage(app.platform, 'report'), separatorBefore: true },
     ] },
   };
   const menuButtons = (Object.keys(menus) as (keyof typeof menus)[]).map((id) => {

@@ -26,6 +26,7 @@ function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }
     guardClose: () => {},
     checkForUpdate: async () => null,
     relaunch: async () => {},
+    openWeb: async () => {},
   };
 }
 const b = (...n: number[]) => new Uint8Array(n);

@@ -23,6 +23,7 @@ const platform: Platform = {
   guardClose: () => {},
   checkForUpdate: async () => null,
   relaunch: async () => {},
+  openWeb: async () => {},
 };
 
 test('an area gains props when an asset it picked is added to the library afterwards', async () => {
