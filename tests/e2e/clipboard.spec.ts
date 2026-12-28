@@ -281,16 +281,17 @@ test('a copy key with nothing to do, or only a notice to give, leaves a cave str
   expect(await notice(page)).toBe('Objects is locked');
 });
 
-test('Ctrl+C and Ctrl+X leave a room box being dragged going on', async ({ page }) => {
-  for (const [k, objects] of [['c', 3], ['x', 2]] as const) {
+test('Ctrl+C and Ctrl+X leave a room box being dragged going on, and Ctrl+X takes nothing meanwhile', async ({ page }) => {
+  const objects = 3;
+  for (const k of ['c', 'x']) {
     await dragging(page, 'box', false);
     await page.keyboard.press(`Control+${k}`);
-    expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: k === 'x' });
+    expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: false });
     await hover(page, 10, 17);
     await page.mouse.up();
     expect(await holds(page), k).toMatchObject({ objects, cave: [], undo: true });
     expect((await holds(page)).rooms, k).toBeGreaterThan(0);
     await undo(page);
-    expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: k === 'x' });
+    expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: false });
   }
 });
