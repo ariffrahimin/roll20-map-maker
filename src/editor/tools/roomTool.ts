@@ -1,3 +1,4 @@
+import { TOOL_ACTIONS } from '../keymap';
 import { caveWithout } from '../../model/caves';
 import { batch, paintGround, setCave, setGroundSlot, setRooms } from '../../model/commands';
 import { clampToMap, snapPoint } from '../../model/geometry';
@@ -134,7 +135,10 @@ export class RoomTool implements Tool, CaveSettings {
       this.cancel();
       return true;
     }
-    return this.ctx.keyAction(k) === 'delete' && this.takeBack();
+    const action = this.ctx.keyAction(k);
+    // A wall that is picked must not turn or go while a room is dragged out against it: the room would have a gap there.
+    if (this.box && action && TOOL_ACTIONS.has(action)) return true;
+    return action === 'delete' && this.takeBack();
   }
 
   get drawing(): boolean {

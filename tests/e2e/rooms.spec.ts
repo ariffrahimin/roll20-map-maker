@@ -112,3 +112,25 @@ test('the panel offers floors and warns when slots are full', async ({ page }) =
   await page.selectOption('[data-room-floor]', '');
   await expect(page.locator('p.warning')).toHaveCount(0);
 });
+
+test('R while a room is dragged out leaves a picked wall alone, and the new room has all its walls', async ({ page }) => {
+  await openApp(page);
+  await resetView(page);
+  await page.keyboard.press('o');
+  await drag(page, [2.5, 2.5], [5.5, 7.5]);
+  const east = await page.evaluate(() => {
+    const app = (window as any).__app, w = app.doc.walls.find((w: any) => w.points.every((p: any) => p.x === 6));
+    app.select([w.id]);
+    return JSON.stringify(w.points);
+  });
+  const a = await at(page, 9.5, 2.5), mid = await at(page, 8, 5), b = await at(page, 6.4, 7.5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(mid.x, mid.y, { steps: 4 });
+  await page.keyboard.press('r');
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => JSON.stringify((window as any).__app.doc.walls.find((w: any) => w.points.every((p: any) => p.x === 6))?.points))).toBe(east);
+  // The two rooms share the picked wall, so the second one adds three.
+  expect(await roomWalls(page)).toBe(7);
+});

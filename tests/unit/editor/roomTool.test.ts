@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { keyOnMap } from '../../../src/editor/picked';
 import { RoomTool } from '../../../src/editor/tools/roomTool';
 import { floorSlotFor } from '../../../src/model/floorSlot';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
@@ -730,4 +731,52 @@ test('Redo keeps the outline that is being drawn, and the box being dragged', as
   t.onPointerDown(ptr(5.5, 5.5)); t.onPointerMove(ptr(8.5, 8.5));
   expect(t.commitPending(true)).toBe(false);
   expect(ctx.calls.previewRect).not.toBeNull();
+});
+
+/** A room on 2,2 to 5,7 with its east wall picked. */
+async function eastWallPicked() {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  drag(t, [2.5, 2.5], [5.5, 7.5]);
+  const east = ctx.doc.walls.find((w) => w.points.every((p) => p.x === 6))!;
+  ctx.select([east.id]);
+  return { ctx, t, id: east.id, before: JSON.stringify(east.points) };
+}
+const pointsOf = (d: MapDoc, id: string) => JSON.stringify(d.walls.find((w) => w.id === id)?.points);
+
+test.each([['r', {}], ['R', { shiftKey: true }], ['f', {}], ['Delete', {}], ['Backspace', {}]])('%s while a room is dragged out leaves a picked wall as it is, so the new room has no gap', async (k, mods) => {
+  const { ctx, t, id, before } = await eastWallPicked();
+  t.onPointerDown(ptr(8.5, 2.5));
+  t.onPointerMove(ptr(7.5, 6.5));
+  expect(keyOnMap(ctx, t, key(k, mods))).toBe(true);
+  expect(pointsOf(ctx.doc, id)).toBe(before);
+  t.onPointerMove(ptr(6.4, 6.5));
+  t.onPointerUp(ptr(6.4, 6.5));
+  checkRooms(ctx.doc);
+  const walled = new Set(roomEdges(ctx.doc).map(edgeName));
+  for (let y = 2; y <= 6; y++) for (const x of [6, 9]) expect(walled).toContain(`v${x},${y}`);
+  expect(ctx.doc.rooms!.ids[4 * 10 + 7]).not.toBe(0);
+  ctx.history.undo();
+  expect(ctx.doc.rooms!.ids[4 * 10 + 7]).toBe(0);
+  expect(ctx.doc.rooms!.ids[4 * 10 + 4]).not.toBe(0);
+});
+
+test('before and after the drag the keys turn what is picked, and Escape still drops the box', async () => {
+  const { ctx, t, id, before } = await eastWallPicked();
+  t.onPointerDown(ptr(8.5, 2.5));
+  t.onPointerMove(ptr(7.5, 6.5));
+  expect(keyOnMap(ctx, t, key('Escape'))).toBe(true);
+  t.onPointerUp(ptr(7.5, 6.5));
+  expect(ctx.doc.rooms!.ids[4 * 10 + 7]).toBe(0);
+  expect(ctx.selected()).toEqual([id]);
+  expect(keyOnMap(ctx, t, key('r'))).toBe(true);
+  expect(pointsOf(ctx.doc, id)).not.toBe(before);
+});
+
+test('with nothing picked, a key during the drag changes nothing either', async () => {
+  const ctx = await fakeCtx(), t = new RoomTool(ctx);
+  t.onPointerDown(ptr(2.5, 2.5));
+  t.onPointerMove(ptr(4.5, 3.5));
+  keyOnMap(ctx, t, key('r'));
+  t.onPointerUp(ptr(4.5, 3.5));
+  expect(roomWalls(ctx.doc)).toHaveLength(4);
 });

@@ -253,7 +253,8 @@ test.each(STROKES.filter(([n]) => !BOXES.includes(n)))('%s being drawn lands as 
   }
 });
 
-test.each(STROKES.filter(([n]) => BOXES.includes(n)))('%s: a box being dragged goes on when a key acts, and stays a step of its own', async (_name, start) => {
+// A room being dragged out keeps the keys from what is picked: see roomTool.test.ts.
+test.each(STROKES.filter(([n]) => n === 'paint, rect'))('%s: a box being dragged goes on when a key acts, and stays a step of its own', async (_name, start) => {
   const plain = await fakeCtx(), as = start(plain);
   as.more();
   const whole = as.seen();
