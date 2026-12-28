@@ -110,6 +110,11 @@ applies at once and is remembered on your computer; nothing of it goes into your
   **Change** beside one, then the keys you want. If another action has them, the app offers to swap the two. **Reset**
   brings back the first keys. Copy, cut, paste, Esc and Enter always stay the same.
 
+## Help
+
+The **Help** menu opens the website in your browser: the guide, what each version added, and a page to report something.
+The report page gets the app's version and your system filled in; you can change both, and nothing else is sent along.
+
 ## Putting a map into Roll20
 
 Press **Export for Roll20** (Cmd+E / Ctrl+E) and choose one of these:
