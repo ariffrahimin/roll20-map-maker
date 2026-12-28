@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, openApp } from './helpers';
+import { addSolidAsset, openApp, pixelAtGrid, resetView } from './helpers';
 
 const slots = (page: Page) => page.evaluate(() => [...(window as any).__app.doc.layers[0].ground.slots]);
 
@@ -262,4 +262,56 @@ test('textures of one group show no group buttons; an added picture has no .png'
   await page.evaluate(() => { const { library } = (window as any).__app, m = library.get('user:red'); library.addEmbedded('user:red', { ...m, name: 'Red box.png' }, library.bytes('user:red')); });
   await page.locator('[data-tab-button="object"]').click();
   await expect(page.locator('aside.library [data-asset="user:red"] span').first()).toHaveText('Red box');
+});
+
+/** Adds a folder with one picture, half red and half blue, through the Library's button. */
+async function addFolder(page: Page, name: string, kind: 'object' | 'ground', pxPerSquare: number): Promise<string> {
+  await page.evaluate(async ([name, second]) => {
+    const { platform } = (window as any).__app, c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    c.width = c.height = 512;
+    ctx.fillStyle = '#ff0000';
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.fillStyle = second;
+    ctx.fillRect(256, 0, 256, 512);
+    const bytes = new Uint8Array(await (await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))).arrayBuffer());
+    platform.pickFolder = async () => ({ id: `/${name}`, label: name });
+    platform.listImages = async () => [{ path: `/${name}/a.png`, group: '', name: 'a.png' }];
+    platform.readFile = async () => bytes;
+  }, [name, kind === 'ground' ? '#0000ff' : '#ff0000']);
+  await page.locator('aside.library button.add-folder').click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.locator('[name=category]').selectOption(kind);
+  await dialog.locator('[name=pxPerSquare]').fill(String(pxPerSquare));
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog.locator('h2')).toHaveText(/^Art folder/);
+  const said = await dialog.locator('h2').textContent() + ': ' + await dialog.locator('p').textContent();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  return said;
+}
+const shows = async (page: Page, x: number, y: number) => { const { r, g, b } = await pixelAtGrid(page, x, y); return r > 150 && g < 90 && b < 90 ? 'red' : b > 150 && r < 90 ? 'blue' : 'other'; };
+
+test('a corrected number of pixels per square shows on the map at once, for objects, textures and roads, and is no step to undo', async ({ page }) => {
+  await openApp(page);
+  expect(await addFolder(page, 'crates', 'object', 256)).toBe('Art folder added: Added 1 image.');
+  expect(await addFolder(page, 'floors', 'ground', 256)).toBe('Art folder added: Added 1 image.');
+  await page.evaluate(() => {
+    const app = (window as any).__app, own = (kind: string) => app.library.list(kind).find((m: any) => m.id.startsWith('user:')).id;
+    app.doc.layers[0].ground.slots[0] = own('ground');
+    app.doc.objects.push({ id: 'big', asset: own('object'), pos: { x: 6, y: 6 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.doc.paths = [{ id: 'road', points: [{ x: 1, y: 9.5 }, { x: 9, y: 9.5 }], ...(window as any).__pathDefaults(), texture: own('ground'), style: 'custom', width: 1.5 }];
+    app.refresh();
+  });
+  await resetView(page);
+  // Two squares wide, so its edge is one square from the middle; the texture turns blue after one square.
+  await expect.poll(async () => [await shows(page, 5.3, 6), await shows(page, 1.5, 3), await shows(page, 5.5, 9.5)]).toEqual(['red', 'blue', 'blue']);
+  await page.keyboard.press('b');
+  await page.keyboard.press('v');
+  const steps = () => page.evaluate(() => (window as any).__app.history.canUndo());
+  const before = await steps();
+  expect(await addFolder(page, 'crates', 'object', 512)).toBe('Art folder changed: Changed 1 image to 512 pixels per square. Pieces on your maps change size too.');
+  expect(await addFolder(page, 'floors', 'ground', 128)).toBe('Art folder changed: Changed 1 image to 128 pixels per square. Pieces on your maps change size too.');
+  await resetView(page);
+  await expect.poll(async () => [await shows(page, 5.7, 6), await shows(page, 1.5, 3), await shows(page, 5.5, 9.5)]).toEqual(['red', 'red', 'red']);
+  expect(await shows(page, 6.7, 6)).toBe('blue');
+  expect(await steps()).toBe(before);
 });

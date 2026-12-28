@@ -42,7 +42,7 @@ test('importFolder skips bad and oversized images and groups by subfolder', asyn
     '/art/huge.png': { group: '', bytes: b(4) },
     '/art/broken.png': { group: '', bytes: b(5) },
   }), decode);
-  expect(await lib.importFolder(folder, 'object')).toEqual({ added: 2, skipped: 3 });
+  expect(await lib.importFolder(folder, 'object')).toEqual({ added: 2, skipped: 3, changed: 0, resized: 0 });
   expect(lib.groups('object')).toEqual(['', 'sub']);
   const ok2 = lib.list('object').find((m) => m.name === 'ok2.png')!;
   expect(ok2).toMatchObject({ category: 'object', group: 'sub', pxPerSquare: 256, width: 512, height: 256 });
@@ -62,6 +62,58 @@ test('importFolder records pxPerSquare and remembers the folder', async () => {
   await lib.importFolder(folder, 'ground', 128);
   expect(lib.list('ground')[0].pxPerSquare).toBe(128);
   expect(await lib.rememberedFolders()).toEqual([{ folder, category: 'ground', pxPerSquare: 128 }]);
+});
+
+/** A library with one picture in a folder, and what it told since it was made. */
+function oneInFolder(platform = fakePlatform({ '/art/a.png': { group: '', bytes: b(1) } })) {
+  const lib = new AssetLibrary(platform, decode), swapped: string[][] = [], changed = vi.fn();
+  lib.onSwap((ids) => swapped.push(ids));
+  lib.onChange(changed);
+  const only = () => [...lib.list('object'), ...lib.list('ground')];
+  return { lib, swapped, changed, only, platform };
+}
+
+test('a folder added again with another number of pixels per square: its pictures have that size at once, and still after a restart', async () => {
+  const { lib, swapped, changed, only, platform } = oneInFolder();
+  await lib.importFolder(folder, 'object', 256);
+  const [{ id }] = only();
+  swapped.length = 0;
+  changed.mockClear();
+  expect(await lib.importFolder(folder, 'object', 512)).toEqual({ added: 0, skipped: 0, changed: 1, resized: 1 });
+  expect(lib.get(id)).toMatchObject({ pxPerSquare: 512, name: 'a.png', width: 256 });
+  expect(swapped).toEqual([[id]]);
+  expect(changed).toHaveBeenCalled();
+  expect(lib.userAssets().get(id)!.meta.pxPerSquare).toBe(512);
+  const later = oneInFolder(platform);
+  await later.lib.reloadRemembered();
+  expect(later.lib.get(id)!.pxPerSquare).toBe(512);
+});
+
+test('a folder added again as it was changes nothing; as another kind of art, its pictures change lists', async () => {
+  const { lib, swapped } = oneInFolder();
+  await lib.importFolder(folder, 'object', 256);
+  swapped.length = 0;
+  expect(await lib.importFolder(folder, 'object', 256)).toEqual({ added: 0, skipped: 0, changed: 0, resized: 0 });
+  expect(swapped).toEqual([]);
+  expect(await lib.importFolder(folder, 'ground', 256)).toEqual({ added: 0, skipped: 0, changed: 1, resized: 0 });
+  expect([lib.list('object').length, lib.list('ground').length]).toEqual([0, 1]);
+});
+
+test("the folder's number of pixels per square wins over what a project carries, whichever comes first", async () => {
+  const first = oneInFolder();
+  await first.lib.importFolder(folder, 'object', 512);
+  const [meta] = first.only(), carried = { ...meta, pxPerSquare: 256 };
+  first.lib.addEmbedded(meta.id, carried, b(1));
+  expect(await first.lib.addEmbeddedIfReadable(meta.id, carried, b(1))).toBe(true);
+  expect(first.lib.get(meta.id)!.pxPerSquare).toBe(512);
+
+  const second = oneInFolder();
+  second.lib.addEmbedded(meta.id, carried, b(1));
+  expect(second.lib.get(meta.id)!.pxPerSquare).toBe(256); // Without the folder the project's stands.
+  second.swapped.length = 0;
+  expect(await second.lib.importFolder(folder, 'object', 512)).toMatchObject({ added: 0, changed: 1, resized: 1 });
+  expect(second.lib.get(meta.id)!.pxPerSquare).toBe(512);
+  expect(second.swapped).toEqual([[meta.id]]);
 });
 
 test('loadStarter registers 12 ground textures and 89 props', async () => {

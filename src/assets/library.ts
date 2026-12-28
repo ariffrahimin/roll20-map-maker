@@ -28,6 +28,14 @@ const titleCase = (s: string) => s.replace(/(^|-)(\w)/g, (_m, sep: string, c: st
 
 const same = (a: Uint8Array, b: Uint8Array): boolean => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
 
+/** What adding a folder did, in pictures: `changed` were here with another kind or size, `resized` are those with another size. */
+export interface FolderResult {
+  added: number;
+  skipped: number;
+  changed: number;
+  resized: number;
+}
+
 /** All assets the editor can use: built-in starter art, art from packs, and user-imported and project-embedded images. */
 export class AssetLibrary {
   private metas = new Map<AssetId, AssetMeta>();
@@ -36,6 +44,8 @@ export class AssetLibrary {
   private more = new Map<AssetId, Uint8Array[]>();
   /** The pack each picture of an installed pack is from. */
   private installed = new Map<AssetId, string>();
+  /** The GM's own pictures that a folder on this computer brought. What was said about that folder counts, not what a project says. */
+  private fromFolder = new Set<AssetId>();
   /** Off the lists, though a map or a step to undo may still use them. */
   private hidden = new Set<AssetId>();
 
@@ -89,9 +99,10 @@ export class AssetLibrary {
     }
   }
 
-  async importFolder(f: FolderRef, category: AssetCategory, pxPerSquare = 256): Promise<{ added: number; skipped: number }> {
-    const added: AssetId[] = [];
-    let skipped = 0;
+  /** Adds a folder's pictures. Those that are here already take over its kind and its pixels per square, also on the maps that use them. */
+  async importFolder(f: FolderRef, category: AssetCategory, pxPerSquare = 256): Promise<FolderResult> {
+    const added: AssetId[] = [], changed: AssetId[] = [], seen = new Set<AssetId>();
+    let skipped = 0, resized = 0;
     for (const entry of await this.platform.listImages(f)) {
       let bytes: Uint8Array;
       let size: { width: number; height: number } | null;
@@ -107,15 +118,25 @@ export class AssetLibrary {
         continue;
       }
       const id = `user:${await sha256hex(bytes)}`;
-      if (this.metas.has(id)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      this.fromFolder.add(id);
+      const had = this.metas.get(id);
+      if (had) {
+        if (had.pxPerSquare === pxPerSquare && had.category === category) continue;
+        if (had.pxPerSquare !== pxPerSquare) resized++;
+        this.metas.set(id, { ...had, category, pxPerSquare });
+        changed.push(id);
+        continue;
+      }
       this.metas.set(id, { id, name: entry.name, category, group: entry.group, pxPerSquare, width: size.width, height: size.height });
       this.data.set(id, bytes);
       added.push(id);
     }
     await this.remember({ folder: f, category, pxPerSquare });
-    this.swapped(added);
+    this.swapped([...added, ...changed]);
     this.changed();
-    return { added: added.length, skipped };
+    return { added: added.length, skipped, changed: changed.length, resized };
   }
 
   /** Adds a project's embedded image only if it decodes; returns false (and adds nothing) if it doesn't. */
@@ -178,7 +199,7 @@ export class AssetLibrary {
     const had = this.data.get(id), hadMore = this.more.get(id) ?? [];
     // The GM's own pictures are named by what is in them.
     const other = !had || (isPackArt(id) && !(same(had, bytes) && hadMore.length === (more?.length ?? 0) && hadMore.every((m, i) => same(m, more![i])) && JSON.stringify(this.metas.get(id)) === JSON.stringify(meta)));
-    this.metas.set(id, meta);
+    if (!this.fromFolder.has(id)) this.metas.set(id, meta);
     this.data.set(id, bytes);
     if (more?.length) this.more.set(id, more);
     else this.more.delete(id);

@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import type { AssetCategory } from '../assets/types';
 
+import { folderText } from './artFolderText';
 import { setGroundSlot } from '../model/commands';
 import { GROUND_SLOTS, type AssetId, type PaintLayer } from '../model/types';
 import { actionGuard, confirmDialog, messageDialog, showImportFolderDialog } from './dialogs';
@@ -248,7 +249,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     tab = opts.category;
     group = null;
     render();
-    await messageDialog('Art folder added', `Added ${res.added} image${res.added === 1 ? '' : 's'}${res.skipped ? `, skipped ${res.skipped} file${res.skipped === 1 ? '' : 's'} that could not be used (not an image, unreadable, or larger than 8192 px)` : ''}.`);
+    await messageDialog(res.changed && !res.added ? 'Art folder changed' : 'Art folder added', folderText(res, opts.pxPerSquare));
   }) }, 'Add art folder…');
 
   app.on('doc', render);
