@@ -265,7 +265,7 @@ test('textures of one group show no group buttons; an added picture has no .png'
 });
 
 /** Adds a folder with one picture, half red and half blue, through the Library's button. */
-async function addFolder(page: Page, name: string, kind: 'object' | 'ground', pxPerSquare: number): Promise<string> {
+async function addFolder(page: Page, name: string, kind: 'object' | 'ground', pxPerSquare: number, known = ['object', '256']): Promise<string> {
   await page.evaluate(async ([name, second]) => {
     const { platform } = (window as any).__app, c = document.createElement('canvas'), ctx = c.getContext('2d')!;
     c.width = c.height = 512;
@@ -280,12 +280,15 @@ async function addFolder(page: Page, name: string, kind: 'object' | 'ground', px
   }, [name, kind === 'ground' ? '#0000ff' : '#ff0000']);
   await page.locator('aside.library button.add-folder').click();
   const dialog = page.locator('dialog[open]');
+  // What was said about the folder last time is there to change.
+  const offers = [await dialog.locator('[name=category]').inputValue(), await dialog.locator('[name=pxPerSquare]').inputValue()];
   await dialog.locator('[name=category]').selectOption(kind);
   await dialog.locator('[name=pxPerSquare]').fill(String(pxPerSquare));
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog.locator('h2')).toHaveText(/^Art folder/);
   const said = await dialog.locator('h2').textContent() + ': ' + await dialog.locator('p').textContent();
   await dialog.getByRole('button', { name: 'OK' }).click();
+  expect(offers).toEqual(known);
   return said;
 }
 const shows = async (page: Page, x: number, y: number) => { const { r, g, b } = await pixelAtGrid(page, x, y); return r > 150 && g < 90 && b < 90 ? 'red' : b > 150 && r < 90 ? 'blue' : 'other'; };
@@ -308,8 +311,8 @@ test('a corrected number of pixels per square shows on the map at once, for obje
   await page.keyboard.press('v');
   const steps = () => page.evaluate(() => (window as any).__app.history.canUndo());
   const before = await steps();
-  expect(await addFolder(page, 'crates', 'object', 512)).toBe('Art folder changed: Changed 1 image to 512 pixels per square. Pieces on your maps change size too.');
-  expect(await addFolder(page, 'floors', 'ground', 128)).toBe('Art folder changed: Changed 1 image to 128 pixels per square. Pieces on your maps change size too.');
+  expect(await addFolder(page, 'crates', 'object', 512, ['object', '256'])).toBe('Art folder changed: Changed 1 image to 512 pixels per square. Pieces on your maps change size too.');
+  expect(await addFolder(page, 'floors', 'ground', 128, ['ground', '256'])).toBe('Art folder changed: Changed 1 image to 128 pixels per square. Pieces on your maps change size too.');
   await resetView(page);
   await expect.poll(async () => [await shows(page, 5.7, 6), await shows(page, 1.5, 3), await shows(page, 5.5, 9.5)]).toEqual(['red', 'red', 'red']);
   expect(await shows(page, 6.7, 6)).toBe('blue');

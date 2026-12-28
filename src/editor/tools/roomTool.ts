@@ -141,6 +141,11 @@ export class RoomTool implements Tool, CaveSettings {
     return action === 'delete' && this.takeBack();
   }
 
+  /** Whether a room's box is being dragged out. */
+  get dragging(): boolean {
+    return this.box !== null;
+  }
+
   get drawing(): boolean {
     return this.points.length > 0;
   }

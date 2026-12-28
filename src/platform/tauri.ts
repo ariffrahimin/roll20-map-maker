@@ -124,7 +124,8 @@ export class TauriPlatform implements Platform {
   /** Asks the website, and GitHub when that fails, for a newer signed build (see docs/updates.md). Throws when neither answers. */
   async checkForUpdate(): Promise<AvailableUpdate | null> {
     const { check } = await import('@tauri-apps/plugin-updater');
-    const u = await check();
+    // For each address: one that takes the question and then says nothing must not keep the next from being asked.
+    const u = await check({ timeout: 30_000 });
     if (!u) return null;
     return {
       version: u.version,

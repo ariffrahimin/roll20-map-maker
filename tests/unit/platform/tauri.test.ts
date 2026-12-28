@@ -25,7 +25,8 @@ const invoke = vi.fn(async (cmd: string, data: Uint8Array, o: { headers: Record<
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: Parameters<typeof invoke>) => invoke(...a) }));
 
 const plugin = { version: '9.9.9', body: 'New', download: vi.fn(), install: vi.fn() };
-vi.mock('@tauri-apps/plugin-updater', () => ({ check: async () => plugin }));
+const checkArgs = vi.fn();
+vi.mock('@tauri-apps/plugin-updater', () => ({ check: async (o: unknown) => { checkArgs(o); return plugin; } }));
 
 const openUrl = vi.fn(async (_url: string) => {});
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: (url: string) => openUrl(url) }));
@@ -250,6 +251,11 @@ test('when asking fails the window stays, and the next request asks again', asyn
   await closeHandler!(again);
   expect(ask).toHaveBeenCalledTimes(2);
   expect(again.preventDefault).not.toHaveBeenCalled();
+});
+
+test('an address that takes the question and says nothing is given up, so that the next one is asked', async () => {
+  await new TauriPlatform().checkForUpdate();
+  expect(checkArgs).toHaveBeenLastCalledWith({ timeout: 30_000 });
 });
 
 test('an update downloads and installs in two steps', async () => {

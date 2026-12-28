@@ -592,7 +592,8 @@ export class App implements ToolContext {
 
   /** Copies the selection, then deletes what was copied and nothing else. */
   cutSelection(): void {
-    if (!this.selection.length) return;
+    // As with Delete: a room being dragged out against a picked wall would have a gap there.
+    if (!this.selection.length || this.tools.room.dragging) return;
     const clip = this.take('Cut');
     const del = clip && deleteItems(this.doc, clipIds(clip), newId);
     if (!del) return;

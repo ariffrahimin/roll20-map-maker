@@ -243,13 +243,13 @@ export function buildLibraryPanel(app: App): HTMLElement {
   const addFolder = h('button.add-folder', { type: 'button', onclick: actionGuard()('Could not add the art folder', async () => {
     const folder = await app.platform.pickFolder();
     if (!folder) return;
-    const opts = await showImportFolderDialog(folder.label);
+    const opts = await showImportFolderDialog(folder.label, (await app.library.rememberedFolders()).find((r) => r.folder.id === folder.id));
     if (!opts) return;
     const res = await app.library.importFolder(folder, opts.category, opts.pxPerSquare);
     tab = opts.category;
     group = null;
     render();
-    await messageDialog(res.changed && !res.added ? 'Art folder changed' : 'Art folder added', folderText(res, opts.pxPerSquare));
+    await messageDialog((res.resized || res.moved) && !res.added ? 'Art folder changed' : 'Art folder added', folderText(res, opts));
   }) }, 'Add art folder…');
 
   app.on('doc', render);

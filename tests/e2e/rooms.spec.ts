@@ -113,7 +113,7 @@ test('the panel offers floors and warns when slots are full', async ({ page }) =
   await expect(page.locator('p.warning')).toHaveCount(0);
 });
 
-test('R while a room is dragged out leaves a picked wall alone, and the new room has all its walls', async ({ page }) => {
+for (const k of ['r', 'ControlOrMeta+x']) test(`${k} while a room is dragged out leaves a picked wall alone, and the new room has all its walls`, async ({ page }) => {
   await openApp(page);
   await resetView(page);
   await page.keyboard.press('o');
@@ -127,7 +127,7 @@ test('R while a room is dragged out leaves a picked wall alone, and the new room
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(mid.x, mid.y, { steps: 4 });
-  await page.keyboard.press('r');
+  await page.keyboard.press(k);
   await page.mouse.move(b.x, b.y, { steps: 4 });
   await page.mouse.up();
   expect(await page.evaluate(() => JSON.stringify((window as any).__app.doc.walls.find((w: any) => w.points.every((p: any) => p.x === 6))?.points))).toBe(east);

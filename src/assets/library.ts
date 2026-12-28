@@ -28,12 +28,12 @@ const titleCase = (s: string) => s.replace(/(^|-)(\w)/g, (_m, sep: string, c: st
 
 const same = (a: Uint8Array, b: Uint8Array): boolean => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
 
-/** What adding a folder did, in pictures: `changed` were here with another kind or size, `resized` are those with another size. */
+/** What adding a folder did, in pictures. Those that were here already may have another size now, another kind, or both. */
 export interface FolderResult {
   added: number;
   skipped: number;
-  changed: number;
   resized: number;
+  moved: number;
 }
 
 /** All assets the editor can use: built-in starter art, art from packs, and user-imported and project-embedded images. */
@@ -46,6 +46,8 @@ export class AssetLibrary {
   private installed = new Map<AssetId, string>();
   /** The GM's own pictures that a folder on this computer brought. What was said about that folder counts, not what a project says. */
   private fromFolder = new Set<AssetId>();
+  /** The folder being read, if any: they are read one after the other. */
+  private reading: Promise<unknown> = Promise.resolve();
   /** Off the lists, though a map or a step to undo may still use them. */
   private hidden = new Set<AssetId>();
 
@@ -70,11 +72,19 @@ export class AssetLibrary {
   async reloadRemembered(): Promise<{ added: number; failed: string[] }> {
     let added = 0;
     const failed: string[] = [];
-    for (const r of await this.rememberedFolders()) {
+    for (const { folder } of await this.rememberedFolders()) {
       try {
-        added += (await this.importFolder(r.folder, r.category, r.pxPerSquare)).added;
+        added += await this.inTurn(async () => {
+          // The GM may have added it again since, with another size: only what is kept about it now counts.
+          const r = (await this.rememberedFolders()).find((x) => x.folder.id === folder.id);
+          if (!r) return 0;
+          const { result, ids } = await this.readFolder(r);
+          this.swapped(ids);
+          this.changed();
+          return result.added;
+        });
       } catch {
-        failed.push(r.folder.label);
+        failed.push(folder.label);
       }
     }
     return { added, failed };
@@ -100,10 +110,28 @@ export class AssetLibrary {
   }
 
   /** Adds a folder's pictures. Those that are here already take over its kind and its pixels per square, also on the maps that use them. */
-  async importFolder(f: FolderRef, category: AssetCategory, pxPerSquare = 256): Promise<FolderResult> {
-    const added: AssetId[] = [], changed: AssetId[] = [], seen = new Set<AssetId>();
-    let skipped = 0, resized = 0;
-    for (const entry of await this.platform.listImages(f)) {
+  importFolder(folder: FolderRef, category: AssetCategory, pxPerSquare = 256): Promise<FolderResult> {
+    return this.inTurn(async () => {
+      const r = { folder, category, pxPerSquare }, { result, ids } = await this.readFolder(r);
+      // First, so that maps show what the Library has even when the folder can't be remembered.
+      this.swapped(ids);
+      this.changed();
+      await this.remember(r);
+      return result;
+    });
+  }
+
+  /** Does `work` once what was begun before it is done, however that ended. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.reading.then(work);
+    this.reading = done.catch(() => {});
+    return done;
+  }
+
+  /** Takes in a folder's pictures. `ids` are those that are new or others now. */
+  private async readFolder({ folder, category, pxPerSquare }: RememberedFolder): Promise<{ result: FolderResult; ids: AssetId[] }> {
+    const ids: AssetId[] = [], seen = new Set<AssetId>(), result: FolderResult = { added: 0, skipped: 0, resized: 0, moved: 0 };
+    for (const entry of await this.platform.listImages(folder)) {
       let bytes: Uint8Array;
       let size: { width: number; height: number } | null;
       try {
@@ -114,7 +142,7 @@ export class AssetLibrary {
         bytes = new Uint8Array();
       }
       if (!size || size.width > MAX_ASSET_SIDE || size.height > MAX_ASSET_SIDE || size.width < 1 || size.height < 1) {
-        skipped++;
+        result.skipped++;
         continue;
       }
       const id = `user:${await sha256hex(bytes)}`;
@@ -124,19 +152,18 @@ export class AssetLibrary {
       const had = this.metas.get(id);
       if (had) {
         if (had.pxPerSquare === pxPerSquare && had.category === category) continue;
-        if (had.pxPerSquare !== pxPerSquare) resized++;
+        if (had.pxPerSquare !== pxPerSquare) result.resized++;
+        if (had.category !== category) result.moved++;
         this.metas.set(id, { ...had, category, pxPerSquare });
-        changed.push(id);
+        ids.push(id);
         continue;
       }
       this.metas.set(id, { id, name: entry.name, category, group: entry.group, pxPerSquare, width: size.width, height: size.height });
       this.data.set(id, bytes);
-      added.push(id);
+      ids.push(id);
+      result.added++;
     }
-    await this.remember({ folder: f, category, pxPerSquare });
-    this.swapped([...added, ...changed]);
-    this.changed();
-    return { added: added.length, skipped, changed: changed.length, resized };
+    return { result, ids };
   }
 
   /** Adds a project's embedded image only if it decodes; returns false (and adds nothing) if it doesn't. */

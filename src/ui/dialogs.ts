@@ -1,3 +1,4 @@
+import type { RememberedFolder } from '../assets/library';
 import { MAX_MAP_SIDE, MIN_MAP_SIDE } from '../model/types';
 import { h } from './dom';
 import type { PackMap } from '../packs/artPacks';
@@ -207,13 +208,13 @@ export function showSaveRoomDialog(suggested: string): Promise<string | null> {
   return askText('Save to Library', 'Name', suggested, 'Save');
 }
 
-/** Asks which kind of art a folder holds and how big one square is in its images. */
-export async function showImportFolderDialog(label: string): Promise<{ category: 'ground' | 'object'; pxPerSquare: number } | null> {
+/** Asks which kind of art a folder holds and how big one square is in its images. `was` is what was said when it was added before. */
+export async function showImportFolderDialog(label: string, was?: Pick<RememberedFolder, 'category' | 'pxPerSquare'>): Promise<{ category: 'ground' | 'object'; pxPerSquare: number } | null> {
   const body = h('div.form', {},
-    h('p', {}, `Add images from “${label}”.`),
+    h('p', {}, was ? `“${label}” is already in your Library. Add it again to bring in new images or to change these.` : `Add images from “${label}”.`),
     h('label.field', {}, h('span', {}, 'These images are'),
-      h('select', { name: 'category' }, h('option', { value: 'object' }, 'Objects (furniture, crates, trees)'), h('option', { value: 'ground' }, 'Ground textures (tileable)'))),
-    numberField('Pixels per square in this art', 'pxPerSquare', 256, 8, 2048),
+      h('select', { name: 'category' }, h('option', { value: 'object' }, 'Objects (furniture, crates, trees)'), h('option', { value: 'ground', selected: was?.category === 'ground' }, 'Ground textures (tileable)'))),
+    numberField('Pixels per square in this art', 'pxPerSquare', was?.pxPerSquare ?? 256, 8, 2048),
     h('p.hint', {}, 'Most battle-map art packs use 256 or 300 pixels per square. Check the pack’s readme if unsure.'),
   );
   const res = await showDialog({
