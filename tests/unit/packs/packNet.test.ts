@@ -26,7 +26,8 @@ describe('the list', () => {
 
   test('that does not come says why', async () => {
     expect(await kind(fetchList(async () => { throw new TypeError('Failed to fetch'); }))).toBe('offline');
-    expect(await kind(fetchList(async () => new Response('', { status: 500 })))).toBe('offline');
+    expect(await kind(fetchList(async () => new Response('', { status: 500 })))).toBe('down');
+    expect(await kind(fetchList(async () => new Response('', { status: 404 })))).toBe('down');
     expect(await kind(fetchList(async () => page()))).toBe('unreadable');
     expect(await kind(fetchList(list([])))).toBe('unreadable');
     expect(await kind(fetchList(list({ format: 1, packs: 'none' })))).toBe('unreadable');
@@ -106,9 +107,10 @@ describe('a download', () => {
     expect(await kind(load(((_: unknown, how: RequestInit) => new Promise((_ok, no) => how.signal!.addEventListener('abort', () => no(how.signal!.reason)))) as typeof fetch, { stall: 20 }))).toBe('broken');
   });
 
-  test('that never starts is offline', async () => {
+  test('that never starts says whether the website or the connection is at fault', async () => {
     expect(await kind(load(async () => { throw new TypeError('Failed to fetch'); }))).toBe('offline');
-    expect(await kind(load(async () => new Response('', { status: 503 })))).toBe('offline');
+    expect(await kind(load(async () => new Response('', { status: 503 })))).toBe('down');
+    expect(await kind(load(async () => new Response('', { status: 404 })))).toBe('down');
   });
 
   test('can be cancelled, at any time', async () => {
@@ -122,7 +124,8 @@ describe('a download', () => {
 
 test('there are words for every problem', () => {
   expect(NET_WORDS).toEqual({
-    offline: "Map Maker can't reach the website. Check your internet connection and try again.",
+    offline: "Map Maker can't reach the website. Check your internet connection, or try again later.",
+    down: 'The website has a problem right now. Try again later.',
     unreadable: "The website's list of packs can't be read. Try again later.",
     broken: 'The download broke off. Nothing was changed. Try again.',
     damaged: 'What came down is damaged. Nothing was changed. Try again.',

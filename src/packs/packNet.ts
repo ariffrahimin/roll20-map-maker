@@ -7,8 +7,8 @@ const LIST_FORMAT = 1, MAX_SIZE = 25_000_000;
 /** How long nothing may come before a request is given up, in ms. */
 const STALL = 30_000;
 
-/** `newer`: the list is for a later version of the app. */
-export type NetProblem = 'offline' | 'unreadable' | 'broken' | 'damaged' | 'cancelled' | 'newer';
+/** `offline`: nothing answered. `down`: the website did, with an error. `newer`: the list is for a later version of the app. */
+export type NetProblem = 'offline' | 'down' | 'unreadable' | 'broken' | 'damaged' | 'cancelled' | 'newer';
 
 export class NetError extends Error {
   constructor(readonly kind: NetProblem) {
@@ -18,7 +18,8 @@ export class NetError extends Error {
 }
 
 export const NET_WORDS: Record<Exclude<NetProblem, 'cancelled'>, string> = {
-  offline: "Map Maker can't reach the website. Check your internet connection and try again.",
+  offline: "Map Maker can't reach the website. Check your internet connection, or try again later.",
+  down: 'The website has a problem right now. Try again later.',
   unreadable: "The website's list of packs can't be read. Try again later.",
   broken: 'The download broke off. Nothing was changed. Try again.',
   damaged: 'What came down is damaged. Nothing was changed. Try again.',
@@ -44,10 +45,10 @@ export async function fetchList(get: typeof fetch = fetch, stallMs = STALL): Pro
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), stallMs);
   try {
     const answer = await get(`${PACKS_URL}packs.json`, { ...HOW, signal: stop.signal });
-    if (!answer.ok) throw new NetError('offline');
+    if (!answer.ok) throw new NetError('down');
     text = await answer.text();
-  } catch {
-    throw new NetError('offline');
+  } catch (e) {
+    throw e instanceof NetError ? e : new NetError('offline');
   } finally {
     clearTimeout(timer);
   }
@@ -82,7 +83,7 @@ export async function fetchPack(l: PackListing, progress: (fraction: number) => 
   try {
     if (signal.aborted) throw new NetError('cancelled');
     const answer = await soon(get(PACKS_URL + l.file, { ...HOW, signal: stop.signal }));
-    if (!answer.ok || !answer.body) throw new NetError('offline');
+    if (!answer.ok || !answer.body) throw new NetError('down');
     started = true;
     const all = new Uint8Array(l.size), reader = answer.body.getReader();
     let at = 0;

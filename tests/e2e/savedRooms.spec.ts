@@ -435,7 +435,7 @@ test("what can't be saved is told", async ({ page }) => {
   await saveButton(page).click();
   await page.keyboard.press('Enter');
   await expect(page.locator('dialog[open] h2')).toHaveText('Could not save the room');
-  await expect(page.locator('dialog[open]')).toContainText('The disk is full.');
+  await expect(page.locator('dialog[open] p')).toHaveText('The room was not saved. Your map is as it was. The disk is full.');
   await page.keyboard.press('Escape');
   expect(await savedNames(page)).toEqual(['Tavern bar']);
 });

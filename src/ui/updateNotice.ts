@@ -112,5 +112,5 @@ export async function checkForUpdatesNow(platform: Pick<Platform, 'checkForUpdat
   const r = await checkNow(() => platform.checkForUpdate());
   if (r.kind === 'update') showUpdateNotice(r.update, run);
   else if (r.kind === 'latest') await messageDialog('Check for updates', `Map Maker ${APP_VERSION} is the latest version.`);
-  else await messageDialog('Check for updates', 'Couldn\'t check for updates. Check your internet connection and try again later.');
+  else await messageDialog('Check for updates', "Couldn't reach the update service. Check your internet connection, or try again later.");
 }

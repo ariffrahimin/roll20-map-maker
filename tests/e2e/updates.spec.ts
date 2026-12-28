@@ -162,3 +162,10 @@ test('work done during the install is asked about before the restart; after Canc
   await menuAction(page, 'check-updates');
   await waits();
 });
+
+test('Check for updates… says so when neither address answers', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => { (window as any).__app.platform.checkForUpdate = async () => { throw new Error('error sending request'); }; });
+  await menuAction(page, 'check-updates');
+  await expect(page.locator('dialog[open]')).toContainText("Couldn't reach the update service. Check your internet connection, or try again later.");
+});

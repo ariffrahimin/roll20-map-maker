@@ -233,9 +233,9 @@ export async function showImportFolderDialog(label: string): Promise<{ category:
 
 /** Runs one user action at a time; `idle()` resolves once none is running. */
 export interface ActionGuard {
-  (title: string, fn: () => Promise<void>): () => Promise<void>;
+  (title: string, fn: () => Promise<void>, left?: string): () => Promise<void>;
   /** Runs `fn` at once, also beside an action that is running. No other starts until both are done. */
-  now(title: string, fn: () => Promise<void>): Promise<void>;
+  now(title: string, fn: () => Promise<void>, left?: string): Promise<void>;
   busy(): boolean;
   idle(): Promise<void>;
 }
@@ -243,25 +243,25 @@ export interface ActionGuard {
 /**
  * Wraps user actions (save, open, export, import…) so that only one runs at a time —
  * a second click while one is running does nothing — and any failure is shown with `say`
- * instead of being lost. `refused` hears of an action that didn't start.
+ * instead of being lost: `left`, what a failure leaves as it was, then the reason. `refused` hears of an action that didn't start.
  */
 export function actionGuard(say = messageDialog, refused?: () => void): ActionGuard {
   let running = 0;
   const waiting: (() => void)[] = [];
-  const now = async (title: string, fn: () => Promise<void>) => {
+  const now = async (title: string, fn: () => Promise<void>, left?: string) => {
     running++;
     try {
       await fn();
     } catch (e) {
       const why = e instanceof Error && e.message ? e.message : String(e);
-      await say(title, why);
+      await say(title, left ? `${left} ${why}` : why);
     } finally {
       if (!--running) for (const done of waiting.splice(0)) done();
     }
   };
-  const guard = (title: string, fn: () => Promise<void>) => async () => {
+  const guard = (title: string, fn: () => Promise<void>, left?: string) => async () => {
     if (running) refused?.();
-    else await now(title, fn);
+    else await now(title, fn, left);
   };
   return Object.assign(guard, { now, busy: () => running > 0, idle: () => (running ? new Promise<void>((r) => waiting.push(r)) : Promise.resolve()) });
 }

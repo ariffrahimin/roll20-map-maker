@@ -1,6 +1,6 @@
 mod safe_write;
 
-use safe_write::{is_plain_name, list_files, message, percent_decode, real_path, remove, safe_write};
+use safe_write::{is_plain_name, list_files, message, own_message, percent_decode, real_path, remove, safe_write};
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -52,20 +52,20 @@ fn own_file<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<(PathBuf, PathB
 fn save_app_data<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> Result<(), String> {
   let key = header(&request, "key")?;
   let (dir, file) = own_file(&app, &key)?;
-  std::fs::create_dir_all(dir).and_then(|()| safe_write(&file, &body(&request).map_err(std::io::Error::other)?)).map_err(|e| message(&e))
+  std::fs::create_dir_all(dir).and_then(|()| safe_write(&file, &body(&request).map_err(std::io::Error::other)?)).map_err(|e| own_message(&e))
 }
 
 /// Names of the app's own files that start with `prefix`.
 #[tauri::command(async)]
 fn list_app_data<R: Runtime>(app: AppHandle<R>, prefix: String) -> Result<Vec<String>, String> {
   let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-  list_files(&dir, &prefix).map_err(|e| message(&e))
+  list_files(&dir, &prefix).map_err(|e| own_message(&e))
 }
 
 /// Deletes one of the app's own files.
 #[tauri::command(async)]
 fn delete_app_data<R: Runtime>(app: AppHandle<R>, key: String) -> Result<(), String> {
-  remove(&own_file(&app, &key)?.1).map_err(|e| message(&e))
+  remove(&own_file(&app, &key)?.1).map_err(|e| own_message(&e))
 }
 
 /// Shows the window, also when it is minimised or behind others.

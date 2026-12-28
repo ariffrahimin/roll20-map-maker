@@ -92,7 +92,8 @@ test('a download shows how far it is and can be cancelled', async ({ page }) => 
 
 const cors = { 'access-control-allow-origin': '*' };
 for (const [what, answer, says] of [
-  ['the website can’t be reached', (r) => r.abort(), "Map Maker can't reach the website. Check your internet connection and try again."],
+  ['the website can’t be reached', (r) => r.abort(), "Map Maker can't reach the website. Check your internet connection, or try again later."],
+  ['the website has a fault', (r) => r.fulfill({ status: 503, headers: cors, body: 'Not available' }), 'The website has a problem right now. Try again later.'],
   ['the file isn’t the one listed', (r) => r.fulfill({ headers: cors, contentType: 'text/html', body: '<!doctype html><title>Map Maker</title>' }), 'What came down is damaged. Nothing was changed. Try again.'],
 ] as [string, (r: import('@playwright/test').Route) => Promise<void>, string][]) {
   test(`when ${what}, the row says so and nothing is left behind`, async ({ page }) => {
@@ -109,12 +110,22 @@ for (const [what, answer, says] of [
   });
 }
 
+test('a fault of the website is not put on the connection', async ({ page }) => {
+  const site = await website(page);
+  site.on = async (r) => (await r.fulfill({ status: 503, headers: cors, body: 'Not available' }), true);
+  await openApp(page);
+  await open(page);
+  await expect(win(page)).toContainText('The website has a problem right now. Try again later.');
+  await expect(win(page)).not.toContainText('connection');
+  await expect(win(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
 test('without the list the kept packs show, and Try again asks once more', async ({ page }) => {
   const site = await website(page);
   site.on = async (r) => (await r.abort(), true);
   await openApp(page);
   await open(page);
-  await expect(win(page)).toContainText("Map Maker can't reach the website. Check your internet connection and try again.");
+  await expect(win(page)).toContainText("Map Maker can't reach the website. Check your internet connection, or try again later.");
   await expect(win(page).locator('[data-pack]')).toHaveCount(0);
   site.on = null;
   await win(page).getByRole('button', { name: 'Try again' }).click();
@@ -163,7 +174,7 @@ test('a download goes on when the window is shut, and a message says how it ende
   await expect.poll(() => site.asked.filter((u) => u.endsWith('.zip')).length).toBe(2);
   await page.keyboard.press('Escape');
   go();
-  await expect(message(page)).toHaveText("Map Maker can't reach the website. Check your internet connection and try again.");
+  await expect(message(page)).toHaveText("Map Maker can't reach the website. Check your internet connection, or try again later.");
 });
 
 test('a pack that can’t be removed says why', async ({ page }) => {

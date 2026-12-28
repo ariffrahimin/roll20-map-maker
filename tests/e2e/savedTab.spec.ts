@@ -177,12 +177,13 @@ test("what the disk refuses is said, and the list stays as it is", async ({ page
   await dialog.locator('input[name="name"]').fill('Galley');
   await page.keyboard.press('Enter');
   await expect(dialog.locator('h2')).toHaveText('Could not rename the room');
-  await expect(dialog).toContainText('The disk is full.');
+  await expect(dialog.locator('p')).toHaveText('The room still has its old name. The disk is full.');
   await page.keyboard.press('Enter');
   await more(page, 'Kitchen').click();
   await page.locator('div.menu [data-item="Delete"]').click();
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(dialog.locator('h2')).toHaveText('Could not delete the room');
+  await expect(dialog.locator('p')).toHaveText('The room is still in your Library. The disk is full.');
   await page.keyboard.press('Enter');
   expect(await names(page)).toEqual(['Kitchen']);
 });

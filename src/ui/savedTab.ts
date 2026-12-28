@@ -40,14 +40,14 @@ export function buildSavedTab(app: App): SavedTab {
       // Its tile is a new one.
       cells.get(r.key)?.el.querySelector('button')?.focus();
     }
-  });
+  }, 'The room still has its old name.');
   const remove = (r: SavedRoom) => guard('Could not delete the room', async () => {
     if (!(await confirmDialog(`Delete ${label(r)}?`, 'Maps that use this room keep it.', 'Delete'))) return;
     const cell = cells.get(r.key)?.el, next = cell?.nextElementSibling ?? cell?.previousElementSibling;
     await saved.remove(r.key);
     if (app.roomInHand === r.key) app.putRoomAway();
     (next ?? readyPart).querySelector('button')?.focus();
-  });
+  }, 'The room is still in your Library.');
   const menu = (r: SavedRoom, at: { x: number; y: number }, from?: HTMLElement) => {
     const items: MenuItem[] = [{ label: 'Delete', action: () => void remove(r)() }];
     if (r.state === 'ok') items.unshift({ label: 'Rename…', action: () => void rename(r)() });

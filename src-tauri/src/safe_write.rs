@@ -186,6 +186,21 @@ pub fn message(e: &io::Error) -> String {
   format!("{why} ({e})")
 }
 
+/// The same for the app's own files, which the GM didn't put anywhere: settings, saved rooms, art packs.
+pub fn own_message(e: &io::Error) -> String {
+  if e.get_ref().is_some() {
+    return e.to_string();
+  }
+  let why = match e.kind() {
+    _ if is_held(e) => "Another program is using this file. Close it there and try again.",
+    ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full. Make some room and try again.",
+    ErrorKind::PermissionDenied => "Map Maker is not allowed to change this file. It may be locked, or another program may be using it. Try again.",
+    ErrorKind::ReadOnlyFilesystem => "This drive can only be read, so nothing on it can change.",
+    _ => "Map Maker's own folder on this computer could not be used. Close Map Maker, start it again and try once more.",
+  };
+  format!("{why} ({e})")
+}
+
 /// Undoes the web side's `encodeURIComponent`; `None` when the text is damaged.
 pub fn percent_decode(text: &[u8]) -> Option<String> {
   let mut out = Vec::with_capacity(text.len());
@@ -562,6 +577,24 @@ mod tests {
     assert!(says(ErrorKind::InvalidFilename).contains("shorter"));
     assert!(says(ErrorKind::BrokenPipe).contains(&format!("({})", io::Error::from(ErrorKind::BrokenPipe))));
     assert_eq!(message(&io::Error::other("Our own words.")), "Our own words.");
+  }
+
+  /// Nobody chose where the app's own files go, so nobody can put them elsewhere.
+  #[test]
+  fn messages_for_the_apps_own_files_never_talk_of_saving_elsewhere() {
+    use ErrorKind::*;
+    for kind in [StorageFull, QuotaExceeded, NotFound, PermissionDenied, ReadOnlyFilesystem, IsADirectory, InvalidFilename, BrokenPipe] {
+      let e = io::Error::from(kind);
+      let says = own_message(&e);
+      assert!(!says.to_lowercase().contains("save"), "{says}");
+      assert!(says.ends_with(&format!(". ({e})")), "{says}");
+    }
+    assert!(own_message(&StorageFull.into()).starts_with("The disk is full. Make some room and try again."));
+    assert!(own_message(&PermissionDenied.into()).contains("another program"));
+    assert!(own_message(&ReadOnlyFilesystem.into()).contains("only be read"));
+    assert_eq!(own_message(&io::Error::other("Our own words.")), "Our own words.");
+    #[cfg(windows)]
+    assert!(own_message(&io::Error::from_raw_os_error(32)).starts_with("Another program is using this file. Close it there and try again."));
   }
 
   #[test]

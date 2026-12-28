@@ -79,7 +79,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     app.finishPending();
     await exportWithDialog(app);
   });
-  const saveToLibrary = actions.guard('Could not save the room', () => saveSelection(app));
+  const saveToLibrary = actions.guard('Could not save the room', () => saveSelection(app), 'The room was not saved. Your map is as it was.');
   app.saveToLibrary = () => void saveToLibrary();
   const toolbarActions = {
     newProject: () => void actions.newProject(),
