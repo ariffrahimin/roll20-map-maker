@@ -50,7 +50,7 @@ Every shortcut named here is the first one: you can change it, and see the whole
 |---|---|---|
 | Select | V | Pick, move, turn (R / Shift+R), resize (`]` / `[`), mirror (F) and delete objects, walls, lights, doors, windows and openings; an outline shows what a click will take. Click a piece in the Library and then the map to place it, or drag it there; it shows under the pointer first, and can be turned and resized there. Double-click a floor, wall or roof to pick the whole room: the panel on the right changes its floor, roof and walls. Drag a room's wall to make the room larger or smaller (Alt moves only the wall). Alt-click takes what lies beneath. Drag a box over empty ground to pick everything inside it (Shift adds to what is picked, Esc drops the box). A box drawn inside a room picks the furniture and leaves the walls. A picked group moves, turns and mirrors together and keeps its arrangement. With a box around a whole house, drag any part of it to move it with its floor, furniture, lights and roof; an outline shows where it will land. R turns it a quarter, and F mirrors it |
 | Paint | B | Paint the ground. Pick a texture on the left; a layer holds up to eight. **Squares** (the default) paints whole grid squares like RPG Maker: **Pencil** (size 1–3, Shift-click for a straight line), **Rectangle** (drag a box) or **Fill** (click an area of one texture). **Soft brush** paints with soft, blended edges. **Borders between textures** (on by default) gives a ragged edge with a soft shadow where squares of different textures meet; the texture lower in the list goes on top. It shows in the Roll20 export too. As in RPG Maker, squares that touch only at a corner don't join up: a one-square diagonal path of the texture underneath shows as a chain of blobs, so paint diagonal roads and rivers with a texture lower in the list |
-| Walls | W | Click to add points on the grid's corners (Alt places them freely), Enter, double-click or a click on the first point to finish, Undo or Delete to take back the last point, Esc to cancel. To make a door, window or opening (a plain gap, for archways), pick it on the right, then click a wall: it shows where it will go. Click a door, window or opening with **Wall** picked to close it |
+| Walls | W | Click to add points on the grid's corners (Alt places them freely), Enter, double-click or a click on the first point to finish, Undo or Delete to take back the last point, Esc to cancel. To make a door, window, opening (a plain gap, for archways) or [secret door](#secrets), pick it on the right, then click a wall: it shows where it will go. Click any of them with **Wall** picked to close it |
 | Rooms | O | Drag a box, or click the corners of a shape, to make a room: the floor is painted and walls go up around it. Rooms that touch share a wall: start beside another room or at its wall for that. A room started inside another one makes that one larger. Alt-drag erases room area. With a **Roof** chosen, a box drawn wholly inside finished rooms only roofs them. Room walls are normal walls: add doors with the Walls tool, and they export to Roll20. **Cave** digs natural caves instead: drag to dig, Alt-drag to fill rock back in, `[` and `]` change the brush. A stone edge is drawn around the cave, and it blocks sight in Roll20. **Rock around caves** covers the rest of the map with solid rock if you choose **Fill the map**. Caves stop at room walls: join them with a door or an opening. |
 | Scatter | T | Paint an area and it fills with objects (Forest, Pine woods, Dead wood, Rocky ground, Scrub, Rubble, Cave growth, or your own pick of objects, built-in or added). Click an area to select it, then change its density, sizes or objects, or Reshuffle. Drag to grow it; Alt-drag cuts clearings and roads. **Break apart** turns it into ordinary objects you can move one by one. They keep clear of walls and show in the Roll20 export. |
 | Paths | P | Click to add bend points, then Enter or double-click to finish: you get a smooth, textured road, trail, river or stream with natural edges. Pick a style (Dirt road, Cobblestone road, Trail, River, Stream) or set the texture, width, edges and darker banks yourself; any added ground texture works. Drag a point to move it, drag from the line to add one, Alt-click a point to remove it. With Select you can click a path and move it whole. Scattered objects keep off paths, and paths show in the Roll20 export. |
@@ -133,6 +133,31 @@ size that fits.
 A map loaded into Roll20 this way lines up with its grid (checked by the owner on 2026-12-24). If your account
 doesn't offer the Universal VTT upload, the image-only export works on any account. `samples/README.md` has two small
 test files and what to look for.
+
+## Secrets
+
+One map can hold what the players see and what only the GM knows.
+
+- **Secret doors:** with the Walls tool, pick **Secret door** and click a wall. You see it with a violet frame and an
+  **S**; the players' map shows plain wall there.
+- **Things only the GM sees:** pick a trap, or anything else that lies on an object layer, and press **Only for the
+  GM**. It moves to a layer called "GM only". **Show to players** brings it back. Any object layer can be made one
+  like that in its **⋯** menu.
+
+A copy of something secret stays secret, also on another map and in a room you save to the Library.
+
+With secrets on the map, the export window says what it keeps from the players. The Roll20 map file leaves all of it out:
+
+- Secret doors come in as **Solid wall**, each a piece of its own: when the players find one, delete that piece on the
+  Dynamic Lighting layer. Or choose **Roll20 door**: then turn on Secret for each one in Roll20 before players come to
+  the page, or they can see it.
+- **Also save the GM's picture** makes a second file, "<map> (GM only)": the secrets alone on a see-through
+  background. Put it on Roll20's GM Info Overlay layer and size it to fill the page.
+
+**Image only** asks who the picture is for: **Players** leaves the secrets out, **GM** shows everything.
+
+Versions before 0.11.0 open such a map too, with plain wall at a secret door and the GM's layer hidden. If they save
+it, the secret doors are gone. A room saved with a trap in it shows the trap there.
 
 ## Adding your own art
 
