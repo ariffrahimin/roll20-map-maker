@@ -47,19 +47,22 @@ function drawPropsFullSize(root: Container): Texture[] {
  * The drawing of the map's visible layers: ground, paths, scatter areas, objects and wall art (no grid, lights or
  * selection), once every image it needs has loaded. It shows the map as it is when this resolves: draw it before
  * waiting for anything else, or the map may have changed again. `drawStack` destroys it.
+ * `source` is asked for the map each time it is read, and has to give the same object, brought up to date.
+ * `ready` is called right after the last time: what is read of the map there is what the drawing shows.
  */
-export async function loadStack(r: MapRenderer, doc: MapDoc, lib: AssetLibrary): Promise<LayerStack> {
+export async function loadStack(r: MapRenderer, source: () => MapDoc, lib: AssetLibrary, ready: () => void = () => {}): Promise<LayerStack> {
   // Hidden layers and lights are left out.
   const stack = new LayerStack(lib, r.textures, { editor: false, lodBias: EXPORT_LOD_BIAS });
   // The export never bakes in the flat colours shown while wall textures load.
   await stack.walls.settled();
-  stack.sync(doc);
+  stack.sync(source());
   // What was changed meanwhile is read too, and may need more images.
   for (let asked = -1; asked !== r.textures.asked;) {
     await stack.settled();
     asked = r.textures.asked;
-    stack.sync(doc);
+    stack.sync(source());
   }
+  ready();
   return stack;
 }
 
@@ -102,7 +105,7 @@ export function drawStack(r: MapRenderer, stack: LayerStack, doc: MapDoc, ppg: n
 
 /** The map's picture at `ppg` pixels per square. */
 export async function renderMapImage(r: MapRenderer, doc: MapDoc, lib: AssetLibrary, ppg: number): Promise<HTMLCanvasElement> {
-  return drawStack(r, await loadStack(r, doc, lib), doc, ppg);
+  return drawStack(r, await loadStack(r, () => doc, lib), doc, ppg);
 }
 
 export type ImageFormat = 'png' | 'webp';

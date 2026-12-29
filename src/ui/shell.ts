@@ -3,7 +3,7 @@ import { App } from '../app';
 import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
-import { prepareExport, runExport } from '../export/exportFlow';
+import { prepareExport, prepareSecrets, runExport } from '../export/exportFlow';
 import { fieldKind } from '../editor/clipboardInput';
 import { isReload } from '../editor/keymap';
 import { openSettings, type Settings } from '../settings/settings';
@@ -68,7 +68,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
       showUpdateNotice(update, runUpdate);
     };
     Object.assign(window, {
-      __export: { prepareExport, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme, __settings: settings,
+      __export: { prepareExport, prepareSecrets, runExport }, __project: { saveProject, loadProject, saveProjectArchive }, __shell: { actions }, __theme: theme, __settings: settings,
       __updates: { offer, release: () => release(), downloads: () => downloads, installs: () => installs, relaunches: () => relaunches },
     });
   }

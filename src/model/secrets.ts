@@ -53,7 +53,12 @@ export function playersMap(doc: MapDoc): MapDoc {
   for (;;) {
     const w = out.walls.find((x) => x.kinds.includes('secret'));
     if (!w) return out;
+    const before = out.walls;
     closeOpening(out, openingId(w, w.kinds.indexOf('secret')), newId)!.do(out);
+    // In its old place: where several walls meet, their order decides which two are joined.
+    const old = new Set(before), kept = new Set(out.walls), at = before.findIndex((x) => !kept.has(x));
+    const made = out.walls.filter((x) => !old.has(x));
+    out.walls = before.flatMap((x, i) => [...(i === at ? made : []), ...(kept.has(x) ? [x] : [])]);
   }
 }
 

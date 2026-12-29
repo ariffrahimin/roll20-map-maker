@@ -51,6 +51,11 @@ describe("the players' map", () => {
     for (const made of [players, doorsMap(doc)]) expect(JSON.stringify([made.layers.map(({ id, name, kind }) => [id, name, kind]), made.walls, made.objects, made.paths, made.scatter])).not.toMatch(/secret|gm/i);
   });
 
+  test('keeps the walls in their order', () => {
+    const order = (doc: MapDoc) => doc.walls.map((w) => [w.points[0], w.points.at(-1)]);
+    expect(order(playersMap(map(true)))).toEqual(order(map(false)));
+  });
+
   test('of a map without secrets is equal to it', () => {
     const doc = map(false);
     expect(snapshot(playersMap(doc))).toEqual(snapshot(doc));

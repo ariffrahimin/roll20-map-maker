@@ -1,5 +1,6 @@
 import { decodeImageSize } from './assets/decode';
 import { TEMPLATES } from './templates/templates';
+import { MapBuilder } from './templates/builder';
 import { AssetLibrary } from './assets/library';
 import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isForPage, watchButtonKeys } from './editor/clipboardInput';
 import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
@@ -173,7 +174,7 @@ export class App implements ToolContext {
     const renderer = await MapRenderer.create(host, doc, library);
     const app = new App(platform, library, doc, renderer, settings);
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom, readyRoom, READY_ROOMS } });
+      Object.assign(window, { __app: app, __mapDoc: { createMap }, __layerCommands: layerCommands, __roomCommands: { planRoomChange, setRooms }, __roofs: { roofGroups }, __caves: { caveShape, distanceAt, setCave, stampCave }, __scatterDefaults: DEFAULT_SETTINGS, __pathDefaults: defaultPathSettings, __templates: { TEMPLATES, MapBuilder }, __rooms: { clipOfMap, copyItems, turnClip, outlineOf, mapOfClip, drawRoom, readyRoom, READY_ROOMS } });
     }
     app.ready = true;
     return app;
