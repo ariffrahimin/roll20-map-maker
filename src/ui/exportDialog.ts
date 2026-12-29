@@ -1,13 +1,31 @@
 import type { App } from '../app';
-import { prepareExport, type ExportOptions } from '../export/exportFlow';
+import { prepareExport, prepareSecrets, type ExportOptions, type PreparedExport } from '../export/exportFlow';
 import { DEFAULT_PPG, PPG_OPTIONS, checkDimensions, exportPixelSize, largestAllowedPpg } from '../export/sizing';
 import { messageDialog, showDialog } from './dialogs';
 import { h } from './dom';
 import { roofsLayer } from '../model/layers';
 import { roofGroups } from '../model/roofs';
+import { hasSecrets, secretsOf } from '../model/secrets';
+import { doneText, hiddenText, type SavedFile } from './exportText';
+
+/** What the window asks. `gmPicture`: also save the picture of what a map file leaves out. */
+interface Choice extends ExportOptions { audience: 'players' | 'gm'; secretDoors: 'wall' | 'door'; gmPicture: boolean }
+
+/** A choice of two, side by side. */
+function two<T extends string>(name: string, label: string, options: readonly [T, string][], initial: T, onChange: () => void): { row: HTMLElement; value: () => T } {
+  let now = initial;
+  const mark = () => buttons.forEach((b, i) => {
+    b.classList.toggle('active', options[i][0] === now);
+    b.setAttribute('aria-pressed', String(options[i][0] === now));
+  });
+  const buttons = options.map(([value, text]) => h('button', { type: 'button', dataset: { value }, onclick: () => { now = value; mark(); onChange(); } }, text));
+  mark();
+  const row = h('div.field', { dataset: { secrets: name } }, h('span', {}, label), h('div.segmented', { role: 'group', ariaLabel: label }, ...buttons));
+  return { row, value: () => now };
+}
 
 /** Asks for export settings. Resolves with the chosen options, or null if cancelled. */
-function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | null> {
+function askOptions(app: App, initial: Choice): Promise<Choice | null> {
   return new Promise((resolve) => {
     const doc = app.doc;
     const radio = (value: ExportOptions['kind'], title: string, sub: string) => h('label.choice', {},
@@ -22,12 +40,22 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
     const roofHint = !roofsLayer(doc).hidden && roofGroups(doc).length > 0
       ? h('p.hint', { dataset: { roofHint: '' } }, 'Roofs are shown. Hide the Roofs layer to export the inside.')
       : null;
+    // What the players don't get, and what the GM does. Nothing of it on a map without secrets.
+    const secrets = hasSecrets(doc) ? secretsOf(doc) : null;
+    const audience = two('audience', 'For', [['players', 'Players'], ['gm', 'GM']], initial.audience, () => update());
+    const doors = two('doors', 'Secret doors', [['wall', 'Solid wall'], ['door', 'Roll20 door']], initial.secretDoors, () => update());
+    const gmPicture = h('input', { type: 'checkbox', name: 'gm-picture', checked: initial.gmPicture });
+    const gmRow = h('label.field.check', { dataset: { secrets: 'gm-picture' } }, gmPicture, h('span', {}, "Also save the GM's picture"));
+    const summary = h('p.hint', { dataset: { secrets: 'summary' }, role: 'status' });
     const ok = h('button.primary', { type: 'button', dataset: { value: 'ok' } }, 'Export');
     const cancel = h('button', { type: 'button', dataset: { value: 'cancel' } }, 'Cancel');
-    const read = (): ExportOptions => ({
+    const read = (): Choice => ({
       kind: ((dlg.querySelector('input[name=kind]:checked') as HTMLInputElement)?.value ?? 'uvtt') as ExportOptions['kind'],
       ppg: Number(ppg.value),
       format: format.value as ExportOptions['format'],
+      audience: audience.value(),
+      secretDoors: doors.value(),
+      gmPicture: gmPicture.checked,
     });
     const update = () => {
       const s = exportPixelSize(doc, Number(ppg.value));
@@ -40,6 +68,11 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
       const best = largestAllowedPpg(doc);
       fix.hidden = !blocked || !best;
       if (best) fix.textContent = `Use ${best} px`;
+      if (!secrets) return;
+      const image = read().kind === 'image';
+      audience.row.hidden = !image;
+      doors.row.hidden = gmRow.hidden = image;
+      summary.textContent = image && audience.value() === 'gm' ? 'Shows everything, secrets too.' : hiddenText(secrets);
     };
     fix.addEventListener('click', () => {
       const best = largestAllowedPpg(doc);
@@ -53,14 +86,17 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
         radio('image', 'Image only', 'Just the picture. You draw walls in Roll20 yourself.'),
         h('label.field', {}, h('span', {}, 'Resolution'), ppg),
         h('label.field', {}, h('span', {}, 'Image format'), format),
-        size, roofHint, issue, fix),
+        size,
+        ...(secrets ? [audience.row, summary, ...(secrets.doors ? [doors.row] : []), gmRow] : []),
+        roofHint, issue, fix),
       h('div.buttons', {}, cancel, ok));
-    const close = (v: ExportOptions | null) => {
+    const close = (v: Choice | null) => {
       dlg.close();
       dlg.remove();
       resolve(v);
     };
     ppg.addEventListener('change', update);
+    dlg.querySelectorAll('input[name=kind]').forEach((r) => r.addEventListener('change', update));
     ok.addEventListener('click', () => close(read()));
     cancel.addEventListener('click', () => close(null));
     dlg.addEventListener('cancel', (e) => {
@@ -75,28 +111,37 @@ function askOptions(app: App, initial: ExportOptions): Promise<ExportOptions | n
 }
 
 /** What was chosen in this window last, until the app closes or an export setting changes. */
-let lastOptions: ExportOptions | null = null;
+let lastOptions: Choice | null = null;
 
 /** The next export starts from the settings again. */
 export function forgetExportChoice(): void {
   lastOptions = null;
 }
 
+const savedFile = (p: PreparedExport, opts: ExportOptions): SavedFile =>
+  // The size that was exported: the map may have another by now.
+  ({ name: p.filename, bytes: p.bytes, asPng: opts.format === 'webp' && p.format !== 'webp', across: p.width / opts.ppg, down: p.height / opts.ppg });
+
 /** The whole export flow: options → render → size warnings → save → instructions. */
 export async function exportWithDialog(app: App): Promise<void> {
   const s = app.settings.get();
-  let opts = await askOptions(app, lastOptions ?? { kind: s.exportKind, ppg: s.exportPpg, format: s.exportFormat });
-  while (opts) {
+  let opts = await askOptions(app, lastOptions ?? { kind: s.exportKind, ppg: s.exportPpg, format: s.exportFormat, audience: 'players', secretDoors: 'wall', gmPicture: true });
+  asking: while (opts) {
     lastOptions = opts;
-    const p = await prepareExport(app, opts);
-    if (!p.data) {
+    const map = await prepareExport(app, opts);
+    const gm = map.data && map.secrets && opts.kind === 'uvtt' && opts.gmPicture ? await prepareSecrets(app, map.secrets, opts) : null;
+    const files = gm ? [map, gm] : [map];
+    for (const p of files) {
+      if (p.data) continue;
       await messageDialog('Could not export the map', p.issues.map((i) => i.message).join(' '));
       return;
     }
-    const tooBig = p.issues.find((i) => i.kind === 'file-over-free-limit');
-    if (tooBig) {
+    // Both are asked about before any is saved: another format or size is one for both.
+    for (const p of files) {
+      const tooBig = p.issues.find((i) => i.kind === 'file-over-free-limit');
+      if (!tooBig) continue;
       const choice = await showDialog({
-        title: 'File is large for a Free Roll20 account',
+        title: p === gm ? "The GM's picture is large for a Free Roll20 account" : 'File is large for a Free Roll20 account',
         body: tooBig.message,
         buttons: [
           { label: 'Cancel', value: 'cancel' },
@@ -105,21 +150,21 @@ export async function exportWithDialog(app: App): Promise<void> {
           { label: 'Export anyway', value: 'anyway', primary: true },
         ],
       });
-      if (choice === 'webp') { opts = { ...opts, format: 'webp' }; continue; }
-      if (choice === 'ppg') { opts = { ...opts, ppg: DEFAULT_PPG }; continue; }
+      if (choice === 'webp') { opts = { ...opts, format: 'webp' }; continue asking; }
+      if (choice === 'ppg') { opts = { ...opts, ppg: DEFAULT_PPG }; continue asking; }
       if (choice !== 'anyway') return;
     }
-    const saved = await app.platform.saveFile(p.filename, p.data, p.filter);
-    if (!saved) return;
-    const mb = (p.bytes / (1024 * 1024)).toFixed(1);
-    const webpNote = opts.format === 'webp' && p.format !== 'webp' ? ' This system cannot write WebP, so the image was saved as PNG.' : '';
-    // The size that was exported: the map may have another by now.
-    const [across, down] = [p.width / opts.ppg, p.height / opts.ppg];
-    const body = opts.kind === 'uvtt'
-      ? `Saved ${p.filename} (${mb} MB).${webpNote} In Roll20, open the Page Menu and upload it as a Universal VTT file: the map, walls, doors, windows and lights come in together.`
-      : `Saved ${p.filename} (${mb} MB).${webpNote} In Roll20, set the page size to ${across} × ${down} squares, then drop the image onto the Map layer and size it to fill the page.`;
-    await messageDialog('Export complete', body);
+    if (!await app.platform.saveFile(map.filename, map.data!, map.filter)) return;
+    let gmSaved: SavedFile | 'cancelled' | undefined;
+    if (gm) {
+      try {
+        gmSaved = await app.platform.saveFile(gm.filename, gm.data!, gm.filter) ? savedFile(gm, opts) : 'cancelled';
+      } catch (e) {
+        throw new Error(`The map was saved, but the GM's picture could not be: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const text = doneText({ map: savedFile(map, opts), gm: gmSaved }, { ...opts, audience: map.forGm ? 'gm' : 'players' }, map.secrets?.walls.length ?? 0);
+    await messageDialog('Export complete', h('div', {}, ...text.map((t) => h('p', {}, t))));
     return;
   }
 }
-

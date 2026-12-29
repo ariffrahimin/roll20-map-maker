@@ -32,6 +32,12 @@ export function secretsOf(doc: MapDoc): { doors: number; layers: { name: string;
   return { doors: secretPieces(doc).length, layers };
 }
 
+/** Whether an export for the players leaves anything out. */
+export function hasSecrets(doc: MapDoc): boolean {
+  const { doors, layers } = secretsOf(doc);
+  return doors > 0 || layers.some((l) => l.things > 0);
+}
+
 /** A copy without the GM's layers and what is on them. It shares pictures, ground and things with `doc`. */
 function withoutGm(doc: MapDoc): MapDoc {
   const out: MapDoc = { ...doc };

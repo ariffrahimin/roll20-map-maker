@@ -2,7 +2,7 @@ import type { App } from '../app';
 import type { FileFilter } from '../platform/types';
 import { drawStack, encodeImage, loadStack, type ImageFormat } from './imageExport';
 import { checkDimensions, checkFileSize, exportPixelSize, type ExportIssue } from './sizing';
-import { doorsMap, playersMap, secretPieces, secretsMap, secretsOf } from '../model/secrets';
+import { doorsMap, hasSecrets, playersMap, secretPieces, secretsMap } from '../model/secrets';
 import type { MapDoc } from '../model/types';
 import { buildUvtt, uvttBytes } from './uvtt';
 
@@ -29,6 +29,8 @@ export interface PreparedExport {
   format: ImageFormat;
   /** The secrets this file leaves out, as they were when it was made, for `prepareSecrets`; null when there are none. */
   secrets: MapDoc | null;
+  /** Whether it shows the map's secrets. */
+  forGm: boolean;
 }
 
 export interface ExportResult {
@@ -46,8 +48,7 @@ const FOR_GM = ' (GM only)';
 
 /** The map's secrets as they are now: what is done to the map later doesn't reach them. */
 function secretsNow(doc: MapDoc): MapDoc | null {
-  const { doors, layers } = secretsOf(doc);
-  if (!doors && !layers.some((l) => l.things)) return null;
+  if (!hasSecrets(doc)) return null;
   const m = secretsMap(doc);
   // The ground isn't drawn, and it is large.
   return { ...m, layers: m.layers.map((l) => ({ ...l })), ...structuredClone({ objects: m.objects, scatter: m.scatter, paths: m.paths, walls: m.walls }) };
@@ -60,7 +61,7 @@ function refill(into: MapDoc, from: MapDoc): void {
 }
 
 const nothing = (at: Measured): PreparedExport =>
-  ({ width: at.width, height: at.height, format: at.format, issues: at.issues, data: null, bytes: 0, filename: '', filter: { name: '', extensions: [] }, secrets: null });
+  ({ width: at.width, height: at.height, format: at.format, issues: at.issues, data: null, bytes: 0, filename: '', filter: { name: '', extensions: [] }, secrets: null, forGm: false });
 
 interface Measured { width: number; height: number; format: ImageFormat; issues: ExportIssue[]; blocked: boolean }
 function measure(doc: MapDoc, opts: ExportOptions): Measured {
@@ -70,8 +71,8 @@ function measure(doc: MapDoc, opts: ExportOptions): Measured {
 
 /** Render and encode the export without saving it. */
 export async function prepareExport(app: App, opts: ExportOptions): Promise<PreparedExport> {
-  const doc = app.doc, name = safeName(doc.name), forGm = opts.kind === 'image' && opts.audience === 'gm';
-  return prepare(app, opts, forGm ? name + FOR_GM : name, () => (forGm ? doc : playersMap(doc)), () => ({
+  const doc = app.doc, name = safeName(doc.name), forGm = opts.kind === 'image' && opts.audience === 'gm' && hasSecrets(doc);
+  return prepare(app, opts, name, forGm, () => (forGm ? doc : playersMap(doc)), () => ({
     uvtt: opts.kind !== 'uvtt' ? null : opts.secretDoors === 'door' ? buildUvtt(doorsMap(doc), '', opts.ppg) : buildUvtt(playersMap(doc), '', opts.ppg, secretPieces(doc)),
     secrets: forGm ? null : secretsNow(doc),
   }));
@@ -79,11 +80,11 @@ export async function prepareExport(app: App, opts: ExportOptions): Promise<Prep
 
 /** The GM's picture of what an export left out: see-through, and as large as the map. */
 export async function prepareSecrets(app: App, secrets: MapDoc, opts: ExportOptions): Promise<PreparedExport> {
-  return prepare(app, { ...opts, kind: 'image' }, safeName(secrets.name) + FOR_GM, () => secrets, () => ({ uvtt: null, secrets: null }));
+  return prepare(app, { ...opts, kind: 'image' }, safeName(secrets.name), true, () => secrets, () => ({ uvtt: null, secrets: null }));
 }
 
 /** `drawn` gives the map to draw as it is when asked, `rest` what else belongs to the file, of the same state. */
-async function prepare(app: App, opts: ExportOptions, name: string, drawn: () => MapDoc, rest: () => { uvtt: ReturnType<typeof buildUvtt> | null; secrets: MapDoc | null }): Promise<PreparedExport> {
+async function prepare(app: App, opts: ExportOptions, base: string, forGm: boolean, drawn: () => MapDoc, rest: () => { uvtt: ReturnType<typeof buildUvtt> | null; secrets: MapDoc | null }): Promise<PreparedExport> {
   const doc = { ...drawn() }, before = measure(doc, opts);
   if (before.blocked) return nothing(before);
 
@@ -92,10 +93,10 @@ async function prepare(app: App, opts: ExportOptions, name: string, drawn: () =>
   const stack = await loadStack(app.renderer, () => { refill(doc, drawn()); return doc; }, app.library, () => { also = rest(); });
   // The map may have changed while its images loaded, and may again while the picture is encoded. So its size, picture
   // and walls are all those of the last time it was read, with nothing awaited before they are drawn.
-  const { blocked, ...base } = measure(doc, opts);
+  const { blocked, ...made } = measure(doc, opts);
   if (blocked) {
     stack.destroy({ children: true });
-    return nothing({ ...base, blocked });
+    return nothing({ ...made, blocked });
   }
   const canvas = drawStack(app.renderer, stack, doc, opts.ppg), { uvtt, secrets } = also;
 
@@ -106,6 +107,7 @@ async function prepare(app: App, opts: ExportOptions, name: string, drawn: () =>
     // Gives its memory back (up to 1 GB) before the file is built.
     canvas.width = canvas.height = 0;
   }
+  const name = forGm ? base + FOR_GM : base;
   let data: Uint8Array, filename: string, filter: FileFilter;
   if (uvtt) {
     data = uvttBytes(uvtt, image.data);
@@ -116,7 +118,7 @@ async function prepare(app: App, opts: ExportOptions, name: string, drawn: () =>
     filename = `${name}.${image.format}`;
     filter = { name: image.format.toUpperCase() + ' image', extensions: [image.format] };
   }
-  return { ...base, format: image.format, data, filename, filter, bytes: data.length, issues: [...base.issues, ...checkFileSize(data.length)], secrets };
+  return { ...made, format: image.format, data, filename, filter, bytes: data.length, issues: [...made.issues, ...checkFileSize(data.length)], secrets, forGm };
 }
 
 /** Prepare and save. Stops (without saving) on a blocking issue. */

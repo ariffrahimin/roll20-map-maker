@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, addSolidGrounds, decodePng, openApp } from './helpers';
+import { addSolidAsset, addSolidGrounds, decodePng, menuAction, openApp } from './helpers';
 
 /** What a map is made of here: two rooms and drawn walls in one style, a cave and some things; `secrets`: with what only the GM sees. */
 interface Made { style: string; secrets: boolean }
@@ -140,4 +140,137 @@ test('map, picture and secrets are of one state when all of it moves while the f
     expect.soft(piece, `the piece of wall, ${what}`).toEqual([x - 0.5, x + 0.5]);
     expect.soft(at(gm, x, y + 3.5)[2], `the door's mark, ${what}`).toBeGreaterThan(150);
   }
+});
+
+/** Notes the names of the files that are saved, and cancels the Save windows from the `cancelAt`th on. */
+async function watchSaves(page: Page, cancelAt = Infinity): Promise<() => Promise<string[]>> {
+  await page.evaluate((cancelAt) => {
+    const w = window as any;
+    w.__saved = [];
+    w.__app.platform.saveFile = async (name: string) => { w.__saved.push(name); return w.__saved.length >= cancelAt ? null : name; };
+  }, Math.min(cancelAt, 1e9));
+  return () => page.evaluate(() => (window as any).__saved);
+}
+const inWindow = (page: Page, what: string) => page.locator(`dialog ${what}`);
+const exportNow = (page: Page) => page.click('dialog button[data-value="ok"]');
+const choose = (page: Page, value: string) => page.click(`dialog .segmented button[data-value="${value}"]`);
+
+test('the export window has no more to say on a map without secrets', async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: false });
+  await menuAction(page, 'export');
+  await expect(inWindow(page, 'select[name="ppg"]')).toBeVisible();
+  await expect(inWindow(page, '[data-secrets]')).toHaveCount(0);
+  await expect(page.locator('dialog')).not.toContainText(/secret|GM/i);
+});
+
+test("the export window counts the secrets and saves the players' map and the GM's picture", async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: true });
+  const saved = await watchSaves(page);
+  await menuAction(page, 'export');
+  await expect(inWindow(page, '[data-secrets="summary"]')).toHaveText('Hidden from players: 4 secret doors, 3 things on "GM only".');
+  await expect(inWindow(page, 'button[data-value="wall"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(inWindow(page, 'input[name="gm-picture"]')).toBeChecked();
+  await expect(inWindow(page, '[data-secrets="audience"]')).toBeHidden();
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText('Secret doors are solid wall.');
+  await expect(page.locator('dialog')).toContainText('GM Info Overlay');
+  expect(await saved()).toEqual(['Test.uvtt', 'Test (GM only).png']);
+  await exportNow(page);
+
+  // What was chosen is there the next time.
+  await menuAction(page, 'export');
+  await choose(page, 'door');
+  await page.uncheck('dialog input[name="gm-picture"]');
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText('This map has 4 secret doors, and players can see them for now.');
+  expect((await saved()).slice(2)).toEqual(['Test.uvtt']);
+  await exportNow(page);
+  await menuAction(page, 'export');
+  await expect(inWindow(page, 'button[data-value="door"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(inWindow(page, 'input[name="gm-picture"]')).not.toBeChecked();
+});
+
+test('an image is for the players or for the GM', async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: true });
+  const saved = await watchSaves(page);
+  await menuAction(page, 'export');
+  await page.check('dialog input[value="image"]');
+  await expect(inWindow(page, 'button[data-value="players"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(inWindow(page, '[data-secrets="doors"]')).toBeHidden();
+  await expect(inWindow(page, 'input[name="gm-picture"]')).toBeHidden();
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText('Export complete');
+  await exportNow(page);
+  await menuAction(page, 'export');
+  await choose(page, 'gm');
+  await expect(inWindow(page, '[data-secrets="summary"]')).toHaveText('Shows everything, secrets too.');
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText('It shows the secrets too');
+  expect(await saved()).toEqual(['Test.png', 'Test (GM only).png']);
+  await exportNow(page);
+  // The next map has none, so its picture is for everyone.
+  await build(page, { style: 'masonry', secrets: false });
+  await menuAction(page, 'export');
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText('20 × 14 squares');
+  expect((await saved()).slice(2)).toEqual(['Test.png']);
+});
+
+test('only what is on the map is asked about', async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: true });
+  await page.evaluate(() => { const { doc } = (window as any).__app; doc.walls.forEach((w: any) => { w.kinds = w.kinds.map((k: string) => (k === 'secret' ? 'wall' : k)); }); });
+  await menuAction(page, 'export');
+  await expect(inWindow(page, '[data-secrets="summary"]')).toHaveText('Hidden from players: 3 things on "GM only".');
+  await expect(inWindow(page, '[data-secrets="doors"]')).toHaveCount(0);
+  await expect(inWindow(page, 'input[name="gm-picture"]')).toBeVisible();
+});
+
+test("a Save window that is cancelled: the first ends the export, the second leaves the GM's picture out", async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: true });
+  let saved = await watchSaves(page, 1);
+  await menuAction(page, 'export');
+  await exportNow(page);
+  await expect.poll(saved).toEqual(['Test.uvtt']);
+  await expect(page.locator('dialog')).toHaveCount(0);
+  saved = await watchSaves(page, 2);
+  await menuAction(page, 'export');
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText("The map was saved. The GM's picture wasn't.");
+  expect(await saved()).toEqual(['Test.uvtt', 'Test (GM only).png']);
+});
+
+test("a GM's picture that can't be written: the message says that the map was", async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: true });
+  await page.evaluate(() => { (window as any).__app.platform.saveFile = async (name: string) => { if (name.includes('GM')) throw new Error('disk full'); return name; }; });
+  await menuAction(page, 'export');
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText("The map was saved, but the GM's picture could not be: disk full");
+});
+
+test('each file is checked for its size, before any is saved, and WebP then holds for both', async ({ page }) => {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: true });
+  const saved = await watchSaves(page);
+  // Only the picture of the secrets is made large: the second one that is encoded as PNG.
+  await page.evaluate(() => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    let n = 0;
+    HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback, type?: string, q?: number) {
+      const large = type === 'image/png' && ++n === 2;
+      return toBlob.call(this, (b) => cb(large ? new Blob([b!, new Uint8Array(21 * 1024 * 1024)], { type }) : b), type, q);
+    };
+  });
+  await menuAction(page, 'export');
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText("The GM's picture is large for a Free Roll20 account");
+  expect(await saved()).toEqual([]);
+  await page.click('dialog button[data-value="webp"]');
+  await expect(page.locator('dialog')).toContainText('Export complete');
+  expect(await saved()).toEqual(['Test.uvtt', 'Test (GM only).webp']);
 });

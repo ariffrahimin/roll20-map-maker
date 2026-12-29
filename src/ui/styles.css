@@ -225,7 +225,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .modal h2 { font-size: calc((var(--head-size) + 2px) * var(--text-scale)); }
 .modal p { margin: 10px 0; color: var(--muted); overflow-wrap: anywhere; }
 .modal .form { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
-.modal .form .field input[type=text], .modal .form .field select { width: 220px; }
+.modal .form .field input[type=text], .modal .form .field select { width: calc(220px * var(--text-scale)); }
+.modal .form .segmented { flex-wrap: nowrap; }
+.modal .form .segmented button { padding: 4px 12px; white-space: nowrap; }
 .modal .error { color: var(--danger); min-height: 1em; margin: 6px 0; }
 .modal .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .modal .choice { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
