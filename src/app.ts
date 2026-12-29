@@ -31,7 +31,7 @@ import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
 import { layerById, layerOfItem, roofsLayer } from './model/layers';
 import { noticeMs } from './ui/noticeBar';
-import { openingById, watchOpenings } from './model/openings';
+import { KIND_NAME, openingById, watchOpenings } from './model/openings';
 import { gridKey } from './model/origin';
 import type { Placement } from './model/placement';
 import type { RoomOutline } from './model/roomClip';
@@ -633,7 +633,7 @@ export class App implements ToolContext {
   /** Why nothing that is selected can be copied. */
   private cantCopyAny(): string {
     const o = openingById(this.doc, this.selection[0]);
-    return o ? `${o.kind === 'opening' ? 'An' : 'A'} ${o.kind} can't be copied without its wall` : cantCopy(null);
+    return o ? `${o.kind === 'opening' ? 'An' : 'A'} ${KIND_NAME[o.kind]} can't be copied without its wall` : cantCopy(null);
   }
 
   /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */

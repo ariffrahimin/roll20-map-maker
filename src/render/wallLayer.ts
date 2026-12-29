@@ -27,6 +27,12 @@ const MERLON_SIZE = 0.35, MERLON_STEP = 0.5, MERLON = 0x8c867c;
 const POST = 0x6b4626;
 const DOOR_SLAB_EDGE = 0x24140a, DOOR_SLAB_TINT = 0xe0a060, KNOB = 0xe8c477;
 const PANE = 0x8ccbe8;
+/** The violet of what only the GM sees. */
+export const SECRET = 0x8a4fd0;
+const SECRET_EDGE = 0xf3ecff;
+
+/** A secret door is drawn as the wall it hides in, with a mark over it. */
+const isSolid = (k: WallKind): boolean => k === 'wall' || k === 'secret';
 
 /** Runs of consecutive segments of one kind, as polylines. */
 function runs(w: Wall, kind: (k: WallKind) => boolean): Vec2[][] {
@@ -71,8 +77,8 @@ export class WallLayer extends Graphics {
     const plain = doc.walls.filter((w) => lookOf(w).style === 'plain');
     const textured = doc.walls.filter((w) => lookOf(w).style !== 'plain');
     // Plain walls: stone first so doors and windows sit on top of the wall ends they meet.
-    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) + 0.04, STONE_EDGE, 1, 'round');
-    for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'wall') this.line(s.a, s.b, wallWidth(lookOf(w)) - 0.04, STONE, 1, 'round');
+    for (const w of plain) for (const s of segmentsOf(w)) if (isSolid(s.kind)) this.line(s.a, s.b, wallWidth(lookOf(w)) + 0.04, STONE_EDGE, 1, 'round');
+    for (const w of plain) for (const s of segmentsOf(w)) if (isSolid(s.kind)) this.line(s.a, s.b, wallWidth(lookOf(w)) - 0.04, STONE, 1, 'round');
     for (const w of plain) for (const s of segmentsOf(w)) if (s.kind === 'door' || s.kind === 'window') this.opening(s, wallWidth(lookOf(w)));
     // Textured walls: every shadow, then every outline, then bodies, so walls that meet join cleanly.
     // Walls of one look whose ends meet are stroked as one line, so their corners are mitred, not notched.
@@ -85,6 +91,7 @@ export class WallLayer extends Graphics {
     for (const w of textured) if (w.style === 'wood') this.posts(w);
     for (const w of textured) if (w.style === 'battlement') this.merlons(w);
     for (const w of textured) this.openings(w);
+    for (const w of doc.walls) for (const s of segmentsOf(w)) if (s.kind === 'secret') this.secretMark(s, wallWidth(lookOf(w)));
     if (opts.editor) {
       for (const w of doc.walls) for (const p of w.points) this.circle(p.x, p.y, 0.05).fill({ color: 0xffffff, alpha: 0.5 });
     }
@@ -112,6 +119,18 @@ export class WallLayer extends Graphics {
     for (const p of [a, b]) this.circle(p.x, p.y, width * 0.55).fill({ color: STONE });
   }
 
+  /** The GM's mark on a secret door: a violet frame round that piece of wall, and an upright S in its middle. */
+  private secretMark(seg: WallSegment, width: number): void {
+    const half = width / 2 + 0.02, { a, b } = this.inset(seg, 0.03);
+    const corners = [this.offset(a, seg, half), this.offset(b, seg, half), this.offset(b, seg, -half), this.offset(a, seg, -half)];
+    for (const [w, color] of [[0.1, SECRET_EDGE], [0.06, SECRET]]) this.poly(corners).stroke({ width: w, color, join: 'round' });
+    const c = this.lerp(seg.a, seg.b, 0.5), r = 0.055, turn = Math.PI / 180, s: Vec2[] = [];
+    this.circle(c.x, c.y, 0.17).fill({ color: SECRET }).stroke({ width: 0.02, color: SECRET_EDGE });
+    for (let d = -20; d >= -270; d -= 25) s.push({ x: c.x + r * Math.cos(d * turn), y: c.y - r + r * Math.sin(d * turn) });
+    for (let d = -90; d <= 160; d += 25) s.push({ x: c.x + r * Math.cos(d * turn), y: c.y + r + r * Math.sin(d * turn) });
+    this.polyline(s).stroke({ width: 0.035, color: 0xffffff, cap: 'round', join: 'round' });
+  }
+
   /** A soft shadow cast down and to the right, faked with a few translucent strokes. */
   private shadow(w: Wall): void {
     const W = wallWidth(lookOf(w));
@@ -128,7 +147,7 @@ export class WallLayer extends Graphics {
     const W = wallWidth(lookOf(w));
     const side = MERLON_SIZE * W, off = W / 2 - side / 2;
     for (const seg of segmentsOf(w)) {
-      if (seg.kind !== 'wall') continue;
+      if (!isSolid(seg.kind)) continue;
       const dx = seg.b.x - seg.a.x, dy = seg.b.y - seg.a.y, len = Math.hypot(dx, dy);
       if (len === 0) continue;
       const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
@@ -156,7 +175,7 @@ export class WallLayer extends Graphics {
       const k = `${look.style}:${look.thickness}`;
       let g = groups.get(k);
       if (!g) groups.set(k, (g = { style: look.style as Textured, width: wallWidth(look), runs: [] }));
-      g.runs.push(...runs(w, (kind) => kind === 'wall'));
+      g.runs.push(...runs(w, isSolid));
     }
     return [...groups.values()].flatMap((g) => joinRuns(g.runs).map((c) => ({ ...c, style: g.style, width: g.width })));
   }
@@ -190,7 +209,7 @@ export class WallLayer extends Graphics {
     const s = STYLE.wood;
     const t = this.tex.get(s.texture);
     for (const seg of segmentsOf(w)) {
-      if (seg.kind !== 'wall') continue;
+      if (!isSolid(seg.kind)) continue;
       if (t) this.alongSegment(seg, W, t, s.tile, s.tint);
       else this.line(seg.a, seg.b, W, s.fallback, 1, 'butt');
       this.seams(seg, W, false);

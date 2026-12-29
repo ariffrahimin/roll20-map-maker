@@ -34,9 +34,9 @@ function selectedPath(p: Panel): MapPath | null {
 
 /** A picked door, window or opening. */
 function openingSection(p: Panel, o: Opening): HTMLElement {
-  const kinds: [Opening['kind'], string][] = [['door', 'Door'], ['window', 'Window'], ['opening', 'Opening']];
+  const kinds: [Opening['kind'], string][] = [['door', 'Door'], ['window', 'Window'], ['opening', 'Opening'], ['secret', 'Secret door']];
   const row = segmented(p, 'openingKind', kinds, o.kind, (v) => { if (v !== o.kind) p.apply(setSegmentKind(o.wallId, o.index, v)); });
-  row.classList.add('cols-3');
+  row.classList.add('cols-2');
   return h('section', {}, h('h2', {}, kinds.find(([k]) => k === o.kind)![1]), row,
     deleteButton(p, [o.id]),
     pickKeys(p, { turns: false, sized: false, many: false }));

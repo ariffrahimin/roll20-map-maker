@@ -56,9 +56,9 @@ export function toolSection(p: Panel): HTMLElement | null {
     const hint = w.kind === 'wall'
       ? `Click to add points, double-click or Enter to finish${back}, Esc to cancel. Click the first point again to close the wall. Hold Alt to ${app.settings.get().snap ? 'place freely' : 'snap to the grid'}. Click a door, window or opening to make it wall again.`
       : `${CLICK_A_WALL[w.kind]}.`;
-    const kinds: [WallKind, string][] = [['wall', 'Wall'], ['door', 'Door'], ['window', 'Window'], ['opening', 'Opening']];
+    const kinds: [WallKind, string][] = [['wall', 'Wall'], ['door', 'Door'], ['window', 'Window'], ['opening', 'Opening'], ['secret', 'Secret door']];
     return h('section', {}, h('h2', {}, 'Walls'),
-      h('div.segmented', {}, ...kinds.map(([k, label]) => h('button', {
+      h('div.segmented.cols-3', {}, ...kinds.map(([k, label]) => h('button', {
         type: 'button', className: w.kind === k ? 'active' : '', dataset: { kind: k },
         onclick: () => { w.kind = k; p.render(); },
       }, label))),

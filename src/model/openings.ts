@@ -8,6 +8,9 @@ import { lookOf, wallWidth } from './wallLook';
 /** A door, window or opening, found by its wall and its place: it isn't stored as an item of its own. */
 export interface Opening { id: string; wallId: string; index: number; kind: Exclude<WallKind, 'wall'>; a: Vec2; b: Vec2 }
 
+/** What each kind is called, within a sentence. */
+export const KIND_NAME: Record<WallKind, string> = { wall: 'wall', door: 'door', window: 'window', opening: 'opening', secret: 'secret door' };
+
 const EPS = 1e-6;
 /** Squares from an opening's end within which a click starts a wall there instead of closing the opening. */
 const OPENING_END = 0.25;
@@ -111,7 +114,7 @@ const withoutPoint = <T extends Pick<Wall, 'points' | 'kinds'>>(w: T, i: number)
 export function closeOpening(doc: MapDoc, id: string, newId: () => string): Command | null {
   const o = openingById(doc, id);
   if (!o) return null;
-  const w = doc.walls.find((x) => x.id === o.wallId)!, label = `Delete ${o.kind}`;
+  const w = doc.walls.find((x) => x.id === o.wallId)!, label = `Delete ${KIND_NAME[o.kind]}`;
   const edges = w.room && unitEdges(w) ? unitEdges({ ...w, points: [o.a, o.b], kinds: ['wall'] })! : [];
   if (edges.length && !underHandDrawn(doc.walls, edges).length) {
     // Room walls off the grid would come out of it as hand-drawn ones.

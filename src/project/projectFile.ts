@@ -191,7 +191,7 @@ function loadPaths(doc: MapDoc, raw: unknown): MapPath[] {
 }
 
 const mapDamaged = () => new ProjectFormatError('The map data in this file is damaged.');
-const WALL_KINDS_KNOWN: WallKind[] = ['wall', 'door', 'window', 'opening'];
+const WALL_KINDS_KNOWN: WallKind[] = ['wall', 'door', 'window', 'opening', 'secret'];
 
 /**
  * A wall's kinds, one for each of its `n` segments: 'wall' where one is missing or unknown. Up to 0.7.0, Undo could

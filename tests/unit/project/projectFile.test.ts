@@ -580,6 +580,10 @@ describe('what a map can not do without', () => {
     expect(kindsRead(points, kinds)).toEqual(read);
   });
 
+  test('a secret door is kept, and a kind this version does not know is wall', () => {
+    expect(kindsRead(4, ['wall', 'secret', 'portcullis'])).toEqual(['wall', 'secret', 'wall']);
+  });
+
   test.each<[string, (m: any) => void]>([
     ...(['walls', 'objects', 'lights'] as const).flatMap((k): [string, (m: any) => void][] => [
       [`no ${k}`, (m) => { delete m[k]; }], [`${k} that are no list`, (m) => { m[k] = {}; }], [`null in ${k}`, (m) => { m[k].push(null); }], [`a number in ${k}`, (m) => { m[k].push(5); }],

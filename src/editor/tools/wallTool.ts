@@ -16,6 +16,7 @@ const FIRST_HIT = 8, FIRST_HIT_MAX = 0.45;
 /** What to do with a door, window or opening chosen. */
 export const CLICK_A_WALL: Record<Exclude<WallKind, 'wall'>, string> = {
   door: 'Click a wall to put a door in it', window: 'Click a wall to put a window in it', opening: 'Click a wall to make an opening',
+  secret: 'Click a wall to hide a door in it',
 };
 
 const same = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9;

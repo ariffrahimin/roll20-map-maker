@@ -3,6 +3,7 @@ import { baseGround, baseLayer, ensureGround, itemLayer, layerById } from './lay
 import { writeGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { roofCode, roofGroupById, withRoofs, type RoofMaterial } from './roofs';
 import { writeCells, type CellRect } from './scatterMask';
+import { KIND_NAME } from './openings';
 import { type AssetId, type CaveState, type Light, type MapDoc, type MapPath, type PaintLayer, type PathSettings, type ScatterArea, type PlacedObject, type RoomState, type Vec2, type Wall, type WallKind } from './types';
 
 const byId = <T extends { id: string }>(list: T[], id: string): T => {
@@ -147,7 +148,7 @@ export function addWall(w: Wall): Command {
 export function setSegmentKind(wallId: string, index: number, kind: WallKind): Command {
   let prev: WallKind[] = [];
   return {
-    label: `Make ${kind}`,
+    label: `Make ${KIND_NAME[kind]}`,
     do: (d) => {
       const w = byId(d.walls, wallId);
       prev = w.kinds;
@@ -162,7 +163,7 @@ export function placeOpening(wallId: string, index: number, start: Vec2, end: Ve
   let prev: { points: Vec2[]; kinds: WallKind[] } | null = null;
   const same = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < 1e-9 && Math.abs(p.y - q.y) < 1e-9;
   return {
-    label: `Make ${kind}`,
+    label: `Make ${KIND_NAME[kind]}`,
     do: (d) => {
       const w = byId(d.walls, wallId);
       prev = { points: w.points, kinds: w.kinds };

@@ -104,3 +104,47 @@ test('a map size change drops a picked door, and Undo brings it back picked', as
   await page.keyboard.press('Control+z');
   expect(await state(page)).toEqual(start);
 });
+
+const isViolet = ({ r, g, b }: { r: number; g: number; b: number }) => b > 120 && b > g + 50 && r > g + 20;
+
+test('a secret door is put in with the Walls tool: a violet frame on wall that runs on beneath it', async ({ page }) => {
+  await withDoor(page);
+  await page.click('[data-tool="wall"]');
+  await page.click('[data-kind="secret"]');
+  await expect(page.locator('aside.properties')).toContainText('Click a wall to hide a door in it');
+  await click(page, 3.5, 4);
+  expect(await state(page)).toMatchObject({ xs: [2, 3, 4, 5, 6, 9, 10, 12], kinds: ['wall', 'secret', 'wall', 'door', 'wall', 'window', 'wall'] });
+  await page.keyboard.press('v');
+  await page.evaluate(() => { const app = (window as any).__app; app.select([]); });
+  await page.mouse.move(5, 5);
+  // The frame, on either side of the wall, and the stone inside it, beside the S.
+  const [top, bottom, inside, wall] = await pixelsAtGrid(page, [[3.5, 3.86], [3.5, 4.14], [3.2, 4], [4.5, 4]]);
+  expect([top, bottom].map(isViolet)).toEqual([true, true]);
+  expect(isViolet(inside)).toBe(false);
+  expect(Math.abs(inside.r - wall.r) + Math.abs(inside.g - wall.g) + Math.abs(inside.b - wall.b)).toBeLessThan(30);
+
+  await click(page, 3.5, 4);
+  const heading = (name: string) => page.locator('aside.properties').getByRole('heading', { name, exact: true });
+  await expect(heading('Secret door')).toBeVisible();
+  await expect(page.locator('[data-opening-kind]')).toHaveCount(4);
+  await page.click('[data-opening-kind="door"]');
+  await expect(heading('Door')).toBeVisible();
+  await page.click('[data-opening-kind="secret"]');
+  expect((await state(page)).kinds[1]).toBe('secret');
+  await page.keyboard.press('Control+c');
+  expect(await page.evaluate(() => (window as any).__app.notice)).toBe("A secret door can't be copied without its wall");
+  await page.keyboard.press('Delete');
+  expect(await state(page)).toMatchObject({ xs: start.xs, kinds: start.kinds });
+});
+
+test('the choices for walls and for a picked door fit in the panel at every text size', async ({ page }) => {
+  await withDoor(page);
+  for (const scale of ['1', '1.15', '1.3', '1.5']) {
+    await page.evaluate((v) => document.documentElement.style.setProperty('--text-scale', v), scale);
+    for (const pick of [async () => page.click('[data-tool="wall"]'), async () => { await page.keyboard.press('v'); await click(page, 5.5, 4); }]) {
+      await pick();
+      const cut = await page.locator('aside.properties .segmented button').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > b.closest('aside')!.getBoundingClientRect().right).map((b) => b.textContent));
+      expect(cut, scale).toEqual([]);
+    }
+  }
+});

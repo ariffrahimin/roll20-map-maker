@@ -1,5 +1,5 @@
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, type Layer, type LightsLayer, type MapDoc, type MapPath, type ObjectsLayer, type PaintLayer, type PlacedObject, type RoofsLayer, type ScatterArea, type WallsLayer } from './types';
-import { openingById } from './openings';
+import { KIND_NAME, openingById } from './openings';
 import { roofGroupById, roofGroups } from './roofs';
 import { isEmpty } from './scatterMask';
 
@@ -129,7 +129,7 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
     }
     case 'walls': {
       const kinds = doc.walls.flatMap((w) => w.kinds);
-      const walls = parts([[doc.walls.length, 'wall'], [kinds.filter((k) => k === 'door').length, 'door'], [kinds.filter((k) => k === 'window').length, 'window'], [kinds.filter((k) => k === 'opening').length, 'opening']]);
+      const walls = parts([[doc.walls.length, 'wall'], ...(['door', 'secret', 'window', 'opening'] as const).map((k): [number, string] => [kinds.filter((x) => x === k).length, KIND_NAME[k]])]);
       if (!doc.cave) return walls;
       const rock = isEmpty(doc.cave.mask) ? 'rock' : 'cave';
       return doc.walls.length ? `${walls} · ${rock}` : rock[0].toUpperCase() + rock.slice(1);

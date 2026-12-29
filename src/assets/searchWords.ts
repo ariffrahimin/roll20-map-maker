@@ -87,7 +87,9 @@ export interface ToolHint {
 
 const OPENINGS = 'Doors, windows and openings are in the Walls tool.', ROOMS = 'Rooms, with floor and roof, are in the Rooms tool.';
 
+/** The first one that fits is shown: a secret door before a door. */
 export const TOOL_HINTS: readonly ToolHint[] = [
+  { words: ['secret', 'hidden'], text: OPENINGS, button: 'Open Walls', go: { tool: 'wall', kind: 'secret' } },
   { words: ['door', 'doors'], text: OPENINGS, button: 'Open Walls', go: { tool: 'wall', kind: 'door' } },
   { words: ['window', 'windows'], text: OPENINGS, button: 'Open Walls', go: { tool: 'wall', kind: 'window' } },
   { words: ['opening', 'archway'], text: OPENINGS, button: 'Open Walls', go: { tool: 'wall', kind: 'opening' } },

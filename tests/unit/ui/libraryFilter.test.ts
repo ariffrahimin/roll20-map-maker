@@ -65,6 +65,7 @@ describe('what the Library shows', () => {
   it('points to the tool for things that are not pictures', () => {
     expect(hintFor('window')?.go).toEqual({ tool: 'wall', kind: 'window' });
     expect(hintFor(' Oak DOORS')?.go).toEqual({ tool: 'wall', kind: 'door' });
+    for (const q of ['secret', 'secret door', 'hidden door', 'Door, secret']) expect(hintFor(q), q).toMatchObject({ text: 'Doors, windows and openings are in the Walls tool.', go: { tool: 'wall', kind: 'secret' } });
     expect(hintFor('roof')?.go).toEqual({ tool: 'room', shape: 'box' });
     expect(hintFor('cave')?.go).toEqual({ tool: 'room', shape: 'cave' });
     expect(hintFor('river')?.go).toEqual({ tool: 'path' });

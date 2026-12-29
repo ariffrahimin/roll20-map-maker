@@ -1,11 +1,12 @@
 import type { Graphics } from 'pixi.js';
 import type { Vec2, WallKind } from '../model/types';
 import { strokeMarked } from './marks';
-import { WALL_WIDTH } from './wallLayer';
+import { SECRET, WALL_WIDTH } from './wallLayer';
 
 /** What fills a door, window or opening about to be made. */
 const FILL: Record<Exclude<WallKind, 'wall'>, { color: number; alpha: number }> = {
   door: { color: 0xb4692f, alpha: 0.9 }, window: { color: 0x9fd4f0, alpha: 0.9 }, opening: { color: 0x000000, alpha: 0.55 },
+  secret: { color: SECRET, alpha: 0.7 },
 };
 const STONE = 0x3a352f, STONE_EDGE = 0x9a9186;
 
