@@ -128,3 +128,12 @@ test('how large a saved room is', () => {
   lamp.lights.push(light('l', 4, 4));
   expect(clipSize(clipOf(lamp), table)).toEqual({ w: 1, h: 1 });
 });
+
+test('what only the GM sees in a kept room is still secret, and the rest is not', () => {
+  const doc = house();
+  doc.layers.push({ id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+  doc.objects.push(crate('crate', 4, 4, { layer: 'objects' }), crate('trap', 5, 5, { layer: 'gm', asset: 'starter:trapdoor' }));
+  const back = kept(clipOf(doc)), secret = back.objects.filter((o) => back.secret?.has(o.id)).map((o) => o.asset);
+  expect(secret).toEqual(['starter:trapdoor']);
+  expect(back.objects).toHaveLength(2);
+});

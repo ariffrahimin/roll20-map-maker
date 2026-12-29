@@ -2,6 +2,7 @@ import { artVersions, liesUnder } from '../assets/artRules';
 import { addLight, addObject, addPath, addWall, batch } from './commands';
 import { putFloor, swapTextures } from './floorClip';
 import { movedBy } from './geometry';
+import { gmLayerFor, isGmItem } from './gmLayer';
 import type { Command } from './history';
 import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
@@ -26,6 +27,8 @@ export interface Clip {
   walls: Wall[];
   paths: MapPath[];
   lights: Light[];
+  /** Those of its objects and paths that only the GM saw: every copy of them goes on such a layer. Missing when there are none. */
+  secret?: ReadonlySet<string>;
   /** The rooms that were picked whole, with the walls around them, their roofs and their floor. */
   rooms?: RoomClip;
   /**
@@ -75,12 +78,14 @@ export function clipOfMap(doc: MapDoc): Clip | null {
 function lift(doc: MapDoc, picked: (id: string) => boolean, whole: WholeRooms | null): Clip {
   const take = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => picked(x.id));
   const lifted = whole && copyRooms(doc, whole), around = new Set(whole?.walls);
+  const secret = new Set([...take(doc.objects), ...take(doc.paths ?? [])].filter((x) => isGmItem(doc, x)).map((x) => x.id));
   return {
     from: doc,
     objects: take(doc.objects).map((o) => ({ ...o, ...versionShown(o), pos: { ...o.pos }, layer: itemLayer(doc, o)?.id })),
     walls: [...take(doc.walls).filter((w) => !around.has(w.id)), ...(lifted?.rest ?? [])].map(({ room: _room, ...w }) => ({ ...w, points: copyPoints(w.points), kinds: [...w.kinds] })),
     paths: take(doc.paths ?? []).map((p) => ({ ...p, points: copyPoints(p.points), layer: itemLayer(doc, p)?.id })),
     lights: take(doc.lights).map((l) => ({ ...l, pos: { ...l.pos } })),
+    ...(secret.size && { secret }),
     ...(lifted && { rooms: lifted.clip }),
   };
 }
@@ -102,15 +107,16 @@ export function outlineOf(clip: Clip): RoomOutline | null {
   return clip.rooms ? roomOutline(clip.rooms) : null;
 }
 
-/** True when something in the clip can't go back to its own layer, so pasting needs an object layer to use instead. */
+/** True when something in the clip can't go back to its own layer, so pasting needs an object layer to use instead. What only the GM sees finds its own. */
 export function needsObjectLayer(doc: MapDoc, clip: Clip): boolean {
-  return [...clip.objects, ...clip.paths].some((x) => !ownLayer(doc, clip, x));
+  return [...clip.objects, ...clip.paths].some((x) => !clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
 }
 
-function ownLayer(doc: MapDoc, clip: Clip, x: { layer?: string }): Layer | undefined {
+/** The layer a thing was copied from, where a copy of it can go back to it; not for something secret on a layer that players see by now. */
+function ownLayer(doc: MapDoc, clip: Clip, x: { id: string; layer?: string }): Layer | undefined {
   if (clip.from !== doc) return undefined;
   const l = layerById(doc, x.layer ?? '');
-  return l?.kind === 'objects' ? l : undefined;
+  return l?.kind === 'objects' && (l.gm || !clip.secret?.has(x.id)) ? l : undefined;
 }
 
 type Bounds = { x0: number; y0: number; x1: number; y1: number };
@@ -176,8 +182,12 @@ function inOrder<T extends { layer?: string }>(clip: Clip, things: T[], within: 
 
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */
 function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => string, label: string): Paste {
-  const layerFor = (x: { layer?: string }) => ownLayer(doc, clip, x)?.id ?? to.objects;
-  const needed = new Set<Layer | undefined>([...clip.objects, ...clip.paths].map((x) => layerById(doc, layerFor(x))));
+  const things = [...clip.objects, ...clip.paths], chosen = layerById(doc, to.objects);
+  const stray = things.some((x) => clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
+  const gm = !stray ? null : chosen?.kind === 'objects' && chosen.gm ? { id: chosen.id } : gmLayerFor(doc, newId);
+  if (gm && 'notice' in gm) return gm;
+  const layerFor = (x: { id: string; layer?: string }) => ownLayer(doc, clip, x)?.id ?? (clip.secret?.has(x.id) ? gm!.id : to.objects);
+  const needed = new Set<Layer | undefined>(things.map((x) => layerById(doc, layerFor(x))));
   if (clip.walls.length) needed.add(wallsLayer(doc));
   if (clip.lights.length) needed.add(lightsLayer(doc));
   for (const l of needed) {
@@ -194,7 +204,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   const walls = clip.walls.map((w): Wall => ({ ...w, id: newId(), points: w.points.map((q) => movedBy(q, d)), kinds: [...w.kinds] }));
   const lights = clip.lights.map((l): Light => ({ ...l, id: newId(), pos: movedBy(l.pos, d) }));
   return {
-    command: batch(label, [...(rooms?.commands ?? []), ...objects.map(addObject), ...paths.map(addPath), ...walls.map(addWall), ...lights.map(addLight)]),
+    command: batch(label, [...(gm?.add ? [gm.add] : []), ...(rooms?.commands ?? []), ...objects.map(addObject), ...paths.map(addPath), ...walls.map(addWall), ...lights.map(addLight)]),
     ids: [...[...objects, ...paths, ...walls, ...lights].map((x) => x.id), ...(rooms?.ids ?? [])],
     ...(rooms && { ground: rooms.ground }),
     ...(rooms?.roofsHidden && { roofsHidden: true }),
@@ -244,6 +254,7 @@ export function turnClip(clip: Clip, way: TurnWay): Clip {
     walls: clip.walls.map((w) => ({ ...w, points: w.points.map(put), kinds: [...w.kinds] })),
     paths: clip.paths.map((x) => ({ ...x, points: x.points.map(put) })),
     lights: clip.lights.map((l) => ({ ...l, pos: put(l.pos) })),
+    ...(clip.secret && { secret: clip.secret }),
     ...(r && { rooms: { ...putShape(p, r), floor: putFloor(p, r.floor) } }),
     middle: clip.middle ?? middleOf(clipBounds(clip)),
     turned: clip.turned ? andThen(clip.turned, p) : p,

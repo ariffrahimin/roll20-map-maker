@@ -12,7 +12,7 @@ import type { MapDoc, Vec2 } from '../../../src/model/types';
 import { versionOf } from '../../../src/model/variants';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, light, path, wall } from './items';
+import { crate, light, path, wall, snapshot } from './items';
 
 let n = 0;
 const nextId = () => `new-${n++}`;
@@ -332,4 +332,61 @@ test('a pack piece pasted keeps the version it shows, and a circle from a pack s
   expect('variant' in circle).toBe(false);
   expect(circle.z).toBeLessThan(2);
   expect(tree.z).toBeGreaterThan(2);
+});
+
+describe('what only the GM sees', () => {
+  /** A crate on the ordinary layer, a trap and a road on one that only the GM sees. */
+  const secretMap = (): MapDoc => {
+    const doc = map();
+    doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    doc.objects.push(crate('crate', 5, 5, { layer: 'objects', z: 0 }), crate('trap', 6, 5, { layer: 'gm', asset: 'starter:trapdoor', z: 1 }));
+    doc.paths = [{ ...path('road', [4, 6], [7, 6]), layer: 'gm' }];
+    return doc;
+  };
+  const gmOf = (doc: MapDoc) => doc.layers.filter((l) => l.kind === 'objects' && l.gm);
+  const on = (doc: MapDoc, ids: string[]) => ids.map((id) => [...doc.objects, ...(doc.paths ?? [])].find((x) => x.id === id)!.layer);
+  const all = ['crate', 'trap', 'road'];
+
+  test('goes on its own layer on its own map, and on another GM layer once that is gone or shown', () => {
+    const doc = secretMap(), clip = clipOf(doc, all);
+    expect([...clip.secret!].sort()).toEqual(['road', 'trap']);
+    expect(on(doc, run(doc, paste(doc, clip, { x: 9, y: 9 })))).toEqual(['objects', 'gm', 'gm']);
+    expect(on(doc, run(doc, duplicateItems(doc, clip, nextId)))).toEqual(['objects', 'gm', 'gm']);
+    delete (gmOf(doc)[0] as { gm?: boolean }).gm;
+    const ids = run(doc, duplicateItems(doc, clip, nextId)), [made] = gmOf(doc);
+    expect(made.id).not.toBe('gm');
+    expect(on(doc, ids)).toEqual(['objects', made.id, made.id]);
+    doc.layers = doc.layers.filter((l) => l.id !== 'gm');
+    expect(on(doc, run(doc, paste(doc, clip, { x: 9, y: 9 })))).toEqual(['objects', made.id, made.id]);
+  });
+
+  test('on another map it goes on the GM layer there, made in the same step when there is none', () => {
+    const clip = clipOf(secretMap(), all), to = map(), h = new History(to), before = snapshot(to);
+    const ids = run(to, paste(to, clip, { x: 9, y: 9 }), h), [made] = gmOf(to);
+    expect(to.layers.map((l) => l.name)).toEqual(['Base ground', 'Objects', 'GM only', 'Lights', 'Walls', 'Roofs']);
+    expect(on(to, ids)).toEqual(['objects', made.id, made.id]);
+    expect(on(to, run(to, paste(to, clip, { x: 5, y: 5 }), h))).toEqual(['objects', made.id, made.id]);
+    expect(gmOf(to)).toHaveLength(1);
+    h.undo(); h.undo();
+    expect(snapshot(to)).toEqual(before);
+    // The GM layer that is chosen, not the topmost.
+    run(to, paste(to, clip, { x: 9, y: 9 }), h);
+    to.layers.push({ id: 'high', kind: 'objects', name: 'High', gm: true });
+    const low = gmOf(to)[0].id;
+    expect(on(to, run(to, paste(to, clip, { x: 9, y: 9 }, low), h))).toEqual([low, low, low]);
+  });
+
+  test('a closed GM layer stops the whole paste, by name', () => {
+    const clip = clipOf(secretMap(), all), to = map();
+    to.layers.splice(2, 0, { id: 'mine', kind: 'objects', name: 'My notes', gm: true, locked: true });
+    expect(paste(to, clip, { x: 9, y: 9 })).toEqual({ notice: 'My notes is locked', blocked: 'mine' });
+    expect(on(to, run(to, paste(to, clipOf(secretMap(), ['crate']), { x: 9, y: 9 })))).toEqual(['objects']);
+  });
+
+  test('stays secret when the copy is turned or loses a picture, and needs no ordinary layer', () => {
+    const doc = secretMap(), clip = clipOf(doc, all);
+    for (const c of [turnClip(clip, 'right'), withoutArt(clip, new Set(['starter:crate']))!]) expect([...c.secret!].sort()).toEqual(['road', 'trap']);
+    expect(clipOf(doc, ['crate']).secret).toBeUndefined();
+    expect([needsObjectLayer(map(), clip), needsObjectLayer(map(), clipOf(doc, ['trap', 'road']))]).toEqual([true, false]);
+  });
 });

@@ -127,8 +127,9 @@ const inHand = (page: Page): Promise<string | null> => page.evaluate(() => (wind
 const notice = (page: Page): Promise<string | null> => page.evaluate(() => (window as any).__app.notice);
 
 /** The room of `redBlueRoom` with a door, a table and a lamp, saved; its key. */
-async function savedRoom(page: Page) {
+async function savedRoom(page: Page, more: () => void = () => {}) {
   await redBlueRoom(page);
+  await page.evaluate(more);
   await useTake(page);
   await page.evaluate(() => {
     const app = (window as any).__app, t = app.tools.wall, at = { grid: { x: 6, y: 7 }, screen: { x: 0, y: 0 }, button: 0 };
@@ -455,4 +456,20 @@ test('saved in one project, there in the next one after the app was closed, in t
   await expect(page.locator('[data-set-down]')).toBeVisible();
   await click(page, 12, 9);
   expect(await seen(page)).toEqual(was);
+});
+
+test('a trap only the GM sees is still secret in a saved room set down on a new map', async ({ page }) => {
+  const key = await savedRoom(page, () => {
+    const app = (window as any).__app;
+    app.doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    app.doc.objects.push({ id: 'trap', asset: 'starter:trapdoor', pos: { x: 7.5, y: 5.5 }, rotation: 0, scale: 1, flipX: false, z: 9, layer: 'gm' });
+  });
+  await newMap(page);
+  expect(await take(page, key)).toBe(true);
+  await click(page, 12, 9);
+  const seen = await page.evaluate(() => { const app = (window as any).__app, gm = app.doc.layers.filter((l: any) => l.gm); return { gm: gm.map((l: any) => l.name), on: app.doc.objects.map((o: any) => [o.asset, o.layer === gm[0].id]), chosen: app.layerId === gm[0].id }; });
+  expect(seen.gm).toEqual(['GM only']);
+  expect(seen.on.filter(([, s]: [string, boolean]) => s)).toEqual([['starter:trapdoor', true]]);
+  expect(seen.on.length).toBeGreaterThan(1);
+  expect(seen.chosen).toBe(false);
 });

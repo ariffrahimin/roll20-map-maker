@@ -184,3 +184,18 @@ test('setDoc resets the selected layer', async ({ page }) => {
   });
   expect(r).toEqual({ layer: 'objects', paint: 'base', objects: 'objects' });
 });
+
+test("picking something only the GM sees doesn't put what comes next there; choosing its layer does", async ({ page }) => {
+  await openApp(page);
+  const chosen = () => page.evaluate(() => (window as any).__app.layerId);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    app.doc.objects.push({ id: 'trap', asset: 'starter:trapdoor', pos: { x: 5.5, y: 5.5 }, rotation: 0, scale: 1, flipX: false, z: 9, layer: 'gm' });
+    app.refresh();
+    app.select(['trap']);
+  });
+  expect(await chosen()).toBe('objects');
+  await page.evaluate(() => { const app = (window as any).__app; app.selectLayer('gm'); app.select(['trap']); });
+  expect(await chosen()).toBe('gm');
+});

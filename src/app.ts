@@ -239,10 +239,10 @@ export class App implements ToolContext {
     // Things on hidden or locked layers can't be selected.
     this.setSelection(pruneSelection(this.doc, ids));
   }
-  /** Selecting something on the map selects its layer. */
+  /** Selecting something on the map selects its layer, unless only the GM sees it: what is placed next shouldn't be missing for players. */
   private selectLayerOf(ids: string[]): void {
     const layer = ids.length ? layerOfItem(this.doc, ids[0]) : undefined;
-    if (layer) this.setMemory(remember(this.mem, layer));
+    if (layer && !(layer.kind === 'objects' && layer.gm)) this.setMemory(remember(this.mem, layer));
   }
   private setSelection(ids: string[]): void {
     this.selection = ids;
