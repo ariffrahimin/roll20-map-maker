@@ -14,7 +14,7 @@ import type { ActionId } from '../../editor/keymap';
 import { choice, numberInput, pickKeys, segmented, shared, turnRow, wallLookRows, type Panel } from './fields';
 import { lightSection } from './lightSection';
 import { pathSection } from './pathSection';
-import { deleteButton, kindsAmong, saveButton, summaryOf, trapNote, trapNoteFor } from './pickedParts';
+import { deleteButton, gmButton, kindsAmong, saveButton, summaryOf, trapNote, trapNoteFor } from './pickedParts';
 import { roofSection, roomSection } from './roomSection';
 import { scatterSection } from './scatterSection';
 
@@ -86,7 +86,7 @@ function objectSection(p: Panel, objs: PlacedObject[]): HTMLElement {
       h('button', { type: 'button', dataset: { objectVersion: 'prev' }, 'aria-label': 'Previous version', onclick: () => step(-1) }, '‹'),
       h('span', { dataset: { objectVersionLabel: '' } }, `Version ${versionOf(o.asset, o.id, o.variant) + 1} of ${count}`),
       h('button', { type: 'button', dataset: { objectVersion: 'next' }, 'aria-label': 'Next version', onclick: () => step(1) }, '›')) : null,
-    trapNote(objs),
+    trapNote(p, objs),
     numberInput('objectAngle', 'Angle (°)', shared(objs, (x) => round(x.rotation)), -360, 360, 15, (v) => all('Rotate', { rotation: round(v) })),
     numberInput('objectSize', 'Size (%)', shared(objs, (x) => x.scale * 100), 10, 2000, 10, (v) => all('Scale', { scale: v / 100 })),
     turnRow(p),
@@ -139,8 +139,10 @@ function pickedSection(p: Panel): HTMLElement | null {
 export function selectionSection(p: Panel): HTMLElement | null {
   const section = pickedSection(p);
   if (!section) return null;
+  const note = section.querySelector<HTMLElement>('[data-trap-note]');
+  note?.remove();
   // Below the heading, or for a room below what it says of it: with its floor and roof.
   const before = section.querySelector('[data-room-floor-now]')?.parentElement ?? section.children[1] ?? null;
-  for (const el of [saveButton(p, p.app.selected()), layerField(p)]) if (el) section.insertBefore(el, before);
+  for (const el of [saveButton(p, p.app.selected()), layerField(p), note, gmButton(p)]) if (el) section.insertBefore(el, before);
   return section;
 }

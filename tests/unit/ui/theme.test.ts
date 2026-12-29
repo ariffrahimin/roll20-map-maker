@@ -31,6 +31,7 @@ test('every text colour passes 4.5:1 on every surface it sits on', () => {
       if (bg === t.bg) continue; // nothing small and grey stands on it
       expect(contrastRatio(t.muted, bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(t.faint, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(t.gm, bg)).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrastRatio(t.accent, t.panel)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.accent, t.selected)).toBeGreaterThanOrEqual(4.5);

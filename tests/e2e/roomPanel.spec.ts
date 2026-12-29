@@ -309,3 +309,19 @@ test('a thing outside a picked room is counted and deleted with it; without one 
   await page.locator('aside.properties [data-action="delete-selection"]').click();
   expect(await page.evaluate(() => { const d = (window as any).__app.doc; return [d.objects.map((o: any) => o.id), new Set(d.rooms.ids).size]; })).toEqual([['table'], 2]);
 });
+
+test('a room with a trap says so, and how to hide it, until the trap is only for the GM', async ({ page }) => {
+  await house(page);
+  await page.evaluate(() => { (window as any).__app.doc.objects.push({ id: 'trap', asset: 'starter:trapdoor', pos: { x: 4, y: 5.5 }, rotation: 0, scale: 1, flipX: false, z: 1, layer: 'objects' }); });
+  const note = page.locator('aside.properties [data-trap-note]'), button = page.locator('aside.properties [data-action="gm-only"]');
+  await double(page, 5.5, 6.5);
+  await expect(page.locator('[data-room-floor-now]')).toBeVisible();
+  await expect(note).toHaveText('Players will see the trap in here. Pick the trap to hide it.');
+  await expect(button).toHaveCount(0);
+  await page.evaluate(() => (window as any).__app.select(['trap']));
+  await button.click();
+  await page.evaluate(() => (window as any).__app.select([]));
+  await double(page, 5.5, 6.5);
+  await expect(page.locator('[data-room-floor-now]')).toBeVisible();
+  await expect(note).toHaveCount(0);
+});

@@ -49,7 +49,7 @@ test('a selected trap says that players will see it', async ({ page }) => {
   const note = page.locator('aside.properties [data-trap-note]');
   await page.locator('aside.library [data-asset="starter:spiked-pit"]').click();
   await clickMap(page, 6, 6);
-  await expect(note).toHaveText('Players will see this. To keep it secret, put it on its own layer and hide that layer before you export.');
+  await expect(note).toHaveText('Players will see this.');
   await page.locator('aside.library [data-asset="starter:crate"]').click();
   await clickMap(page, 10, 6);
   await expect(page.locator('aside.properties h2', { hasText: 'Crate' })).toBeVisible();

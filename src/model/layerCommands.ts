@@ -116,6 +116,28 @@ function flag(id: string, key: 'hidden' | 'locked', on: boolean, label: string):
 export const setLayerHidden = (id: string, hidden: boolean): Command => flag(id, 'hidden', hidden, hidden ? 'Hide layer' : 'Show layer');
 export const setLayerLocked = (id: string, locked: boolean): Command => flag(id, 'locked', locked, locked ? 'Lock layer' : 'Unlock layer');
 
+/** Makes an object layer one that only the GM sees, or an ordinary one. Things without a layer that count as on it are put on it for good. */
+export function setLayerGm(id: string, gm: boolean): Command {
+  let prev: boolean | undefined, settle: Command | null = null;
+  const put = (d: MapDoc, on: boolean | undefined) => {
+    const l = need(d, id);
+    if (l.kind !== 'objects') throw new Error('Only an object layer can be for the GM alone');
+    if (on) l.gm = true; else delete l.gm;
+    return l;
+  };
+  return {
+    label: gm ? 'Only for the GM' : 'Show to players',
+    do: (d) => {
+      prev = (need(d, id) as { gm?: boolean }).gm;
+      put(d, gm);
+      const loose = [...d.objects, ...(d.scatter ?? []), ...(d.paths ?? [])].filter((x) => x.layer === undefined && itemLayer(d, x)?.id === id);
+      settle = loose.length ? moveToLayer(loose.map((x) => x.id), id) : null;
+      settle?.do(d);
+    },
+    undo: (d) => { settle?.undo(d); put(d, prev); },
+  };
+}
+
 /** Puts the listed objects, scatter areas and paths on an object layer. Areas and paths are replaced by copies so renderers see the change. */
 export function moveToLayer(itemIds: string[], layerId: string): Command {
   const prev = new Map<string, string | undefined>();

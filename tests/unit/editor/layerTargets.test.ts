@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { afterLayersChanged, initialMemory, resolveTarget } from '../../../src/editor/layerTargets';
+import { afterLayersChanged, initialMemory, remember, resolveTarget } from '../../../src/editor/layerTargets';
 import { blockedReason } from '../../../src/model/layers';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { LightTool } from '../../../src/editor/tools/lightTool';
@@ -28,6 +28,22 @@ const ids = (l: { layer: Layer | null; create?: Layer }) => l.layer?.id ?? `crea
 const obj = (id: string, x: number, y: number, layer: string, z = 0): PlacedObject => ({ id, asset: 'starter:crate', pos: { x, y }, rotation: 0, scale: 1, flipX: false, z, layer });
 
 describe('resolveTarget', () => {
+  test('objects: a layer only the GM sees is used while it is selected, and never without that', () => {
+    const doc = layered(), mem = initialMemory(doc), at = (id: string) => layerById(doc, id)! as Extract<Layer, { kind: 'objects' }>;
+    at('objects').gm = true;
+    expect(initialMemory(doc).selected).toBe('props');
+    expect(ids(resolveTarget(doc, mem, 'objects'))).toBe('objects');
+    expect(ids(resolveTarget(doc, { ...mem, selected: 'walls' }, 'objects'))).toBe('props');
+    // Chosen, then left for another layer: the ordinary one used before it is back.
+    const used = remember(remember(remember(mem, at('props')), at('objects')), layerById(doc, 'walls')!);
+    expect(ids(resolveTarget(doc, used, 'objects'))).toBe('props');
+    expect(ids(resolveTarget(doc, { ...mem, selected: 'walls', lastObjects: 'objects' }, 'objects'))).toBe('props');
+    at('props').gm = true;
+    const none = resolveTarget(doc, { ...mem, selected: 'walls' }, 'objects');
+    expect(none.layer).toBeNull();
+    expect(none.create).toMatchObject({ kind: 'objects', name: 'Objects' });
+  });
+
   test('paint: the selected paint layer, else the last one used, else the base', () => {
     const doc = layered();
     const mem = initialMemory(doc);

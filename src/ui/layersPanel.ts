@@ -2,7 +2,7 @@ import type { App } from '../app';
 import { isOpeningId } from '../model/openings';
 import { newId } from '../editor/tools/tool';
 import type { Command } from '../model/history';
-import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer } from '../model/layerCommands';
+import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer, setLayerGm } from '../model/layerCommands';
 import { canAddPaintLayer, cleanLayerName, isBase, isFixedKind, layerById, layerContents, layerIndex, layerListing, layerOfItem, layerSummary, newLayerName } from '../model/layers';
 import { pathName } from '../model/pathStyles';
 import { PRESET_LABELS } from '../model/scatterPresets';
@@ -91,6 +91,10 @@ export function buildLayersPanel(app: App): HTMLElement {
       { id: 'rename-layer', label: 'Rename', action: () => startRename(layer.id) },
       { id: 'move-layer-up', label: 'Move up', disabled: base || i >= doc.layers.length - 1, title: base ? STAYS : i >= doc.layers.length - 1 ? 'It is on top already' : undefined, action: () => apply(moveLayer(layer.id, i + 1)) },
       { id: 'move-layer-down', label: 'Move down', disabled: base || i <= 1, title: base ? STAYS : i <= 1 ? "It can't go below the base layer" : undefined, action: () => apply(moveLayer(layer.id, i - 1)) },
+      ...(layer.kind === 'objects' ? [{
+        id: 'layer-gm', label: 'Only for the GM', separatorBefore: true, checked: !!layer.gm, title: 'What is on it stays out of what players get',
+        action: () => apply(setLayerGm(layer.id, !layer.gm)),
+      }] : []),
       { id: 'delete-layer', label: 'Delete', separatorBefore: true, disabled: base || isFixedKind(layer.kind), title: base || isFixedKind(layer.kind) ? EVERY_MAP : undefined, action: () => void remove(layer) },
     ];
     const r = anchor.getBoundingClientRect();
@@ -234,6 +238,7 @@ export function buildLayersPanel(app: App): HTMLElement {
     isOpen ? contents(layer) : null);
     if (selected) li.classList.add('selected');
     if (layer.hidden) li.classList.add('hidden-layer');
+    if (layer.kind === 'objects' && layer.gm) li.classList.add('gm-layer');
     return li;
   }
 

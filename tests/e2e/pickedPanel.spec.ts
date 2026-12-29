@@ -308,3 +308,50 @@ test('two scatter areas picked together show how many, and one Delete', async ({
   await page.locator('[data-action="delete-selection"]').click();
   expect(await page.evaluate(() => (window as any).__app.doc.scatter?.length ?? 0)).toBe(0);
 });
+
+test('one press hides what is picked from players, and one shows it again', async ({ page }) => {
+  await furnish(page);
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.objects.push({ id: 'trap', asset: 'starter:trapdoor', pos: { x: 10, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 99, layer: 'objects' }); app.refresh(); });
+  await pushForest(page, 'forest', 14, 2, 18, 6);
+  const layers = () => page.evaluate(() => { const { doc } = (window as any).__app, gm = new Set(doc.layers.filter((l: any) => l.gm).map((l: any) => l.id)); return [...doc.objects, ...doc.paths, ...doc.scatter].filter((x: any) => gm.has(x.layer)).map((x: any) => x.id); });
+  const button = page.locator('aside.properties [data-action="gm-only"]'), note = page.locator('aside.properties [data-trap-note]');
+  await select(page, ['trap']);
+  await expect(note).toHaveText('Players will see this.');
+  await expect(button).toHaveText('Only for the GM');
+  const before = await steps(page);
+  await button.click();
+  expect(await layers()).toEqual(['trap']);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(['trap']);
+  await expect(field(page, 'layer-select').locator('option:checked')).toHaveText('GM only');
+  await expect(note).toHaveCount(0);
+  await expect(button).toHaveText('Show to players');
+  await undo(page);
+  expect(await layers()).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__app.doc.layers.length)).toBe(5);
+  expect(before).toBeGreaterThan(0);
+
+  for (const ids of [['river'], ['forest'], ['crate', 'barrel', 'w1']]) {
+    await select(page, ids);
+    await button.click();
+    expect((await layers()).sort()).toEqual(ids.filter((id) => id !== 'w1').sort());
+    await button.click();
+    expect(await layers()).toEqual([]);
+  }
+  // Some of them secret: the rest follow.
+  await select(page, ['crate']);
+  await button.click();
+  await select(page, ['crate', 'chest']);
+  await expect(button).toHaveText('Only for the GM');
+  await button.click();
+  expect(await layers()).toEqual(['crate', 'chest']);
+  // Nothing of this for walls and lights; new things don't follow onto the GM's layer.
+  await select(page, ['w1']);
+  await expect(button).toHaveCount(0);
+  await expect(page.locator('p.library-footer')).toHaveText('Placing on Objects');
+
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.layers.find((l: any) => l.gm).locked = true; app.refresh(); });
+  await select(page, ['barrel']);
+  await button.click();
+  expect(await page.evaluate(() => (window as any).__app.notice)).toBe('GM only is locked');
+  expect(await layers()).toEqual(['crate', 'chest']);
+});

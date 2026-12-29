@@ -724,3 +724,28 @@ describe('pictures of art packs', () => {
     expect(loadProject(zipSync(files)).userAssets.get('pack:test:tree')!.meta).toEqual(tree.meta);
   });
 });
+
+describe('layers only the GM sees', () => {
+  const made = (more: object) => { const d = createMap({ width: 4, height: 4 }); Object.assign(itemLayer(d, {})!, more); return d; };
+  const written = (zip: Uint8Array) => JSON.parse(strFromU8(unzipSync(zip)['map.json'])).layers[1];
+  test.each([
+    [{ gm: true }, { hidden: true, gm: 'shown' }],
+    [{ gm: true, hidden: true, locked: true }, { hidden: true, gm: 'hidden', locked: true }],
+    [{ hidden: true }, { hidden: true }],
+  ])('%o is kept, and hidden for older versions', (more, file) => {
+    const d = made(more), zip = saveProject(d, new Map());
+    expect(written(zip)).toEqual({ id: 'objects', kind: 'objects', name: 'Objects', ...file });
+    expect(loadProject(zip).doc.layers[1]).toEqual({ id: 'objects', kind: 'objects', name: 'Objects', ...more });
+    expect(d.layers[1]).toEqual({ id: 'objects', kind: 'objects', name: 'Objects', ...more });
+  });
+  test('the mark means nothing on another layer or with another value', () => {
+    const read = (at: number, gm: unknown) => loadProject(withMap(saveProject(made({}), new Map()), (m) => { m.layers[at].gm = gm; })).doc.layers[at];
+    for (const at of [0, 2, 3, 4]) expect(read(at, 'shown'), String(at)).not.toHaveProperty('gm');
+    for (const gm of [true, 'yes', 1, null]) expect(read(1, gm)).not.toHaveProperty('gm');
+  });
+  test('things without a layer are put on the bottom one when that is secret', () => {
+    const d = made({ gm: true });
+    d.objects.push(obj('trap', 'starter:spiked-pit'));
+    expect(loadProject(saveProject(d, new Map())).doc.objects[0].layer).toBe('objects');
+  });
+});

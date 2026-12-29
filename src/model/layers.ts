@@ -125,7 +125,8 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
     }
     case 'objects': {
       const c = layerContents(doc, layer.id);
-      return parts([[c.objects.length, 'object'], [c.areas.length, 'scatter area'], [c.paths.length, 'path']]);
+      const what = parts([[c.objects.length, 'object'], [c.areas.length, 'scatter area'], [c.paths.length, 'path']]);
+      return layer.gm ? `Only for the GM · ${what === 'Empty' ? 'empty' : what}` : what;
     }
     case 'walls': {
       const kinds = doc.walls.flatMap((w) => w.kinds);

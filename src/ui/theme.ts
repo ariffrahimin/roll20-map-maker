@@ -19,6 +19,8 @@ export interface ThemeTokens {
   muted: string;
   /** Quiet icons (lock, eye) and control edges. */
   faint: string;
+  /** What only the GM sees. */
+  gm: string;
   accent: string;
   accentText: string;
   /** Background of the selected tool, row or chip. */
@@ -44,14 +46,14 @@ export interface ThemeTokens {
 export const THEMES: Record<ThemeMode, ThemeTokens> = {
   light: {
     bg: '#e7dcc4', bar: '#efe6d2', panel: '#f6efdf', raised: '#ebe1ca', field: '#fffaf0', line: '#d2c3a2',
-    text: '#2a2119', muted: '#6a5944', faint: '#6d5c46', accent: '#9c2e1b', accentText: '#fbf5e8',
+    text: '#2a2119', muted: '#6a5944', faint: '#6d5c46', gm: '#6b32ad', accent: '#9c2e1b', accentText: '#fbf5e8',
     selected: '#ecd8b8', backdrop: '#d8ccb0', mark: '#9c2e1b', markEdge: '#ffffff', danger: '#a3261b', radius: '3px',
     fontBody: "'Source Sans 3', system-ui, sans-serif", fontHead: "'EB Garamond', Georgia, serif",
     bodySize: '14px', headSize: '20px', headWeight: '600', headStyle: 'italic', headCase: 'none', headTrack: '0',
   },
   dark: {
     bg: '#121418', bar: '#15181c', panel: '#181b20', raised: '#22262d', field: '#101215', line: '#2c3139',
-    text: '#e8eaed', muted: '#9ba4af', faint: '#8a939f', accent: '#f08c4e', accentText: '#1c1007',
+    text: '#e8eaed', muted: '#9ba4af', faint: '#8a939f', gm: '#c19df2', accent: '#f08c4e', accentText: '#1c1007',
     selected: '#352419', backdrop: '#0b0d10', mark: '#f39a62', markEdge: '#000000', danger: '#f2756a', radius: '4px',
     fontBody: "'IBM Plex Sans', system-ui, sans-serif", fontHead: "'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif",
     bodySize: '13px', headSize: '12px', headWeight: '600', headStyle: 'normal', headCase: 'uppercase', headTrack: '0.09em',
@@ -81,7 +83,7 @@ export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): ThemeMo
 export function cssVariables(t: ThemeTokens): Record<string, string> {
   return {
     '--bg': t.bg, '--bar': t.bar, '--panel': t.panel, '--raised': t.raised, '--field': t.field, '--line': t.line,
-    '--text': t.text, '--muted': t.muted, '--faint': t.faint, '--accent': t.accent, '--accent-text': t.accentText,
+    '--text': t.text, '--muted': t.muted, '--faint': t.faint, '--gm': t.gm, '--accent': t.accent, '--accent-text': t.accentText,
     '--selected': t.selected, '--backdrop': t.backdrop, '--danger': t.danger, '--radius': t.radius,
     '--font-body': t.fontBody, '--font-head': t.fontHead, '--body-size': t.bodySize, '--head-size': t.headSize,
     '--head-weight': t.headWeight, '--head-style': t.headStyle, '--head-case': t.headCase, '--head-track': t.headTrack,

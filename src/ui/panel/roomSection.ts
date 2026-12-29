@@ -34,7 +34,7 @@ export function roomSection(p: Panel, { rooms, squares, walls }: WholeRooms, ids
   return h('section', {}, h('h2', {}, rooms.length > 1 ? `${rooms.length} rooms` : 'Room'),
     rooms.length > 1 ? null : h('p', { dataset: { roomSize: '' } }, `${span(squares.map((s) => s.x))} × ${span(squares.map((s) => s.y))} squares`),
     summaryOf(kindsAmong(p, ids)),
-    trapNoteFor(p, ids),
+    trapNoteFor(p, ids, true),
     h('label.field', {}, h('span', {}, 'Floor'), floor),
     h('label.field', {}, h('span', {}, 'Roof'), roof),
     ...wallLookRows(p, { ...(has({ style }) && { style }), ...(has({ thickness }) && { thickness }) }, (patch) => { if (!has(patch)) change({ command: setWallLook(walls, patch), ground: [] }); }),

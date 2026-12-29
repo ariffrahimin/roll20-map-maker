@@ -114,7 +114,11 @@ export interface PaintLayer extends LayerBase {
   kind: 'paint';
   ground?: GroundState;
 }
-export interface ObjectsLayer extends LayerBase { kind: 'objects' }
+export interface ObjectsLayer extends LayerBase {
+  kind: 'objects';
+  /** What is on it only the GM sees: it is left out of what players get. */
+  gm?: boolean;
+}
 export interface WallsLayer extends LayerBase { kind: 'walls' }
 export interface LightsLayer extends LayerBase { kind: 'lights' }
 /** Roofs over rooms (their materials live in the rooms data). Exactly one; can't be deleted. */

@@ -10,8 +10,11 @@ export interface LayerMemory {
   lastObjects: string | null;
 }
 
+/** The bottom object layer that players see too. */
+const ordinary = (doc: MapDoc): ObjectsLayer | undefined => objectLayers(doc).find((l) => !l.gm);
+
 export function initialMemory(doc: MapDoc): LayerMemory {
-  return { selected: (objectLayers(doc)[0] ?? baseLayer(doc)).id, lastPaint: baseLayer(doc).id, lastObjects: null };
+  return { selected: (ordinary(doc) ?? baseLayer(doc)).id, lastPaint: baseLayer(doc).id, lastObjects: null };
 }
 
 /** An "Objects" layer to add when there is no object layer, with an id not yet used. */
@@ -21,7 +24,10 @@ function newObjectsLayer(doc: MapDoc): ObjectsLayer {
   return { id, kind: 'objects', name: 'Objects' };
 }
 
-/** Where things of this kind go now; `create` when an object layer has to be added first. */
+/**
+ * Where things of this kind go now; `create` when an object layer has to be added first. A layer only the GM sees is
+ * used while it is the selected one, never by itself: nothing should go missing from the players' map unasked.
+ */
 export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): { layer: Layer | null; create?: ObjectsLayer } {
   const sel = layerById(doc, mem.selected);
   if (kind === 'paint') {
@@ -32,8 +38,8 @@ export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): {
   if (kind === 'objects') {
     if (sel?.kind === 'objects') return { layer: sel };
     const last = mem.lastObjects !== null ? layerById(doc, mem.lastObjects) : undefined;
-    if (last?.kind === 'objects') return { layer: last };
-    const bottom = objectLayers(doc)[0];
+    if (last?.kind === 'objects' && !last.gm) return { layer: last };
+    const bottom = ordinary(doc);
     return bottom ? { layer: bottom } : { layer: null, create: newObjectsLayer(doc) };
   }
   return { layer: doc.layers.find((l) => l.kind === kind) ?? null };
@@ -44,7 +50,7 @@ export function remember(mem: LayerMemory, layer: Layer, select = true): LayerMe
   return {
     selected: select ? layer.id : mem.selected,
     lastPaint: layer.kind === 'paint' ? layer.id : mem.lastPaint,
-    lastObjects: layer.kind === 'objects' ? layer.id : mem.lastObjects,
+    lastObjects: layer.kind === 'objects' && !layer.gm ? layer.id : mem.lastObjects,
   };
 }
 

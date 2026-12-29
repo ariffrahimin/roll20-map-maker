@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../m
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
 import { MAX_PAINT_LAYERS } from '../model/types';
-import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, PathStyle, ScatterArea, ScatterPick, ScatterPreset, Vec2, WallKind } from '../model/types';
+import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, ObjectsLayer, PathStyle, ScatterArea, ScatterPick, ScatterPreset, Vec2, WallKind } from '../model/types';
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {
@@ -56,6 +56,8 @@ export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
   const bytesOf = (a: Uint8ClampedArray) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   // Layer metadata goes in map.json; each paint layer's weights in its own files (the base layer's where version 1 kept them).
   const savedLayers = layers.map((l, i) => {
+    // Versions before 0.11.0 drop `gm` and know `hidden`: they leave what only the GM sees out of the players' map too.
+    if (l.kind === 'objects' && l.gm) return { ...l, hidden: true, gm: l.hidden ? 'hidden' : 'shown' };
     if (l.kind !== 'paint' || !l.ground) return l;
     const { weights, ...ground } = l.ground;
     const stem = i === 0 ? 'ground/weights' : `ground/layer-${i}-weights`;
@@ -251,7 +253,8 @@ function readLayers(raw: unknown, ground: (meta: any, index: number) => GroundSt
   checkLayers(raw);
   return raw.map((r: any, i): Layer => {
     // Keys in the order createMap uses, so a reopened map reads the same.
-    const layer = { id: r.id, kind: r.kind, name: r.name, ...(r.hidden === true ? { hidden: true } : {}), ...(r.locked === true ? { locked: true } : {}) } as Layer;
+    const gm = r.kind === 'objects' && (r.gm === 'shown' || r.gm === 'hidden');
+    const layer = { id: r.id, kind: r.kind, name: r.name, ...(r.hidden === true && !(gm && r.gm === 'shown') ? { hidden: true } : {}), ...(r.locked === true ? { locked: true } : {}), ...(gm ? { gm: true } : {}) } as Layer;
     if (r.kind === 'paint' && r.ground) {
       const g = ground(r.ground, i);
       if (!g) throw new ProjectFormatError('The ground painting in this file is damaged.');
@@ -273,7 +276,7 @@ function checkLayers(layers: { id: string; kind: Layer['kind']; ground?: unknown
 
 /**
  * Items whose layer names something other than an object layer move to the bottom object layer (items
- * without one already count as there). If items exist and no object layer does, an "Objects" layer is
+ * without one already count as there, and are put there when only the GM sees that layer). If items exist and no object layer does, an "Objects" layer is
  * added directly above the top paint layer.
  */
 function placeStrayItems(doc: MapDoc): void {
@@ -286,8 +289,8 @@ function placeStrayItems(doc: MapDoc): void {
     for (let n = 2; ids.has(id); n++) id = `objects-${n}`;
     doc.layers.splice(top + 1, 0, { id, kind: 'objects', name: 'Objects' });
   }
-  const bottom = doc.layers.find((l) => l.kind === 'objects')!.id;
-  for (const item of items) if (item.layer !== undefined && layerById(doc, item.layer)?.kind !== 'objects') item.layer = bottom;
+  const bottom = doc.layers.find((l): l is ObjectsLayer => l.kind === 'objects')!;
+  for (const item of items) if (item.layer === undefined ? bottom.gm : layerById(doc, item.layer)?.kind !== 'objects') item.layer = bottom.id;
 }
 
 /** Reads a map from its entries (paths as in a .battlemap). Throws ProjectFormatError. */

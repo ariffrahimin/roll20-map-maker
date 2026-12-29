@@ -235,7 +235,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     else if (tab === 'saved') footer.textContent = 'Click a room, then click the map';
     else {
       const l = app.layerTarget('objects');
-      footer.textContent = l ? `Placing on ${l.name}` : 'Placing on a new Objects layer';
+      footer.textContent = l ? `Placing on ${l.name}${l.kind === 'objects' && l.gm ? ', hidden from players' : ''}` : 'Placing on a new Objects layer';
     }
     footer.title = footer.textContent;
   }

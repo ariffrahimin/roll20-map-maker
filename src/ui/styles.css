@@ -384,6 +384,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .layer-name-input { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--accent); border-radius: 4px;
   padding: 0 4px; min-width: 0; width: 100%; box-sizing: border-box; }
 .layer-toggle.on { color: var(--accent); }
+.layer-row.gm-layer .layer-badge, .layer-row.gm-layer .layer-summary { color: var(--gm); }
 .layer-row.hidden-layer .layer-name { color: var(--faint); }
 .layer-row.hidden-layer .layer-badge { opacity: .5; }
 .layer-contents { list-style: none; margin: 0 0 4px; padding: 0 4px 0 30px; display: flex; flex-direction: column; gap: 1px; }

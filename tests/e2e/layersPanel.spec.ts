@@ -441,3 +441,27 @@ test('another map marks the layer the tool in the hand works on', async ({ page 
     await expect(page.locator('li.layer-row.selected')).toHaveAttribute('data-layer', layer);
   }
 });
+
+test('an object layer can be only for the GM: a check in its menu, a mark in its row', async ({ page }) => {
+  await openApp(page);
+  await addCrates(page, 2);
+  const summary = row(page, 'objects').locator('.layer-summary'), check = page.locator('div.menu [data-action="layer-gm"]');
+  for (const id of ['base', 'lights', 'walls', 'roofs']) {
+    await row(page, id).locator('[data-action="layer-menu"]').click();
+    await expect(check, id).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
+  await row(page, 'objects').locator('[data-action="layer-menu"]').click();
+  await expect(check).toHaveText('Only for the GM');
+  await expect(check).toHaveAttribute('aria-checked', 'false');
+  await check.click();
+  await expect(summary).toHaveText('Only for the GM · 2 objects');
+  await expect(row(page, 'objects')).toHaveClass(/gm-layer/);
+  await expect(page.locator('p.library-footer')).toHaveText('Placing on Objects, hidden from players');
+  await row(page, 'objects').locator('[data-action="layer-menu"]').click();
+  await expect(check).toHaveAttribute('aria-checked', 'true');
+  await check.click();
+  await expect(summary).toHaveText('2 objects');
+  await page.keyboard.press('Control+z');
+  await expect(summary).toHaveText('Only for the GM · 2 objects');
+});
