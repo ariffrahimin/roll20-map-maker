@@ -152,15 +152,18 @@ test('alt-drag cuts a road through the forest', async ({ page }) => {
   expect(after.every((i) => Math.abs(i.pos.x - 5.5) >= 0.5)).toBe(true);
 });
 
-test('break apart makes ordinary props', async ({ page }) => {
+test('break apart makes ordinary props, each where it was', async ({ page }) => {
   const id = await paintForest(page);
-  const n = (await instances(page, id)).length;
+  const at = (list: Pick<Inst, 'pos'>[]) => list.map((o) => `${o.pos.x},${o.pos.y}`).sort();
+  const was = at(await instances(page, id));
+  expect(was.length).toBeGreaterThan(1);
   await page.locator('[data-scatter-break]').click();
   const r = await page.evaluate(() => {
     const d = (window as any).__app.doc;
-    return { objects: d.objects.length, scatter: (d.scatter ?? []).length };
+    return { objects: d.objects, scatter: (d.scatter ?? []).length };
   });
-  expect(r).toEqual({ objects: n, scatter: 0 });
+  expect(at(r.objects)).toEqual(was);
+  expect(r.scatter).toBe(0);
 });
 
 test('reshuffle changes the arrangement', async ({ page }) => {
