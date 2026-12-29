@@ -40,8 +40,8 @@ export interface Clip {
   turned?: Placement;
 }
 
-/** The layers a paste may use: for things whose own layer is not there, and for floors. */
-export type Targets = { objects: string; paint: string };
+/** The layers a paste may use: for things whose own layer is not there, for floors, and for what only the GM sees (else the topmost of the GM's). */
+export type Targets = { objects: string; paint: string; gm?: string };
 
 /**
  * A paste ready to apply, with the ids of the copies, or the reason there is none. `ground` is what
@@ -182,7 +182,7 @@ function inOrder<T extends { layer?: string }>(clip: Clip, things: T[], within: 
 
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */
 function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => string, label: string): Paste {
-  const things = [...clip.objects, ...clip.paths], chosen = layerById(doc, to.objects);
+  const things = [...clip.objects, ...clip.paths], chosen = layerById(doc, to.gm ?? '');
   const stray = things.some((x) => clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
   const gm = !stray ? null : chosen?.kind === 'objects' && chosen.gm ? { id: chosen.id } : gmLayerFor(doc, newId);
   if (gm && 'notice' in gm) return gm;

@@ -473,3 +473,20 @@ test('a trap only the GM sees is still secret in a saved room set down on a new 
   expect(seen.on.length).toBeGreaterThan(1);
   expect(seen.chosen).toBe(false);
 });
+
+for (const other of [true, false]) test(`a room set down while the GM's layer is chosen keeps its furniture for players${other ? '' : ', also when that is the only object layer'}`, async ({ page }) => {
+  const key = await savedRoom(page);
+  await newMap(page);
+  await page.evaluate((other) => {
+    const app = (window as any).__app;
+    app.doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    if (!other) app.doc.layers = app.doc.layers.filter((l: any) => l.id !== 'objects');
+    app.refresh();
+    app.selectLayer('gm');
+  }, other);
+  expect(await take(page, key)).toBe(true);
+  await click(page, 12, 9);
+  const on = await page.evaluate(() => { const { doc } = (window as any).__app; return doc.objects.map((o: any) => !!doc.layers.find((l: any) => l.id === o.layer).gm); });
+  expect(on.length).toBeGreaterThan(0);
+  expect(on).not.toContain(true);
+});

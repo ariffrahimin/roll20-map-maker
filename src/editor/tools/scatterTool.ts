@@ -1,7 +1,10 @@
+import type { AssetLibrary } from '../../assets/library';
+import { isGmItem } from '../../model/gmLayer';
+import { playersMap } from '../../model/secrets';
 import { addArea, addObject, batch, deleteArea, paintArea } from '../../model/commands';
 import type { Command } from '../../model/history';
 import { brushCells, emptyMask, isEmpty, maskAt, readCells, stamp, unionRect, writeCells, type CellRect } from '../../model/scatterMask';
-import { drawZ, type ScatterInstance } from '../../model/scatterPlace';
+import { drawZ, placeArea, type ScatterInstance } from '../../model/scatterPlace';
 import { DEFAULT_SETTINGS } from '../../model/scatterPresets';
 import type { AssetId, MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec2 } from '../../model/types';
 import { versionOf } from '../../model/variants';
@@ -19,6 +22,11 @@ export function areaAt(doc: MapDoc, p: Vec2): ScatterArea | null {
   const areas = openInOrder(doc, doc.scatter ?? []);
   for (let i = areas.length - 1; i >= 0; i--) if (maskAt(doc, areas[i].mask, p)) return areas[i];
   return null;
+}
+
+/** The props to break an area apart into: as the players' map shows them, or a path that only the GM sees would leave a clearing there for good. */
+export function propsApart(doc: MapDoc, area: ScatterArea, lib: AssetLibrary): ScatterInstance[] {
+  return placeArea(isGmItem(doc, area) ? doc : playersMap(doc), area, lib);
 }
 
 /**

@@ -3,7 +3,7 @@ import { TEMPLATES } from './templates/templates';
 import { MapBuilder } from './templates/builder';
 import { AssetLibrary } from './assets/library';
 import { FILE_ACTIONS, OnePress, bindClipboardEvents, fieldKeeps, fieldKind, isForPage, watchButtonKeys } from './editor/clipboardInput';
-import { afterLayersChanged, claimLayer, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
+import { afterLayersChanged, claimLayer, forPlayers, initialMemory, remember, resolveTarget, type LayerMemory } from './editor/layerTargets';
 import { keyTable } from './editor/keyEdits';
 import { Keymap, PICK_ACTIONS, TOOL_ACTIONS, type ActionId } from './editor/keymap';
 import { keyOnMap, landTool } from './editor/picked';
@@ -724,15 +724,17 @@ export class App implements ToolContext {
   }
 
   private pasteTargets(): Targets {
-    return { objects: this.layerTarget('objects')?.id ?? '', paint: this.layerTarget('paint')!.id };
+    // What isn't secret stays that way, also while the GM's layer is selected.
+    const open = resolveTarget(this.doc, forPlayers(this.doc, this.mem), 'objects').layer, chosen = layerById(this.doc, this.mem.selected);
+    return { objects: open?.id ?? '', paint: this.layerTarget('paint')!.id, ...(chosen?.kind === 'objects' && chosen.gm && { gm: chosen.id }) };
   }
 
   /** `inHand`: the pointer chose the place, and the tool says whether it stays in the hand. `art` is what the project doesn't have yet. */
   private paste(clip: Clip, at: Vec2, inHand = false, art: RoomInHand['art'] = []): boolean {
     let p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
-    if (!('notice' in p) && !this.layerTarget('objects') && needsObjectLayer(this.doc, clip)) {
-      // The map has no object layer: one is added, as when placing an object.
-      if (!this.useLayer('objects')) return false;
+    if (!('notice' in p) && !this.pasteTargets().objects && needsObjectLayer(this.doc, clip)) {
+      // The map has no object layer that players see: one is added, as when placing an object.
+      this.setMemory(claimLayer(this.doc, this.history, forPlayers(this.doc, this.mem), 'objects').mem);
       p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
     }
     if (!('notice' in p)) this.library.addArt(art.splice(0));

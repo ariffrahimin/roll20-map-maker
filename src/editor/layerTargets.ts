@@ -45,6 +45,12 @@ export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): {
   return { layer: doc.layers.find((l) => l.kind === kind) ?? null };
 }
 
+/** `mem` for things that players are to see, whatever layer is selected. */
+export function forPlayers(doc: MapDoc, mem: LayerMemory): LayerMemory {
+  const sel = layerById(doc, mem.selected);
+  return sel?.kind === 'objects' && sel.gm ? { ...mem, selected: baseLayer(doc).id } : mem;
+}
+
 /** `mem` with `layer` selected (unless `select` is false) and remembered as the last of its kind. */
 export function remember(mem: LayerMemory, layer: Layer, select = true): LayerMemory {
   return {
@@ -54,14 +60,15 @@ export function remember(mem: LayerMemory, layer: Layer, select = true): LayerMe
   };
 }
 
-/** Drops ids that no longer name a layer: the selection moves to the layer that was below it (else the base). */
+/** Drops ids that no longer name a layer: the selection moves to the layer that was below it (else the base), but never by itself to one that only the GM sees. */
 export function afterLayersChanged(doc: MapDoc, mem: LayerMemory, before?: readonly Layer[]): LayerMemory {
   let selected = mem.selected;
   if (!layerById(doc, selected)) {
     selected = baseLayer(doc).id;
     const old = before ?? [];
     for (let i = old.findIndex((l) => l.id === mem.selected) - 1; i >= 0; i--) {
-      if (layerById(doc, old[i].id)) { selected = old[i].id; break; }
+      const l = layerById(doc, old[i].id);
+      if (l && !(l.kind === 'objects' && l.gm)) { selected = old[i].id; break; }
     }
   }
   const lastPaint = mem.lastPaint !== null && layerById(doc, mem.lastPaint)?.kind === 'paint' ? mem.lastPaint : baseLayer(doc).id;

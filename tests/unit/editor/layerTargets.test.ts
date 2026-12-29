@@ -14,7 +14,7 @@ import { setGroundSlot } from '../../../src/model/commands';
 import { baseGround, layerById } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { pruneSelection } from '../../../src/model/selection';
-import type { Layer, MapDoc, PaintLayer, PlacedObject } from '../../../src/model/types';
+import type { Layer, MapDoc, ObjectsLayer, PaintLayer, PlacedObject } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
 /** base, Floor (paint), objects, Props (objects), lights, walls. */
@@ -95,6 +95,15 @@ describe('afterLayersChanged', () => {
     const mem = { selected: 'props', lastPaint: 'floor', lastObjects: 'props' };
     doc.layers = doc.layers.filter((l) => l.id !== 'props' && l.id !== 'floor');
     expect(afterLayersChanged(doc, mem, before)).toEqual({ selected: 'objects', lastPaint: 'base', lastObjects: null });
+  });
+
+  test('a deleted layer above one that only the GM sees gives way to the next one that players see', () => {
+    const doc = layered(), before = doc.layers;
+    (layerById(doc, 'objects') as ObjectsLayer).gm = true;
+    doc.layers = doc.layers.filter((l) => l.id !== 'props');
+    const at = before.findIndex((l) => l.id === 'props'), below = before.slice(0, at).reverse().find((l) => l.id !== 'objects')!;
+    expect(before[at - 1].id).toBe('objects');
+    expect(afterLayersChanged(doc, { selected: 'props', lastPaint: 'floor', lastObjects: 'props' }, before).selected).toBe(below.id);
   });
 
   test('unchanged layers keep the memory as it is', () => {

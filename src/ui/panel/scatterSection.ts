@@ -1,5 +1,5 @@
 import { updateArea } from '../../model/commands';
-import { SCATTER_BRUSH, breakApart, type ScatterSettings } from '../../editor/tools/scatterTool';
+import { SCATTER_BRUSH, breakApart, propsApart, type ScatterSettings } from '../../editor/tools/scatterTool';
 import { DENSITY_RANGE, PRESETS, PRESET_LABELS, SIZE_RANGE } from '../../model/scatterPresets';
 import type { ScatterArea, ScatterPick, ScatterPreset } from '../../model/types';
 import { h } from '../dom';
@@ -146,7 +146,7 @@ export function scatterSection(p: Panel, area: ScatterArea): HTMLElement {
   return h('section', {}, h('h2', {}, 'Scatter area'), ...scatterControls(p, areaTarget(p, area)),
     h('div.row', {},
       h('button', { type: 'button', dataset: { scatterReshuffle: '' }, onclick: () => p.apply(updateArea(area.id, { seed: crypto.getRandomValues(new Uint32Array(1))[0] })) }, 'Reshuffle'),
-      h('button', { type: 'button', dataset: { scatterBreak: '' }, onclick: () => { p.apply(breakApart(app.doc, area, app.instancesOf(area.id))); app.select([]); } }, 'Break apart'),
+      h('button', { type: 'button', dataset: { scatterBreak: '' }, onclick: () => { p.apply(breakApart(app.doc, area, propsApart(app.doc, area, app.library))); app.select([]); } }, 'Break apart'),
       deleteButton(p, [area.id])),
     pickKeys(p, { turns: false, sized: false, many: false }));
 }

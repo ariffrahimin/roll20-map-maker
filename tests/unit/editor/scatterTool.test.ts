@@ -1,8 +1,11 @@
+import { AssetLibrary } from '../../../src/assets/library';
+import type { Platform } from '../../../src/platform/types';
 import { afterEach, expect, test, vi } from 'vitest';
 import { keyOnMap } from '../../../src/editor/picked';
-import { ScatterTool, areaAt, breakApart } from '../../../src/editor/tools/scatterTool';
+import { ScatterTool, areaAt, breakApart, propsApart } from '../../../src/editor/tools/scatterTool';
 import { createMap } from '../../../src/model/mapDoc';
 import { maskAt } from '../../../src/model/scatterMask';
+import { placeArea } from '../../../src/model/scatterPlace';
 import { DEFAULT_SETTINGS } from '../../../src/model/scatterPresets';
 import { versionOf } from '../../../src/model/variants';
 import { pruneSelection } from '../../../src/model/selection';
@@ -250,6 +253,24 @@ test('undoing a new area clears its selection', async () => {
   ctx.history.undo();
   expect(pruneSelection(ctx.doc, ctx.selected())).toEqual([]);
   expect(pruneSelection(ctx.doc, [id, 'o', 'w', 'l'])).toEqual(['o', 'w', 'l']);
+});
+
+test("break apart leaves no clearing where a path that only the GM sees lies", async () => {
+  const { ctx, t } = await setup(), lib = new AssetLibrary({} as Platform, async () => null);
+  await lib.loadStarter();
+  t.brush = 4;
+  drag(t, [3, 5], [10, 5]);
+  const { doc } = ctx, area = doc.scatter![0], all = placeArea(doc, area, lib);
+  doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+  const lay = (layer: string) => { doc.paths = [{ id: 'p', points: [{ x: 1, y: 5 }, { x: 12, y: 5 }], style: 'trail', texture: 'starter:dirt', width: 2, edges: 0, bank: false, layer }]; };
+  lay('objects');
+  const open = propsApart(doc, area, lib);
+  expect(open.length).toBeLessThan(all.length);
+  expect(open).toEqual(placeArea(doc, area, lib));
+  lay('gm');
+  expect(propsApart(doc, area, lib)).toEqual(all);
+  // One that only the GM sees keeps off all paths, as on the screen.
+  expect(propsApart(doc, { ...area, layer: 'gm' }, lib)).toEqual(open);
 });
 
 test('break apart turns props into ordinary objects below existing ones, in draw order', async () => {

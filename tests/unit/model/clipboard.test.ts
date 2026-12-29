@@ -26,7 +26,7 @@ function run(doc: MapDoc, p: Paste, h = new History(doc)): string[] {
   h.apply(p.command);
   return p.ids;
 }
-const paste = (doc: MapDoc, clip: Clip, at: Vec2, layer = layerId(doc)) => pasteAt(doc, clip, at, { objects: layer, paint: 'base' }, nextId);
+const paste = (doc: MapDoc, clip: Clip, at: Vec2, to: { objects?: string; gm?: string } = {}) => pasteAt(doc, clip, at, { objects: layerId(doc), paint: 'base', ...to }, nextId);
 const notice = (p: Paste) => ('notice' in p ? p.notice : null);
 
 /** A table, two chairs set close to it, a wall with a door, a path and a light. */
@@ -207,12 +207,12 @@ describe('layers', () => {
   test('on the same map each thing keeps its layer', () => {
     const doc = twoLayers(), clip = clipOf(doc, ['table', 'chair-1']);
     expect(needsObjectLayer(doc, clip)).toBe(false);
-    expect(layersOf(doc, run(doc, paste(doc, clip, { x: 9, y: 9 }, 'nowhere')))).toEqual([layerId(doc), 'upper']);
+    expect(layersOf(doc, run(doc, paste(doc, clip, { x: 9, y: 9 }, { objects: 'nowhere' })))).toEqual([layerId(doc), 'upper']);
   });
   test('on another map, or once its layer is gone, it goes to the given layer', () => {
     const doc = twoLayers(), clip = clipOf(doc, ['table', 'chair-1', 'p']), other = twoLayers();
     expect(needsObjectLayer(other, clip)).toBe(true);
-    const ids = run(other, paste(other, clip, { x: 9, y: 9 }, 'upper'));
+    const ids = run(other, paste(other, clip, { x: 9, y: 9 }, { objects: 'upper' }));
     expect(layersOf(other, ids.slice(0, 2))).toEqual(['upper', 'upper']);
     expect(other.paths![1].layer).toBe('upper');
     doc.layers = doc.layers.filter((l) => l.id !== 'upper');
@@ -373,7 +373,9 @@ describe('what only the GM sees', () => {
     run(to, paste(to, clip, { x: 9, y: 9 }), h);
     to.layers.push({ id: 'high', kind: 'objects', name: 'High', gm: true });
     const low = gmOf(to)[0].id;
-    expect(on(to, run(to, paste(to, clip, { x: 9, y: 9 }, low), h))).toEqual([low, low, low]);
+    expect(on(to, run(to, paste(to, clip, { x: 9, y: 9 }, { gm: low }), h))).toEqual(['objects', low, low]);
+    // Nothing else goes there with them.
+    expect(on(to, run(to, paste(to, clipOf(secretMap(), ['crate']), { x: 9, y: 9 }, { gm: low }), h))).toEqual(['objects']);
   });
 
   test('a closed GM layer stops the whole paste, by name', () => {
