@@ -43,16 +43,17 @@ const pt = (p: Vec2): Vec2 => ({ x: p.x, y: p.y });
 
 const near = (p: Vec2, q: Vec2) => Math.hypot(p.x - q.x, p.y - q.y) <= BESIDE;
 
-export function buildUvtt(doc: MapDoc, imageBase64: string, ppg: number): UvttFile {
+/** `own`: pieces of wall written as lines of their own, for the GM to pick in Roll20; every wall they lie on ends at them. */
+export function buildUvtt(doc: MapDoc, imageBase64: string, ppg: number, own: [Vec2, Vec2][] = []): UvttFile {
   const lineOfSight: Vec2[][] = [];
   const portals: UvttPortal[] = [];
-  const doors = doorsOf(doc);
+  const doors = doorsOf(doc), cuts = [...doors, ...own.map(([a, b]) => ({ a, b }))];
 
   for (const wall of doc.walls) {
     let run: Vec2[] | null = null;
     for (const seg of segmentsOf(wall)) {
       if (seg.kind === 'wall') {
-        const left = clearOf(seg.a, seg.b, doors);
+        const left = clearOf(seg.a, seg.b, cuts);
         if (!left.length) run = null;
         for (const [from, to] of left) {
           if (!run || from !== seg.a) {
@@ -78,6 +79,9 @@ export function buildUvtt(doc: MapDoc, imageBase64: string, ppg: number): UvttFi
       });
     }
   }
+
+  // A door in another wall in the same place stays one.
+  for (const [a, b] of own) for (const [from, to] of clearOf(a, b, doors)) lineOfSight.push([pt(from), pt(to)]);
 
   return {
     format: 0.3,
