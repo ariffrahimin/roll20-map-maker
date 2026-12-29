@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { GM_LAYER, gmLayerFor, hideFromPlayers, isGmItem, showToPlayers } from '../../../src/model/gmLayer';
 import { History, type Command } from '../../../src/model/history';
-import { moveLayer, setLayerGm } from '../../../src/model/layerCommands';
+import { addLayer, moveLayer, setLayerGm } from '../../../src/model/layerCommands';
 import { layerById, layerSummary, objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { emptyMask } from '../../../src/model/scatterMask';
@@ -95,6 +95,20 @@ describe('things only the GM sees', () => {
     done(doc, hideFromPlayers(doc, ['trap'], nextId));
     layerById(doc, 'props')!.locked = true;
     expect(showToPlayers(doc, ['trap'], nextId)).toEqual({ notice: 'Props is locked', blocked: 'props' });
+  });
+
+  test.each(['the GM layer goes below', 'an ordinary layer is added below'])('things without a layer of their own stay where they were when %s', (how) => {
+    const doc = createMap({ width: 8, height: 8 });
+    doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    if (how !== 'the GM layer goes below') doc.layers = doc.layers.filter((l) => l.id !== 'objects');
+    doc.objects = [crate('crate', 2, 2), crate('gone', 3, 3, { layer: 'no-such-layer' })];
+    doc.paths = [path('river', [1, 1], [5, 5])];
+    const things = () => [...doc.objects, ...doc.paths!], secret = () => things().map((x) => isGmItem(doc, x)), was = secret(), before = snapshot(doc);
+    const h = new History(doc);
+    h.apply(how === 'the GM layer goes below' ? moveLayer('gm', 1) : addLayer({ id: 'more', kind: 'objects', name: 'More' }, 1));
+    expect(secret()).toEqual(was);
+    h.undo();
+    expect(snapshot(doc)).toEqual(before);
   });
 
   test('things without a layer of their own go with the bottom object layer, and stay on it when it is made secret', () => {

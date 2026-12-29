@@ -8,8 +8,24 @@ const need = (d: MapDoc, id: string): Layer => {
   return l;
 };
 
+/** Puts what counts as on layer `id` without naming it there for good, or null when there is nothing of that kind. */
+function settle(d: MapDoc, id: string): Command | null {
+  const loose = [...d.objects, ...(d.scatter ?? []), ...(d.paths ?? [])].filter((x) => x.layer !== id && itemLayer(d, x)?.id === id);
+  return loose.length ? moveToLayer(loose.map((x) => x.id), id) : null;
+}
+
+/** Changes the layers' order. Things without a layer of their own count as on the lowest object layer: when that becomes another one, they stay where they were. */
+function reorder(d: MapDoc, layers: Layer[]): Command | null {
+  const bottom = itemLayer(d, {}), now = itemLayer({ layers }, {});
+  const keep = bottom && bottom !== now ? settle(d, bottom.id) : null;
+  keep?.do(d);
+  d.layers = layers;
+  return keep;
+}
+
 /** Adds a layer at `index` (0 is the base layer's place, so at least 1). */
 export function addLayer(layer: Layer, index: number): Command {
+  let kept: Command | null = null;
   return {
     label: 'Add layer',
     do: (d) => {
@@ -17,9 +33,9 @@ export function addLayer(layer: Layer, index: number): Command {
       if (layer.kind === 'paint' && !canAddPaintLayer(d)) throw new Error('A map can have at most 8 paint layers.');
       if (isFixedKind(layer.kind) && d.layers.some((l) => l.kind === layer.kind)) throw new Error(`A map has one ${layer.kind} layer`);
       if (layerById(d, layer.id)) throw new Error(`Layer ${layer.id} exists`);
-      d.layers = [...d.layers.slice(0, index), layer, ...d.layers.slice(index)];
+      kept = reorder(d, [...d.layers.slice(0, index), layer, ...d.layers.slice(index)]);
     },
-    undo: (d) => void (d.layers = d.layers.filter((l) => l !== layer)),
+    undo: (d) => { kept?.undo(d); d.layers = d.layers.filter((l) => l !== layer); },
   };
 }
 
@@ -81,7 +97,7 @@ export function renameLayer(id: string, name: string): Command {
 
 /** Moves a layer to `toIndex`, kept above the base layer. */
 export function moveLayer(id: string, toIndex: number): Command {
-  let prev: Layer[] = [];
+  let prev: Layer[] = [], kept: Command | null = null;
   return {
     label: 'Move layer',
     do: (d) => {
@@ -91,9 +107,9 @@ export function moveLayer(id: string, toIndex: number): Command {
       prev = d.layers;
       const rest = d.layers.filter((l) => l.id !== id);
       const at = Math.max(1, Math.min(rest.length, toIndex));
-      d.layers = [...rest.slice(0, at), d.layers[from], ...rest.slice(at)];
+      kept = reorder(d, [...rest.slice(0, at), d.layers[from], ...rest.slice(at)]);
     },
-    undo: (d) => void (d.layers = prev),
+    undo: (d) => { kept?.undo(d); d.layers = prev; },
   };
 }
 
@@ -118,7 +134,7 @@ export const setLayerLocked = (id: string, locked: boolean): Command => flag(id,
 
 /** Makes an object layer one that only the GM sees, or an ordinary one. Things without a layer that count as on it are put on it for good. */
 export function setLayerGm(id: string, gm: boolean): Command {
-  let prev: boolean | undefined, settle: Command | null = null;
+  let prev: boolean | undefined, kept: Command | null = null;
   const put = (d: MapDoc, on: boolean | undefined) => {
     const l = need(d, id);
     if (l.kind !== 'objects') throw new Error('Only an object layer can be for the GM alone');
@@ -130,11 +146,10 @@ export function setLayerGm(id: string, gm: boolean): Command {
     do: (d) => {
       prev = (need(d, id) as { gm?: boolean }).gm;
       put(d, gm);
-      const loose = [...d.objects, ...(d.scatter ?? []), ...(d.paths ?? [])].filter((x) => x.layer === undefined && itemLayer(d, x)?.id === id);
-      settle = loose.length ? moveToLayer(loose.map((x) => x.id), id) : null;
-      settle?.do(d);
+      kept = settle(d, id);
+      kept?.do(d);
     },
-    undo: (d) => { settle?.undo(d); put(d, prev); },
+    undo: (d) => { kept?.undo(d); put(d, prev); },
   };
 }
 
