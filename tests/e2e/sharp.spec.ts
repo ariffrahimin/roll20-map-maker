@@ -218,16 +218,17 @@ const drawn = (page: Page): Promise<number> => page.evaluate(() => (window as an
 test('it rests after a second of nothing', async ({ page }) => {
   await openApp(page);
   await page.waitForTimeout(1000);
-  // What PixiJS really draws, whoever asks for it.
-  await page.evaluate(() => {
+  // What PixiJS really draws, whoever asks for it. Both counts are read at one moment, or one more frame could come between.
+  const before = await page.evaluate(() => {
     const w = window as any, { pixi } = w.__app.renderer, render = pixi.render.bind(pixi);
     w.__renders = 0;
     pixi.render = (...a: unknown[]) => { w.__renders++; render(...a); };
+    return w.__app.renderer.framesDrawn as number;
   });
-  const before = await drawn(page);
   await page.waitForTimeout(2000);
-  const added = (await drawn(page)) - before;
-  expect(await page.evaluate(() => (window as any).__renders)).toBe(added);
+  const [now, renders] = await page.evaluate(() => { const w = window as any; return [w.__app.renderer.framesDrawn, w.__renders] as [number, number]; });
+  const added = now - before;
+  expect(renders).toBe(added);
   expect(added).toBeLessThanOrEqual(6);
   // And it isn't asleep: a change nobody told it about shows within half a second.
   expect(added).toBeGreaterThanOrEqual(1);
