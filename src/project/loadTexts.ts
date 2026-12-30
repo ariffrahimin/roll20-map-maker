@@ -39,7 +39,8 @@ export function loadTexts(doc: MapDoc, raw: any): void {
 
   put('names', placed(raw.names).filter((x) => typeof x.text === 'string' && x.text.trim()).map((x): MapName => ({
     id: idOf(x.id), pos: pos(x), text: textOf(x.text, NAME_MAX),
-    letters: Object.hasOwn(LETTERINGS, x.letters) ? x.letters as Lettering : NEW_NAME.letters,
+    // No `Object.hasOwn`: macOS 11's WebKit lacks it.
+    letters: Object.keys(LETTERINGS).includes(x.letters) ? x.letters as Lettering : NEW_NAME.letters,
     size: Number.isFinite(x.size) ? Math.min(NAME_SIZE.max, Math.max(NAME_SIZE.min, x.size)) : NEW_NAME.size,
     color: hex(x.color),
     rotation: Number.isFinite(x.rotation) ? x.rotation : 0,

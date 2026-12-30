@@ -30,6 +30,8 @@ export class TextTool implements Tool {
 
   onPointerDown(e: ToolPointer): void {
     if (e.button !== 0) return;
+    // The release of an earlier drag can get lost, as when another window came in front.
+    if (this.press) this.commitPending();
     this.ctx.writing.land();
     const hit = textAt(this.ctx, e.grid);
     this.press = { start: e.grid, on: hit && { id: hit.item.id, from: hit.item.pos, before: null } };

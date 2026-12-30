@@ -751,6 +751,20 @@ describe('layers only the GM sees', () => {
 });
 
 describe('names and notes', () => {
+  test('open in the oldest Mac the app runs on, and with letters that are no word', () => {
+    const { hasOwn } = Object, d = createMap({});
+    let letters: unknown;
+    // Before any `expect`, which needs it itself.
+    Object.assign(Object, { hasOwn: undefined });
+    try {
+      d.names = { items: [{ id: 'a', pos: { x: 1, y: 1 }, text: 'Inn', letters: 'carved', size: 1, color: '#123456', rotation: 0 }, { id: 'b', pos: { x: 1, y: 1 }, text: 'Mill', letters: { toString: 1 } as never, size: 1, color: '#123456', rotation: 0 }] };
+      letters = loadProject(saveProject(d, new Map())).doc.names!.items.map((n) => n.letters);
+    } finally {
+      Object.assign(Object, { hasOwn });
+    }
+    expect(letters).toEqual(['carved', 'storybook']);
+  });
+
   const inn = { id: 'a', pos: { x: 1, y: 2 }, text: "The Miller's\nRest", letters: 'carved' as const, size: 1.5, color: '#8d2b1f', rotation: 30 };
   const hall = { id: 'n', pos: { x: 2, y: 1 }, number: 4, title: 'Hall', text: 'Two guards.\n\nA chest.' };
   const map = () => createMap({ width: 4, height: 4 });

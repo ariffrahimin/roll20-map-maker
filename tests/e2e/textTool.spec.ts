@@ -404,3 +404,58 @@ test('the marks of a name and a note stay round them in a house that is dragged 
   expect(turned.map((b) => b.slice(2))).toEqual([n, m].map(({ pos }) => [expect.closeTo(pos.x, 1), expect.closeTo(pos.y, 1)]));
   expect(n.pos.x).not.toBe(5.5);
 });
+
+test('the first click in the Layers panel counts while a name is being typed', async ({ page }) => {
+  await text(page);
+  await click(page, 3, 2);
+  await page.keyboard.type('Inn');
+  const row = page.locator('[data-layer="text:names"]');
+  await row.locator('[data-action="toggle-locked"]').click();
+  await expect(row.locator('[data-action="toggle-locked"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await names(page)).toEqual(['Inn']);
+  expect(await steps(page)).toContain('Add name');
+  await click(page, 6, 2);
+  await expect(page.locator('.map-notice')).toContainText('Names is locked');
+});
+
+test('saving in the middle of a sentence keeps the blank and the new line under the cursor', async ({ page }) => {
+  await text(page, 'note');
+  await click(page, 3, 2);
+  await page.locator('[data-note-text]').click();
+  await page.keyboard.type('In the chest:');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => (window as any).__app.writing.land());
+  expect((await doc(page)).notes[0].text).toBe('In the chest:');
+  await page.keyboard.type('10 gp ');
+  await page.evaluate(() => (window as any).__app.writing.land());
+  await page.keyboard.type('and a key');
+  expect((await doc(page)).notes[0].text).toBe('In the chest:\n10 gp and a key');
+});
+
+test('Esc that ends a letter put together from several keys stays in the field', async ({ page }) => {
+  await text(page);
+  await click(page, 3, 2);
+  await page.keyboard.type('Inn');
+  await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })));
+  expect(await inField(page)).toBe(true);
+  await page.keyboard.press('Escape');
+  expect(await inField(page)).toBe(false);
+});
+
+test('a click in the list says so when the notes are locked', async ({ page }) => {
+  await text(page, 'note');
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.notes = { locked: true, items: [{ id: 'n1', pos: { x: 1, y: 1 }, number: 1, title: 'Hall', text: '' }] }; app.settingsChanged(); app.refresh(); });
+  await panel(page).locator('[data-note="n1"]').click();
+  await expect(page.locator('.map-notice')).toContainText('Notes is locked');
+  await page.locator('[data-open-layer]').click();
+  await panel(page).locator('[data-note="n1"]').click();
+  await expect(panel(page).locator('[data-note-title]')).toHaveValue('Hall');
+});
+
+test('Delete on a name without a letter is no step', async ({ page }) => {
+  await text(page);
+  await click(page, 3, 2);
+  await panel(page).locator('[data-action="delete-selection"]').click();
+  expect(await names(page)).toEqual([]);
+  expect(await steps(page)).toEqual([]);
+});

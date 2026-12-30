@@ -3,7 +3,7 @@ import { h } from './dom';
 import type { Panel } from './panel/fields';
 import { mapSection } from './panel/mapSection';
 import { selectionSection } from './panel/selectionSection';
-import { nextNameSection, notesSection } from './panel/textSection';
+import { composing, nextNameSection, notesSection } from './panel/textSection';
 import { toolSection } from './panel/toolSection';
 
 /**
@@ -76,7 +76,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   window.addEventListener('pointerdown', (e) => { going = document.activeElement !== e.target && body.contains(document.activeElement) ? typing(e) : null; }, true);
   // Enter keeps the cursor, so Esc is the way back to the map's keys. What was only half typed goes, but for what the map shows already.
   body.addEventListener('keydown', (e) => {
-    const box = e.key === 'Escape' ? typing(e) : null;
+    const box = e.key === 'Escape' && !composing(e) ? typing(e) : null;
     if (!box) return;
     if (box.dataset.writes === undefined) box.value = held;
     box.blur();
@@ -96,6 +96,9 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
       const now = alike(el);
       if (now.length !== before.length) return;
       now[at].focus({ preventScroll: true });
+      // What is typed can be recorded in the middle of a sentence, as when the GM saves: the blank or new line at its end isn't on the map, but goes on here.
+      const again = now[at] as HTMLTextAreaElement;
+      if (box?.dataset.writes && box.dataset.writes === again.dataset.writes && box.value !== again.value && box.value.trim() === again.value.trim()) again.value = box.value;
       if (byKeys && tabbed && !(now[at] instanceof HTMLTextAreaElement)) (now[at] as HTMLInputElement).select?.();
       else if (cursor) (now[at] as HTMLInputElement).setSelectionRange(cursor[0], cursor[1]);
     };

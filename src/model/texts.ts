@@ -60,12 +60,14 @@ export function noteBox(number: number): { w: number; h: number } {
   return { w: Math.max(NOTE_R * 2, String(number).length * 0.21 + 0.3), h: NOTE_R * 2 };
 }
 
-const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+let segmenter: Intl.Segmenter | undefined;
+/** Made when first asked for: the oldest WebKits lack it, and the app must still start there. */
+const segments = (text: string) => (segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })).segment(text);
 
 /** How many letters there are, as `cutText` counts them. */
 export function lettersIn(text: string): number {
   let n = 0;
-  for (const _ of letters.segment(text)) n++;
+  for (const _ of segments(text)) n++;
   return n;
 }
 
@@ -73,6 +75,6 @@ export function lettersIn(text: string): number {
 export function cutText(text: string, max: number): string {
   if (text.length <= max) return text;
   let n = 0;
-  for (const { index } of letters.segment(text)) if (n++ === max) return text.slice(0, index);
+  for (const { index } of segments(text)) if (n++ === max) return text.slice(0, index);
   return text;
 }

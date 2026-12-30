@@ -73,6 +73,17 @@ test('a drag moves it as one step, and Esc puts it back', async () => {
   expect(ctx.history.canUndo()).toBe(false);
 });
 
+test('a drag whose release got lost ends as a step at the next press', async () => {
+  const { ctx, tool, doc, click } = await make();
+  tool.onPointerDown(ptr(3, 3));
+  tool.onPointerMove(ptr(6, 3));
+  click(8, 8);
+  expect(doc.names!.items[0].pos).toEqual({ x: 6, y: 3 });
+  ctx.writing.land();
+  ctx.undo();
+  expect(doc.names!.items[0].pos).toEqual({ x: 3, y: 3 });
+});
+
 test('the next name has what the last one has now', async () => {
   const { ctx, tool, doc, click } = await make();
   click(3, 3);

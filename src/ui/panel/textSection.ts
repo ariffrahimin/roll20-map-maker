@@ -1,6 +1,7 @@
 import { batch } from '../../model/commands';
 import { setNoteNumber, updateName } from '../../model/textCommands';
-import { cutText, LETTERINGS, lettersIn, NAME_COLORS, NAME_MAX, NAME_SIZE, namesOf, NOTE_MAX, notesOf, NUMBER_MAX, TITLE_MAX } from '../../model/texts';
+import { cutText, LETTERINGS, lettersIn, NAME_COLORS, NAME_MAX, NAME_SIZE, namesOf, NOTE_MAX, notesOf, NUMBER_MAX, textRow, TITLE_MAX } from '../../model/texts';
+import { refusal } from '../../model/layers';
 import { tidyAngle } from '../../model/placement';
 import { TURN_STEP } from '../../model/turnItems';
 import type { Lettering, MapName, MapNote, NameLook } from '../../model/types';
@@ -63,8 +64,8 @@ function landsWhenLeft(p: Panel, section: HTMLElement): HTMLElement {
     const to = e.relatedTarget ?? pressed;
     // What a menu does ends it, and Undo takes a name without a letter back instead.
     if (p.drawing || document.activeElement === e.target || (to instanceof Element && (section.contains(to) || to.closest('header.top-bar, div.menu')))) return;
-    // Landing draws the panel anew, and a button of it that goes before it is let go gets no click.
-    if (pressed instanceof Element && pressed.closest('.props')) for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => setTimeout(() => p.app.writing.land()), { once: true });
+    // Landing draws this panel and the lists beside the map anew, and a button that goes before it is let go gets no click.
+    if (pressed instanceof Element && !pressed.closest('canvas')) for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => setTimeout(() => p.app.writing.land()), { once: true });
     else p.app.writing.land();
   });
   return section;
@@ -91,8 +92,8 @@ function writes<T extends HTMLInputElement | HTMLTextAreaElement>(p: Panel, el: 
   return el;
 }
 
-/** Whether Enter is only the end of a letter put together from several keys. */
-const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
+/** Whether Enter or Esc is only the end of a letter put together from several keys. */
+export const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
 
 /** Picked names. */
 export function nameSection(p: Panel, names: MapName[]): HTMLElement {
@@ -160,6 +161,9 @@ export function notesSection(p: Panel): HTMLElement {
         type: 'button', 'aria-pressed': String(picked.has(n.id)), dataset: { note: n.id }, onclick: () => {
           app.select([n.id]);
           app.bringIntoView(n.pos);
+          // On locked or hidden notes nothing gets picked.
+          const closed = refusal(textRow(app.doc, 'notes'));
+          if (closed) app.notify(closed.notice, closed.blocked);
         },
       }, noteHeading(n))))
       : h('p.hint', {}, 'None yet.'),

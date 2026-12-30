@@ -35,6 +35,8 @@ export function gmButton(p: Panel): HTMLElement | null {
 /** Deletes what `ids` name and clears the selection, or says why it can't and keeps it. */
 export function remove(p: Panel, ids: string[]): void {
   const { app } = p;
+  // A name without a letter yet was never on the map.
+  if (app.writing.dropEmpty()) return;
   const c = deleteItems(app.doc, ids, newId);
   if (c && 'notice' in c) return app.notify(c.notice, c.blocked);
   if (c) app.applyPlaced({ command: c, ids: [], ground: [] });
