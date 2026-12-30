@@ -174,7 +174,7 @@ letters stay upright. **Names** and **Notes** have a row each on top of the Laye
 **Copy notes**, under the list and after an export, copies all of them as headings with their text. Make a handout in
 Roll20 and paste them into its GM Notes: only the GM sees them there.
 
-A project or room you give to someone has your notes in it. Versions before 0.12.0 open such a map and keep its names
+A project you give to someone has your notes in it. Versions before 0.12.0 open such a map and keep its names
 and notes, but don't show them, and leave them where they were when a house is moved.
 
 ## Adding your own art
