@@ -177,6 +177,24 @@ Roll20 and paste them into its GM Notes: only the GM sees them there.
 A project you give to someone has your notes in it. Versions before 0.12.0 open such a map and keep its names
 and notes, but don't show them, and leave them where they were when a house is moved.
 
+## Upstairs and cellars
+
+A house can have floors: maps of the project that lie exactly over one another.
+
+- **Edit → Floor above** or **Floor below** adds one beside the open floor. Above, it has the outer walls and windows of the houses and
+  floorboards, or only those of the house whose rooms are picked. Below, it is solid rock to draw rooms and caves into.
+- The **Floors** list in the map's corner, Page Up and Page Down go from one to the other; the view stays where it is.
+- Around an upper floor, and in a gap erased in its boards, the floor beneath shows, darker, as it is now. It is part of the picture for
+  Roll20, but secrets, notes and names of that floor never are. **Around it → Own ground** in the panel gives a floor its own ground instead.
+- Thin dashed lines show the next floor's walls, doors and stairs while you draw. **View** turns them off, and no file has them.
+- Pick stairs or a trapdoor, and the panel says where they lead. **Put stairs there** sets down the other end on the next floor.
+
+**Export for Roll20** asks **Which floors** and for one folder, and writes a file for each floor. Make a page for each in Roll20; squares lie
+the same on all of them, so a token copied to another page stands where it should. **Map size** changes all floors together unless
+**Only this floor** is ticked.
+
+Versions before 0.13.0 open the floors as separate maps, with dark stone where the floor beneath would show, and keep them together.
+
 ## Adding your own art
 
 1. In the panel on the left, press **Add art folder…** and pick a folder of images
