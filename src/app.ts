@@ -109,6 +109,8 @@ export class App implements ToolContext {
   saveToLibrary: () => void = () => {};
   /** Adds a floor above or below the open map and opens it, set by the UI. */
   addFloor: (way: FloorWay) => void = () => {};
+  /** Gives the other floors of the building the squares that `c` would give the open one, each as a step of its own, set by the UI. */
+  changeOtherFloors: (c: SizeChange) => void = () => {};
   /** Where stairs of the open map lead and what to do about it, set by the UI. */
   stairs: StairsWays = { floor: () => null, go: () => {}, put: () => {}, add: () => {} };
   /** The pictures the open project uses, set by the UI, which knows all its maps. */
@@ -471,16 +473,19 @@ export class App implements ToolContext {
     this.emit('view');
   }
 
-  /** Gives the open map another size, as one undo step; an unfinished road or wall is finished first, and a room's side being dragged is dropped. False when the size stays as it is. */
-  changeMapSize(c: SizeChange): boolean {
+  /** Gives the open map another size, as one undo step, and with `floors` the other floors of its building the same squares; an unfinished road or wall is finished first, and a room's side being dragged is dropped. False when the size stays as it is. */
+  changeMapSize(c: SizeChange, floors = false): boolean {
     this.tools.select.side.drop();
     this.finishPending();
     const change = resizeMap(this.doc, c, newId);
     if (!change) return false;
+    // First, while this one still has its size: theirs changes by as much.
+    if (floors) this.changeOtherFloors(c);
     const before = this.selection, { walls } = this.doc;
     this.history.apply(change);
     this.afterHistory(null, walls);
     this.picks.note(change, before, this.selection);
+    if (floors) this.followFloors(true);
     return true;
   }
 

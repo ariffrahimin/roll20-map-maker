@@ -7,7 +7,7 @@ import { History, type Command } from '../../../src/model/history';
 import { addLayer } from '../../../src/model/layerCommands';
 import { baseGround, ensureGround, paintLayers } from '../../../src/model/layers';
 import { createMap, getWeight, readGroundRect } from '../../../src/model/mapDoc';
-import { keptAfterSize, lossesOf, resizeMap, shiftOf, sidesOf, type Counted, type Keep, type SizeChange } from '../../../src/model/mapSize';
+import { keptAfterSize, lossesOf, resizeMap, sameChange, shiftOf, sidesOf, type Counted, type Keep, type SizeChange } from '../../../src/model/mapSize';
 import { planRoomChange } from '../../../src/model/rooms';
 import { applyEdgeChanges, unitEdges } from '../../../src/model/roomWalls';
 import { brushCells, CELLS_PER_SQUARE as C, emptyMask, maskAt, readCells, stamp } from '../../../src/model/scatterMask';
@@ -59,6 +59,16 @@ test('the sides say how many squares come or go on each', () => {
   expect(sidesOf({ width: 20, height: 20 }, to(25, 15, 1, 1))).toEqual({ left: 2, right: 3, top: -2, bottom: -3 });
   expect(sidesOf({ width: 20, height: 20 }, to(20, 19, 1, 1))).toEqual({ left: 0, right: 0, top: 0, bottom: -1 });
   expect(sidesOf({ width: 20, height: 20 }, to(30, 15, 0, 2))).toEqual({ left: 0, right: 10, top: -5, bottom: 0 });
+});
+
+test('another floor gets the same squares on the same sides, within the limits', () => {
+  const open = { width: 24, height: 16 }, other = { width: 30, height: 20 };
+  expect(sameChange(open, to(28, 16, 2, 0), other)).toEqual(to(34, 20, 2, 0));
+  const middle = to(27, 13, 1, 1);
+  expect(sidesOf(other, sameChange(open, middle, other))).toEqual(sidesOf(open, middle));
+  expect(sameChange(open, to(100, 1), other)).toEqual(to(100, 5));
+  expect(sameChange(open, to(4, 1), { width: 10, height: 100 })).toEqual(to(1, 85));
+  expect(sameChange(open, to(24, 16, 2, 2), other)).toEqual(to(30, 20, 2, 2));
 });
 
 test('the same size is no step, and a size that no map may have is refused', () => {

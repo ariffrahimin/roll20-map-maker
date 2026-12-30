@@ -1,11 +1,11 @@
 import type { App } from '../app';
 import { renderMapImage } from '../export/imageExport';
-import { lossesOf, sidesOf, type Keep, type SizeChange } from '../model/mapSize';
+import { lossesOf, sameChange, sidesOf, type Keep, type SizeChange } from '../model/mapSize';
 import { MAX_MAP_SIDE, MIN_MAP_SIDE, type MapDoc } from '../model/types';
 import type { Sides } from '../model/wallClip';
 import { numberField, showDialog, sizeProblem } from './dialogs';
 import { h } from './dom';
-import { lossText, sidesText, sizeNote } from './mapSizeText';
+import { floorLossText, lossText, sidesText, sizeNote } from './mapSizeText';
 import { THEMES, type ThemeTokens } from './theme';
 
 /** Row by row: a choice's column is what stays put across, its row what stays put down (see Keep). */
@@ -33,12 +33,15 @@ export async function showMapSizeWindow(app: App, from?: HTMLElement): Promise<v
   const fields = [numberField('Width (squares)', 'width', doc.width, MIN_MAP_SIDE, MAX_MAP_SIDE), numberField('Height (squares)', 'height', doc.height, MIN_MAP_SIDE, MAX_MAP_SIDE)];
   const [width, height] = fields.map((f) => f.querySelector('input') as HTMLInputElement);
   const keep = keepPicker();
+  const floors = app.floors(), building = floors.length > 1;
+  const alone = h('input', { type: 'checkbox', name: 'alone' });
   const canvas = h('canvas.size-picture', { dataset: { sizePicture: '' }, 'aria-hidden': 'true' });
   const change = h('p', { dataset: { sizeChange: '' } }), loss = h('p', { dataset: { sizeLoss: '' } }), note = h('p', { dataset: { sizeNote: '' } });
   // The same words for screen readers, apart from the lines so that those can change with every key.
   const spoken = h('div.size-spoken', { 'aria-live': 'polite' });
   const body = h('div.size-window', {},
-    h('div.size-choices', {}, ...fields, h('div.keep', {}, h('span', { 'aria-hidden': 'true' }, 'Keep the map at'), keep.el)),
+    h('div.size-choices', {}, ...fields, h('div.keep', {}, h('span', { 'aria-hidden': 'true' }, 'Keep the map at'), keep.el),
+      building ? h('label.field.check', {}, alone, h('span', {}, 'Only this floor')) : null),
     canvas,
     h('div.size-says', { 'aria-hidden': 'true' }, change, loss, note), spoken);
 
@@ -57,7 +60,9 @@ export async function showMapSizeWindow(app: App, from?: HTMLElement): Promise<v
   const update = () => {
     const c = read(), wrong = sizeProblem(c.width, c.height) !== null;
     change.textContent = wrong ? '' : sidesText(sidesOf(doc, c));
-    loss.textContent = wrong ? '' : lossText(lossesOf(doc, c));
+    // Of a building each floor by its name; so also when only one of them changes, as the others stay.
+    loss.textContent = wrong ? '' : !building ? lossText(lossesOf(doc, c))
+      : (alone.checked ? [doc] : floors).map((d) => floorLossText(d.name, lossesOf(d, sameChange(doc, c, d)))).filter(Boolean).join(' ');
     note.textContent = wrong ? '' : sizeNote(c.width, c.height);
     draw();
     clearTimeout(pause);
@@ -94,7 +99,7 @@ export async function showMapSizeWindow(app: App, from?: HTMLElement): Promise<v
   clearTimeout(pause);
   stopTheme();
   stopDoc();
-  if (chosen === 'ok') app.changeMapSize(read());
+  if (chosen === 'ok') app.changeMapSize(read(), building && !alone.checked);
   // Looked up only here: the panel makes its buttons anew when the size changes.
   (from ?? document.querySelector<HTMLElement>('aside.properties [data-action="map-size"]'))?.focus();
 }

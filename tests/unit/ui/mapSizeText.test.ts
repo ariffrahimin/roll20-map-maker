@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Counted } from '../../../src/model/mapSize';
-import { lossText, sidesText, sizeNote } from '../../../src/ui/mapSizeText';
+import { floorLossText, lossText, sidesText, sizeNote } from '../../../src/ui/mapSizeText';
 
 const none: Counted = { objects: 0, lights: 0, walls: 0, rooms: 0, paths: 0, areas: 0, names: 0, notes: 0 };
 
@@ -13,6 +13,14 @@ describe('sidesText', () => {
 
   it('says so when nothing changes', () => {
     expect(sidesText({ left: 0, top: 0, right: 0, bottom: 0 })).toBe('The size stays as it is.');
+  });
+});
+
+describe('floorLossText', () => {
+  it('names the floor and what goes on it', () => {
+    expect(floorLossText('Cellar', { gone: { ...none, objects: 2 }, cut: none })).toBe('On Cellar: 2 objects will be gone.');
+    expect(floorLossText('Attic', { gone: { ...none, lights: 1 }, cut: { ...none, walls: 1, rooms: 2 } })).toBe('On Attic: 1 light will be gone, 2 rooms and 1 wall will be cut through.');
+    expect(floorLossText('Attic', { gone: none, cut: none })).toBe('');
   });
 });
 

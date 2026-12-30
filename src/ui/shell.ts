@@ -12,6 +12,8 @@ import { openSettings, type Settings } from '../settings/settings';
 import { openSettingsWindow } from './settingsWindow';
 import { exportWithDialog, forgetExportChoice } from './exportDialog';
 import { messageDialog } from './dialogs';
+import { newId } from '../editor/tools/tool';
+import { resizeMap, sameChange } from '../model/mapSize';
 import { buildNoticeBar } from './noticeBar';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
@@ -88,6 +90,14 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   app.saveToLibrary = () => void saveToLibrary();
   app.addFloor = (way) => void actions.addFloor(way);
   app.stairs = actions.stairs;
+  app.changeOtherFloors = (c) => {
+    const { session } = actions;
+    if (!session) return;
+    const others = session.building().flatMap((m) => { const doc = m.id === session.activeId || !m.openable ? null : session.mapDoc(m.id); return doc ? [{ id: m.id, doc }] : []; });
+    // All are worked out before any is changed.
+    const steps = others.map(({ id, doc }) => ({ id, step: resizeMap(doc, sameChange(app.doc, c, doc), newId) }));
+    for (const { id, step } of steps) if (step) session.applyTo(id, step);
+  };
   const toolbarActions = {
     newProject: () => void actions.newProject(),
     projects: () => void actions.closeProject(),

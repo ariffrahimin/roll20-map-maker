@@ -13,7 +13,7 @@ import { applyEdgeChanges, unitEdges, type WallEdge } from './roomWalls';
 import { CELLS_PER_SQUARE, emptyMask, isEmpty } from './scatterMask';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
-import { MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type MapPath, type RoomState, type TextList, type Vec2, type Wall } from './types';
+import { MASK_PX_PER_SQUARE, MAX_MAP_SIDE, MIN_MAP_SIDE, type GroundState, type MapDoc, type MapPath, type RoomState, type TextList, type Vec2, type Wall } from './types';
 import { namesOf, notesOf } from './texts';
 import { clipSegment, clipWall, within, type Sides } from './wallClip';
 import { DEFAULT_WALL_LOOK } from './wallLook';
@@ -36,6 +36,12 @@ export function shiftOf(doc: Size, c: SizeChange): Vec2 {
 export function sidesOf(doc: Size, c: SizeChange): { left: number; top: number; right: number; bottom: number } {
   const by = shiftOf(doc, c);
   return { left: by.x, top: by.y, right: c.width - doc.width - by.x, bottom: c.height - doc.height - by.y };
+}
+
+/** The same squares added or cut on each side of another floor, as far as a map's limits let it. */
+export function sameChange(open: Size, c: SizeChange, other: Size): SizeChange {
+  const held = (n: number) => Math.min(MAX_MAP_SIDE, Math.max(MIN_MAP_SIDE, n));
+  return { ...c, width: held(other.width + c.width - open.width), height: held(other.height + c.height - open.height) };
 }
 
 /** A size change, seen on the new map's grid. */

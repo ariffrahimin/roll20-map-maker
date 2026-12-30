@@ -32,13 +32,18 @@ const NAMES: [keyof Counted, string, string][] = [
   ['notes', 'note', 'notes'],
 ];
 
+const counted = (c: Counted) => listed(NAMES.filter(([k]) => c[k]).map(([k, one, several]) => `${c[k]} ${c[k] === 1 ? one : several}`), 'and');
+
 /** What a size change takes away and what it cuts through; '' when nothing is lost. */
 export function lossText(l: { gone: Counted; cut: Counted }): string {
-  const sentence = (verb: string, c: Counted) => {
-    const parts = NAMES.filter(([k]) => c[k]).map(([k, one, several]) => `${c[k]} ${c[k] === 1 ? one : several}`);
-    return parts.length ? [`${verb} ${listed(parts, 'and')}.`] : [];
-  };
+  const sentence = (verb: string, c: Counted) => (counted(c) ? [`${verb} ${counted(c)}.`] : []);
   return [...sentence('Cuts off', l.gone), ...sentence('Cuts through', l.cut)].join(' ');
+}
+
+/** The same for one floor of a building, by its name. */
+export function floorLossText(floor: string, l: { gone: Counted; cut: Counted }): string {
+  const said = [[l.gone, 'gone'], [l.cut, 'cut through']].flatMap(([c, how]) => (counted(c as Counted) ? [`${counted(c as Counted)} will be ${how}`] : []));
+  return said.length ? `On ${floor}: ${said.join(', ')}.` : '';
 }
 
 /** Which export sizes don't suit a map this large; '' when all of them do. */

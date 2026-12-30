@@ -283,7 +283,7 @@ test('works with the keyboard alone', async ({ page }) => {
   await openApp(page);
   await page.locator('[data-menu="edit"]').focus();
   await page.keyboard.press('Enter');
-  await page.keyboard.press('ArrowUp'); // the last item
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp'); // the last item but two
   await expect(page.locator('div.menu [data-action="map-size"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(field(page, 'width')).toBeFocused();
@@ -474,3 +474,75 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+/** A 24 x 16 house with an upper floor and a cellar, the ground floor open; two crates in the cellar's last columns. */
+async function openBuilding(page: Page): Promise<void> {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const w = window as any, { actions } = w.__shell, { session } = actions;
+    const doc = new w.__templates.MapBuilder('Inn', 24, 16, 'grass').room(9, 7, 16, 12, { floor: 'wood-planks', roof: 'thatch' }).doc;
+    session.addMap(doc);
+    session.deleteMap(session.maps[0].id);
+    await actions.addFloor('above');
+    actions.stepFloor(-1);
+    await actions.idle();
+    await actions.addFloor('below');
+    const cellar = w.__app.doc;
+    cellar.name = 'Cellar';
+    for (const [i, x] of [22.5, 23.5].entries()) cellar.objects.push({ id: `c${i}`, asset: 'starter:crate', pos: { x, y: 3.5 }, rotation: 0, scale: 1, flipX: false, z: i });
+    actions.stepFloor(1);
+    await actions.idle();
+  });
+}
+const floors = (page: Page) => page.evaluate(() => (window as any).__app.floors().map((d: any) => [d.width, d.height, d.walls.length ? Math.min(...d.walls.flatMap((l: any) => l.points.map((p: any) => p.x))) : null]));
+
+test('all floors of a building change together, each with a step of its own', async ({ page }) => {
+  await openBuilding(page);
+  expect(await floors(page)).toEqual([[24, 16, 9], [24, 16, 9], [24, 16, null]]);
+  const steps = await page.evaluate(() => (window as any).__app.history.canUndo());
+  await menuAction(page, 'map-size');
+  await expect(win(page).getByLabel('Only this floor')).not.toBeChecked();
+  await win(page).getByRole('radio', { name: 'Top right', exact: true }).check();
+  await field(page, 'width').fill('28');
+  await expect(sides(page)).toHaveText('4 squares added on the left.');
+  await expect(loss(page)).toHaveText('');
+  await field(page, 'width').press('Enter');
+  await expect(win(page)).toHaveCount(0);
+  expect(await floors(page)).toEqual([[28, 16, 13], [28, 16, 13], [28, 16, null]]);
+  // Undo is the open floor's alone, and it lies right over the others all the same.
+  await menuAction(page, 'undo');
+  expect(await floors(page)).toEqual([[28, 16, 13], [24, 16, 9], [28, 16, null]]);
+  expect(await canUndo(page)).toBe(steps);
+  const shift = () => page.evaluate(() => { const [up, down] = (window as any).__app.floors(); return (up.origin?.x ?? 0) - (down.origin?.x ?? 0); });
+  expect(await shift()).toBe(4);
+  // The same again: the upper floor grows by as much once more, as the open one does.
+  await page.evaluate(() => (window as any).__shell.actions.stepFloor(1));
+  await menuAction(page, 'undo');
+  expect(await floors(page)).toEqual([[24, 16, 9], [24, 16, 9], [28, 16, null]]);
+  expect(await shift()).toBe(0);
+});
+
+test('what goes is told floor by floor; "Only this floor" leaves the others', async ({ page }) => {
+  await openBuilding(page);
+  await menuAction(page, 'map-size');
+  await field(page, 'width').fill('22');
+  await expect(loss(page)).toHaveText('On Cellar: 2 objects will be gone.');
+  await field(page, 'width').fill('12');
+  await expect(loss(page)).toContainText('On Inn, upper floor: ');
+  await expect(loss(page)).toContainText('On Inn: ');
+  await win(page).getByLabel('Only this floor').check();
+  await expect(loss(page)).not.toContainText('Cellar');
+  await expect(loss(page)).toContainText('On Inn: ');
+  await win(page).getByRole('radio', { name: 'Bottom right' }).check();
+  await field(page, 'width').fill('27');
+  await expect(loss(page)).toHaveText('');
+  await field(page, 'width').press('Enter');
+  expect(await floors(page)).toEqual([[24, 16, 9], [27, 16, 12], [24, 16, null]]);
+  expect(await page.evaluate(() => { const [up, down] = (window as any).__app.floors(); return (down.origin?.x ?? 0) - (up.origin?.x ?? 0); })).toBe(3);
+});
+
+test('a map without floors has no such box', async ({ page }) => {
+  await openApp(page);
+  await menuAction(page, 'map-size');
+  await expect(win(page).locator('input[type="checkbox"]')).toHaveCount(0);
+});
