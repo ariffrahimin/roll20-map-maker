@@ -6,6 +6,7 @@ import { addLayer, deleteLayer, moveLayer, moveToLayer, renameLayer, setLayerGm 
 import { canAddPaintLayer, cleanLayerName, isBase, isFixedKind, layerById, layerContents, layerIndex, layerListing, layerOfItem, layerSummary, newLayerName } from '../model/layers';
 import { pathName } from '../model/pathStyles';
 import { PRESET_LABELS } from '../model/scatterPresets';
+import { rowSummary, textRow, type TextKind, type TextRow } from '../model/texts';
 import type { Layer } from '../model/types';
 import { confirmDialog } from './dialogs';
 import { h } from './dom';
@@ -141,13 +142,13 @@ export function buildLayersPanel(app: App): HTMLElement {
     return h('span.layer-badge', { 'aria-hidden': 'true' }, icon(KIND_ICON[layer.kind], 16));
   }
 
-  function toggle(action: 'toggle-hidden' | 'toggle-locked', layer: Layer): HTMLButtonElement {
+  function toggle(action: 'toggle-hidden' | 'toggle-locked', layer: Layer | TextRow, what = 'layer'): HTMLButtonElement {
     const hide = action === 'toggle-hidden';
     const on = !!(hide ? layer.hidden : layer.locked);
-    const label = hide ? (on ? 'Show layer' : 'Hide layer') : (on ? 'Unlock layer' : 'Lock layer');
+    const label = `${hide ? (on ? 'Show' : 'Hide') : (on ? 'Unlock' : 'Lock')} ${what}`;
     const b = h('button.icon-button.layer-toggle', {
       type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(on), dataset: { action },
-      disabled: hide && isBase(app.doc, layer),
+      disabled: hide && 'kind' in layer && isBase(app.doc, layer),
       onclick: (e: Event) => {
         e.stopPropagation();
         switchLayer(app, layer, hide ? 'hidden' : 'locked', !on);
@@ -242,6 +243,26 @@ export function buildLayersPanel(app: App): HTMLElement {
     return li;
   }
 
+  /** All names or all notes: always on top, so nothing can be dropped there. Without any there is no row, unless it would be missed: nothing could be written. */
+  function textsRow(kind: TextKind): HTMLLIElement | null {
+    const row = textRow(app.doc, kind);
+    if (!app.doc[kind]?.items.length && !row.hidden && !row.locked) return null;
+    const li = h('li.layer-row', {
+      dataset: { layer: row.id }, title: `Write ${kind}`,
+      onclick: () => {
+        app.tools.text.kind = kind === 'names' ? 'name' : 'note';
+        app.select([]);
+        app.setTool('text');
+      },
+    }, h('div.layer-line', {}, h('span.layer-expand-space', { 'aria-hidden': 'true' }),
+      h('span.layer-badge', { 'aria-hidden': 'true' }, icon(kind === 'names' ? 'text' : 'note', 16)),
+      h('div.layer-text', {}, h('span.layer-name', {}, row.name), h('span.layer-summary', {}, rowSummary(app.doc, kind))),
+      toggle('toggle-hidden', row, kind), toggle('toggle-locked', row, kind)));
+    if (row.hidden) li.classList.add('hidden-layer');
+    if (kind === 'notes') li.classList.add('gm-layer');
+    return li;
+  }
+
   /** What letting go of the drag on this row does, and where the row shows it; null when it would change nothing. */
   function landing(target: Layer): { at: keyof typeof MARK; command: Command } | null {
     const doc = app.doc, d = drag;
@@ -259,7 +280,7 @@ export function buildLayersPanel(app: App): HTMLElement {
   function render(force = false): void {
     if (renaming && !force) return;
     if (renaming && !layerById(app.doc, renaming)) renaming = null;
-    list.replaceChildren(...[...app.doc.layers].reverse().map(row));
+    list.replaceChildren(...[textsRow('notes'), textsRow('names')].filter((x) => x !== null), ...[...app.doc.layers].reverse().map(row));
   }
 
   /** A layer whose contents are open lists far enough to show what is picked. */

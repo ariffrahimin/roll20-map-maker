@@ -465,3 +465,82 @@ test('an object layer can be only for the GM: a check in its menu, a mark in its
   await page.keyboard.press('Control+z');
   await expect(summary).toHaveText('Only for the GM · 2 objects');
 });
+
+/** A name and two notes, each list as one step. */
+async function addTexts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const app = (window as any).__app, { doc, history } = app;
+    const list = (key: string, items: unknown[]) => history.apply({ label: 'test', do: () => { doc[key] = { items }; }, undo: () => { delete doc[key]; } });
+    list('names', [{ id: 'inn', pos: { x: 5, y: 4 }, text: 'Inn', letters: 'plain', size: 1, color: '#f7ecd2', rotation: 0 }]);
+    list('notes', [1, 2].map((number) => ({ id: `n${number}`, pos: { x: 6 + number, y: 4 }, number, title: '', text: '' })));
+    app.refresh();
+  });
+}
+
+test('names and notes have rows on top once there are any, with an eye and a lock and nothing else', async ({ page }) => {
+  await openApp(page);
+  const layers = ['roofs', 'walls', 'lights', 'objects', 'base'];
+  expect(await rowIds(page)).toEqual(layers);
+  await addTexts(page);
+  expect(await rowIds(page)).toEqual(['text:notes', 'text:names', ...layers]);
+  const notes = row(page, 'text:notes'), names = row(page, 'text:names');
+  await expect(notes.locator('.layer-name')).toHaveText('Notes');
+  await expect(notes.locator('.layer-summary')).toHaveText('Only for the GM · 2 notes');
+  await expect(notes).toHaveClass(/gm-layer/);
+  await expect(names.locator('.layer-summary')).toHaveText('1 name');
+  await expect(names).not.toHaveClass(/gm-layer/);
+  for (const r of [notes, names]) {
+    await expect(r.locator('button')).toHaveCount(2);
+    await expect(r).not.toHaveAttribute('draggable', 'true');
+    await r.locator('.layer-name').dblclick();
+    await expect(page.locator('.layer-name-input')).toHaveCount(0);
+  }
+  // Nothing can be put above them.
+  await dragOnto(page, 'li.layer-row[data-layer="walls"]', 'li.layer-row[data-layer="text:notes"]');
+  expect(await rowIds(page)).toEqual(['text:notes', 'text:names', ...layers]);
+  await expect(page.locator('.drop-above, .drop-below, .drop-on')).toHaveCount(0);
+});
+
+test('hidden or locked names and notes: off the map, unpicked, one undo', async ({ page }) => {
+  await openApp(page);
+  await addTexts(page);
+  const state = () => page.evaluate(() => { const { doc, selected } = (window as any).__app; void selected; return [!!doc.names?.hidden, !!doc.notes?.hidden, !!doc.notes?.locked, [...(window as any).__app.selected()]]; });
+  await page.evaluate(() => (window as any).__app.select(['inn', 'n1']));
+  await page.locator('[data-layer="text:names"] [data-action="toggle-hidden"]').click();
+  await expect(row(page, 'text:names').locator('.layer-summary')).toHaveText('Hidden · left out of export');
+  await expect(row(page, 'text:names')).toHaveClass(/hidden-layer/);
+  expect(await state()).toEqual([true, false, false, ['n1']]);
+  await page.locator('[data-layer="text:notes"]').getByRole('button', { name: 'Lock notes' }).click();
+  expect(await state()).toEqual([true, false, true, []]);
+  await expect(page.locator('[data-layer="text:notes"]').getByRole('button', { name: 'Unlock notes' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  expect(await state()).toEqual([false, false, false, []]);
+});
+
+test('a click on the row takes the Text tool for names or for notes', async ({ page }) => {
+  await openApp(page);
+  await addTexts(page);
+  const now = () => page.evaluate(() => { const app = (window as any).__app; return [app.activeTool.id, app.tools.text.kind, app.selected().length]; });
+  await page.evaluate(() => (window as any).__app.select(['inn']));
+  await row(page, 'text:notes').click();
+  expect(await now()).toEqual(['text', 'note', 0]);
+  await expect(page.locator('[data-note="n1"]')).toBeVisible();
+  await row(page, 'text:names').click();
+  expect(await now()).toEqual(['text', 'name', 0]);
+  await expect(page.locator('[data-note="n1"]')).toHaveCount(0);
+});
+
+test('without a note left the row goes, but not while it is hidden or locked', async ({ page }) => {
+  await openApp(page);
+  await addTexts(page);
+  await page.evaluate(() => (window as any).__app.select(['inn', 'n1', 'n2']));
+  await page.keyboard.press('Delete');
+  await expect(page.locator('li.layer-row')).toHaveCount(5);
+  await page.keyboard.press('Control+z');
+  await page.locator('[data-layer="text:names"] [data-action="toggle-locked"]').click();
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.names = { ...app.doc.names, items: [] }; app.history.apply({ label: 'test', do: () => {}, undo: () => {} }); });
+  await expect(row(page, 'text:names').locator('.layer-summary')).toHaveText('Empty');
+  await page.locator('[data-layer="text:names"] [data-action="toggle-locked"]').click();
+  await expect(row(page, 'text:names')).toHaveCount(0);
+});

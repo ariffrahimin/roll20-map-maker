@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { createMap } from '../../../src/model/mapDoc';
 import { isOpen, refusal, rowById } from '../../../src/model/layers';
-import { cutText, nextNumbers, notesOf, textRow } from '../../../src/model/texts';
-import { note } from './items';
+import { cutText, nextNumbers, notesOf, rowSummary, textRow } from '../../../src/model/texts';
+import { name, note } from './items';
 
 const withNotes = (...numbers: number[]) => ({ ...createMap({ width: 4, height: 4 }), notes: { items: numbers.map((n) => note(`n${n}`, 1, 1, { number: n })) } });
 
@@ -38,4 +38,17 @@ test('the two lists stand where a layer is asked for', () => {
   expect(rowById(doc, 'walls')?.name).toBe('Walls');
   expect(rowById(doc, 'gone')).toBeUndefined();
   expect(notesOf(createMap({ width: 1, height: 1 }))).toEqual([]);
+});
+
+test('a row of the Layers panel says how many there are', () => {
+  const doc = createMap({}), notes = Array.from({ length: 7 }, (_, i) => note(`n${i}`, 1, 1, { number: i + 1 }));
+  doc.notes = { items: notes };
+  doc.names = { items: [name('a', 1, 1)] };
+  expect([rowSummary(doc, 'notes'), rowSummary(doc, 'names')]).toEqual(['Only for the GM · 7 notes', '1 name']);
+  doc.notes = { items: notes.slice(0, 1) };
+  doc.names = { items: [1, 2, 3, 4, 5].map((n) => name(`${n}`, n, 1)) };
+  expect([rowSummary(doc, 'notes'), rowSummary(doc, 'names')]).toEqual(['Only for the GM · 1 note', '5 names']);
+  doc.notes.hidden = doc.names.hidden = true;
+  expect([rowSummary(doc, 'notes'), rowSummary(doc, 'names')]).toEqual(['Hidden · left out of export', 'Hidden · left out of export']);
+  expect(rowSummary({ ...doc, names: { locked: true, items: [] } }, 'names')).toBe('Empty');
 });

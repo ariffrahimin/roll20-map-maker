@@ -28,6 +28,15 @@ export function textRow(doc: Pick<MapDoc, TextKind>, kind: TextKind): TextRow {
   return { id: `text:${kind}`, name: kind === 'names' ? 'Names' : 'Notes', ...(list?.hidden && { hidden: true }), ...(list?.locked && { locked: true }) };
 }
 
+/** The second line of its row in the Layers panel. */
+export function rowSummary(doc: Pick<MapDoc, TextKind>, kind: TextKind): string {
+  const list: TextList<unknown> | undefined = doc[kind], n = list?.items.length ?? 0;
+  if (list?.hidden) return 'Hidden · left out of export';
+  const what = `${n} ${n === 1 ? kind.slice(0, -1) : kind}`;
+  if (kind === 'notes') return `Only for the GM · ${n ? what : 'empty'}`;
+  return n ? what : 'Empty';
+}
+
 export const namesOf = (doc: Pick<MapDoc, 'names'>): MapName[] => doc.names?.items ?? [];
 export const notesOf = (doc: Pick<MapDoc, 'notes'>): MapNote[] => doc.notes?.items ?? [];
 
