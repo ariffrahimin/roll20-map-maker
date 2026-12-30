@@ -55,9 +55,10 @@ Every shortcut named here is the first one: you can change it, and see the whole
 | Scatter | T | Paint an area and it fills with objects (Forest, Pine woods, Dead wood, Rocky ground, Scrub, Rubble, Cave growth, or your own pick of objects, built-in or added). Click an area to select it, then change its density, sizes or objects, or Reshuffle. Drag to grow it; Alt-drag cuts clearings and roads. **Break apart** turns it into ordinary objects you can move one by one. They keep clear of walls and show in the Roll20 export. |
 | Paths | P | Click to add bend points, then Enter or double-click to finish: you get a smooth, textured road, trail, river or stream with natural edges. Pick a style (Dirt road, Cobblestone road, Trail, River, Stream) or set the texture, width, edges and darker banks yourself; any added ground texture works. Drag a point to move it, drag from the line to add one, Alt-click a point to remove it. With Select you can click a path and move it whole. Scattered objects keep off paths, and paths show in the Roll20 export. |
 | Lights | L | Click to add a Torch, Candle, Campfire or Moonlight, or set the radius, colour and strength yourself; drag to move it |
+| Text | N | Click the map and type a [name](#names-and-notes) for a room or a place, or choose **Note** and write down what only you should know. Click one to change it, drag it to move it |
 
 Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
-Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths and lights, also from one
+Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths, lights, names and notes, also from one
 map of a project to another; Cmd+D duplicates them. Cmd+A picks what a box around the whole map would: everything but scatter areas. They are in the **Edit** menu too. Delete and the keys that turn, mirror and
 resize act on what is picked in every tool, except that `[` and `]` change the brush in Paint, Scatter and Cave.
 Drag a box around a whole room or house and the copy brings its floor and roof as well: an outline shows where it
@@ -151,13 +152,30 @@ With secrets on the map, the export window says what it keeps from the players. 
 - Secret doors come in as **Solid wall**, each a piece of its own: when the players find one, delete that piece on the
   Dynamic Lighting layer. Or choose **Roll20 door**: then turn on Secret for each one in Roll20 before players come to
   the page, or they can see it.
-- **Also save the GM's picture** makes a second file, "<map> (GM only)": the secrets alone on a see-through
+- [Notes](#names-and-notes) are left out whole: number, title and text.
+- **Also save the GM's picture** makes a second file, "<map> (GM only)": the secrets and the notes' numbers alone on a see-through
   background. Put it on Roll20's GM Info Overlay layer and size it to fill the page.
 
 **Image only** asks who the picture is for: **Players** leaves the secrets out, **GM** shows everything.
 
 Versions before 0.11.0 open such a map too, with plain wall at a secret door and the GM's layer hidden. If they save
 it, the secret doors are gone. A room saved with a trap in it shows the trap there.
+
+## Names and notes
+
+- **Names** are letters on the map for everyone, such as "The Miller's Rest". Five kinds of letters, any size, colour
+  and angle; the next name looks like the last one. Players see them in the Roll20 picture.
+- **Notes** are for the GM alone: a number on the map with a title and a text. The panel lists the map's notes, and a
+  click on one goes there. A new or copied note gets the next number; the others keep theirs.
+
+Both are picked, dragged, copied and deleted like objects, and go along with a house that is moved or turned: their
+letters stay upright. **Names** and **Notes** have a row each on top of the Layers panel, to hide or lock them all.
+
+**Copy notes**, under the list and after an export, copies all of them as headings with their text. Make a handout in
+Roll20 and paste them into its GM Notes: only the GM sees them there.
+
+A project or room you give to someone has your notes in it. Versions before 0.12.0 open such a map and keep its names
+and notes, but don't show them, and leave them where they were when a house is moved.
 
 ## Adding your own art
 
