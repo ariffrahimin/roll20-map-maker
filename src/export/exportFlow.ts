@@ -51,7 +51,7 @@ function secretsNow(doc: MapDoc): MapDoc | null {
   if (!hasSecrets(doc)) return null;
   const m = secretsMap(doc);
   // The ground isn't drawn, and it is large.
-  return { ...m, layers: m.layers.map((l) => ({ ...l })), ...structuredClone({ objects: m.objects, scatter: m.scatter, paths: m.paths, walls: m.walls }) };
+  return { ...m, layers: m.layers.map((l) => ({ ...l })), ...structuredClone({ objects: m.objects, scatter: m.scatter, paths: m.paths, walls: m.walls, ...(m.notes && { notes: m.notes }) }) };
 }
 
 /** Makes `into` equal to `from`. */

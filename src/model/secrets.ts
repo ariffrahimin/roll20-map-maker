@@ -2,6 +2,7 @@ import type { MapDoc, ObjectsLayer, Vec2, Wall } from './types';
 import { isGmItem } from './gmLayer';
 import { layerContents, objectLayers } from './layers';
 import { closeOpening, openingId } from './openings';
+import { notesOf } from './texts';
 
 /** A straight piece of wall. */
 export type Piece = [Vec2, Vec2];
@@ -23,24 +24,24 @@ function secretDoors(doc: MapDoc): { wall: Wall; piece: Piece }[] {
 /** Where the secret doors are, each place once. */
 export const secretPieces = (doc: MapDoc): Piece[] => secretDoors(doc).map((d) => d.piece);
 
-/** How many secrets an export hides: secret doors, and the things on each GM layer that isn't hidden. */
-export function secretsOf(doc: MapDoc): { doors: number; layers: { name: string; things: number }[] } {
+/** How many secrets an export hides: secret doors, the things on each GM layer that isn't hidden, and the notes unless they are. */
+export function secretsOf(doc: MapDoc): { doors: number; layers: { name: string; things: number }[]; notes: number } {
   const layers = objectLayers(doc).filter((l) => l.gm && !l.hidden).map((l) => {
     const c = layerContents(doc, l.id);
     return { name: l.name, things: c.objects.length + c.areas.length + c.paths.length };
   });
-  return { doors: secretPieces(doc).length, layers };
+  return { doors: secretPieces(doc).length, layers, notes: doc.notes?.hidden ? 0 : notesOf(doc).length };
 }
 
 /** Whether an export for the players leaves anything out. */
 export function hasSecrets(doc: MapDoc): boolean {
-  const { doors, layers } = secretsOf(doc);
-  return doors > 0 || layers.some((l) => l.things > 0);
+  const { doors, layers, notes } = secretsOf(doc);
+  return doors > 0 || notes > 0 || layers.some((l) => l.things > 0);
 }
 
-/** A copy without the GM's layers and what is on them. It shares pictures, ground and things with `doc`. */
+/** A copy without the notes, the GM's layers and what is on them. It shares pictures, ground and things with `doc`. */
 function withoutGm(doc: MapDoc): MapDoc {
-  const out: MapDoc = { ...doc };
+  const { notes: _notes, ...out }: MapDoc = doc;
   if (!objectLayers(doc).some((l) => l.gm)) return out;
   const open = <T extends { layer?: string }>(list: T[]): T[] => list.filter((x) => !isGmItem(doc, x));
   out.layers = doc.layers.filter((l) => !(l.kind === 'objects' && l.gm));
@@ -50,7 +51,7 @@ function withoutGm(doc: MapDoc): MapDoc {
   return out;
 }
 
-/** The map as the players see it: without the GM's layers, and every secret door closed up, so that the wall is the one it would be without it. */
+/** The map as the players see it: without the GM's layers and the notes, and every secret door closed up, so that the wall is the one it would be without it. */
 export function playersMap(doc: MapDoc): MapDoc {
   const out = withoutGm(doc);
   // Ids that no wall has: closing one door may join walls, and the next one is looked for again.
@@ -74,10 +75,10 @@ export function doorsMap(doc: MapDoc): MapDoc {
   return { ...withoutGm(doc), walls };
 }
 
-/** The map's secrets alone: what is on the GM's layers, and each secret door with its own piece of wall. Nothing else is drawn of it. */
+/** The map's secrets alone: the notes, what is on the GM's layers, and each secret door with its own piece of wall. Nothing else is drawn of it. */
 export function secretsMap(doc: MapDoc): MapDoc {
   const gm = <T extends { layer?: string }>(list: T[] = []): T[] => list.filter((x) => isGmItem(doc, x));
-  const { rooms: _rooms, cave: _cave, ...rest } = doc;
+  const { rooms: _rooms, cave: _cave, names: _names, ...rest } = doc;
   return {
     ...rest,
     layers: doc.layers.filter((l) => l.kind !== 'objects' || l.gm).map((l) => {

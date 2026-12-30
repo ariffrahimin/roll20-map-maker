@@ -7,9 +7,9 @@ const TODAY = 'Saved Keep.uvtt (2.5 MB). In Roll20, open the Page Menu and uploa
 
 describe('what is hidden from players', () => {
   test.each([
-    [{ doors: 1, layers: [] }, 'Hidden from players: 1 secret door.'],
-    [{ doors: 2, layers: [{ name: 'GM only', things: 4 }] }, 'Hidden from players: 2 secret doors, 4 things on "GM only".'],
-    [{ doors: 0, layers: [{ name: 'GM only', things: 1 }, { name: 'Empty', things: 0 }, { name: 'Notes', things: 2 }] }, 'Hidden from players: 1 thing on "GM only", 2 things on "Notes".'],
+    [{ doors: 1, notes: 0, layers: [] }, 'Hidden from players: 1 secret door.'],
+    [{ doors: 2, notes: 0, layers: [{ name: 'GM only', things: 4 }] }, 'Hidden from players: 2 secret doors, 4 things on "GM only".'],
+    [{ doors: 0, notes: 0, layers: [{ name: 'GM only', things: 1 }, { name: 'Empty', things: 0 }, { name: 'Notes', things: 2 }] }, 'Hidden from players: 1 thing on "GM only", 2 things on "Notes".'],
   ])('%j', (s, text) => expect(hiddenText(s)).toBe(text));
 });
 

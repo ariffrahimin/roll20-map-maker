@@ -3,10 +3,10 @@ import { buildUvtt, serializeUvtt, type UvttFile } from '../../../src/export/uvt
 import { distToSegment } from '../../../src/model/geometry';
 import { createMap } from '../../../src/model/mapDoc';
 import { emptyMask } from '../../../src/model/scatterMask';
-import { doorsMap, playersMap, secretPieces, secretsMap, secretsOf } from '../../../src/model/secrets';
+import { doorsMap, hasSecrets, playersMap, secretPieces, secretsMap, secretsOf } from '../../../src/model/secrets';
 import type { MapDoc, ObjectsLayer, Vec2, WallStyle } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, path, snapshot } from './items';
+import { crate, name, note, path, snapshot } from './items';
 
 const gmLayer = (more: Partial<ObjectsLayer> = {}): ObjectsLayer => ({ id: 'gm', kind: 'objects', name: 'GM only', gm: true, ...more });
 const area = (doc: MapDoc, id: string, layer: string) => ({ id, preset: 'forest' as const, picks: [], density: 1, sizeMin: 1, sizeMax: 1, seed: 1, mask: emptyMask(doc), layer });
@@ -60,7 +60,7 @@ describe("the players' map", () => {
     const doc = map(false);
     expect(snapshot(playersMap(doc))).toEqual(snapshot(doc));
     expect(snapshot(doorsMap(doc))).toEqual(snapshot(doc));
-    expect(secretsOf(doc)).toEqual({ doors: 0, layers: [] });
+    expect(secretsOf(doc)).toEqual({ doors: 0, layers: [], notes: 0 });
   });
 
   test('leaves out what counts as on the GM\'s layer without naming one, also when no object layer is left', () => {
@@ -78,7 +78,7 @@ test('secrets are counted by door and by layer, without hidden layers', () => {
   const doc = map(true);
   doc.layers.push(gmLayer({ id: 'more', name: 'Notes' }), gmLayer({ id: 'off', name: 'Off', hidden: true }));
   doc.objects.push(crate('x', 1, 1, { layer: 'off' }));
-  expect(secretsOf(doc)).toEqual({ doors: 3, layers: [{ name: 'GM only', things: 4 }, { name: 'Notes', things: 0 }] });
+  expect(secretsOf(doc)).toEqual({ doors: 3, layers: [{ name: 'GM only', things: 4 }, { name: 'Notes', things: 0 }], notes: 0 });
   // The same place in two walls that lie on each other is one door.
   doc.walls.push({ ...doc.walls.find((w) => w.kinds.includes('secret') && !w.room)!, id: 'twin' });
   expect(secretsOf(doc).doors).toBe(3);
@@ -141,5 +141,47 @@ describe('in Roll20', () => {
     const f = buildUvtt(playersMap(doc), '', 70, secretPieces(doc));
     expect(f.portals).toHaveLength(1);
     expect(linesOver(f, { x: 3.5, y: 2 })).toEqual([]);
+  });
+});
+
+describe('names and notes', () => {
+  /** A map with a name and two notes, whose words nothing else has. */
+  function told(more: { hidden?: boolean } = {}): MapDoc {
+    const doc = map(true);
+    doc.names = { items: [name('a', 3, 3, { text: 'Millbrook' })] };
+    doc.notes = { items: [note('zugzwang-1', 3, 3, { number: 7331, title: 'Zugzwang', text: 'The Zugzwang is a mimic' }), note('zugzwang-2', 8, 8, { number: 7332 })], ...more };
+    return doc;
+  }
+  const said = (doc: MapDoc) => JSON.stringify(snapshot(doc));
+
+  test('players get the names and nothing of the notes', () => {
+    const doc = told(), before = snapshot(doc);
+    for (const made of [playersMap(doc), doorsMap(doc), playersMap(told({ hidden: true }))]) {
+      expect(made).not.toHaveProperty('notes');
+      expect(said(made)).toContain('Millbrook');
+      expect(said(made)).not.toMatch(/zugzwang|733|mimic/i);
+    }
+    expect(snapshot(doc)).toEqual(before);
+    for (const f of [buildUvtt(playersMap(doc), '', 70, secretPieces(doc)), buildUvtt(doorsMap(doc), '', 70)]) {
+      expect(serializeUvtt(f)).not.toMatch(/zugzwang|733|mimic|millbrook/i);
+    }
+  });
+
+  test("the GM's picture has the notes and not the names", () => {
+    const secrets = secretsMap(told());
+    expect(secrets.notes!.items.map((n) => n.number)).toEqual([7331, 7332]);
+    expect(secrets).not.toHaveProperty('names');
+  });
+
+  test('notes are secrets of the map, unless they are hidden', () => {
+    const doc = createMap({ width: 4, height: 4 });
+    doc.names = { items: [name('a', 1, 1)] };
+    expect(hasSecrets(doc)).toBe(false);
+    doc.notes = { items: [note('n', 1, 1), note('m', 2, 2, { number: 2 })] };
+    expect(secretsOf(doc)).toEqual({ doors: 0, layers: [], notes: 2 });
+    expect(hasSecrets(doc)).toBe(true);
+    doc.notes.hidden = true;
+    expect(secretsOf(doc).notes).toBe(0);
+    expect(hasSecrets(doc)).toBe(false);
   });
 });
