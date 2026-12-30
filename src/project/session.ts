@@ -287,12 +287,12 @@ export class ProjectSession {
   }
 
   /**
-   * Puts `doc` directly above or below a map, which becomes a ground floor if it was a map of its own, and opens it at the
-   * place that is in view. Above the ground it is open around its house.
+   * Puts `doc` directly above or below a map, which becomes a ground floor if it was a map of its own, and opens it: at the
+   * place that is in view if that is a floor of the same building, else whole. Above the ground it is open around its house.
    */
   addFloor(beside: string, way: FloorWay, doc: MapDoc): string {
     this.host.finishPending();
-    const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: this.sameView(doc) };
+    const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null };
     this.swap(() => {
       this.stash();
       const next = this.find(beside), here = this.floorOf(next) ?? { building: newMapId(), level: 0 };
@@ -302,6 +302,7 @@ export class ProjectSession {
         const f = this.floorOf(x);
         if (f?.building === here.building) this.setFloor(x, { ...f, level: moved(f.level) });
       }
+      if (this.host.doc.floor?.building === here.building) e.view = this.sameView(doc);
       doc.floor = { building: here.building, level, ...(level > 0 && { open: true as const }) };
       this.entries.splice(this.entries.indexOf(next) + 1, 0, e);
       this.settle();

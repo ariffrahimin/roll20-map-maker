@@ -10,14 +10,17 @@ export interface FloorFile {
   gm: PreparedExport | null;
 }
 
-/** File names that differ from each other also where a computer doesn't tell capitals apart: those that come later get a number. */
+/** What a computer may take two names by: not all tell capitals apart, or an accent that is a sign of its own. */
+const sameAs = (name: string) => name.normalize('NFC').toLowerCase();
+
+/** File names that differ from each other on any computer: those that come later get a number. */
 export function differentNames(names: readonly string[]): string[] {
   const used = new Set<string>();
   return names.map((name) => {
     const dot = name.lastIndexOf('.');
     let out = name;
-    for (let n = 2; used.has(out.toLowerCase()); n++) out = `${name.slice(0, dot)} ${n}${name.slice(dot)}`;
-    used.add(out.toLowerCase());
+    for (let n = 2; used.has(sameAs(out)); n++) out = `${name.slice(0, dot)} ${n}${name.slice(dot)}`;
+    used.add(sameAs(out));
     return out;
   });
 }

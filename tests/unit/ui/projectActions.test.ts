@@ -559,6 +559,16 @@ describe('floors', () => {
     expect(walls(doc()).size).toBe(2);
   });
 
+  test('where the floor beneath can’t be read, the house is that of the floor it is added to, never of the open map', async () => {
+    const { actions, s, doc } = await open();
+    await actions.addFloor('above');
+    const upper = s.activeId;
+    Object.assign((s as unknown as { entries: object[] }).entries[1], { floor: { building: s.maps[1].floor!.building, level: 0 }, doc: null, history: null, raw: {} });
+    s.addMap(createMap({ name: 'Barn', width: 30, height: 20 }));
+    await actions.addFloor('below', upper);
+    expect([doc().name, doc().width, doc().height, doc().floor?.level, walls(doc()).size]).toEqual(['Inn, second upper floor', 12, 9, 1, 2]);
+  });
+
   test('up and down go to the next floor that can be read, and no further than the last', async () => {
     const { actions, s, doc } = await open();
     const go = async (d: -1 | 1) => { actions.stepFloor(d); await actions.idle(); return doc().floor?.level; };

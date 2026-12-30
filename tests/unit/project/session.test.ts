@@ -543,6 +543,17 @@ describe('floors', () => {
     expect(host.view).toEqual({ zoom: 1, offset: { x: 5, y: 6 } });
   });
 
+  test('beside a map that isn’t open, only a floor of the open building opens at the same place', () => {
+    const { host, s, inn: ground, ids } = inn();
+    host.view = { zoom: 2, offset: { x: 30, y: 40 } };
+    s.addFloor(ground, 'above', named('Middle'));
+    expect(host.view).toEqual({ zoom: 2, offset: { x: 30, y: 40 } });
+    host.view = { zoom: 1, offset: { x: -5000, y: -5000 } };
+    s.addFloor(ids[0], 'above', named('Loft'));
+    // What was in view on a map that has nothing to do with it could be nowhere on this one.
+    expect(host.calls.at(-1)!.view).toBeNull();
+  });
+
   test('the building and its documents, highest first', () => {
     const { s, ids, up, inn: ground, cellar } = inn();
     expect(s.building().map((m) => m.id)).toEqual([up, ground, cellar]);

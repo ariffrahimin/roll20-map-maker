@@ -349,10 +349,10 @@ export function createProjectActions(app: App, ui: {
     // What is half drawn goes up with the house.
     app.finishPending();
     const building = s.building(beside), here = building.find((m) => m.id === beside)?.floor?.level ?? 0, { level } = insertLevel(here, way);
-    // The house is that of the floor right beneath the new one, as far as that can be read.
-    const under = (building.length ? building : s.maps.filter((m) => m.id === beside)).find((m) => m.openable && (m.floor?.level ?? 0) < level)?.id ?? s.activeId;
+    // The house is that of the floor right beneath the new one, as far as that can be read; else of the one it is added to.
+    const under = (building.length ? building : s.maps.filter((m) => m.id === beside)).find((m) => m.openable && (m.floor?.level ?? 0) < level)?.id ?? beside;
     const ground = building.find((m) => m.floor?.level === 0) ?? s.maps.find((m) => m.id === beside)!;
-    const doc = level > 0 ? floorAbove(s.mapDoc(under)!, under === s.activeId ? app.selected() : [], newId) : floorBelow(s.mapDoc(beside) ?? app.doc);
+    const doc = level > 0 ? floorAbove(s.mapDoc(under)!, under === s.activeId ? app.selected() : [], newId) : floorBelow(s.mapDoc(beside)!);
     doc.name = newFloorName(ground.name, level, s.maps.map((m) => m.name));
     s.addFloor(beside, way, doc);
   }
