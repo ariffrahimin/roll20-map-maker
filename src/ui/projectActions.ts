@@ -8,6 +8,9 @@ import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, 
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
 import { rememberRecent } from '../project/recent';
 import { ProjectSession, type ProjectSavePoint } from '../project/session';
+import { insertLevel, newFloorName, type FloorWay } from '../model/floors';
+import { floorAbove, floorBelow } from '../model/newFloor';
+import { newId } from '../editor/tools/tool';
 import { actionGuard, askSave, askStillSaving, confirmDialog, dialogOpen, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard, type SaveAnswer } from './dialogs';
 
 /** An autosave found at startup, as `Autosaver.restore` returns it. */
@@ -35,6 +38,12 @@ export interface ProjectActions {
   importMap(): Promise<void>;
   /** Opens another map of the project. */
   switchMap(id: string): Promise<void>;
+  /** Adds a floor directly above or below a map, the open one if none is given, and opens it. */
+  addFloor(way: FloorWay, id?: string): Promise<void>;
+  /** Opens another floor of the open building at the place that is in view. */
+  openFloor(id: string): Promise<void>;
+  /** Goes up (1) or down (-1) to the next floor that can be read; does nothing past the last one. */
+  stepFloor(delta: -1 | 1): void;
   renameMap(id: string): Promise<void>;
   duplicateMap(id: string): Promise<void>;
   /** Asks first. */
@@ -372,6 +381,23 @@ export function createProjectActions(app: App, ui: {
       if (missing.length) await messageDialog('Some images are missing', missingMessage(missing.length, missing.map((id) => names.get(id) ?? 'an unnamed image'), 'map'));
     }),
     switchMap: (id: string) => withSession('Could not open the map', (s) => s.switchTo(id))(),
+    addFloor: (way: FloorWay, id?: string) => withSession('Could not add a floor', (s) => {
+      // What is half drawn goes up with the house.
+      app.finishPending();
+      const beside = id ?? s.activeId, building = s.building(beside), here = building.find((m) => m.id === beside)?.floor?.level ?? 0, { level } = insertLevel(here, way);
+      // The house is that of the floor right beneath the new one, as far as that can be read.
+      const under = [...(building.length ? building : s.maps.filter((m) => m.id === beside))].find((m) => m.openable && (m.floor?.level ?? 0) < level)?.id ?? s.activeId;
+      const ground = building.find((m) => m.floor?.level === 0) ?? s.maps.find((m) => m.id === beside)!;
+      const doc = level > 0 ? floorAbove(s.mapDoc(under)!, under === s.activeId ? app.selected() : [], newId) : floorBelow(s.mapDoc(beside) ?? app.doc);
+      doc.name = newFloorName(ground.name, level, s.maps.map((m) => m.name));
+      s.addFloor(beside, way, doc);
+    })(),
+    openFloor: (id: string) => withSession('Could not open the floor', (s) => s.switchTo(id, 'same place'))(),
+    stepFloor(delta: -1 | 1) {
+      const floors = session?.building() ?? [], at = floors.findIndex((m) => m.id === session!.activeId);
+      const to = (delta > 0 ? floors.slice(0, Math.max(at, 0)).reverse() : floors.slice(at + 1)).find((m) => m.openable);
+      if (to) void actions.openFloor(to.id);
+    },
     renameMap: (id: string) => withSession('Could not rename the map', async (s) => {
       const m = s.maps.find((x) => x.id === id);
       if (!m) return;

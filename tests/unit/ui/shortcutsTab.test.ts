@@ -16,7 +16,7 @@ test('search finds names and keys, in any case', () => {
 });
 
 test('one letter finds the key and names that start with it, not every name with that letter', () => {
-  expect(found('g')).toEqual(['Show or hide the grid']);
+  expect(found('g')).toEqual(['Show or hide the grid', 'Go up a floor', 'Go down a floor']);
   expect(found('v')).toEqual(['Select', 'Paste']);
 });
 

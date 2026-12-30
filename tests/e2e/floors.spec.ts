@@ -1,13 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SOLID_GROUNDS, addSolidGrounds, frames, openApp, pixelsAtGrid, resetView, type RGB } from './helpers';
+import { SOLID_GROUNDS, addSolidGrounds, frames, openApp, openMapSwitcher, pixelsAtGrid, resetView, type RGB } from './helpers';
 
 const hex = (h: string): RGB => ({ r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16) });
 const near = (p: RGB, q: RGB, tol = 12) => Math.abs(p.r - q.r) <= tol && Math.abs(p.g - q.g) <= tol && Math.abs(p.b - q.b) <= tol;
 const GRASS = hex(SOLID_GROUNDS.grass), WATER = hex(SOLID_GROUNDS.water);
 
+/** The map alone, for reading its colours. */
+const withoutList = (page: Page) => page.addStyleTag({ content: '.floors-list { display: none !important; }' });
+
 /** Opens a 10 x 6 map with grass in slot 0, open there, and water in slot 1 over squares 2..4 of row 2, thinner over 6..7. */
 async function openFloor(page: Page): Promise<void> {
   await openApp(page);
+  await withoutList(page);
   await addSolidGrounds(page);
   await page.evaluate(() => {
     const doc = (window as any).__mapDoc.createMap({ width: 10, height: 6, baseTexture: 'user:grass' });
@@ -85,6 +89,7 @@ test('Paint erases on an open floor', async ({ page }) => {
  */
 async function building(page: Page, make: string, ground: number): Promise<string[]> {
   await openApp(page);
+  await withoutList(page);
   await addSolidGrounds(page);
   const ids = await page.evaluate(async ([make, ground]) => {
     const w = window as any, docs = new Function('MapBuilder', 'createMap', make as string)(w.__templates.MapBuilder, w.__mapDoc.createMap), { session } = w.__shell.actions;
@@ -293,4 +298,194 @@ test('the view moves over what lies beneath without drawing it each time', async
   const lost = await page.evaluate(() => { const r = (window as any).__app.renderer; r.beneath.forgetDrawn(); r.wake(); return r.beneath.drawn.whole; });
   await rested(page);
   expect((await drawn(page)).whole).toBe(lost + 1);
+});
+
+const list = (page: Page) => page.locator('nav.floors-list');
+const rowsOf = (page: Page) => list(page).locator('.floor-row');
+/** The Crossing Inn's ground floor as a project of one map, shown whole. */
+async function inn(page: Page): Promise<void> {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const w = window as any, { session } = w.__shell.actions, doc = new w.__templates.MapBuilder('The Inn', 24, 16, 'grass').room(9, 7, 16, 12, { floor: 'wood-planks', roof: 'thatch' }).room(17, 8, 20, 12, { floor: 'wood-planks', roof: 'slate' }).room(2, 2, 5, 5, { floor: 'flagstone' }).doc;
+    session.addMap(doc);
+    session.deleteMap(session.maps[0].id);
+    await w.__app.renderer.settled();
+  });
+}
+const openName = (page: Page) => page.evaluate(() => (window as any).__app.doc.name);
+const at = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => { const { renderer } = (window as any).__app, s = renderer.viewport.gridToScreen({ x, y }), r = renderer.canvas.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }; }, [x, y]);
+
+test('floors are added from the Edit menu and the list, and opened with a click or a key', async ({ page }) => {
+  await inn(page);
+  await expect(list(page)).toBeHidden();
+  await page.keyboard.press('PageUp');
+  expect(await openName(page)).toBe('The Inn');
+  await page.locator('[data-tool="light"]').click();
+  await page.evaluate(() => (window as any).__app.renderer.viewport.setView({ zoom: 0.4, offset: { x: 33, y: 21 } }));
+  await page.locator('[data-menu="edit"]').click();
+  await expect(page.locator('div.menu [data-action="floor-below"]')).toHaveText('Floor below');
+  await page.locator('div.menu [data-action="floor-above"]').click();
+  await expect(rowsOf(page)).toHaveText(['Upper floor', 'Ground floor']);
+  await expect(list(page).locator('[aria-current]')).toHaveText('Upper floor');
+  expect(await page.evaluate(() => { const { __app: app } = window as any; return [app.renderer.viewport.view(), app.activeTool.id, app.doc.walls.length > 0]; })).toEqual([{ zoom: 0.4, offset: { x: 33, y: 21 } }, 'light', true]);
+  await list(page).locator('[data-add-floor="below"]').click();
+  await expect(rowsOf(page)).toHaveText(['Upper floor', 'Second upper floor', 'Ground floor']);
+  await rowsOf(page).nth(2).click();
+  await expect(list(page).locator('[aria-current]')).toHaveText('Ground floor');
+  await page.keyboard.press('PageDown');
+  await expect(list(page).locator('[aria-current]')).toHaveText('Ground floor');
+  for (const name of ['Second upper floor', 'Upper floor', 'Upper floor']) {
+    await page.keyboard.press('PageUp');
+    await expect(list(page).locator('[aria-current]')).toHaveText(name);
+  }
+  // In a box the key is the box's.
+  await page.locator('aside.library input[type="search"]').focus();
+  await page.keyboard.press('PageDown');
+  await frames(page);
+  await expect(list(page).locator('[aria-current]')).toHaveText('Upper floor');
+});
+
+test('what is half done stays on its floor', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => (window as any).__app.addFloor('above'));
+  await expect(rowsOf(page)).toHaveCount(2);
+  const counts = () => page.evaluate(() => (window as any).__app.floors().map((d: any) => [d.walls.length, d.notes?.items.length ?? 0, d.objects.length]));
+  const click = async (x: number, y: number) => { const p = await at(page, x, y); await page.mouse.click(p.x, p.y); };
+  const [up, down] = await counts();
+  // A wall half drawn upstairs is finished there.
+  await page.locator('[data-tool="wall"]').click();
+  await click(2, 2);
+  await click(6, 2);
+  await page.keyboard.press('PageDown');
+  await expect(list(page).locator('[aria-current]')).toHaveText('Ground floor');
+  expect(await counts()).toEqual([[up[0] + 1, 0, 0], down]);
+  await click(8, 3);
+  await page.keyboard.press('Escape');
+  expect(await counts()).toEqual([[up[0] + 1, 0, 0], down]);
+  // A note being typed.
+  await page.locator('[data-tool="text"]').click();
+  await page.evaluate(() => { const { __app: app } = window as any; app.tools.text.kind = 'note'; app.settingsChanged(); });
+  await click(7, 14);
+  await page.keyboard.type('Rats');
+  await rowsOf(page).first().click();
+  await expect(list(page).locator('[aria-current]')).toHaveText('Upper floor');
+  expect(await counts()).toEqual([[up[0] + 1, 0, 0], [down[0], 1, 0]]);
+  expect(await page.evaluate(() => (window as any).__app.floors()[1].notes.items[0].title)).toBe('Rats');
+  // Something in the hand, and something on its way.
+  await page.locator('[data-tool="select"]').click();
+  await page.evaluate(() => { const { __app: app } = window as any; app.history.apply({ label: 'Crate', do: (d: any) => d.objects.push({ id: 'c', asset: 'starter:crate', pos: { x: 6, y: 14 }, rotation: 0, scale: 1, flipX: false, z: 0 }), undo: () => {} }); app.refresh(); });
+  const a = await at(page, 6, 14), b = await at(page, 9, 14);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.keyboard.press('PageDown');
+  await expect(list(page).locator('[aria-current]')).toHaveText('Ground floor');
+  await page.mouse.move(b.x + 40, b.y, { steps: 3 });
+  await page.mouse.up();
+  expect(await counts()).toEqual([[up[0] + 1, 0, 1], [down[0], 1, 0]]);
+  // Dropped up there, as one step of that floor.
+  const crate = () => page.evaluate(() => (window as any).__app.floors()[0].objects[0].pos);
+  expect(await crate()).toEqual({ x: 9, y: 14 });
+  await page.keyboard.press('PageUp');
+  await page.keyboard.press('Control+z');
+  expect(await crate()).toEqual({ x: 6, y: 14 });
+  await page.keyboard.press('PageDown');
+  await expect(list(page).locator('[aria-current]')).toHaveText('Ground floor');
+  // A saved room in the hand is let go of.
+  await page.locator('[data-tab-button="saved"]').click();
+  await page.locator('[data-part="ready"] .room-tile').first().click();
+  await expect.poll(() => page.evaluate(() => (window as any).__app.roomInHand)).not.toBeNull();
+  await page.keyboard.press('PageUp');
+  await expect(list(page).locator('[aria-current]')).toHaveText('Upper floor');
+  expect(await page.evaluate(() => (window as any).__app.roomInHand)).toBeNull();
+  await click(3, 14);
+  expect(await counts()).toEqual([[up[0] + 1, 0, 1], [down[0], 1, 0]]);
+});
+
+test('the list of maps keeps a building together', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => { const w = window as any; w.__shell.actions.session.addMap(w.__mapDoc.createMap({ name: 'Woods' })); });
+  await openMapSwitcher(page);
+  const maps = page.locator('section.map-switcher li.map'), more = (i: number) => maps.nth(i).locator('button.map-menu').click(), item = (name: string) => page.locator(`div.menu button[data-item="${name}"]`);
+  await more(0);
+  await item('Floor below').click();
+  await expect(rowsOf(page)).toHaveText(['Ground floor', 'Cellar']);
+  await expect(maps.locator('button.map-name')).toHaveText(['The Inn', 'The Inn, cellar', 'Woods']);
+  await openMapSwitcher(page);
+  await more(0);
+  await expect(item('Move up')).toBeDisabled();
+  await item('Move down').click();
+  await expect(maps.locator('button.map-name')).toHaveText(['The Inn, cellar', 'The Inn', 'Woods']);
+  await more(1);
+  await expect(item('Move down')).toBeDisabled();
+  await item('Delete').click();
+  await page.click('dialog button[data-value="ok"]');
+  await expect(maps).toHaveCount(2);
+  await expect(list(page)).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__app.doc.floor)).toBeUndefined();
+});
+
+test('a floor that cannot be read is in both lists', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(async () => {
+    const w = window as any, { actions } = w.__shell, { session } = actions;
+    await actions.addFloor('above');
+    const e = session.entries[1];
+    Object.assign(e, { doc: null, history: null, floor: { building: session.maps[0].floor.building, level: 0 }, raw: {}, problem: 'This map is damaged.' });
+    session.renameProject('Broken');
+  });
+  await expect(rowsOf(page)).toHaveCount(2);
+  await expect(rowsOf(page).nth(1)).toHaveAttribute('title', 'This map is damaged.');
+  await rowsOf(page).nth(1).click({ force: true });
+  await page.keyboard.press('PageDown');
+  await frames(page);
+  await expect(rowsOf(page).first()).toHaveAttribute('aria-current', 'true');
+  await openMapSwitcher(page);
+  await expect(page.locator('section.map-switcher li.map.broken')).toHaveCount(1);
+});
+
+test('eight floors in a small window with large letters: it scrolls, folds, and leaves the messages free', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await inn(page);
+  await page.evaluate(async () => { const w = window as any; for (let i = 0; i < 7; i++) await w.__shell.actions.addFloor('above'); await w.__settings.set({ textSize: 'large' }); w.__app.notify('This message is a long one about something that takes more than a single line to say, so that it stands as high as it ever will.'); });
+  await expect(rowsOf(page)).toHaveCount(8);
+  const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+  const nav = await box('nav.floors-list'), note = await box('.map-notice');
+  expect(nav.y + nav.height).toBeLessThanOrEqual(note.y);
+  expect(await page.evaluate(() => { const r = document.querySelector('.floor-rows')!; return r.scrollHeight > r.clientHeight; })).toBe(true);
+  await rowsOf(page).last().scrollIntoViewIfNeeded();
+  await rowsOf(page).last().click();
+  await expect(list(page).locator('[aria-current]')).toHaveText('Ground floor');
+  await page.setViewportSize({ width: 860, height: 520 });
+  const width = await page.evaluate(() => document.querySelector('.stage')!.clientWidth);
+  if (width < 420) {
+    await expect(rowsOf(page).first()).toBeHidden();
+    await list(page).locator('.floors-fold').click();
+    await rowsOf(page).nth(6).click();
+    await expect(list(page).locator('.floors-fold')).toHaveText('Upper floor');
+    await expect(rowsOf(page).first()).toBeHidden();
+  } else throw new Error(`The map area is ${width} px wide: too wide for this check`);
+});
+
+test('the list works with the keyboard alone', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => (window as any).__app.addFloor('above'));
+  await rowsOf(page).nth(0).focus();
+  await page.keyboard.press('Tab');
+  await expect(rowsOf(page).nth(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rowsOf(page).nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(rowsOf(page).nth(1)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(list(page).locator('[data-add-floor="below"]')).toBeFocused();
+});
+
+test('searching the Library for a floor offers one above and below', async ({ page }) => {
+  await inn(page);
+  const answer = page.locator('aside.library .library-answer');
+  await page.fill('aside.library input[type="search"]', 'floor');
+  await expect(answer.locator('button')).toHaveText(['Open Rooms', 'Floor above', 'Floor below'].map((t) => new RegExp(t)));
+  await page.fill('aside.library input[type="search"]', 'cellar');
+  await answer.locator('[data-add-floor="below"]').click();
+  await expect(rowsOf(page)).toHaveText(['Ground floor', 'Cellar']);
 });

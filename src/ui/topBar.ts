@@ -55,6 +55,8 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       { id: 'save-room', label: 'Save to Library…', disabled: !app.canCopy(), action: () => app.saveToLibrary() },
       { id: 'select-all', label: 'Select all', hint: key('select-all'), action: () => app.selectAll() },
       { id: 'map-size', label: 'Map size…', action: () => void showMapSizeWindow(app, menuButtons.find((b) => b.dataset.menu === 'edit')), separatorBefore: true },
+      { id: 'floor-above', label: 'Floor above', action: () => app.addFloor('above') },
+      { id: 'floor-below', label: 'Floor below', action: () => app.addFloor('below') },
     ] },
     view: { label: 'View', items: () => [
       { id: 'grid', label: 'Show grid', hint: key('grid'), checked: app.renderer.gridVisible, action: () => app.setGridVisible(!app.renderer.gridVisible) },

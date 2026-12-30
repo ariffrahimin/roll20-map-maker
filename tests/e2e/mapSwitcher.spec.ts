@@ -44,7 +44,7 @@ test('map menu still offers rename, duplicate, move, export, delete', async ({ p
   await openApp(page);
   await openMapSwitcher(page);
   await page.locator('section.map-switcher li.map button.map-menu').click();
-  await expect(page.locator('div.menu button')).toHaveText(['Rename', 'Duplicate', 'Move up', 'Move down', 'Export as .battlemap…', 'Delete']);
+  await expect(page.locator('div.menu button')).toHaveText(['Rename', 'Duplicate', 'Floor above', 'Floor below', 'Move up', 'Move down', 'Export as .battlemap…', 'Delete']);
   await page.locator('div.menu button[data-item="Rename"]').click();
   await page.fill('dialog input[name="name"]', 'Tavern');
   await page.click('dialog button[data-value="ok"]');

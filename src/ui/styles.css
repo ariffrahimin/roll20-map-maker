@@ -63,6 +63,24 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
 .map-notice.shown { opacity: 1; }
 .map-notice .notice-text { min-width: 0; overflow-wrap: anywhere; }
 .map-notice button { flex: none; pointer-events: auto; margin: -2px -6px -2px 0; }
+/* The floors of a building: over the map's upper left corner, never as low as a message. */
+.floors-list { position: absolute; left: 12px; top: 12px; z-index: 1; width: max-content; max-width: min(230px, calc(100% - 24px));
+  max-height: max(76px, calc(100% - 24px - max(16px, var(--update-card, 0px)) - 64px * var(--text-scale))); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 2px); box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+.floors-list[hidden] { display: none; }
+.floors-list button { flex: none; width: 100%; text-align: left; background: none; border: 0; border-radius: 0; padding: 7px 14px; font-size: calc(14px * var(--text-scale)); }
+.floors-list button:hover { background: var(--raised); }
+.floors-list button:focus-visible { outline-offset: -2px; }
+.floors-list .floor-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; border-block: 1px solid var(--line); }
+.floors-list .floor-rows li + li { border-top: 1px solid var(--line); }
+.floors-list .floor-row { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floors-list .floor-row[aria-current] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.floors-list .floor-row[aria-disabled] { color: var(--muted); font-style: italic; cursor: default; }
+.floors-list .floor-add { color: var(--accent); font-size: calc(13px * var(--text-scale)); }
+.floors-list .floors-fold { display: none; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+.floors-list.narrow .floors-fold { display: flex; }
+.floors-list.narrow .floors-fold span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floors-list.narrow:not(.unfolded) > :not(.floors-fold) { display: none; }
 .preview-label { position: absolute; left: 0; top: 0; padding: 2px 8px; pointer-events: none; white-space: nowrap;
   font-size: calc(13px * var(--text-scale)); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text);
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0,0,0,.3); }

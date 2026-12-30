@@ -70,6 +70,9 @@ describe('what the Library shows', () => {
     expect(hintFor(' Oak DOORS')?.go).toEqual({ tool: 'wall', kind: 'door' });
     for (const q of ['secret', 'secret door', 'hidden door', 'Door, secret']) expect(hintFor(q), q).toMatchObject({ text: 'Doors, windows and openings are in the Walls tool.', go: { tool: 'wall', kind: 'secret' } });
     expect(hintFor('roof')?.go).toEqual({ tool: 'room', shape: 'box' });
+    for (const q of ['floor', 'floors']) expect(hintFor(q), q).toMatchObject({ go: { tool: 'room', shape: 'box' }, floors: true });
+    for (const q of ['upstairs', 'cellar', 'basement', 'attic']) expect([hintFor(q)?.floors, hintFor(q)?.go], q).toEqual([true, undefined]);
+    for (const q of ['room', 'roof', 'hatch']) expect(hintFor(q)?.floors, q).toBeUndefined();
     expect(hintFor('cave')?.go).toEqual({ tool: 'room', shape: 'cave' });
     expect(hintFor('river')?.go).toEqual({ tool: 'path' });
     expect(hintFor('lamp')?.go).toEqual({ tool: 'light' });

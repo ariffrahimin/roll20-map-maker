@@ -15,6 +15,7 @@ import { messageDialog } from './dialogs';
 import { buildNoticeBar } from './noticeBar';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
+import { buildFloorsList } from './floorsList';
 import { buildLibraryPanel } from './libraryPanel';
 import { buildMapSwitcher } from './mapSwitcher';
 import { createProjectActions } from './projectActions';
@@ -85,6 +86,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   });
   const saveToLibrary = actions.guard('Could not save the room', () => saveSelection(app), 'The room was not saved. Your map is as it was.');
   app.saveToLibrary = () => void saveToLibrary();
+  app.addFloor = (way) => void actions.addFloor(way);
   const toolbarActions = {
     newProject: () => void actions.newProject(),
     projects: () => void actions.closeProject(),
@@ -105,6 +107,8 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     export: toolbarActions.exportMap,
     settings: toolbarActions.settings,
     shortcuts: toolbarActions.shortcuts,
+    'floor-up': () => actions.stepFloor(1),
+    'floor-down': () => actions.stepFloor(-1),
   };
 
   root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => !!actions.session && (actions.session.dirty || app.writing.unsaved), onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));
@@ -117,7 +121,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     openMapName = app.doc.name;
     redraw();
   }), buildLayersPanel(app)));
-  stage.append(buildNoticeBar(app));
+  stage.append(buildFloorsList(app, actions), buildNoticeBar(app));
   root.append(buildStatusBar(app));
   root.append(start.el);
   start.show();

@@ -77,12 +77,14 @@ export const piecesWithWords = (): AssetId[] => [...byId.keys()];
 /** The other words a built-in piece is found by; none for added pictures. */
 export const searchWords = (id: AssetId): readonly string[] => byId.get(id) ?? [];
 
-/** A line in the Library about something that isn't a picture, with a button to the tool that makes it. */
+/** A line in the Library about something that isn't a picture, with a button to the tool that makes it, or with those that add a floor. */
 export interface ToolHint {
   words: readonly string[];
   text: string;
-  button: string;
-  go: { tool: 'wall'; kind: WallKind } | { tool: 'room'; shape: RoomShape } | { tool: 'text'; kind: 'name' | 'note' } | { tool: 'path' | 'light' | 'scatter' };
+  button?: string;
+  go?: { tool: 'wall'; kind: WallKind } | { tool: 'room'; shape: RoomShape } | { tool: 'text'; kind: 'name' | 'note' } | { tool: 'path' | 'light' | 'scatter' };
+  /** Offers "Floor above" and "Floor below". */
+  floors?: true;
 }
 
 const OPENINGS = 'Doors, windows and openings are in the Walls tool.', ROOMS = 'Rooms, with floor and roof, are in the Rooms tool.', TEXTS = 'Names and notes are in the Text tool.';
@@ -94,7 +96,9 @@ export const TOOL_HINTS: readonly ToolHint[] = [
   { words: ['window', 'windows'], text: OPENINGS, button: 'Open Walls', go: { tool: 'wall', kind: 'window' } },
   { words: ['opening', 'archway'], text: OPENINGS, button: 'Open Walls', go: { tool: 'wall', kind: 'opening' } },
   { words: ['wall', 'walls'], text: 'Walls are in the Walls tool.', button: 'Open Walls', go: { tool: 'wall', kind: 'wall' } },
-  { words: ['room', 'rooms', 'floor', 'floors', 'roof', 'roofs'], text: ROOMS, button: 'Open Rooms', go: { tool: 'room', shape: 'box' } },
+  { words: ['floor', 'floors'], text: 'Rooms bring their floor along. A building can have more floors, above and below.', button: 'Open Rooms', go: { tool: 'room', shape: 'box' }, floors: true },
+  { words: ['upstairs', 'downstairs', 'cellar', 'cellars', 'basement', 'attic', 'storey'], text: 'A building can have more floors, above and below.', floors: true },
+  { words: ['room', 'rooms', 'roof', 'roofs'], text: ROOMS, button: 'Open Rooms', go: { tool: 'room', shape: 'box' } },
   { words: ['cave', 'caves'], text: 'Caves are dug with the Rooms tool.', button: 'Open Rooms', go: { tool: 'room', shape: 'cave' } },
   { words: ['road', 'roads', 'river', 'rivers', 'path', 'paths', 'stream', 'trail'], text: 'Roads and rivers are in the Paths tool.', button: 'Open Paths', go: { tool: 'path' } },
   { words: ['light', 'lights', 'lamp', 'lantern', 'torch', 'candle'], text: 'Things that shine need a light from the Lights tool.', button: 'Open Lights', go: { tool: 'light' } },

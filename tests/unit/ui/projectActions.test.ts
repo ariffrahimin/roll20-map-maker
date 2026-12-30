@@ -3,6 +3,7 @@ import type { App } from '../../../src/app';
 import { addObject } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
+import { MapBuilder } from '../../../src/templates/builder';
 import type { MapDoc } from '../../../src/model/types';
 import type { FileFilter, Platform } from '../../../src/platform/types';
 import type { MapView } from '../../../src/render/viewport';
@@ -45,6 +46,10 @@ class FakeHost implements EditorHost {
     return { zoom: 1, offset: { x: 0, y: 0 } };
   }
   finishPending(): void {}
+  picked: string[] = [];
+  selected(): string[] {
+    return this.picked;
+  }
   on(event: 'history' | 'doc', cb: () => void): () => void {
     this.subs[event].add(cb);
     return () => this.subs[event].delete(cb);
@@ -510,6 +515,64 @@ test('New project with a template starts the project on that map', async () => {
   expect(t.host.doc.name).toBe('Greywatch Keep');
   expect(t.host.doc.walls.length).toBeGreaterThan(0);
   expect(t.host.history.canUndo()).toBe(false);
+});
+
+describe('floors', () => {
+  const house = () => new MapBuilder('Inn', 12, 9, 'grass').room(2, 2, 5, 5, { floor: 'wood-planks' }).room(8, 2, 10, 4, { floor: 'wood-planks' }).doc;
+  const walls = (d: MapDoc) => new Set(d.walls.flatMap((w) => w.points.map((p) => (p.x < 7 ? 'left' : 'right'))));
+  const open = async () => {
+    const t = setup();
+    vi.mocked(dialogs.showNewMapDialog).mockResolvedValueOnce({ name: 'Inn', width: 12, height: 9 });
+    await t.actions.newProject();
+    const s = t.actions.session!;
+    s.addMap(house());
+    s.deleteMap(s.maps[0].id);
+    return { ...t, s, names: () => s.maps.map((m) => m.name.replace('Inn', '')), doc: () => t.host.doc };
+  };
+
+  test('above the ground comes a house from the floor beneath, below it rock, also between two floors', async () => {
+    const { actions, s, names, doc } = await open();
+    await actions.addFloor('above');
+    expect([names(), doc().name, doc().floor?.level, doc().floor?.open]).toEqual([[', upper floor', ''], 'Inn, upper floor', 1, true]);
+    expect(walls(doc())).toEqual(new Set(['left', 'right']));
+    // Below the upper floor: from the ground floor.
+    await actions.addFloor('below');
+    expect([names(), doc().name, doc().floor?.level]).toEqual([[', upper floor', ', second upper floor', ''], 'Inn, second upper floor', 1]);
+    expect(walls(doc()).size).toBe(2);
+    actions.stepFloor(-1);
+    await actions.idle();
+    expect(doc().floor?.level).toBe(0);
+    await actions.addFloor('below');
+    expect([doc().name, doc().cave?.fill, doc().walls.length, doc().floor?.open]).toEqual(['Inn, cellar', true, 0, undefined]);
+    // Above the cellar, but still under the ground.
+    await actions.addFloor('above');
+    expect([doc().cave?.fill, doc().floor?.level, s.maps.at(-1)!.floor?.level]).toEqual([true, -1, -2]);
+  });
+
+  test('only the house of the selected room goes up, and only from the open floor', async () => {
+    const { actions, s, host, doc } = await open();
+    const id = s.activeId;
+    host.picked = host.doc.walls.filter((w) => w.points.every((p) => p.x < 7)).map((w) => w.id);
+    await actions.addFloor('above');
+    expect(walls(doc())).toEqual(new Set(['left']));
+    await actions.addFloor('above', id);
+    expect(walls(doc()).size).toBe(2);
+  });
+
+  test('up and down go to the next floor that can be read, and no further than the last', async () => {
+    const { actions, s, doc } = await open();
+    const go = async (d: -1 | 1) => { actions.stepFloor(d); await actions.idle(); return doc().floor?.level; };
+    expect(await go(1)).toBeUndefined();
+    await actions.addFloor('above');
+    await actions.addFloor('above');
+    expect(await go(1)).toBe(2);
+    expect([await go(-1), await go(-1), await go(-1)]).toEqual([1, 0, 0]);
+    const broken = (s as unknown as { entries: { id: string; doc: unknown; floor: unknown; raw: unknown }[] }).entries[1];
+    broken.floor = { building: s.maps[1].floor!.building, level: 1 };
+    broken.doc = null;
+    broken.raw = {};
+    expect([await go(1), await go(-1)]).toEqual([2, 0]);
+  });
 });
 
 test('the copy is forgotten when the project changes, not when the map does', async () => {

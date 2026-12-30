@@ -22,6 +22,7 @@ import { ScatterTool } from './editor/tools/scatterTool';
 import { TextTool } from './editor/tools/textTool';
 import { WallTool } from './editor/tools/wallTool';
 import { beneathOf } from './model/beneath';
+import type { FloorWay } from './model/floors';
 import { itemsInBox } from './model/boxSelect';
 import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
@@ -95,6 +96,8 @@ export class App implements ToolContext {
   offer: { button: string; run: () => void } | null = null;
   /** "Save to Library…", set by the UI. */
   saveToLibrary: () => void = () => {};
+  /** Adds a floor above or below the open map and opens it, set by the UI. */
+  addFloor: (way: FloorWay) => void = () => {};
   /** The pictures the open project uses, set by the UI, which knows all its maps. */
   usedArt: () => ReadonlySet<AssetId> = () => new Set(carriedArt(this.doc));
 
@@ -1049,6 +1052,8 @@ export class App implements ToolContext {
         if (!e.repeat && (action === 'duplicate' || this.onePress.takes(action, 'key', performance.now()))) this.runAction(action);
         return;
       }
+      // On a map without floors these keys are the page's, as before there were floors.
+      if ((action === 'floor-up' || action === 'floor-down') && !this.floors().length) return;
       if (action && !TOOL_ACTIONS.has(action)) {
         e.preventDefault();
         if (FILE_ACTIONS.has(action)) {

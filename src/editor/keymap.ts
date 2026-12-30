@@ -7,7 +7,7 @@ export type Combo = string;
 export type ActionId =
   | 'tool:select' | 'tool:brush' | 'tool:wall' | 'tool:room' | 'tool:scatter' | 'tool:path' | 'tool:light' | 'tool:text'
   | 'rotate' | 'rotate-back' | 'bigger' | 'smaller' | 'flip' | 'forward' | 'backward' | 'duplicate' | 'delete'
-  | 'undo' | 'redo' | 'grid' | 'pan' | 'fit' | 'zoom-actual' | 'zoom-in' | 'zoom-out'
+  | 'undo' | 'redo' | 'grid' | 'pan' | 'fit' | 'zoom-actual' | 'zoom-in' | 'zoom-out' | 'floor-up' | 'floor-down'
   | 'new-project' | 'new' | 'open' | 'save' | 'save-as' | 'export' | 'settings' | 'shortcuts'
   | 'copy' | 'cut' | 'paste' | 'select-all';
 
@@ -50,6 +50,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   act('Map', 'zoom-actual', 'Actual size', 'mod+1'),
   act('Map', 'zoom-in', 'Zoom in', 'mod+=', 'mod++'),
   act('Map', 'zoom-out', 'Zoom out', 'mod+-'),
+  act('Map', 'floor-up', 'Go up a floor', 'pageup'),
+  act('Map', 'floor-down', 'Go down a floor', 'pagedown'),
   act('Project', 'new-project', 'New project', 'mod+shift+n'),
   act('Project', 'new', 'New map', 'mod+n'),
   act('Project', 'open', 'Open project', 'mod+o'),

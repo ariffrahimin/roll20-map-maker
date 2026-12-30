@@ -171,8 +171,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     const line = (text: string, ...buttons: HTMLElement[]) => h('p', {}, h('span', {}, text), ...buttons);
     const button = (label: string, key: string, onclick: () => void, value = '') => h('button', { type: 'button', dataset: { [key]: value }, onclick }, label);
     const hint = hintFor(query), lines: HTMLElement[] = [];
-    if (hint) lines.push(line(hint.text, button(hint.button, 'openTool', () => {
-      const { go } = hint;
+    const go = hint?.go, tool = go && button(hint.button!, 'openTool', () => {
       if (go.tool === 'wall') app.tools.wall.kind = go.kind;
       else if (go.tool === 'room') app.tools.room.shape = go.shape;
       app.pickTool(go.tool);
@@ -182,7 +181,9 @@ export function buildLibraryPanel(app: App): HTMLElement {
         app.tools.text.kind = go.kind;
       }
       app.settingsChanged(); // the panel, when the tool was on already
-    })));
+    });
+    const floors = hint?.floors ? [button('Floor above', 'addFloor', () => app.addFloor('above'), 'above'), button('Floor below', 'addFloor', () => app.addFloor('below'), 'below')] : [];
+    if (hint) lines.push(line(hint.text, ...(tool ? [tool] : []), ...floors));
     // Without a search, a tab for the GM's own rooms may be empty.
     if (!found && query.trim()) {
       const none = line(group === null ? 'No matches' : `No matches in ${groupLabel(group)}`);

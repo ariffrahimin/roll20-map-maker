@@ -160,6 +160,11 @@ export class ProjectSession {
     return this.building().flatMap((m) => this.docOf(this.find(m.id)) ?? []);
   }
 
+  /** A map of the project; null when it can't be read. */
+  mapDoc(id: string): MapDoc | null {
+    return this.docOf(this.find(id));
+  }
+
   private docOf(e: Entry): MapDoc | null {
     return e.doc ?? (e.id === this.active ? this.host.doc : null);
   }

@@ -29,8 +29,10 @@ export function buildMapSwitcher(app: App, actions: ProjectActions): HTMLElement
     return [
       { label: 'Rename', action: () => void actions.renameMap(id) },
       { label: 'Duplicate', action: () => void actions.duplicateMap(id) },
-      { label: 'Move up', action: () => void actions.moveMap(id, -1), disabled: i === 0 },
-      { label: 'Move down', action: () => void actions.moveMap(id, 1), disabled: i === maps.length - 1 },
+      { label: 'Floor above', action: () => { close(); void actions.addFloor('above', id); } },
+      { label: 'Floor below', action: () => { close(); void actions.addFloor('below', id); } },
+      { label: 'Move up', action: () => void actions.moveMap(id, -1), disabled: !actions.session!.canMove(id, -1) },
+      { label: 'Move down', action: () => void actions.moveMap(id, 1), disabled: !actions.session!.canMove(id, 1) },
       { label: 'Export as .battlemap…', action: () => void actions.exportMap(id) },
       del,
     ];
