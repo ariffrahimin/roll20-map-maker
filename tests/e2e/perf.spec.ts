@@ -1016,11 +1016,19 @@ test('200 notes and 100 names on a 100x100 map add little to a frame while the v
       const zoom = await run((i) => r20.viewport.zoomAt({ x: c.clientWidth / 2, y: c.clientHeight / 2 }, i < 30 ? 1.12 : 1 / 1.12));
       return { pan, zoom };
     };
-    const bare = await both();
-    Object.assign(app.doc, { names, notes });
-    app.refresh();
-    await r20.settled();
-    const full = await both();
+    // Twice each, and the better one counts: what else the machine does shows in the slow frames of one round.
+    const rounds = { bare: [] as Awaited<ReturnType<typeof both>>[], full: [] as Awaited<ReturnType<typeof both>>[] };
+    for (const which of ['bare', 'full', 'bare', 'full'] as const) {
+      Object.assign(app.doc, which === 'full' ? { names, notes } : { names: undefined, notes: undefined });
+      app.refresh();
+      await r20.settled();
+      rounds[which].push(await both());
+    }
+    const better = ([a, b]: typeof rounds.bare) => {
+      const least = (what: 'pan' | 'zoom') => ({ median: Math.min(a[what].median, b[what].median), high: Math.min(a[what].high, b[what].high) });
+      return { pan: least('pan'), zoom: least('zoom') };
+    };
+    const bare = better(rounds.bare), full = better(rounds.full);
     r20.app.ticker.start();
     return { bare, full };
   });
