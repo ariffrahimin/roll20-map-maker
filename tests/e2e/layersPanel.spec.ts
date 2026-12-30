@@ -489,6 +489,8 @@ test('names and notes have rows on top once there are any, with an eye and a loc
   await expect(notes).toHaveClass(/gm-layer/);
   await expect(names.locator('.layer-summary')).toHaveText('1 name');
   await expect(names).not.toHaveClass(/gm-layer/);
+  const left = async (id: string) => (await row(page, id).locator('[data-action="toggle-locked"]').boundingBox())!.x;
+  expect(await left('text:notes')).toBeCloseTo(await left('walls'), 0);
   for (const r of [notes, names]) {
     await expect(r.locator('button')).toHaveCount(2);
     await expect(r).not.toHaveAttribute('draggable', 'true');

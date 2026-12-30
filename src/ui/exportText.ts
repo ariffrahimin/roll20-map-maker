@@ -7,19 +7,20 @@ export interface SavedFile { name: string; bytes: number; asPng: boolean; across
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** What an export for the players leaves out. */
-export function hiddenText({ doors, layers }: ReturnType<typeof secretsOf>): string {
-  const parts = [...(doors ? [count(doors, 'secret door')] : []), ...layers.filter((l) => l.things).map((l) => `${count(l.things, 'thing')} on "${l.name}"`)];
+export function hiddenText({ doors, layers, notes }: ReturnType<typeof secretsOf>): string {
+  const parts = [...(doors ? [count(doors, 'secret door')] : []), ...(notes ? [count(notes, 'note')] : []), ...layers.filter((l) => l.things).map((l) => `${count(l.things, 'thing')} on "${l.name}"`)];
   return `Hidden from players: ${parts.join(', ')}.`;
 }
 
-/** What was saved and what to do with it in Roll20, one paragraph each. `doors`: how many secret doors the map has. */
-export function doneText({ map, gm }: { map: SavedFile; gm?: SavedFile | 'cancelled' }, opts: ExportOptions, doors: number): string[] {
+/** What was saved and what to do with it in Roll20, one paragraph each. `doors`, `notes`: how many secret doors and notes the map has. */
+export function doneText({ map, gm }: { map: SavedFile; gm?: SavedFile | 'cancelled' }, opts: ExportOptions, doors: number, notes: number): string[] {
   const saved = (f: SavedFile) => `Saved ${f.name} (${(f.bytes / (1024 * 1024)).toFixed(1)} MB).`;
   const first = `${saved(map)}${map.asPng ? ' This system cannot write WebP, so the image was saved as PNG.' : ''}`;
+  const last = notes ? ['Make a handout in Roll20 and paste your notes into its GM Notes. Only you see them there.'] : [];
   if (opts.kind === 'image') {
     return [opts.audience === 'gm'
       ? `${first} It shows the secrets too, so keep it away from the players.`
-      : `${first} In Roll20, set the page size to ${map.across} × ${map.down} squares, then drop the image onto the Map layer and size it to fill the page.`];
+      : `${first} In Roll20, set the page size to ${map.across} × ${map.down} squares, then drop the image onto the Map layer and size it to fill the page.`, ...last];
   }
   const text = [`${first} In Roll20, open the Page Menu and upload it as a Universal VTT file: the map, walls, doors, windows and lights come in together.`];
   if (doors && opts.secretDoors === 'door') {
@@ -30,5 +31,5 @@ export function doneText({ map, gm }: { map: SavedFile; gm?: SavedFile | 'cancel
   }
   if (gm === 'cancelled') text.push("The map was saved. The GM's picture wasn't.");
   else if (gm) text.push(`${saved(gm)} In Roll20, choose the GM Info Overlay layer, drop the picture on the page and size it to fill the page. Only you see it there.`);
-  return text;
+  return [...text, ...last];
 }

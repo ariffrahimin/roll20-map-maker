@@ -326,3 +326,25 @@ test('a note that is cut keeps its number, a copied one gets the next, also on a
   await menuAction(page, 'duplicate');
   expect(await texts()).toEqual(['Inn', 'Inn', '1 Room 2', '2 Room 3', '3 Room 2', '4 Room 3']);
 });
+
+test('a name without a letter yet is not copied; one that is being typed is, as it will be', async ({ page }) => {
+  await openApp(page);
+  const texts = () => page.evaluate(() => ((window as any).__app.doc.names?.items ?? []).map((n: any) => n.text));
+  await page.keyboard.press('n');
+  for (const action of ['duplicate', 'copy', 'cut']) {
+    await hover(page, 6, 5);
+    await page.mouse.down();
+    await page.mouse.up();
+    expect(await texts()).toEqual(['']);
+    // As the Edit menu does, which leaves the field as it is.
+    await page.evaluate((a) => { const app = (window as any).__app; if (a === 'duplicate') app.duplicateSelection(); else if (a === 'copy') app.copySelection(); else app.cutSelection(); }, action);
+    expect(await texts(), action).toEqual([]);
+    expect(await page.evaluate(() => (window as any).__app.canPaste()), action).toBe(false);
+  }
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.type(' Inn ');
+  await page.evaluate(() => (window as any).__app.duplicateSelection());
+  expect(await texts()).toEqual(['Inn', 'Inn']);
+  expect(await page.evaluate(() => (window as any).__app.history.done.map((c: any) => c.label))).toEqual(['Add name', 'Duplicate']);
+});

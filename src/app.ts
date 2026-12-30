@@ -636,6 +636,7 @@ export class App implements ToolContext {
 
   /** What Copy would take now, for keeping it as a room; null, with a notice, when that is nothing. What was copied before stays. */
   clipToSave(): ReturnType<typeof copyItems> & { clip: Clip } | null {
+    this.writing.land();
     if (!this.selection.length) return null;
     const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
     if (clip) return { clip, leftOut };
@@ -645,6 +646,8 @@ export class App implements ToolContext {
 
   /** Remembers what can be copied of the selection, and says so when part of it can't. */
   private take(done: 'Copied' | 'Cut'): Clip | null {
+    // What is typed ends first: a name without a letter isn't there to copy.
+    this.writing.land();
     if (!this.selection.length) return null;
     const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
     if (clip) this.clip = clip;
@@ -772,6 +775,7 @@ export class App implements ToolContext {
 
   /** Adds a copy of the selection beside it, or lets the pointer choose the place when it holds rooms; what Paste adds stays as it was. */
   duplicateSelection(): void {
+    this.writing.land();
     if (!this.selection.length) return;
     const first = copyItems(this.doc, this.selection);
     if (!first.clip) {

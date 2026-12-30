@@ -29,8 +29,17 @@ export function addTexts(names: MapName[], notes: MapNote[], label = names.lengt
   return change(label, (kind, list) => ({ ...list, items: [...list.items, ...(kind === 'names' ? names : notes)] }));
 }
 
-const patched = (label: string, of: TextKind, id: string, patch: object): Command =>
-  change(label, (kind, list) => (kind === of ? { ...list, items: list.items.map((x) => (x.id === id ? { ...x, ...patch } : x)) } : list));
+/** Undo gives back only what `patch` changed: a key can size a name in the middle of its drag, whose place isn't in the history yet. */
+function patched(label: string, of: TextKind, id: string, patch: object): Command {
+  let old: object = {};
+  const put = (d: MapDoc, values: object) => {
+    const list: TextList<MapName | MapNote> | undefined = d[of], item = list?.items.find((x) => x.id === id);
+    if (!list || !item) return;
+    old = Object.fromEntries(Object.keys(values).map((k) => [k, (item as unknown as Record<string, unknown>)[k]]));
+    Object.assign(d, { [of]: { ...list, items: list.items.map((x) => (x === item ? { ...x, ...values } : x)) } });
+  };
+  return { label, do: (d) => put(d, patch), undo: (d) => put(d, old) };
+}
 
 export const updateName = (id: string, patch: Partial<Omit<MapName, 'id'>>): Command => patched('Change name', 'names', id, patch);
 /** Puts names and notes elsewhere, a name also turned, all as one change. */

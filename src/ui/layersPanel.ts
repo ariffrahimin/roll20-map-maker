@@ -257,7 +257,7 @@ export function buildLayersPanel(app: App): HTMLElement {
     }, h('div.layer-line', {}, h('span.layer-expand-space', { 'aria-hidden': 'true' }),
       h('span.layer-badge', { 'aria-hidden': 'true' }, icon(kind === 'names' ? 'text' : 'note', 16)),
       h('div.layer-text', {}, h('span.layer-name', {}, row.name), h('span.layer-summary', {}, rowSummary(app.doc, kind))),
-      toggle('toggle-hidden', row, kind), toggle('toggle-locked', row, kind)));
+      toggle('toggle-hidden', row, kind), toggle('toggle-locked', row, kind), h('span.layer-menu-space', { 'aria-hidden': 'true' })));
     if (row.hidden) li.classList.add('hidden-layer');
     if (kind === 'notes') li.classList.add('gm-layer');
     return li;

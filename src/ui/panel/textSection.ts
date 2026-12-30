@@ -4,14 +4,12 @@ import { cutText, LETTERINGS, lettersIn, NAME_COLORS, NAME_MAX, NAME_SIZE, names
 import { tidyAngle } from '../../model/placement';
 import { TURN_STEP } from '../../model/turnItems';
 import type { Lettering, MapName, MapNote, NameLook } from '../../model/types';
+import { copyNotesButton, noteHeading } from '../copyNotes';
 import { h } from '../dom';
 import { numberInput, pickKeys, segmented, shared, turnRow, type Panel } from './fields';
 import { deleteButton } from './pickedParts';
 
 const COLOR_NAMES = ['Parchment', 'Ink', 'Red', 'Water', 'Forest'];
-
-/** How a note is listed: "12. Robbers' niche", or just "12.". */
-const listed = (n: Pick<MapNote, 'number' | 'title'>): string => `${n.number}. ${n.title.trim()}`.trim();
 
 /** The Text tool: whether a click sets down a name or a note. */
 export function textToolSection(p: Panel): HTMLElement {
@@ -65,7 +63,9 @@ function landsWhenLeft(p: Panel, section: HTMLElement): HTMLElement {
     const to = e.relatedTarget ?? pressed;
     // What a menu does ends it, and Undo takes a name without a letter back instead.
     if (p.drawing || document.activeElement === e.target || (to instanceof Element && (section.contains(to) || to.closest('header.top-bar, div.menu')))) return;
-    p.app.writing.land();
+    // Landing draws the panel anew, and a button of it that goes before it is let go gets no click.
+    if (pressed instanceof Element && pressed.closest('.props')) for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => setTimeout(() => p.app.writing.land()), { once: true });
+    else p.app.writing.land();
   });
   return section;
 }
@@ -83,7 +83,7 @@ function writes<T extends HTMLInputElement | HTMLTextAreaElement>(p: Panel, el: 
     writing.edit(id);
     writing.show({ [field]: el.value });
     const row = el.closest('.props')?.querySelector(`[data-note="${CSS.escape(id)}"]`), note = row && notesOf(p.app.doc).find((n) => n.id === id);
-    if (note) row.textContent = listed(note);
+    if (note) row.textContent = noteHeading(note);
   };
   // While a letter is put together from several keys the field is left alone.
   el.addEventListener('input', (e) => { if (!(e as InputEvent).isComposing) take(); });
@@ -147,9 +147,13 @@ export function noteSection(p: Panel, n: MapNote): HTMLElement {
     pickKeys(p, { turns: false, sized: false, many: false })));
 }
 
+/** The button of each panel stays the same one, so that what it says outlives a redraw. */
+const copyButtons = new WeakMap<Panel, HTMLElement>();
+
 /** All notes by number; a click picks one and brings it into view. */
 export function notesSection(p: Panel): HTMLElement {
   const { app } = p, picked = new Set(app.selected()), notes = notesOf(app.doc).slice().sort((a, b) => a.number - b.number);
+  if (!copyButtons.has(p)) copyButtons.set(p, copyNotesButton(() => notesOf(app.doc)));
   return h('section', {}, h('h2', {}, 'Notes on this map'),
     notes.length
       ? h('div.note-list', {}, ...notes.map((n) => h('button', {
@@ -157,6 +161,7 @@ export function notesSection(p: Panel): HTMLElement {
           app.select([n.id]);
           app.bringIntoView(n.pos);
         },
-      }, listed(n))))
-      : h('p.hint', {}, 'None yet.'));
+      }, noteHeading(n))))
+      : h('p.hint', {}, 'None yet.'),
+    notes.length ? copyButtons.get(p) : null);
 }

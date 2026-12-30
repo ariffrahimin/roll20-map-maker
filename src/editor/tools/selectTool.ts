@@ -505,9 +505,12 @@ export class SelectTool implements Tool {
     }
   }
 
-  /** Replaces each name and note in `stored` with `f` of its stored version. The lists change as new ones: the screen sees that by reference. */
+  /** Gives each name and note in `stored` the place and angle that `f` of its stored version has; a key may have sized it meanwhile. The lists change as new ones: the screen sees that by reference. */
   private putTexts(stored: Held['texts'], f: (orig: MapName | MapNote) => MapName | MapNote): void {
-    const { doc } = this.ctx, put = <T extends MapName | MapNote>(x: T): T => (stored.has(x.id) ? f(stored.get(x.id)!) as T : x);
+    const { doc } = this.ctx, put = <T extends MapName | MapNote>(x: T): T => {
+      const orig = stored.get(x.id), to = orig && f(orig);
+      return to ? { ...x, pos: to.pos, ...('rotation' in to && { rotation: to.rotation }) } : x;
+    };
     if (namesOf(doc).some((n) => stored.has(n.id))) doc.names = { ...doc.names, items: namesOf(doc).map(put) };
     if (notesOf(doc).some((n) => stored.has(n.id))) doc.notes = { ...doc.notes, items: notesOf(doc).map(put) };
   }

@@ -274,3 +274,129 @@ test('each file is checked for its size, before any is saved, and WebP then hold
   await expect(page.locator('dialog')).toContainText('Export complete');
   expect(await saved()).toEqual(['Test.uvtt', 'Test (GM only).webp']);
 });
+
+/** A map whose notes are its only secrets. */
+async function withNotes(page: Page): Promise<void> {
+  await openApp(page);
+  await build(page, { style: 'masonry', secrets: false });
+  await page.evaluate(() => {
+    const app = (window as any).__app, note = (number: number, x: number, title: string, text: string) => ({ id: `n${number}`, pos: { x, y: 5 }, number, title, text });
+    app.doc.notes = { items: [note(10, 9, 'Vault', ''), note(3, 4, "Robbers' <niche>", 'A key.\nA rat.\n\nGold')] };
+    app.setDoc(app.doc);
+  });
+}
+const HTML = /<h3[^>]*>3\. Robbers' &lt;niche&gt;<\/h3><p[^>]*>A key\.<br[^>]*>A rat\.<\/p><p[^>]*>Gold<\/p><h3[^>]*>10\. Vault<\/h3>/;
+const PLAIN = "3. Robbers' <niche>\nA key.\nA rat.\n\nGold\n\n10. Vault";
+async function clipboard(page: Page): Promise<{ html: string; plain: string }> {
+  return page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read(), read = async (t: string) => (item.types.includes(t) ? (await item.getType(t)).text() : '');
+    return { html: await read('text/html'), plain: (await read('text/plain')).replace(/\r/g, '') };
+  });
+}
+const copyButton = (page: Page, where: string) => page.locator(`${where} [data-action="copy-notes"]`);
+
+test('notes are a secret: the window counts them, and the message after it copies them', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read']);
+  await withNotes(page);
+  const saved = await watchSaves(page);
+  await menuAction(page, 'export');
+  await expect(inWindow(page, '[data-secrets="summary"]')).toHaveText('Hidden from players: 2 notes.');
+  await expect(inWindow(page, '[data-secrets="doors"]')).toHaveCount(0);
+  await expect(inWindow(page, 'input[name="gm-picture"]')).toBeChecked();
+  await page.check('dialog input[value="image"]');
+  await expect(inWindow(page, '[data-secrets="audience"]')).toBeVisible();
+  await page.check('dialog input[value="uvtt"]');
+  await exportNow(page);
+  await expect(page.locator('dialog p').last()).toHaveText('Make a handout in Roll20 and paste your notes into its GM Notes. Only you see them there.');
+  expect(await saved()).toEqual(['Test.uvtt', 'Test (GM only).png']);
+  await copyButton(page, 'dialog').click();
+  await expect(copyButton(page, 'dialog')).toHaveText('Copied');
+  const c = await clipboard(page);
+  expect(c.html).toMatch(HTML);
+  expect(c.plain).toBe(PLAIN);
+  await exportNow(page);
+  await expect(page.locator('dialog')).toHaveCount(0);
+
+  // Hidden, they are in no file, and the message has none.
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.notes = { ...app.doc.notes, hidden: true }; });
+  await menuAction(page, 'export');
+  await expect(inWindow(page, '[data-secrets]')).toHaveCount(0);
+  await exportNow(page);
+  await expect(page.locator('dialog')).toContainText('Export complete');
+  await expect(copyButton(page, 'dialog')).toHaveCount(0);
+});
+
+test('Copy notes under the list: also while a note is typed, and what was copied on the map stays', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read']);
+  await withNotes(page);
+  await page.evaluate(() => { const app = (window as any).__app; app.select(['crate']); });
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('n');
+  await expect(copyButton(page, '.props')).toHaveCount(0);
+  await page.locator('[data-text-kind="note"]').click();
+  await page.locator('[data-note="n10"]').click();
+  await page.locator('[data-note-text]').click();
+  await page.keyboard.type('Locked');
+  await copyButton(page, '.props').click();
+  await expect(copyButton(page, '.props')).toHaveText('Copied');
+  expect((await clipboard(page)).plain).toBe(`${PLAIN}\nLocked`);
+  expect(await page.evaluate(() => (window as any).__app.history.done.map((c: any) => c.label))).toEqual(['Change note']);
+  // The list too takes a click that ends the typing.
+  await page.locator('[data-note-text]').click();
+  await page.keyboard.type('.');
+  await page.locator('[data-note="n3"]').click();
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(['n3']);
+  await page.evaluate(() => (window as any).__app.select([]));
+  const before = await page.evaluate(() => (window as any).__app.doc.objects.length);
+  await page.keyboard.press('Control+v');
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(before + 1);
+  await page.keyboard.press('n');
+  await page.evaluate(() => { const app = (window as any).__app; app.doc.notes = undefined; app.tools.text.kind = 'note'; app.select([]); });
+  await expect(copyButton(page, '.props')).toHaveCount(0);
+});
+
+test("notes that can't be copied say so", async ({ page }) => {
+  await withNotes(page);
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+    Object.defineProperty(navigator, 'clipboard', { value: { write: () => Promise.reject(new Error('no')) } });
+  });
+  await page.locator('[data-layer="text:notes"]').click();
+  await copyButton(page, '.props').click();
+  await expect(page.locator('.props')).toContainText("The notes couldn't be copied");
+  await expect(copyButton(page, '.props')).toHaveText('Copy notes');
+});
+
+test('the other way to copy is tried when the first is refused', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await withNotes(page);
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await page.locator('[data-layer="text:notes"]').click();
+  await copyButton(page, '.props').click();
+  await expect(copyButton(page, '.props')).toHaveText('Copied');
+  const c = await clipboard(page);
+  expect(c.html).toMatch(HTML);
+  expect(c.plain).toBe(PLAIN);
+});
+
+test('an export begun while a note is typed has it as it was typed, and the players get no word of it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read']);
+  await withNotes(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__files = [];
+    w.__app.platform.saveFile = async (name: string, data: Uint8Array) => { w.__files.push(new TextDecoder('latin1').decode(data)); return name; };
+  });
+  await page.locator('[data-layer="text:notes"]').click();
+  await page.locator('[data-note="n10"]').click();
+  await page.locator('[data-note-title]').click();
+  await page.keyboard.type(' of ravens');
+  await menuAction(page, 'export');
+  await exportNow(page);
+  await copyButton(page, 'dialog').click();
+  await expect(copyButton(page, 'dialog')).toHaveText('Copied');
+  expect((await clipboard(page)).plain).toMatch(/10\. .*ravens/);
+  const files: string[] = await page.evaluate(() => (window as any).__files);
+  expect(files).toHaveLength(2);
+  expect(files[0]).not.toMatch(/ravens|Vault|niche|"notes"/);
+});

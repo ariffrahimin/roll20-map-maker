@@ -2118,6 +2118,23 @@ describe('names and notes', () => {
     expect(snapshot(doc)).toEqual(before);
   });
 
+  test('a size key during a drag keeps the size and the drag, and undo takes them back one by one', async () => {
+    const ctx = await fakeCtx(map()), t = new SelectTool(ctx), { doc } = ctx, [inn] = doc.names!.items, before = snapshot(doc);
+    ctx.select(['inn']);
+    t.onPointerDown(ptr(3.2, 3.3));
+    t.onPointerMove(ptr(6.2, 5.3));
+    expect(t.onKey(key('['))).toBe(true);
+    const { size } = doc.names!.items[0];
+    expect(size).toBeLessThan(inn.size);
+    t.onPointerMove(ptr(7.2, 5.3));
+    t.onPointerUp(ptr(7.2, 5.3));
+    expect(doc.names!.items[0]).toMatchObject({ size, pos: { x: expect.closeTo(7.2), y: expect.closeTo(5.3) } });
+    ctx.undo();
+    expect(doc.names!.items[0]).toMatchObject({ size, pos: inn.pos });
+    ctx.undo();
+    expect(snapshot(doc)).toEqual(before);
+  });
+
   test('a click on a locked one says so', async () => {
     const ctx = await fakeCtx(map()), t = new SelectTool(ctx);
     ctx.doc.notes!.locked = true;

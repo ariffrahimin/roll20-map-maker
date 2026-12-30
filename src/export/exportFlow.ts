@@ -3,7 +3,8 @@ import type { FileFilter } from '../platform/types';
 import { drawStack, encodeImage, loadStack, type ImageFormat } from './imageExport';
 import { checkDimensions, checkFileSize, exportPixelSize, type ExportIssue } from './sizing';
 import { doorsMap, hasSecrets, playersMap, secretPieces, secretsMap } from '../model/secrets';
-import type { MapDoc } from '../model/types';
+import { notesOf } from '../model/texts';
+import type { MapDoc, MapNote } from '../model/types';
 import { buildUvtt, uvttBytes } from './uvtt';
 
 export interface ExportOptions {
@@ -29,6 +30,8 @@ export interface PreparedExport {
   format: ImageFormat;
   /** The secrets this file leaves out, as they were when it was made, for `prepareSecrets`; null when there are none. */
   secrets: MapDoc | null;
+  /** The notes as they were when it was made, unless they are hidden. */
+  notes: MapNote[];
   /** Whether it shows the map's secrets. */
   forGm: boolean;
 }
@@ -61,7 +64,7 @@ function refill(into: MapDoc, from: MapDoc): void {
 }
 
 const nothing = (at: Measured): PreparedExport =>
-  ({ width: at.width, height: at.height, format: at.format, issues: at.issues, data: null, bytes: 0, filename: '', filter: { name: '', extensions: [] }, secrets: null, forGm: false });
+  ({ width: at.width, height: at.height, format: at.format, issues: at.issues, data: null, bytes: 0, filename: '', filter: { name: '', extensions: [] }, secrets: null, notes: [], forGm: false });
 
 interface Measured { width: number; height: number; format: ImageFormat; issues: ExportIssue[]; blocked: boolean }
 function measure(doc: MapDoc, opts: ExportOptions): Measured {
@@ -75,16 +78,17 @@ export async function prepareExport(app: App, opts: ExportOptions): Promise<Prep
   return prepare(app, opts, name, forGm, () => (forGm ? doc : playersMap(doc)), () => ({
     uvtt: opts.kind !== 'uvtt' ? null : opts.secretDoors === 'door' ? buildUvtt(doorsMap(doc), '', opts.ppg) : buildUvtt(playersMap(doc), '', opts.ppg, secretPieces(doc)),
     secrets: forGm ? null : secretsNow(doc),
+    notes: doc.notes?.hidden ? [] : [...notesOf(doc)],
   }));
 }
 
 /** The GM's picture of what an export left out: see-through, and as large as the map. */
 export async function prepareSecrets(app: App, secrets: MapDoc, opts: ExportOptions): Promise<PreparedExport> {
-  return prepare(app, { ...opts, kind: 'image' }, safeName(secrets.name), true, () => secrets, () => ({ uvtt: null, secrets: null }));
+  return prepare(app, { ...opts, kind: 'image' }, safeName(secrets.name), true, () => secrets, () => ({ uvtt: null, secrets: null, notes: [] }));
 }
 
 /** `drawn` gives the map to draw as it is when asked, `rest` what else belongs to the file, of the same state. */
-async function prepare(app: App, opts: ExportOptions, base: string, forGm: boolean, drawn: () => MapDoc, rest: () => { uvtt: ReturnType<typeof buildUvtt> | null; secrets: MapDoc | null }): Promise<PreparedExport> {
+async function prepare(app: App, opts: ExportOptions, base: string, forGm: boolean, drawn: () => MapDoc, rest: () => { uvtt: ReturnType<typeof buildUvtt> | null; secrets: MapDoc | null; notes: MapNote[] }): Promise<PreparedExport> {
   const doc = { ...drawn() }, before = measure(doc, opts);
   if (before.blocked) return nothing(before);
 
@@ -98,7 +102,7 @@ async function prepare(app: App, opts: ExportOptions, base: string, forGm: boole
     stack.destroy({ children: true });
     return nothing({ ...made, blocked });
   }
-  const canvas = drawStack(app.renderer, stack, doc, opts.ppg), { uvtt, secrets } = also;
+  const canvas = drawStack(app.renderer, stack, doc, opts.ppg), { uvtt, secrets, notes } = also;
 
   let image: Awaited<ReturnType<typeof encodeImage>>;
   try {
@@ -118,7 +122,7 @@ async function prepare(app: App, opts: ExportOptions, base: string, forGm: boole
     filename = `${name}.${image.format}`;
     filter = { name: image.format.toUpperCase() + ' image', extensions: [image.format] };
   }
-  return { ...made, format: image.format, data, filename, filter, bytes: data.length, issues: [...made.issues, ...checkFileSize(data.length)], secrets, forGm };
+  return { ...made, format: image.format, data, filename, filter, bytes: data.length, issues: [...made.issues, ...checkFileSize(data.length)], secrets, notes, forGm };
 }
 
 /** Prepare and save. Stops (without saving) on a blocking issue. */

@@ -6,6 +6,7 @@ import { h } from './dom';
 import { roofsLayer } from '../model/layers';
 import { roofGroups } from '../model/roofs';
 import { hasSecrets, secretsOf } from '../model/secrets';
+import { copyNotesButton } from './copyNotes';
 import { doneText, hiddenText, type SavedFile } from './exportText';
 
 /** What the window asks. `gmPicture`: also save the picture of what a map file leaves out. */
@@ -163,8 +164,8 @@ export async function exportWithDialog(app: App): Promise<void> {
         throw new Error(`The map was saved, but the GM's picture could not be: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    const text = doneText({ map: savedFile(map, opts), gm: gmSaved }, { ...opts, audience: map.forGm ? 'gm' : 'players' }, map.secrets?.walls.length ?? 0);
-    await messageDialog('Export complete', h('div', {}, ...text.map((t) => h('p', {}, t))));
+    const text = doneText({ map: savedFile(map, opts), gm: gmSaved }, { ...opts, audience: map.forGm ? 'gm' : 'players' }, map.secrets?.walls.length ?? 0, map.notes.length);
+    await messageDialog('Export complete', h('div', {}, ...text.map((t) => h('p', {}, t)), map.notes.length ? copyNotesButton(() => map.notes) : null));
     return;
   }
 }
