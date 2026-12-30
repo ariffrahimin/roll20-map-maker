@@ -100,7 +100,7 @@ export class MapRenderer {
     this.size = { w: host.clientWidth || app.screen.width, h: host.clientHeight || app.screen.height };
     this.textures = new TextureCache(lib, () => this.wake());
     // Styled walls draw in flat colours until their textures arrive, then again with them.
-    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => { this.stack.drawWalls(this.doc); this.wake(); } });
+    this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => { this.stack.drawWalls(this.doc); this.wake(); }, onLetters: () => { this.drawSelection(); this.drawHover(); this.wake(); } });
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
@@ -592,10 +592,12 @@ export class MapRenderer {
     if (this.marksZoom !== this.viewport.pxPerSquare) this.drawMarks();
     this.previewLabel.place(this.viewport, this.screenSize);
     this.stack.flush();
-    this.stack.prepare(this.app.renderer, {
+    const view = {
       scale: this.viewport.pxPerSquare, x: this.viewport.offset.x, y: this.viewport.offset.y,
       width: this.app.screen.width, height: this.app.screen.height, resolution: this.app.renderer.resolution, maxTextureSize,
-    });
+    };
+    this.stack.prepare(this.app.renderer, view);
+    if (!this.stack.sharpenTexts(view)) this.wake();
   }
 }
 

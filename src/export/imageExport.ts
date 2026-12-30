@@ -2,6 +2,7 @@ import { Container, ImageSource, Rectangle, RenderTexture, Sprite, Texture } fro
 import type { AssetLibrary } from '../assets/library';
 import type { MapDoc } from '../model/types';
 import { LayerStack } from '../render/layerStack';
+import { lettersMissing, loadLetters, paintTexts } from '../render/letters';
 import type { MapRenderer } from '../render/mapRenderer';
 import { exportPixelSize, NO_PICTURE } from './sizing';
 
@@ -45,7 +46,7 @@ function drawPropsFullSize(root: Container): Texture[] {
 
 /**
  * The drawing of the map's visible layers: ground, paths, scatter areas, objects and wall art (no grid, lights or
- * selection), once every image it needs has loaded. It shows the map as it is when this resolves: draw it before
+ * selection), once every image and letter it needs has loaded. It shows the map as it is when this resolves: draw it before
  * waiting for anything else, or the map may have changed again. `drawStack` destroys it.
  * `source` is asked for the map each time it is read, and has to give the same object, brought up to date.
  * `ready` is called right after the last time: what is read of the map there is what the drawing shows.
@@ -55,10 +56,11 @@ export async function loadStack(r: MapRenderer, source: () => MapDoc, lib: Asset
   const stack = new LayerStack(lib, r.textures, { editor: false, lodBias: EXPORT_LOD_BIAS });
   // The export never bakes in the flat colours shown while wall textures load.
   await stack.walls.settled();
-  stack.sync(source());
+  const doc = source();
+  stack.sync(doc);
   // What was changed meanwhile is read too, and may need more images.
-  for (let asked = -1; asked !== r.textures.asked;) {
-    await stack.settled();
+  for (let asked = -1; asked !== r.textures.asked || lettersMissing(doc);) {
+    await Promise.all([stack.settled(), loadLetters(doc)]);
     asked = r.textures.asked;
     stack.sync(source());
   }
@@ -66,7 +68,7 @@ export async function loadStack(r: MapRenderer, source: () => MapDoc, lib: Asset
   return stack;
 }
 
-/** Draws a loaded map at `ppg` pixels per square, exactly doc.width*ppg x doc.height*ppg, and destroys `stack`. */
+/** Draws a loaded map, and its names and notes over it, at `ppg` pixels per square, exactly doc.width*ppg x doc.height*ppg, and destroys `stack`. */
 export function drawStack(r: MapRenderer, stack: LayerStack, doc: MapDoc, ppg: number): HTMLCanvasElement {
   const { width, height } = exportPixelSize(doc, ppg);
   const root = new Container();
@@ -100,6 +102,8 @@ export function drawStack(r: MapRenderer, stack: LayerStack, doc: MapDoc, ppg: n
     root.destroy({ children: true });
     for (const t of fullSize) t.destroy(true);
   }
+  ctx.scale(ppg, ppg);
+  paintTexts(ctx, doc);
   return out;
 }
 

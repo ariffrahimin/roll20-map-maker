@@ -12,6 +12,7 @@ import { ObjectLayer } from './objectLayer';
 import { PathLayer, type PathView } from './pathLayer';
 import { RoofLayer } from './roofLayer';
 import { ScatterLayer } from './scatterLayer';
+import { TextLayer } from './textLayer';
 import type { TextureCache } from './textures';
 import { WallLayer } from './wallLayer';
 
@@ -25,6 +26,7 @@ type View =
  * The map's layers, bottom to top, for the screen (`editor`) or an export. Paint layers draw their
  * ground (upper ones see-through where unpainted), object layers their paths, scatter areas and
  * objects in that order, then the walls, (on screen only) the lights and the roofs where their layers sit.
+ * On the screen the names and the notes lie above all of them; an export paints those on its picture.
  * Hidden layers are not drawn. Everything is in grid units.
  */
 export class LayerStack extends Container {
@@ -35,18 +37,21 @@ export class LayerStack extends Container {
   readonly cave: CaveLayer;
   /** The one roof drawing, in the roofs layer's holder. */
   readonly roofs: RoofLayer;
+  /** Always the last child. */
+  private texts: TextLayer | null = null;
   private views = new Map<string, View>();
   private doc: MapDoc | null = null;
   /** The map's size and first corner when the views were made. */
   private grid = '';
   private lodBias: number;
 
-  constructor(private lib: AssetLibrary, private textures: TextureCache, private opts: { editor: boolean; lodBias?: number; onWallsLoaded?: () => void }) {
+  constructor(private lib: AssetLibrary, private textures: TextureCache, private opts: { editor: boolean; lodBias?: number; onWallsLoaded?: () => void; onLetters?: () => void }) {
     super();
     this.lodBias = opts.lodBias ?? 0;
     this.walls = new WallLayer(textures, opts.onWallsLoaded);
     this.cave = new CaveLayer(lib, textures, { lodBias: this.lodBias });
     this.roofs = new RoofLayer(textures);
+    if (opts.editor) this.addChild(this.texts = new TextLayer(() => opts.onLetters?.()));
   }
 
   /** Re-read the layers and everything on them; `preview` is an unfinished path drawn as a real one. */
@@ -72,6 +77,7 @@ export class LayerStack extends Container {
       this.fill(doc, layer, v, preview);
     });
     for (const id of [...this.views.keys()]) if (!live.has(id)) this.dropView(id);
+    this.texts?.sync(doc);
   }
 
   /** Re-read only the paths, with an unfinished one drawn on its layer. */
@@ -110,6 +116,11 @@ export class LayerStack extends Container {
     for (const v of this.views.values()) if (v.kind === 'objects' && v.holder.visible) v.paths.prepare(renderer, view);
   }
 
+  /** Paint names and notes for this view (each frame on screen). False: the next frame has more to do. */
+  sharpenTexts(view: PathView): boolean {
+    return this.texts?.sharpen(view) ?? true;
+  }
+
   /** The graphics card lost its textures. PixiJS loads pictures again by itself, but not what was drawn into one. */
   forgetDrawn(): void {
     for (const v of this.views.values()) {
@@ -133,7 +144,7 @@ export class LayerStack extends Container {
   }
 
   async settled(): Promise<void> {
-    const waits: Promise<unknown>[] = [this.walls.settled(), this.cave.settled(), this.roofs.settled()];
+    const waits: Promise<unknown>[] = [this.walls.settled(), this.cave.settled(), this.roofs.settled(), ...(this.texts ? [this.texts.settled()] : [])];
     for (const v of this.views.values()) {
       if (v.kind === 'paint' && v.ground) waits.push(v.ground.settled());
       if (v.kind === 'objects') waits.push(v.paths.settled(), v.scatter.settled(), v.objects.settled());
@@ -147,6 +158,7 @@ export class LayerStack extends Container {
     this.cave.destroy();
     this.lights.destroy({ children: true });
     this.roofs.destroy();
+    this.texts?.destroy();
     super.destroy(options);
   }
 

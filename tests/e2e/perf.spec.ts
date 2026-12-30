@@ -981,3 +981,52 @@ test('Saved opens at once with 100 rooms', async ({ page }) => {
   test.info().annotations.push({ type: 'Saved with 100 rooms', description: `first ${ms[0].toFixed(1)} ms, median ${ms[1].toFixed(1)} ms` });
   if (TIMING_CHECKED) expect(ms[1], 'opening Saved').toBeLessThan(100);
 });
+
+test('200 notes and 100 names on a 100x100 map add little to a frame while the view moves', async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(async () => {
+    const w = window as any, app = w.__app, r20 = app.renderer, gl: WebGL2RenderingContext = r20.pixi.gl, px = new Uint8Array(4);
+    const letters = ['storybook', 'carved', 'old-script', 'by-hand', 'plain'], colors = ['#f7ecd2', '#2a1c10', '#8d2b1f', '#123c55', '#2f5a2c'];
+    const doc = w.__mapDoc.createMap({ width: 100, height: 100 });
+    const names = { items: Array.from({ length: 100 }, (_, i) => ({ id: `a${i}`, pos: { x: 5 + (i % 10) * 10, y: 4 + Math.floor(i / 10) * 10 }, text: `The Miller's Rest ${i}`, letters: letters[i % 5], size: 0.5 + (i % 4) * 0.5, color: colors[i % 5], rotation: (i % 7) * 15 })) };
+    const notes = { items: Array.from({ length: 200 }, (_, i) => ({ id: `n${i}`, pos: { x: 2.5 + (i % 20) * 5, y: 7 + Math.floor(i / 20) * 10 }, number: i + 1, title: '', text: '' })) };
+    app.setDoc(doc);
+    await r20.settled();
+    r20.app.ticker.stop();
+    const c = r20.canvas, frame = () => new Promise((res) => requestAnimationFrame(res));
+    const run = async (step: (i: number) => void) => {
+      const times: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        step(i);
+        const t0 = performance.now();
+        r20.tick();
+        r20.app.render();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        times.push(performance.now() - t0);
+        await frame();
+      }
+      times.sort((a, b) => a - b);
+      return { median: times[30], high: times[54] };
+    };
+    const start = (zoom: number) => r20.viewport.setView({ zoom, offset: { x: -1500 * zoom, y: -1500 * zoom } });
+    const both = async () => {
+      start(0.5);
+      const pan = await run((i) => r20.viewport.panBy(i < 30 ? -40 : 40, -10));
+      start(0.15);
+      const zoom = await run((i) => r20.viewport.zoomAt({ x: c.clientWidth / 2, y: c.clientHeight / 2 }, i < 30 ? 1.12 : 1 / 1.12));
+      return { pan, zoom };
+    };
+    const bare = await both();
+    Object.assign(app.doc, { names, notes });
+    app.refresh();
+    await r20.settled();
+    const full = await both();
+    r20.app.ticker.start();
+    return { bare, full };
+  });
+  for (const what of ['pan', 'zoom'] as const) {
+    console.log(`names and notes, ${what}: median ${r.bare[what].median.toFixed(1)} -> ${r.full[what].median.toFixed(1)} ms, high ${r.bare[what].high.toFixed(1)} -> ${r.full[what].high.toFixed(1)} ms`);
+    expectDrawAdds(`names and notes, ${what}`, r.full[what].median - r.bare[what].median);
+    expectDrawAdds(`names and notes, ${what}, the slow frames`, r.full[what].high - r.bare[what].high);
+  }
+});

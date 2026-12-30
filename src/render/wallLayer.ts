@@ -29,7 +29,7 @@ const DOOR_SLAB_EDGE = 0x24140a, DOOR_SLAB_TINT = 0xe0a060, KNOB = 0xe8c477;
 const PANE = 0x8ccbe8;
 /** The violet of what only the GM sees. */
 export const SECRET = 0x8a4fd0;
-const SECRET_EDGE = 0xf3ecff;
+export const SECRET_EDGE = 0xf3ecff;
 
 /** A secret door is drawn as the wall it hides in, with a mark over it. */
 const isSolid = (k: WallKind): boolean => k === 'wall' || k === 'secret';
