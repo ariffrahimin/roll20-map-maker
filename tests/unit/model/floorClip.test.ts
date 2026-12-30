@@ -1,10 +1,11 @@
-import { expect, test } from 'vitest';
-import { copyFloor, pasteFloor, type FloorClip } from '../../../src/model/floorClip';
+import { describe, expect, test } from 'vitest';
+import { GAP, copyFloor, pasteFloor, putFloor, type FloorClip } from '../../../src/model/floorClip';
 import { batch } from '../../../src/model/commands';
 import { History } from '../../../src/model/history';
 import { baseGround, baseLayer, ensureGround } from '../../../src/model/layers';
 import { createMap, getWeight, maskSize, setWeights } from '../../../src/model/mapDoc';
-import { rectSquares, type Square } from '../../../src/model/squares';
+import { floorSlotFor } from '../../../src/model/floorSlot';
+import { fillSquares, rectSquares, solidSlot, type Square } from '../../../src/model/squares';
 import type { GroundState, MapDoc, PaintLayer } from '../../../src/model/types';
 
 /** Adds a paint layer with `asset` in its first slot, `amount` of 255 over square `s`. */
@@ -111,4 +112,59 @@ test('with no free place for a texture nothing is painted, and the layer is name
   // Two new textures need two free places.
   g.slots[0] = 'starter:t0'; g.slots[7] = null;
   expect(pasteFloor(other, c, [{ x: 3, y: 3 }], { x: 3, y: 3 }, baseLayer(other))).toHaveProperty('notice');
+});
+
+describe('on an open floor', () => {
+  const ROCK = 'starter:solid-rock', BOARDS = 'starter:wood-planks';
+  /** 8x8, open all over but for boards in 1,1 to 3,2 with a gap at 2,1 and real rock at 2,2. */
+  function open(): MapDoc {
+    const doc = createMap({ width: 8, height: 8, baseTexture: ROCK });
+    doc.floor = { building: 'b', level: 1, open: true };
+    Object.assign(baseGround(doc).slots, { 1: BOARDS, 2: ROCK });
+    fillSquares(doc, rectSquares({ x: 1, y: 1 }, { x: 3, y: 2 }), 1);
+    fillSquares(doc, [{ x: 2, y: 1 }], 0);
+    fillSquares(doc, [{ x: 2, y: 2 }], 2);
+    return doc;
+  }
+  const house = rectSquares({ x: 1, y: 1 }, { x: 3, y: 2 }), size = { w: 3, h: 2 };
+  const slotsAt = (doc: MapDoc, squares: Square[]) => squares.map((s) => solidSlot(doc, s));
+
+  test('a floor is laid in the slots that are left, never where it is open', () => {
+    const doc = open();
+    expect(floorSlotFor(doc, ROCK)).toEqual({ slot: 2, assign: false });
+    baseGround(doc).slots[2] = null;
+    expect(floorSlotFor(doc, ROCK)).toEqual({ slot: 2, assign: true });
+    baseGround(doc).slots[0] = null;
+    expect(floorSlotFor(doc, 'starter:dirt')).toEqual({ slot: 2, assign: true });
+    // Another layer, and a floor with its own ground, as on any map.
+    expect(floorSlotFor(doc, ROCK, { slots: [ROCK] })).toEqual({ slot: 0, assign: false });
+    baseGround(doc).slots[0] = ROCK;
+    doc.floor = { building: 'b', level: 1 };
+    expect(floorSlotFor(doc, ROCK)).toEqual({ slot: 0, assign: false });
+  });
+
+  test('a gap is copied as a gap and rock as rock', () => {
+    const c = copyFloor(open(), house, { x: 1, y: 1 }, size);
+    expect(c.textures).toEqual([GAP, BOARDS, ROCK]);
+    expect([c.weights[0][16], c.weights[2][16], c.weights[2][16 * 48 + 16]]).toEqual([255, 0, 255]);
+  });
+
+  test('a gap stays one on an open floor and is rock on any other', () => {
+    const doc = open(), c = copyFloor(doc, house, { x: 1, y: 1 }, size), to = rectSquares({ x: 4, y: 5 }, { x: 6, y: 6 });
+    paste(doc, c, to, { x: 4, y: 5 });
+    expect(slotsAt(doc, to)).toEqual([1, 0, 1, 1, 2, 1]);
+    const plain = createMap({ width: 8, height: 8 });
+    paste(plain, c, to, { x: 4, y: 5 });
+    expect(baseGround(plain).slots.slice(0, 4)).toEqual(['starter:grass', ROCK, BOARDS, null]);
+    expect(slotsAt(plain, to)).toEqual([2, 1, 2, 2, 1, 2]);
+    const above = addPaint(doc, 'top', ROCK, { x: 0, y: 0 }, 0);
+    paste(doc, c, to, { x: 4, y: 5 }, above);
+    expect(to.map((s) => solidSlot(doc, s, above.ground!))).toEqual([1, 0, 1, 1, 0, 1]);
+  });
+
+  test('a house that is turned keeps its gap and its rock apart', () => {
+    const doc = open(), c = putFloor({ d: { x: 0, y: 0 }, quarters: 1, mirror: false }, copyFloor(doc, house, { x: 1, y: 1 }, size)), to = rectSquares({ x: 5, y: 4 }, { x: 6, y: 6 });
+    paste(doc, c, to, { x: 5, y: 4 });
+    expect(slotsAt(doc, to)).toEqual([1, 1, 2, 0, 1, 1]);
+  });
 });

@@ -1,9 +1,10 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { fillSquares, rectSquares, solidSlot } from '../../../src/model/squares';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { createMap, getWeight } from '../../../src/model/mapDoc';
 import { fakeCtx, key, ptr } from './fakeCtx';
 import { baseGround } from '../../../src/model/layers';
-import type { AssetId, GroundState, PaintLayer } from '../../../src/model/types';
+import type { AssetId, GroundState, MapDoc, PaintLayer } from '../../../src/model/types';
 import { setGroundSlot } from '../../../src/model/commands';
 
 /** A map with a texture in every slot of its base layer. */
@@ -483,4 +484,57 @@ test('Rectangle and Fill show no brush, and the rectangle dragged is left alone'
   t.onPointerMove(ptr(6.5, 5.5));
   t.onKey(key(']'));
   expect([ctx.calls.previewRect, ctx.calls.previewLook]).toEqual([{ x: 4, y: 3, w: 3, h: 3 }, 'paint']);
+});
+
+describe('on an open floor', () => {
+  async function upstairs() {
+    const ctx = await inked();
+    ctx.doc.floor = { building: 'b', level: 1, open: true };
+    fillSquares(ctx.doc, rectSquares({ x: 2, y: 2 }, { x: 5, y: 5 }), 1);
+    return { ctx, t: new BrushTool(ctx) };
+  }
+  const slotAt = (doc: MapDoc, x: number, y: number) => solidSlot(doc, { x, y });
+
+  test('erasing squares opens them, and Undo closes them', async () => {
+    const { ctx, t } = await upstairs(), before = snapshot(ctx.doc);
+    t.slot = 1;
+    t.erase = true;
+    t.onPointerDown(ptr(3.5, 3.5));
+    t.onPointerUp(ptr(3.5, 3.5));
+    expect([slotAt(ctx.doc, 3, 3), slotAt(ctx.doc, 4, 3)]).toEqual([0, 1]);
+    ctx.undo();
+    expect(snapshot(ctx.doc)).toEqual(before);
+  });
+
+  test('the soft brush erases to open ground, and the weights stay whole', async () => {
+    const { ctx, t } = await upstairs();
+    Object.assign(t, { slot: 1, erase: true, mode: 'soft', radius: 1, strength: 1, hardness: 0 });
+    t.onPointerDown(ptr(3.5, 3.5));
+    t.onPointerUp(ptr(3.5, 3.5));
+    expect(getWeight(ctx.doc, 0, 56, 56)).toBeGreaterThan(250);
+    const edge = getWeight(ctx.doc, 0, 56 + 9, 56);
+    expect(edge).toBeGreaterThan(20);
+    expect(edge).toBeLessThan(235);
+    expect(edge + getWeight(ctx.doc, 1, 56 + 9, 56)).toBe(255);
+  });
+
+  test('fill takes the open part, and the open slot is no texture to paint with', async () => {
+    const { ctx, t } = await upstairs();
+    Object.assign(t, { slot: 2, shape: 'fill' });
+    t.onPointerDown(ptr(0.5, 0.5));
+    t.onPointerUp(ptr(0.5, 0.5));
+    expect([slotAt(ctx.doc, 9, 9), slotAt(ctx.doc, 3, 3)]).toEqual([2, 1]);
+    t.slot = 0;
+    t.onPointerDown(ptr(3.5, 3.5));
+    expect(ctx.calls.needTexture).toBe(1);
+    expect(slotAt(ctx.doc, 3, 3)).toBe(1);
+  });
+
+  test('erase does nothing special on a map that is not open', async () => {
+    const ctx = await inked(), t = new BrushTool(ctx);
+    Object.assign(t, { slot: 1, erase: true });
+    t.onPointerDown(ptr(3.5, 3.5));
+    t.onPointerUp(ptr(3.5, 3.5));
+    expect(slotAt(ctx.doc, 3, 3)).toBe(1);
+  });
 });

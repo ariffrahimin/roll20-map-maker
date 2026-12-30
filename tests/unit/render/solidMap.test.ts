@@ -91,3 +91,13 @@ test('off-grid walls don\'t count', () => {
   for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) expect(bAt(out, 6, x, y)).toBe(0);
   expect(at(out, 6, 1, 2).g).toBe(255);
 });
+
+test('ground that is open is no texture: nothing reaches into it, and it reaches into nothing', () => {
+  const d = createMap({ width: 6, height: 5 });
+  fillSquares(d, [{ x: 2, y: 2 }], 1);
+  const out = new Uint8Array(6 * 5 * 4);
+  updateSolidMap(d, out, all(6, 5), wallEdges(d), baseGround(d), true);
+  expect(at(out, 6, 2, 2)).toEqual({ r: 2, g: 0 });
+  expect(at(out, 6, 1, 2)).toEqual({ r: 0, g: 0 });
+  expect(at(out, 6, 5, 4)).toEqual({ r: 0, g: 0 });
+});

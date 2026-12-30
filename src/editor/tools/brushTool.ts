@@ -5,6 +5,7 @@ import { dragBox } from '../../model/roomBox';
 import { blockSquares, eraseSquares, fillSquares, floodSquares, inMap, lineSquares, rectSquares, squareAt, type Square } from '../../model/squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer, type Vec2 } from '../../model/types';
 import { isClick, showBox, stepped, type Tool, type ToolContext, type ToolPointer } from './tool';
+import { isOpenGround } from '../../model/floors';
 import { baseLayer, ensureGround } from '../../model/layers';
 
 export type PaintMode = 'squares' | 'soft';
@@ -28,10 +29,10 @@ export class BrushTool implements Tool {
   hardness = 0.3;
   /** The paint layer the last stroke went on (null before the first). */
   layerId: string | null = null;
-  /** Lower coverage instead of painting. Upper paint layers only: ignored on the base layer. */
+  /** Lower coverage instead of painting; on an open floor's base, open it again. Ignored on any other base layer. */
   erase = false;
 
-  private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2; lastSquare: BrushTool['lastSquare'] } | null = null;
+  private stroke: { layer: PaintLayer; ground: GroundState; base: boolean; open: boolean; before: [Uint8ClampedArray, Uint8ClampedArray]; bounds: GroundRect | null; last: Vec2; lastSquare: BrushTool['lastSquare'] } | null = null;
   /** Where the rectangle being dragged starts. */
   private rectStart: Vec2 | null = null;
   /** Last square the pencil painted, for Shift-click lines; tied to the map it was painted on, at its size then. */
@@ -43,7 +44,9 @@ export class BrushTool implements Tool {
 
   /** Whether there is something to paint with on this layer: its slot holds a texture. Erasing needs none. */
   hasTexture(layer: PaintLayer): boolean {
-    return (this.erase && layer !== baseLayer(this.ctx.doc)) || !!layer.ground?.slots[this.slot];
+    const open = !!layer.ground && isOpenGround(this.ctx.doc, layer.ground);
+    if (this.erase && (open || layer !== baseLayer(this.ctx.doc))) return true;
+    return !!layer.ground?.slots[this.slot] && !(open && this.slot === 0);
   }
 
   onPointerDown(e: ToolPointer): void {
@@ -59,7 +62,7 @@ export class BrushTool implements Tool {
     this.layerId = layer.id;
     if (!this.hasTexture(layer)) return this.ctx.needTexture();
     const ground = ensureGround(doc, layer);
-    this.stroke = { layer, ground, base: layer === baseLayer(doc), before: copyWeights(ground), bounds: null, last: e.grid, lastSquare: this.lastSquare };
+    this.stroke = { layer, ground, base: layer === baseLayer(doc), open: isOpenGround(doc, ground), before: copyWeights(ground), bounds: null, last: e.grid, lastSquare: this.lastSquare };
     if (this.mode === 'soft') {
       this.dab(e.grid);
       return;
@@ -191,9 +194,14 @@ export class BrushTool implements Tool {
     if (inMap(this.ctx.doc, b)) this.lastSquare = { doc: this.ctx.doc, grid: gridKey(this.ctx.doc), square: b };
   }
 
+  /** The slot the stroke paints: slot 0 is what an open floor is erased to. */
+  private get paints(): number {
+    return this.erase && this.stroke!.open ? 0 : this.slot;
+  }
+
   private paintSquares(squares: Square[]): void {
     const s = this.stroke!;
-    const r = this.erase && !s.base ? eraseSquares(this.ctx.doc, squares, s.ground) : fillSquares(this.ctx.doc, squares, this.slot, s.ground);
+    const r = this.erase && !s.base ? eraseSquares(this.ctx.doc, squares, s.ground) : fillSquares(this.ctx.doc, squares, this.paints, s.ground);
     if (!r) return;
     this.growBounds(r);
     this.ctx.markGroundDirty(r, s.layer.id);
@@ -249,7 +257,7 @@ export class BrushTool implements Tool {
           px[c] = w0[i + c];
           px[c + 4] = w1[i + c];
         }
-        const out = s.base ? paintWeights(px, this.slot, amount) : paintCoverage(px, target, amount);
+        const out = s.base ? paintWeights(px, this.paints, amount) : paintCoverage(px, target, amount);
         for (let c = 0; c < 4; c++) {
           w0[i + c] = out[c];
           w1[i + c] = out[c + 4];

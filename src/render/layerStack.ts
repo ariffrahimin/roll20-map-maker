@@ -1,5 +1,6 @@
 import { Container, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
+import { isOpenGround } from '../model/floors';
 import { isBase, itemLayer, layerContents } from '../model/layers';
 import type { GroundRect } from '../model/mapDoc';
 import { gridKey } from '../model/origin';
@@ -18,7 +19,7 @@ import { WallLayer } from './wallLayer';
 
 /** What one layer draws, inside a holder that is hidden with the layer. */
 type View =
-  | { kind: 'paint'; holder: Container; ground: GroundLayer | null }
+  | { kind: 'paint'; holder: Container; ground: GroundLayer | null; open: boolean }
   | { kind: 'objects'; holder: Container; paths: PathLayer; scatter: ScatterLayer; objects: ObjectLayer }
   | { kind: 'walls' | 'lights' | 'roofs'; holder: Container };
 
@@ -44,6 +45,8 @@ export class LayerStack extends Container {
   /** The map's size and first corner when the views were made. */
   private grid = '';
   private lodBias: number;
+  /** Whether something lies beneath: only then an open floor is see-through. Counts from the next `sync` on. */
+  seeThrough = false;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache, private opts: { editor: boolean; lodBias?: number; onWallsLoaded?: () => void; onLetters?: () => void }) {
     super();
@@ -166,7 +169,7 @@ export class LayerStack extends Container {
     const holder = new Container();
     switch (layer.kind) {
       case 'paint':
-        return { kind: 'paint', holder, ground: null };
+        return { kind: 'paint', holder, ground: null, open: false };
       case 'objects': {
         const paths = new PathLayer(this.lib, this.textures, { lodBias: this.lodBias });
         const scatter = new ScatterLayer(this.lib, this.textures);
@@ -208,11 +211,13 @@ export class LayerStack extends Container {
     }
   }
 
-  /** (Re)builds a paint layer's ground drawing when its ground appeared or was replaced. */
+  /** (Re)builds a paint layer's ground drawing when its ground appeared or was replaced, or opened or closed. */
   private fillPaint(doc: MapDoc, layer: PaintLayer, v: Extract<View, { kind: 'paint' }>): void {
-    if (v.ground?.ground === layer.ground) return;
+    const open = this.seeThrough && !!layer.ground && isOpenGround(doc, layer.ground);
+    if (v.ground?.ground === layer.ground && v.open === open) return;
+    v.open = open;
     v.ground?.destroy();
-    v.ground = layer.ground ? new GroundLayer(doc, layer.ground, this.lib, this.textures, { lodBias: this.lodBias, coverage: !isBase(doc, layer) }) : null;
+    v.ground = layer.ground ? new GroundLayer(doc, layer.ground, this.lib, this.textures, { lodBias: this.lodBias, coverage: !isBase(doc, layer), open }) : null;
     if (v.ground) {
       v.holder.addChild(v.ground);
       v.ground.markDirty();

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { clipOfMap, copyItems, turnClip, type Clip } from '../../../src/model/clipboard';
+import { GAP } from '../../../src/model/floorClip';
+import { fillSquares } from '../../../src/model/squares';
 import { objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import type { TurnWay } from '../../../src/model/placement';
@@ -158,4 +160,13 @@ test('names and notes are kept with a room, and its notes are numbered on in the
   const alone = clipOf(doc, ['a']);
   expect(clipSize(alone, one)).toEqual({ w: 1, h: 1 });
   expect(mapOfClip(alone, 'x', one).notes!.items).toEqual([{ ...doc.notes!.items[1], id: expect.any(String), number: 1, pos: { x: expect.any(Number), y: expect.any(Number) } }]);
+});
+
+test('a room with a gap in an open floor is kept with rock there', () => {
+  const doc = new MapBuilder('M', 12, 10, 'solid-rock').room(2, 2, 7, 5, { floor: 'wood-planks' }).doc;
+  doc.floor = { building: 'b', level: 1, open: true };
+  fillSquares(doc, [{ x: 4, y: 4 }], 0);
+  const map = mapOfClip(clipOf(doc), 'Kept', one), used = map.layers.flatMap((l) => (l.kind === 'paint' ? l.ground?.slots ?? [] : []));
+  expect(used).not.toContain(GAP);
+  expect(used.filter(Boolean).sort()).toEqual(['starter:grass', 'starter:solid-rock', 'starter:wood-planks']);
 });

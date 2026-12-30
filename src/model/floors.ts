@@ -1,6 +1,7 @@
 import type { Command } from './history';
+import { baseGround } from './layers';
 import { originOf } from './origin';
-import type { FloorOf, MapDoc, Vec2 } from './types';
+import type { FloorOf, GroundState, MapDoc, Vec2 } from './types';
 
 /** Directly above a floor, or directly below it. */
 export type FloorWay = 'above' | 'below';
@@ -82,6 +83,9 @@ export function floorShift(from: Pick<MapDoc, 'origin'>, to: Pick<MapDoc, 'origi
   const a = originOf(from), b = originOf(to);
   return { x: b.x - a.x, y: b.y - a.y };
 }
+
+/** Whether slot 0 of this ground is see-through: the base ground of an open floor. */
+export const isOpenGround = (doc: MapDoc, ground: Pick<GroundState, 'slots'>): boolean => !!doc.floor?.open && ground.slots === baseGround(doc).slots;
 
 /** Whether what lies beneath shows around the floor. Does nothing on a map that is no floor. */
 export function setOpenFloor(open: boolean): Command {

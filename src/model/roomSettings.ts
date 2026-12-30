@@ -1,5 +1,5 @@
 import { batch, paintGround, setGroundSlot, setRooms } from './commands';
-import { floorSlotFor } from './floorSlot';
+import { GAP, floorSlotFor, paintSlots } from './floorSlot';
 import type { Command } from './history';
 import { baseLayer, ensureGround, paintLayers, refusal, type Refusal, roofsLayer } from './layers';
 import { getWeight, readGroundRect, writeGroundRect, type GroundRect } from './mapDoc';
@@ -15,7 +15,7 @@ function common<T extends string>(values: Set<T | null>): T | 'mixed' | null {
 
 const shown = (doc: MapDoc): PaintLayer[] => paintLayers(doc).filter((l) => !l.hidden && l.ground).reverse();
 
-/** The heaviest texture in the middle of a square of this ground, or undefined where no more than half is covered. */
+/** The heaviest texture in the middle of a square of this ground, null where the floor is open, or undefined where no more than half is covered. */
 function middleOf(doc: MapDoc, s: Square, ground: GroundState): AssetId | null | undefined {
   const at = (v: number) => (v + 0.5) * MASK_PX_PER_SQUARE;
   let best = 0, most = 0, sum = 0;
@@ -24,7 +24,8 @@ function middleOf(doc: MapDoc, s: Square, ground: GroundState): AssetId | null |
     sum += w;
     if (w > most) { best = k; most = w; }
   }
-  return sum * 2 > 255 ? ground.slots[best] : undefined;
+  const asset = paintSlots(doc, ground)[best];
+  return sum * 2 > 255 ? (asset === GAP ? null : asset) : undefined;
 }
 
 /** The floor the squares show in their middles. */

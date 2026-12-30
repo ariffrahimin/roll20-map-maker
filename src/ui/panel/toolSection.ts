@@ -4,6 +4,7 @@ import type { RoofMaterial } from '../../model/roofs';
 import { CAVE_WIDTH } from '../../editor/tools/caveBrush';
 import type { RoomShape } from '../../editor/tools/roomTool';
 import { CLICK_A_WALL } from '../../editor/tools/wallTool';
+import { isOpenGround } from '../../model/floors';
 import { floorSlotFor } from '../../model/floorSlot';
 import type { GroundState, WallKind } from '../../model/types';
 import { h } from '../dom';
@@ -27,9 +28,10 @@ export function toolSection(p: Panel): HTMLElement | null {
     const b = app.tools.brush;
     const target = app.layerTarget('paint');
     const upper = target?.kind === 'paint' && target !== baseLayer(app.doc);
-    const slotAsset = (target?.kind === 'paint' ? target.ground?.slots[b.slot] : null) ?? null;
-    // Erase lowers an upper layer's coverage; the base layer has none to lower.
-    const opRow = upper ? segmented<'paint' | 'erase'>(p, 'brushOp', [['paint', 'Paint'], ['erase', 'Erase']], b.erase ? 'erase' : 'paint', (v) => (b.erase = v === 'erase')) : null;
+    const open = target?.kind === 'paint' && !!target.ground && isOpenGround(app.doc, target.ground);
+    const slotAsset = (target?.kind === 'paint' && !(open && b.slot === 0) ? target.ground?.slots[b.slot] : null) ?? null;
+    // Erase lowers an upper layer's coverage and opens an open floor; another base layer has none to lower.
+    const opRow = upper || open ? segmented<'paint' | 'erase'>(p, 'brushOp', [['paint', 'Paint'], ['erase', 'Erase']], b.erase ? 'erase' : 'paint', (v) => (b.erase = v === 'erase')) : null;
     const texture = slotAsset ? app.library.get(slotAsset) : null;
     const painting = h('p.painting', { dataset: { painting: '' } }, ...(texture ? [h('img', { src: thumbnailUrl(app.library, texture.id), alt: '', draggable: false }), shownName(texture)] : ['Choose a texture on the left']));
     const modeRow = segmented<PaintMode>(p, 'paintMode', [['squares', 'Squares'], ['soft', 'Soft brush']], b.mode, (v) => (b.mode = v));

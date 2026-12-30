@@ -42,9 +42,10 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
    * `lodBias` is added to the mip level of every texture sample (never going below full size). The screen
    * leaves it at 0, where a sharper level would shimmer when panning; export uses EXPORT_LOD_BIAS.
    * `coverage`: an upper paint layer, see-through where its weights sum to less than full; the base layer is opaque.
+   * `open`: the base of an open floor with something beneath it, see-through where slot 0 is.
    */
-  constructor(private doc: MapDoc, readonly ground: GroundState, private lib: AssetLibrary, private textures: TextureCache, { lodBias = 0, coverage = false } = {}) {
-    const { w, h } = maskSize(doc), origin = originOf(doc);
+  constructor(private doc: MapDoc, readonly ground: GroundState, private lib: AssetLibrary, private textures: TextureCache, private look: { lodBias?: number; coverage?: boolean; open?: boolean } = {}) {
+    const { w, h } = maskSize(doc), origin = originOf(doc), { lodBias = 0, coverage = false, open = false } = look;
     const splats: [BufferImageSource, BufferImageSource] = [splatSource(ground.weights[0], w, h), splatSource(ground.weights[1], w, h)];
     const uniforms = new UniformGroup({
       uMapSize: { value: new Float32Array([doc.width, doc.height]), type: 'vec2<f32>' },
@@ -53,7 +54,8 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
       uTileB: { value: new Float32Array([2, 2, 2, 2]), type: 'vec4<f32>' },
       uBorders: { value: 1, type: 'f32' },
       uLodBias: { value: lodBias, type: 'f32' },
-      uCoverage: { value: coverage ? 1 : 0, type: 'f32' },
+      uCoverage: { value: coverage || open ? 1 : 0, type: 'f32' },
+      uOpen: { value: open ? 1 : 0, type: 'f32' },
       uUseA: { value: new Float32Array(4), type: 'vec4<f32>' },
       uUseB: { value: new Float32Array(4), type: 'vec4<f32>' },
     });
@@ -164,7 +166,7 @@ export class GroundLayer extends Mesh<MeshGeometry, Shader> {
   }
 
   private updateSolid(span: SquareSpan): void {
-    updateSolidMap(this.doc, this.solid, span, this.walls, this.ground);
+    updateSolidMap(this.doc, this.solid, span, this.walls, this.ground, this.look.open);
     this.solidSource.update();
   }
 }

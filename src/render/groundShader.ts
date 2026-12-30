@@ -48,6 +48,7 @@ uniform vec4 uUseB;      // slots 4-7
 uniform float uBorders;  // 1 = draw borders
 uniform float uLodBias;  // added to every mip level: 0 on screen, negative for export (see GroundLayer)
 uniform float uCoverage; // 1 = an upper paint layer: alpha is the summed weight; 0 = the base layer, always opaque
+uniform float uOpen;     // 1 = slot 0 counts as nothing: what lies beneath shows there (needs uCoverage)
 
 const float REACH = 0.22;       // squares the upper texture reaches into the lower one, on average
 const float WOBBLE = 0.12;      // +/- variation of that reach (so 0.10 - 0.34)
@@ -104,6 +105,7 @@ float mipLevel(sampler2D t, vec2 dx, vec2 dy) {
 void main() {
   vec4 a = texture(uSplat0, vUV);
   vec4 b = texture(uSplat1, vUV);
+  a.r *= 1.0 - uOpen;
   vec2 sq = vUV * uMapSize;
   vec2 at = sq - uOrigin;
   // Starter textures are mipmapped. Each slot's mip level comes from the derivatives taken here, before

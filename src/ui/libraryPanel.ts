@@ -13,6 +13,7 @@ import { chooseSlotFor, filterAssets, groupLabel, hintFor, pictureName, shownNam
 import { showMenu } from './menu';
 import { thumbnailUrl } from './thumbnails';
 import { baseLayer } from '../model/layers';
+import { GAP, paintSlots } from '../model/floorSlot';
 import { buildSavedTab } from './savedTab';
 
 /** The tabs with pictures: roof images are never listed. */
@@ -28,9 +29,10 @@ function paintTarget(app: App): PaintLayer {
   return l?.kind === 'paint' ? l : baseLayer(app.doc);
 }
 
-/** The target layer's slots; a layer not painted yet has all of them free. */
+/** The target layer's slots, with a gap for the one that is open; a layer not painted yet has all of them free. */
 function targetSlots(app: App): (AssetId | null)[] {
-  return paintTarget(app).ground?.slots ?? new Array(GROUND_SLOTS).fill(null);
+  const { ground } = paintTarget(app);
+  return ground ? paintSlots(app.doc, ground) : new Array(GROUND_SLOTS).fill(null);
 }
 
 function slotInUse(app: App, slot: number): boolean {
@@ -112,9 +114,9 @@ export function buildLibraryPanel(app: App): HTMLElement {
     const choice = chooseSlotFor(targetSlots(app), id);
     if (!('full' in choice)) return void replaceSlot(choice.slot, id);
     const r = from.getBoundingClientRect();
-    showMenu({ x: r.left, y: r.bottom + 2 }, targetSlots(app).map((cur, i) => ({
+    showMenu({ x: r.left, y: r.bottom + 2 }, targetSlots(app).flatMap((cur, i) => (cur === GAP ? [] : [{
       id: `replace-slot-${i}`, label: `Replace ${pictureName(app.library, cur, `texture ${i + 1}`)}`, action: () => void replaceSlot(i, id),
-    })));
+    }])));
   };
 
   const pickObject = (id: AssetId) => {
@@ -128,7 +130,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
 
   function renderSlots(): void {
     slotsRow.replaceChildren(...targetSlots(app).flatMap((id, i) => {
-      if (!id) return [];
+      if (!id || id === GAP) return [];
       const name = pictureName(app.library, id, 'Missing texture');
       const more = h('button.slot-more', { type: 'button', dataset: { slotMenu: String(i) }, title: 'More', 'aria-label': `More for ${name}`, 'aria-haspopup': 'menu',
         onclick: () => { const r = more.getBoundingClientRect(); slotMenu(i, { x: r.left, y: r.bottom + 2 }); } }, icon('more', 14));
@@ -218,6 +220,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
       b.classList.toggle('active', b.dataset.tabButton === tab);
       b.setAttribute('aria-selected', String(b.dataset.tabButton === tab));
     });
+    if (swapSlot !== null && targetSlots(app)[swapSlot] === GAP) swapSlot = null;
     search.placeholder = TABS.find((t) => t.id === tab)!.search;
     const textures = tab === 'ground';
     for (const { id } of TABS) lists[id].hidden = id !== tab;

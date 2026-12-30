@@ -139,7 +139,7 @@ describe('the floor above', () => {
   test('has boards in the house, rock older versions show around it, and nothing else', () => {
     const doc = TEMPLATES.find((t) => t.id === 'crossing-inn')!.build();
     doc.origin = { x: 2, y: -1 };
-    doc.names = { items: [name('n')] };
+    doc.names = { items: [name('n', 3, 3)] };
     const up = floorAbove(doc, [], newId), fresh = createMap({ width: doc.width, height: doc.height });
     expect(baseGround(up).slots.slice(0, 3)).toEqual(['starter:solid-rock', FLOORBOARDS, null]);
     for (const s of box(0, 0, up.width, up.height)) expect(solidSlot(up, s)).toBe(up.rooms!.ids[s.y * up.width + s.x] ? 1 : 0);

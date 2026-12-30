@@ -45,15 +45,16 @@ export function wallEdges(doc: MapDoc): WallEdges {
  * An edge neighbour is cut off when the edge between them is walled; a diagonal one when any of the
  * 4 edges meeting at the shared corner is.
  * Recomputes R and B inside `span` and G one square further out, since a change can add or remove a
- * neighbour's border.
+ * neighbour's border. `open`: slot 0 is see-through (see isOpenGround), so a square solid in it counts as mixed.
  */
-export function updateSolidMap(doc: MapDoc, out: Uint8Array, span: SquareSpan, walls: WallEdges = wallEdges(doc), ground: GroundState = baseGround(doc)): void {
+export function updateSolidMap(doc: MapDoc, out: Uint8Array, span: SquareSpan, walls: WallEdges = wallEdges(doc), ground: GroundState = baseGround(doc), open = false): void {
   const w = doc.width, h = doc.height;
   const H = walls.h, V = walls.v, vw = w + 1;
   for (let y = span.y0; y <= span.y1; y++) {
     for (let x = span.x0; x <= span.x1; x++) {
       const i = (y * w + x) * 4;
-      out[i] = solidSlot(doc, { x, y }, ground) + 1;
+      const slot = solidSlot(doc, { x, y }, ground);
+      out[i] = open && !slot ? 0 : slot + 1;
       out[i + 2] = V[y * vw + x] | (H[y * w + x] << 1) | (V[y * vw + x + 1] << 2) | (H[(y + 1) * w + x] << 3);
     }
   }

@@ -3,6 +3,9 @@ import { describeArt } from '../../../src/assets/artRules';
 import { piece } from '../assets/packPiece';
 import { AssetLibrary } from '../../../src/assets/library';
 import type { AssetMeta } from '../../../src/assets/types';
+import { paintSlots } from '../../../src/model/floorSlot';
+import { baseGround } from '../../../src/model/layers';
+import { createMap } from '../../../src/model/mapDoc';
 import { chooseSlotFor, filterAssets, groupLabel, hintFor, matches, matchesRoom, shownName, sizeText } from '../../../src/ui/libraryFilter';
 import type { Platform } from '../../../src/platform/types';
 
@@ -117,4 +120,15 @@ test('a pack piece is found by its name, its pack and the start of its other wor
   const m = piece('organ', { name: 'Pipe organ', group: 'Haunted Valley', words: ['music', 'castle'] });
   describeArt(m, 1);
   expect(['organ', 'haunted', 'mus', 'castle organ', 'astle', 'drum'].map((q) => matches(m, q))).toEqual([true, true, true, true, false, false]);
+});
+
+test('a texture never goes where an open floor is open', () => {
+  const doc = createMap({ width: 5, height: 5, baseTexture: 'starter:solid-rock' });
+  expect(paintSlots(doc, baseGround(doc))).toBe(baseGround(doc).slots);
+  doc.floor = { building: 'b', level: 1, open: true };
+  const slots = paintSlots(doc, baseGround(doc));
+  expect(chooseSlotFor(slots, 'starter:solid-rock')).toEqual({ slot: 1 });
+  baseGround(doc).slots[0] = null;
+  expect(chooseSlotFor(paintSlots(doc, baseGround(doc)), 'starter:dirt')).toEqual({ slot: 1 });
+  expect(paintSlots(doc, { slots: [null] })).toEqual([null]);
 });

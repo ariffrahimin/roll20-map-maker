@@ -1,5 +1,5 @@
 import { paintGround, setGroundSlot } from './commands';
-import { floorSlotFor } from './floorSlot';
+import { GAP, floorSlotFor, paintSlots } from './floorSlot';
 import type { Command } from './history';
 import { baseLayer, paintLayers, type Refusal } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
@@ -7,12 +7,17 @@ import { putGrid, type Placement } from './placement';
 import type { Square } from './squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type AssetId, type MapDoc, type PaintLayer } from './types';
 
+export { GAP };
+
+/** What a gap becomes where there can be none: what versions before floors show there. */
+const ROCK: AssetId = 'starter:solid-rock';
+
 /** A floor lifted off a map: which textures it has, and how much of each at every mask pixel. */
 export interface FloorClip {
   /** In squares. */
   w: number;
   h: number;
-  /** One per texture, in the order found from the bottom layer up. */
+  /** One per texture, in the order found from the bottom layer up; GAP for where the floor was open. */
   textures: AssetId[];
   /** Per texture its weights, (w * 16) x (h * 16); at each mask pixel of a copied square they sum to 255. */
   weights: Uint8ClampedArray[];
@@ -47,7 +52,7 @@ export function copyFloor(doc: MapDoc, squares: Square[], at: Square, size: { w:
         }
       });
     }
-    g.slots.forEach((asset, k) => {
+    paintSlots(doc, g).forEach((asset, k) => {
       if (!asset) return;
       const weights = g.weights[k >> 2], ch = k & 3;
       let look = looks.get(asset);
@@ -102,10 +107,11 @@ export function swapTextures(f: FloorClip, gone: ReadonlySet<AssetId>, to: Asset
 /**
  * Commands that paint the clip on `squares` of `layer`, moved so that its top-left is `at`, and the
  * mask area they touch. A notice instead when the layer has no free place for one of the textures.
+ * A gap stays one only on the ground of an open floor.
  */
-export function pasteFloor(doc: MapDoc, clip: FloorClip, squares: Square[], at: Square, layer: PaintLayer): { commands: Command[]; rect: GroundRect } | Refusal {
-  const slots = layer.ground?.slots.slice() ?? new Array<AssetId | null>(GROUND_SLOTS).fill(null);
-  const commands: Command[] = [], places: number[] = [];
+export function pasteFloor(doc: MapDoc, from: FloorClip, squares: Square[], at: Square, layer: PaintLayer): { commands: Command[]; rect: GroundRect } | Refusal {
+  const slots = (layer.ground && paintSlots(doc, layer.ground).slice()) ?? new Array<AssetId | null>(GROUND_SLOTS).fill(null);
+  const clip = slots[0] === GAP ? from : swapTextures(from, new Set([GAP]), ROCK), commands: Command[] = [], places: number[] = [];
   for (const asset of clip.textures) {
     const f = floorSlotFor(doc, asset, { slots });
     if (!f) return { notice: `There is no room on ${layer.name} for the textures of this floor` };
