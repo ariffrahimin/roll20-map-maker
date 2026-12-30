@@ -1,5 +1,6 @@
 import type { App } from '../app';
 import type { FileFilter } from '../platform/types';
+import { refill } from '../render/floorStack';
 import { drawStack, encodeImage, loadStack, type ImageFormat } from './imageExport';
 import { checkDimensions, checkFileSize, exportPixelSize, type ExportIssue } from './sizing';
 import { doorsMap, hasSecrets, playersMap, secretPieces, secretsMap } from '../model/secrets';
@@ -57,12 +58,6 @@ function secretsNow(doc: MapDoc): MapDoc | null {
   return { ...m, layers: m.layers.map((l) => ({ ...l })), ...structuredClone({ objects: m.objects, scatter: m.scatter, paths: m.paths, walls: m.walls, ...(m.notes && { notes: m.notes }) }) };
 }
 
-/** Makes `into` equal to `from`. */
-function refill(into: MapDoc, from: MapDoc): void {
-  for (const k of Object.keys(into) as (keyof MapDoc)[]) if (!(k in from)) delete into[k];
-  Object.assign(into, from);
-}
-
 const nothing = (at: Measured): PreparedExport =>
   ({ width: at.width, height: at.height, format: at.format, issues: at.issues, data: null, bytes: 0, filename: '', filter: { name: '', extensions: [] }, secrets: null, notes: [], forGm: false });
 
@@ -72,9 +67,9 @@ function measure(doc: MapDoc, opts: ExportOptions): Measured {
   return { ...size, format: opts.format, issues, blocked: issues.some((i) => i.blocking) };
 }
 
-/** Render and encode the export without saving it. */
-export async function prepareExport(app: App, opts: ExportOptions): Promise<PreparedExport> {
-  const doc = app.doc, name = safeName(doc.name), forGm = opts.kind === 'image' && opts.audience === 'gm' && hasSecrets(doc);
+/** Render and encode the export of the open map, or of `doc`, another floor of its building, without saving it. */
+export async function prepareExport(app: App, opts: ExportOptions, doc: MapDoc = app.doc): Promise<PreparedExport> {
+  const name = safeName(doc.name), forGm = opts.kind === 'image' && opts.audience === 'gm' && hasSecrets(doc);
   return prepare(app, opts, name, forGm, () => (forGm ? doc : playersMap(doc)), () => ({
     uvtt: opts.kind !== 'uvtt' ? null : opts.secretDoors === 'door' ? buildUvtt(doorsMap(doc), '', opts.ppg) : buildUvtt(playersMap(doc), '', opts.ppg, secretPieces(doc)),
     secrets: forGm ? null : secretsNow(doc),
@@ -94,7 +89,7 @@ async function prepare(app: App, opts: ExportOptions, base: string, forGm: boole
 
   // One map all along, or the drawing would forget what it has loaded.
   let also!: ReturnType<typeof rest>;
-  const stack = await loadStack(app.renderer, () => { refill(doc, drawn()); return doc; }, app.library, () => { also = rest(); });
+  const stack = await loadStack(app.renderer, () => { refill(doc, drawn()); return doc; }, app.library, () => { also = rest(); }, app.floors());
   // The map may have changed while its images loaded, and may again while the picture is encoded. So its size, picture
   // and walls are all those of the last time it was read, with nothing awaited before they are drawn.
   const { blocked, ...made } = measure(doc, opts);

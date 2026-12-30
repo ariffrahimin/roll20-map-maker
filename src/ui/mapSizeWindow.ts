@@ -71,7 +71,7 @@ export async function showMapSizeWindow(app: App, from?: HTMLElement): Promise<v
     await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
     if (!open) return;
     const px = Math.max(1, Math.floor(MAP_IMAGE_PX / Math.max(doc.width, doc.height)));
-    const drawn = await renderMapImage(app.renderer, doc, app.library, px);
+    const drawn = await renderMapImage(app.renderer, doc, app.library, px, app.floors());
     if (!open) return;
     image = drawn;
     draw();

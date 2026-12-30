@@ -1038,3 +1038,40 @@ test('200 notes and 100 names on a 100x100 map add little to a frame while the v
     expectDrawAdds(`names and notes, ${what}, the slow frames`, r.full[what].high - r.bare[what].high);
   }
 });
+
+test('four floors of 100x100 cost little more than one map', async ({ page }) => {
+  await openApp(page);
+  // Each with a yard of props and roads, all open but the lowest.
+  await page.evaluate((paths) => {
+    const w = window as any, docs = [3, 2, 1, 0].map((level) => {
+      const doc = w.__mapDoc.createMap({ width: 100, height: 100 });
+      for (let i = 0; i < 200; i++) doc.objects.push({ id: 'o' + i, asset: 'starter:' + ['crate', 'barrel', 'rock', 'bush'][i % 4], pos: { x: 0.5 + (i % 20) * 5, y: 0.5 + Math.floor(i / 20) * 10 }, rotation: (i * 37) % 360, scale: 1, flipX: false, z: i });
+      new Function('app', paths)({ doc, refresh: () => {} });
+      if (level) doc.floor = { building: 'b', level, open: true };
+      return doc;
+    });
+    docs[3].floor = { building: 'b', level: 0 };
+    w.__shell.actions.session.addBuilding(docs, 3);
+  }, THIRTY_PATHS);
+  const go = (i: number) => page.evaluate(async (i) => {
+    const w = window as any, { session } = w.__shell.actions, r = w.__app.renderer, px = new Uint8Array(4), { gl } = r.pixi;
+    const t0 = performance.now();
+    session.switchTo(session.building()[i].id);
+    await r.settled();
+    r.tick();
+    r.app.render();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return performance.now() - t0;
+  }, i);
+  const rest = () => page.waitForTimeout(400);
+  await go(0); await go(1); await go(2); await go(3);
+  const plain = await idleFrame(page), up = await go(0);
+  await rest();
+  const floors = await idleFrame(page);
+  const r = await measure(page, "app.setTool('select'); return [50.5, 50.5];", 60);
+  console.log(`idle frame 100x100: lowest floor ${plain.toFixed(1)} ms, over three others ${floors.toFixed(1)} ms, going up ${up.toFixed(0)} ms`);
+  console.log(`drag over three floors: median ${r.median.toFixed(1)} ms, idle frame ${r.idle.toFixed(1)} ms`);
+  test.info().annotations.push({ type: 'idle frame', description: `lowest floor ${plain.toFixed(1)} ms, over three others ${floors.toFixed(1)} ms; going up ${up.toFixed(0)} ms` });
+  if (TIMING_CHECKED) expect(floors, 'idle frame over three floors').toBeLessThan(plain * 1.34 + 2);
+  expectMoveAdds(r);
+});

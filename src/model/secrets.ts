@@ -78,7 +78,7 @@ export function doorsMap(doc: MapDoc): MapDoc {
 /** The map's secrets alone: the notes, what is on the GM's layers, and each secret door with its own piece of wall. Nothing else is drawn of it. */
 export function secretsMap(doc: MapDoc): MapDoc {
   const gm = <T extends { layer?: string }>(list: T[] = []): T[] => list.filter((x) => isGmItem(doc, x));
-  const { rooms: _rooms, cave: _cave, names: _names, ...rest } = doc;
+  const { rooms: _rooms, cave: _cave, names: _names, floor: _floor, ...rest } = doc;
   return {
     ...rest,
     layers: doc.layers.filter((l) => l.kind !== 'objects' || l.gm).map((l) => {

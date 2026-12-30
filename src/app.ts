@@ -21,6 +21,7 @@ import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
 import { TextTool } from './editor/tools/textTool';
 import { WallTool } from './editor/tools/wallTool';
+import { beneathOf } from './model/beneath';
 import { itemsInBox } from './model/boxSelect';
 import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
@@ -96,6 +97,9 @@ export class App implements ToolContext {
   saveToLibrary: () => void = () => {};
   /** The pictures the open project uses, set by the UI, which knows all its maps. */
   usedArt: () => ReadonlySet<AssetId> = () => new Set(carriedArt(this.doc));
+
+  /** The open map's building, highest floor first, set by the UI. */
+  floors: () => readonly MapDoc[] = () => [];
 
   private selection: string[] = [];
   /** The selection before and after each placement and each size change, for Undo and Redo. */
@@ -196,7 +200,12 @@ export class App implements ToolContext {
     this.renderer.markGroundDirty(rect, layerId);
   }
   refresh(): void {
+    this.followFloors();
     this.renderer.refresh();
+  }
+  /** Shows what lies beneath the open floor as it is now: after a change to it, or to the list of floors. */
+  followFloors(): void {
+    this.renderer.setBeneath(beneathOf(this.doc, this.floors()));
   }
   setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void {
     this.renderer.setPreviewWall(points, kind, width);
@@ -436,7 +445,7 @@ export class App implements ToolContext {
     this.select([]);
     this.markToolLayer();
     this.emit('layer');
-    this.renderer.setDoc(doc);
+    this.renderer.setDoc(doc, beneathOf(doc, this.floors()));
     if (view) this.renderer.viewport.setView(view);
     else this.fitView();
     this.emit('doc');
@@ -835,6 +844,7 @@ export class App implements ToolContext {
     this.unsubHistory();
     this.unsubHistory = this.history.onChange(() => {
       this.afterLayersChange();
+      this.followFloors();
       this.emit('history');
     });
   }

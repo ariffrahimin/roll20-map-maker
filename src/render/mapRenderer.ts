@@ -5,6 +5,7 @@ import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { isOpeningId, openingId } from '../model/openings';
 import type { Placement } from '../model/placement';
 import type { RoomOutline } from '../model/roomClip';
+import { sameBeneath, type Beneath } from '../model/beneath';
 import { smoothPath } from '../model/pathGeometry';
 import { roofEaves, roofEdges } from '../model/roofGeometry';
 import { ROOF_OVERHANG, roofGroups } from '../model/roofs';
@@ -15,6 +16,7 @@ import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
 import type { HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { Awake } from './awake';
+import { BeneathPicture } from './beneathPicture';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
 import { nameBox } from './letters';
@@ -41,6 +43,9 @@ export class MapRenderer {
   private world = new Container();
   /** The map's layers, bottom to top. */
   private stack: LayerStack;
+  /** What shows around and through an open floor, under the layers. */
+  private beneath: BeneathPicture;
+  private below: Beneath | null = null;
   private grid = new GridOverlay();
   /** Scatter area props, for tools that need the placed instances. */
   readonly scatter: { instancesOf(areaId: string): ScatterInstance[] };
@@ -94,7 +99,7 @@ export class MapRenderer {
   private sharp = true;
   private sizes = new ResizeObserver(() => this.fitHolder());
   private onVisible = () => this.wake();
-  private onRestored = () => { this.stack.forgetDrawn(); this.wake(); };
+  private onRestored = () => { this.stack.forgetDrawn(); this.beneath.forgetDrawn(); this.wake(); };
   /** How many frames have been drawn (for tests). */
   framesDrawn = 0;
 
@@ -103,11 +108,12 @@ export class MapRenderer {
     this.textures = new TextureCache(lib, () => this.wake());
     // Styled walls draw in flat colours until their textures arrive, then again with them.
     this.stack = new LayerStack(lib, this.textures, { editor: true, onWallsLoaded: () => { this.stack.drawWalls(this.doc); this.wake(); }, onLetters: () => { this.drawSelection(); this.drawHover(); this.wake(); } });
+    this.beneath = new BeneathPicture(lib, this.textures, () => this.wake());
     this.scatter = { instancesOf: (id) => this.stack.instancesOf(id) };
     this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
     // The marks go over the grid: walls and whole-square objects lie right on its lines.
-    this.world.addChild(this.stack, this.previewObject, this.grid, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.inHand, this.previewCircle, this.previewDot, this.handles);
+    this.world.addChild(this.beneath, this.stack, this.previewObject, this.grid, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.inHand, this.previewCircle, this.previewDot, this.handles);
     this.inHand.addChild(this.previewPicture, this.previewCopy);
     this.setDoc(doc);
     // PixiJS would draw every frame; `frame` draws those that are due.
@@ -200,9 +206,12 @@ export class MapRenderer {
     return { width: this.app.screen.width, height: this.app.screen.height };
   }
 
-  setDoc(doc: MapDoc): void {
+  /** `beneath`: what shows through it when it is an open floor. */
+  setDoc(doc: MapDoc, beneath: Beneath | null = null): void {
     this.wake();
     this.doc = doc;
+    this.below = beneath;
+    this.beneath.set(doc, beneath);
     this.previewPath = null;
     this.setPathHandles(null);
     this.refresh();
@@ -222,8 +231,19 @@ export class MapRenderer {
     return this.stack.walls;
   }
 
+  /** What shows through the open map now; the same as before changes nothing. */
+  setBeneath(beneath: Beneath | null): void {
+    if (sameBeneath(beneath, this.below)) return;
+    const turned = !beneath !== !this.below;
+    this.below = beneath;
+    this.beneath.set(this.doc, beneath);
+    if (turned) this.refresh();
+    this.wake();
+  }
+
   /** Re-read the map after any change other than ground painting. */
   refresh(): void {
+    this.stack.seeThrough = !!this.below;
     this.stack.sync(this.doc, this.previewPath);
     this.grid.draw(this.doc);
     this.drawSelection();
@@ -234,14 +254,17 @@ export class MapRenderer {
   /** These ids have other pictures now, or have one at last: a map that shows any of them is drawn anew. */
   swapArt(ids: AssetId[]): void {
     const now = new Set(ids);
-    if (!this.textures.forget(ids) && !carriedArt(this.doc).some((id) => now.has(id))) return;
+    const docs = [this.doc];
+    for (let b = this.below; b; b = b.under) docs.push(b.doc);
+    if (!this.textures.forget(ids) && !docs.some((d) => carriedArt(d).some((id) => now.has(id)))) return;
+    this.beneath.redo();
     this.stack.forgetViews();
     this.refresh();
   }
 
   /** Resolves when every texture the map needs has loaded. */
   async settled(): Promise<void> {
-    await Promise.all([this.stack.settled(), this.pictureReady]);
+    await Promise.all([this.stack.settled(), this.beneath.settled(), this.pictureReady]);
   }
 
   setSelection(ids: string[]): void {
@@ -568,6 +591,7 @@ export class MapRenderer {
     this.sizes.disconnect();
     document.removeEventListener('visibilitychange', this.onVisible);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
+    this.beneath.destroy({ children: true });
     this.app.destroy(true, { children: true });
   }
 
@@ -612,6 +636,7 @@ export class MapRenderer {
       width: this.app.screen.width, height: this.app.screen.height, resolution: this.app.renderer.resolution, maxTextureSize,
     };
     this.stack.prepare(this.app.renderer, view);
+    if (this.beneath.frame(this.app.renderer, view, performance.now())) this.wake();
     if (!this.stack.sharpenTexts(view)) this.wake();
   }
 }
