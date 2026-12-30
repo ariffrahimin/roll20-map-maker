@@ -18,6 +18,7 @@ import type { HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool'
 import { Awake } from './awake';
 import { BeneathPicture } from './beneathPicture';
 import { GridOverlay } from './gridOverlay';
+import { GuideLayer } from './guideLayer';
 import { LayerStack } from './layerStack';
 import { nameBox } from './letters';
 import { HOVER_PX, pill, roundIn, strokeMarked } from './marks';
@@ -47,6 +48,7 @@ export class MapRenderer {
   private beneath: BeneathPicture;
   private below: Beneath | null = null;
   private grid = new GridOverlay();
+  readonly guide = new GuideLayer();
   /** Scatter area props, for tools that need the placed instances. */
   readonly scatter: { instancesOf(areaId: string): ScatterInstance[] };
   private hover = new Graphics();
@@ -113,7 +115,7 @@ export class MapRenderer {
     this.previewLabel = new PreviewLabel(host);
     app.stage.addChild(this.world);
     // The marks go over the grid: walls and whole-square objects lie right on its lines.
-    this.world.addChild(this.beneath, this.stack, this.previewObject, this.grid, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.inHand, this.previewCircle, this.previewDot, this.handles);
+    this.world.addChild(this.beneath, this.stack, this.previewObject, this.grid, this.guide, this.hover, this.selection, this.previewWall, this.previewRect, this.previewCells, this.inHand, this.previewCircle, this.previewDot, this.handles);
     this.inHand.addChild(this.previewPicture, this.previewCopy);
     this.setDoc(doc);
     // PixiJS would draw every frame; `frame` draws those that are due.
@@ -174,6 +176,7 @@ export class MapRenderer {
     this.accent = c.accent;
     this.mark = c.mark;
     this.markEdge = c.markEdge;
+    this.guide.color(c.accent);
     this.app.renderer.background.color = c.backdrop;
     this.drawMarks();
     this.wake();
@@ -229,6 +232,12 @@ export class MapRenderer {
   /** The wall drawing (the map has one walls layer). */
   get walls(): WallLayer {
     return this.stack.walls;
+  }
+
+  /** Shows this floor's walls over the open map as a guide, or none; `anew` when something changed on it. */
+  setGuide(next: MapDoc | null, anew = false): void {
+    const sizeOf = (id: AssetId) => { const m = this.lib.get(id); return m && { w: m.width / m.pxPerSquare, h: m.height / m.pxPerSquare }; };
+    if (this.guide.set(this.doc, next, sizeOf, anew)) this.wake();
   }
 
   /** What shows through the open map now; the same as before changes nothing. */
@@ -628,6 +637,7 @@ export class MapRenderer {
     const maxTextureSize = this.maxTextureSize();
     this.stack.cacheFor(this.viewport.pxPerSquare, this.app.screen.width * this.app.screen.height, this.app.renderer.resolution, maxTextureSize);
     this.grid.fitTo(this.viewport.pxPerSquare, this.app.renderer.resolution);
+    this.guide.fitTo(this.viewport.pxPerSquare, this.app.renderer.resolution);
     if (this.marksZoom !== this.viewport.pxPerSquare) this.drawMarks();
     this.previewLabel.place(this.viewport, this.screenSize);
     this.stack.flush();

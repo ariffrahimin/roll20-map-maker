@@ -60,6 +60,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
     ] },
     view: { label: 'View', items: () => [
       { id: 'grid', label: 'Show grid', hint: key('grid'), checked: app.renderer.gridVisible, action: () => app.setGridVisible(!app.renderer.gridVisible) },
+      ...(app.floors().length ? [{ id: 'floor-guide', label: "Show the next floor's walls", checked: app.settings.get().floorGuide, action: () => void app.settings.set({ floorGuide: !app.settings.get().floorGuide }) }] : []),
       { id: 'fit', label: 'Fit map', hint: key('fit'), action: () => app.fitMap(), separatorBefore: true },
       { id: 'zoom-actual', label: 'Actual size', hint: key('zoom-actual'), action: () => app.zoomTo(1) },
       { id: 'zoom-in', label: 'Zoom in', hint: key('zoom-in'), action: () => app.zoomBy(ZOOM_STEP) },

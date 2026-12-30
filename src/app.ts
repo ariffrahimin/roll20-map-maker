@@ -23,6 +23,7 @@ import { TextTool } from './editor/tools/textTool';
 import { WallTool } from './editor/tools/wallTool';
 import { beneathOf } from './model/beneath';
 import type { FloorWay } from './model/floors';
+import { guideFloor } from './model/floorGuide';
 import { itemsInBox } from './model/boxSelect';
 import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
@@ -149,6 +150,7 @@ export class App implements ToolContext {
     renderer.setSharp(settings.get().sharpMap);
     settings.onChange((s, changed) => {
       if (changed.has('sharpMap')) renderer.setSharp(s.sharpMap);
+      if (changed.has('floorGuide')) this.followFloors();
       if (!changed.has('keys')) return;
       this.keys = keymap();
       // The key held to move the map may mean something else now.
@@ -206,9 +208,11 @@ export class App implements ToolContext {
     this.followFloors();
     this.renderer.refresh();
   }
-  /** Shows what lies beneath the open floor as it is now: after a change to it, or to the list of floors. */
+  /** Shows what lies beneath the open floor, and the guide, as they are now: after a change to it, or to the list of floors. */
   followFloors(): void {
-    this.renderer.setBeneath(beneathOf(this.doc, this.floors()));
+    const floors = this.floors();
+    this.renderer.setBeneath(beneathOf(this.doc, floors));
+    this.renderer.setGuide(this.settings.get().floorGuide ? guideFloor(this.doc, floors) : null);
   }
   setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void {
     this.renderer.setPreviewWall(points, kind, width);

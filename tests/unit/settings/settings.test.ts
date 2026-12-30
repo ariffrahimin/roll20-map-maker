@@ -28,7 +28,7 @@ test('a missing, damaged or unreadable file gives the first settings', async () 
 
 test('the first settings are what the app did before it had settings, and a sharp map', () => {
   expect(FIRST_SETTINGS).toEqual({
-    theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true, gridAtStart: true, snap: true,
+    theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true, gridAtStart: true, floorGuide: true, snap: true,
     wheelSpeed: 'normal', wheelReversed: false, exportKind: 'uvtt', exportPpg: 70, exportFormat: 'png', keys: {},
   });
 });

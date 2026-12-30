@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SOLID_GROUNDS, addSolidGrounds, frames, openApp, openMapSwitcher, pixelsAtGrid, resetView, type RGB } from './helpers';
+import { SOLID_GROUNDS, addSolidGrounds, frames, openApp, openMapSwitcher, settingsSaved, pixelsAtGrid, resetView, type RGB } from './helpers';
 
 const hex = (h: string): RGB => ({ r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16) });
 const near = (p: RGB, q: RGB, tol = 12) => Math.abs(p.r - q.r) <= tol && Math.abs(p.g - q.g) <= tol && Math.abs(p.b - q.b) <= tol;
@@ -488,4 +488,69 @@ test('searching the Library for a floor offers one above and below', async ({ pa
   await page.fill('aside.library input[type="search"]', 'cellar');
   await answer.locator('[data-add-floor="below"]').click();
   await expect(rowsOf(page)).toHaveText(['Ground floor', 'Cellar']);
+});
+
+test("the next floor's walls are a guide, on the screen only", async ({ page }) => {
+  await openApp(page);
+  await withoutList(page);
+  await page.evaluate(() => {
+    const w = window as any, { MapBuilder } = w.__templates;
+    const g = new MapBuilder('Inn', 12, 9, 'grass').room(2, 2, 7, 6, { floor: 'wood-planks' }).doc, c = new MapBuilder('Inn, cellar', 12, 9, 'grass').fillRock().doc;
+    g.objects.push({ id: 's', asset: 'starter:stairs-up', pos: { x: 5, y: 4 }, rotation: 30, scale: 1, flipX: false, z: 0 });
+    g.floor = { building: 'b', level: 0 };
+    c.floor = { building: 'b', level: -1 };
+    const { session } = w.__shell.actions;
+    session.addBuilding([g, c], 0);
+    session.switchTo(session.building()[1].id);
+    w.__app.setGridVisible(false);
+  });
+  /** How much of the wall at y = 2 from x 3 to 6 is in the accent's colour, and how thick it is there, in pixels. */
+  const guide = () => page.evaluate(async () => {
+    const { __app: app } = window as any, r = app.renderer;
+    await r.settled();
+    r.tick();
+    r.app.render();
+    const gl = r.pixi.gl, a = r.viewport.gridToScreen({ x: 3, y: 2 }), b = r.viewport.gridToScreen({ x: 6, y: 2 }), w = Math.round(b.x - a.x), px = new Uint8Array(w * 11 * 4);
+    gl.readPixels(Math.round(a.x), gl.drawingBufferHeight - Math.round(a.y) - 5, w, 11, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const c = r.accent, is = (i: number) => [16, 8, 0].every((s, k) => Math.abs(px[i + k] - ((c >> s) & 255)) < 60);
+    const cols = Array.from({ length: w }, (_, x) => Array.from({ length: 11 }, (_, y) => is((y * w + x) * 4)).filter(Boolean).length);
+    return { part: cols.filter(Boolean).length / w, thick: Math.max(...cols) };
+  });
+  const seen = await guide();
+  expect(seen.part).toBeGreaterThan(0.4);
+  expect(seen.part).toBeLessThan(0.75);
+  expect(seen.thick).toBeLessThanOrEqual(3);
+  await page.evaluate(() => (window as any).__app.zoomBy(2));
+  expect((await guide()).thick).toBeLessThanOrEqual(3);
+  await page.evaluate(() => (window as any).__app.fitMap());
+  // In no picture, and nothing to click.
+  const pictures = () => page.evaluate(async () => {
+    const w = window as any, p = await w.__export.prepareExport(w.__app, { kind: 'image', ppg: 70, format: 'png' });
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', p.data))].join();
+  });
+  const withGuide = await pictures();
+  await page.locator('[data-tool="select"]').click();
+  const p = await at(page, 4, 2);
+  await page.mouse.click(p.x, p.y);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
+
+  const item = page.locator('div.menu [data-action="floor-guide"]');
+  await page.locator('[data-menu="view"]').click();
+  await expect(item).toContainText("Show the next floor's walls");
+  await expect(item).toHaveAttribute('aria-checked', 'true');
+  await item.click();
+  expect((await guide()).part).toBe(0);
+  expect(await pictures()).toBe(withGuide);
+  // The setting stays.
+  await settingsSaved(page);
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__settings);
+  expect(await page.evaluate(() => (window as any).__settings.get().floorGuide)).toBe(false);
+});
+
+test('the View menu has no guide on a map without floors', async ({ page }) => {
+  await openApp(page);
+  await page.locator('[data-menu="view"]').click();
+  await expect(page.locator('div.menu [data-action="grid"]')).toBeVisible();
+  await expect(page.locator('div.menu [data-action="floor-guide"]')).toHaveCount(0);
 });

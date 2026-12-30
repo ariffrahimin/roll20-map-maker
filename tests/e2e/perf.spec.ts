@@ -1075,3 +1075,29 @@ test('four floors of 100x100 cost little more than one map', async ({ page }) =>
   if (TIMING_CHECKED) expect(floors, 'idle frame over three floors').toBeLessThan(plain * 1.34 + 2);
   expectMoveAdds(r);
 });
+
+test('the guide of 2,000 walls costs next to nothing', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const w = window as any, [cellar, ground] = [-1, 0].map((level) => Object.assign(w.__mapDoc.createMap({ width: 100, height: 100 }), { floor: { building: 'b', level } }));
+    for (let i = 0; i < 2000; i++) {
+      const x = 1 + (i % 50) * 1.9, y = 1 + Math.floor(i / 50) * 2.4;
+      ground.walls.push({ id: 'w' + i, points: [{ x, y }, { x: x + 1.5, y }, { x: x + 1.5, y: y + 2 }], kinds: ['wall', i % 3 ? 'wall' : 'door'] });
+    }
+    const { session } = w.__shell.actions;
+    session.addBuilding([ground, cellar], 0);
+    session.switchTo(session.building()[1].id);
+  });
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  const lines = await page.evaluate(() => (window as any).__app.renderer.guide.children.length);
+  expect(lines).toBe(1);
+  const show = (on: boolean) => page.evaluate((on) => (window as any).__settings.set({ floorGuide: on }), on);
+  const on = [await idleFrame(page)];
+  await show(false);
+  const off = [await idleFrame(page), await idleFrame(page)];
+  await show(true);
+  on.push(await idleFrame(page));
+  const added = Math.min(...on) - Math.min(...off);
+  console.log(`guide of 2,000 walls: ${Math.min(...off).toFixed(1)} -> ${Math.min(...on).toFixed(1)} ms`);
+  expectDrawAdds('guide of 2,000 walls', added);
+});
