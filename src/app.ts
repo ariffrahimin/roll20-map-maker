@@ -628,6 +628,7 @@ export class App implements ToolContext {
     if (!del) return;
     if ('notice' in del) return this.notify(del.notice, del.blocked);
     this.history.apply(del);
+    this.clip = { ...clip, cut: true };
     // A wall that stays with the room next door is no longer picked: the next Delete would take it.
     const cut = new Set(clipIds(clip));
     this.afterHistory(this.selection.filter((id) => !cut.has(id)));

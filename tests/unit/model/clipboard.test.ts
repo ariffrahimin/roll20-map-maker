@@ -12,7 +12,7 @@ import type { MapDoc, Vec2 } from '../../../src/model/types';
 import { versionOf } from '../../../src/model/variants';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, light, path, wall, snapshot } from './items';
+import { crate, light, name, note, path, wall, snapshot } from './items';
 
 let n = 0;
 const nextId = () => `new-${n++}`;
@@ -390,5 +390,80 @@ describe('what only the GM sees', () => {
     for (const c of [turnClip(clip, 'right'), withoutArt(clip, new Set(['starter:crate']))!]) expect([...c.secret!].sort()).toEqual(['road', 'trap']);
     expect(clipOf(doc, ['crate']).secret).toBeUndefined();
     expect([needsObjectLayer(map(), clip), needsObjectLayer(map(), clipOf(doc, ['trap', 'road']))]).toEqual([true, false]);
+  });
+});
+
+describe('names and notes', () => {
+  /** Notes with these numbers, side by side, and a name. */
+  const numbered = (...numbers: number[]): MapDoc => ({
+    ...map(), names: { items: [name('inn', 4, 4, { rotation: 30 })] },
+    notes: { items: numbers.map((k, i) => note(`n${k}`, 2 + i, 6, { number: k, title: `Room ${k}`, text: 'The key to room 5' })) },
+  });
+  const titles = (doc: MapDoc) => doc.notes!.items.map((x) => [x.number, x.title]);
+
+  test('copied notes get the next free numbers in their old order, also on another map', () => {
+    const doc = numbered(2, 5, 3, 7), clip = clipOf(doc, ['n2', 'n5', 'n3']);
+    const ids = run(doc, paste(doc, clip, { x: 10, y: 10 }));
+    expect(titles(doc)).toEqual([[2, 'Room 2'], [5, 'Room 5'], [3, 'Room 3'], [7, 'Room 7'], [8, 'Room 2'], [10, 'Room 5'], [9, 'Room 3']]);
+    expect(doc.notes!.items.slice(4).map((x) => x.id)).toEqual(ids);
+    expect(doc.notes!.items[5]).toMatchObject({ text: 'The key to room 5', pos: { x: 10, y: 10 } });
+    const other = map(), h = new History(other);
+    run(other, paste(other, clip, { x: 10, y: 10 }), h);
+    expect(titles(other)).toEqual([[1, 'Room 2'], [3, 'Room 5'], [2, 'Room 3']]);
+    h.undo();
+    expect(other).not.toHaveProperty('notes');
+    // What happens to the originals doesn't reach the copy.
+    expect(clip.notes.map((x) => x.number)).toEqual([2, 5, 3]);
+  });
+
+  test('a note that was cut keeps its number where that is free', () => {
+    const doc = numbered(1, 3, 6), clip = { ...clipOf(doc, ['n3']), cut: true as const };
+    doc.notes!.items.splice(1, 1);
+    run(doc, paste(doc, turnClip(clip, 'right'), { x: 10, y: 10 }));
+    expect(titles(doc)).toEqual([[1, 'Room 1'], [6, 'Room 6'], [3, 'Room 3']]);
+    run(doc, paste(doc, clip, { x: 12, y: 10 }));
+    expect(titles(doc).at(-1)).toEqual([7, 'Room 3']);
+    // One finds its number taken; it isn't given one that another keeps.
+    const two = numbered(3, 4), cut = { ...clipOf(two, ['n3', 'n4']), cut: true as const };
+    two.notes!.items = [note('new', 1, 1, { number: 3 })];
+    run(two, paste(two, cut, { x: 10, y: 10 }));
+    expect(titles(two)).toEqual([[3, ''], [5, 'Room 3'], [4, 'Room 4']]);
+  });
+
+  test('a name or a note alone is copied, pasted and duplicated, and stays on the map', () => {
+    const doc = numbered(1);
+    for (const id of ['inn', 'n1']) {
+      const { clip, leftOut } = copyItems(doc, [id]);
+      expect([clipIds(clip!), leftOut]).toEqual([[id], false]);
+      const list = () => (id === 'inn' ? doc.names! : doc.notes!).items as { pos: Vec2 }[];
+      run(doc, paste(doc, clip!, { x: 40, y: -3 }));
+      expect(list().at(-1)!.pos).toEqual({ x: 24, y: 0 });
+      const { x, y } = list()[0].pos;
+      run(doc, duplicateItems(doc, clip!, nextId));
+      expect(list().at(-1)!.pos).toEqual({ x: x + 1, y: y + 1 });
+    }
+    expect(doc.names!.items.map((x) => [x.text, x.rotation])).toEqual([['Inn', 30], ['Inn', 30], ['Inn', 30]]);
+  });
+
+  test('locked or hidden ones stop a paste, all of it', () => {
+    const doc = numbered(1), other = map();
+    doc.objects.push(crate('c', 5, 5));
+    const clip = clipOf(doc, ['c', 'inn']), notes = clipOf(doc, ['c', 'n1']);
+    other.names = { locked: true, items: [] };
+    other.notes = { hidden: true, items: [] };
+    expect(paste(other, clip, { x: 5, y: 5 })).toMatchObject({ notice: 'Names is locked', blocked: 'text:names' });
+    expect(paste(other, notes, { x: 5, y: 5 })).toMatchObject({ blocked: 'text:notes' });
+    expect(clipIds(clipOf({ ...doc, names: { ...doc.names!, locked: true } }, ['c', 'inn']))).toEqual(['c']);
+  });
+
+  test('a turned copy turns their places, never their letters', () => {
+    const doc = numbered(1), clip = clipOf(doc, ['inn', 'n1']);
+    for (const way of ['right', 'left', 'mirror'] as const) {
+      const t = turnClip(clip, way), p = t.turned!;
+      expect(t.names[0]).toEqual({ ...clip.names[0], pos: putPoint(p, clip.names[0].pos) });
+      expect(t.notes[0]).toEqual({ ...clip.notes[0], pos: putPoint(p, clip.notes[0].pos) });
+    }
+    const gone = withoutArt({ ...clip, objects: [crate('x', 1, 1, { asset: 'user:lost' })] }, new Set(['user:lost' as const]))!;
+    expect(clipIds(gone)).toEqual(['inn', 'n1']);
   });
 });

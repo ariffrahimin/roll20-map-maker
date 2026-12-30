@@ -14,7 +14,9 @@ import { roomsOf } from './rooms';
 import { unitEdges } from './roomWalls';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
-import type { AssetId, Layer, Light, MapDoc, MapPath, PlacedObject, Vec2, Wall } from './types';
+import { addTexts } from './textCommands';
+import { namesOf, nextNumbers, notesOf, textRow, type TextRow } from './texts';
+import type { AssetId, Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, Vec2, Wall } from './types';
 import { versionOf } from './variants';
 import { wholeRooms, type WholeRooms } from './wholeRooms';
 
@@ -27,6 +29,11 @@ export interface Clip {
   walls: Wall[];
   paths: MapPath[];
   lights: Light[];
+  names: MapName[];
+  /** With the numbers they had. */
+  notes: MapNote[];
+  /** They were cut out, so a note keeps its number wherever it is free. */
+  cut?: true;
   /** Those of its objects and paths that only the GM saw: every copy of them goes on such a layer. Missing when there are none. */
   secret?: ReadonlySet<string>;
   /** The rooms that were picked whole, with the walls around them, their roofs and their floor. */
@@ -55,7 +62,7 @@ const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((p) => ({ ...p }));
 const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (artVersions(o.asset) > 1 ? { variant: versionOf(o.asset, o.id, o.variant) } : {});
 
 /**
- * Copies of the objects, walls, paths and lights among `ids`, except on hidden or locked layers, and
+ * Copies of the objects, walls, paths, lights, names and notes among `ids`, except on hidden or locked layers, and
  * of the rooms they hold whole. `clip` is null when there are none; `leftOut` says that `ids` also had
  * scatter areas, or roofs of rooms that aren't copied: those can't be.
  */
@@ -85,6 +92,8 @@ function lift(doc: MapDoc, picked: (id: string) => boolean, whole: WholeRooms | 
     walls: [...take(doc.walls).filter((w) => !around.has(w.id)), ...(lifted?.rest ?? [])].map(({ room: _room, ...w }) => ({ ...w, points: copyPoints(w.points), kinds: [...w.kinds] })),
     paths: take(doc.paths ?? []).map((p) => ({ ...p, points: copyPoints(p.points), layer: itemLayer(doc, p)?.id })),
     lights: take(doc.lights).map((l) => ({ ...l, pos: { ...l.pos } })),
+    names: take(namesOf(doc)).map((n) => ({ ...n, pos: { ...n.pos } })),
+    notes: take(notesOf(doc)).map((n) => ({ ...n, pos: { ...n.pos } })),
     ...(secret.size && { secret }),
     ...(lifted && { rooms: lifted.clip }),
   };
@@ -99,7 +108,7 @@ export function withoutArt(clip: Clip, gone: ReadonlySet<AssetId>): Clip | null 
 
 /** Ids of what a clip holds, in the map it was copied from. */
 export function clipIds(clip: Clip): string[] {
-  return [...[...clip.objects, ...clip.paths, ...clip.walls, ...clip.lights].map((x) => x.id), ...(clip.rooms?.wallIds ?? [])];
+  return [...[...clip.objects, ...clip.paths, ...clip.walls, ...clip.lights, ...clip.names, ...clip.notes].map((x) => x.id), ...(clip.rooms?.wallIds ?? [])];
 }
 
 /** The outline of the clip's rooms, in squares on the map they were copied from; null when it has none. */
@@ -137,6 +146,7 @@ function anchors(clip: Clip): Vec2[] {
   const r = clip.rooms;
   return [
     ...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.walls.flatMap((w) => w.points),
+    ...[...clip.names, ...clip.notes].map((t) => t.pos),
     ...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []),
   ];
 }
@@ -180,6 +190,14 @@ function inOrder<T extends { layer?: string }>(clip: Clip, things: T[], within: 
   return [...things].sort((a, b) => of(a) - of(b) || within(a, b));
 }
 
+/** The numbers that copies of the clip's notes get: the next ones in their old order, but one that was cut out keeps its own where that is free. */
+function newNumbers(doc: MapDoc, clip: Clip): Map<MapNote, number> {
+  const used = new Set(notesOf(doc).map((n) => n.number)), kept = clip.cut ? clip.notes.filter((n) => !used.has(n.number)) : [];
+  const others = clip.notes.filter((n) => !kept.includes(n)).sort((a, b) => a.number - b.number);
+  const next = nextNumbers({ notes: { items: [...notesOf(doc), ...kept] } }, others.length);
+  return new Map([...kept.map((n) => [n, n.number] as const), ...others.map((n, i) => [n, next[i]] as const)]);
+}
+
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */
 function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => string, label: string): Paste {
   const things = [...clip.objects, ...clip.paths], chosen = layerById(doc, to.gm ?? '');
@@ -187,9 +205,10 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   const gm = !stray ? null : chosen?.kind === 'objects' && chosen.gm ? { id: chosen.id } : gmLayerFor(doc, newId);
   if (gm && 'notice' in gm) return gm;
   const layerFor = (x: { id: string; layer?: string }) => ownLayer(doc, clip, x)?.id ?? (clip.secret?.has(x.id) ? gm!.id : to.objects);
-  const needed = new Set<Layer | undefined>(things.map((x) => layerById(doc, layerFor(x))));
+  const needed = new Set<Layer | TextRow | undefined>(things.map((x) => layerById(doc, layerFor(x))));
   if (clip.walls.length) needed.add(wallsLayer(doc));
   if (clip.lights.length) needed.add(lightsLayer(doc));
+  for (const kind of ['names', 'notes'] as const) if (clip[kind].length) needed.add(textRow(doc, kind));
   for (const l of needed) {
     const why = l && refusal(l);
     if (why) return why;
@@ -203,9 +222,11 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   const paths = (clip.from === doc ? clip.paths : inOrder(clip, clip.paths)).map((p): MapPath => ({ ...p, id: newId(), points: p.points.map((q) => clampPathPoint(movedBy(q, d), doc.width, doc.height)), layer: layerFor(p) }));
   const walls = clip.walls.map((w): Wall => ({ ...w, id: newId(), points: w.points.map((q) => movedBy(q, d)), kinds: [...w.kinds] }));
   const lights = clip.lights.map((l): Light => ({ ...l, id: newId(), pos: movedBy(l.pos, d) }));
+  const names = clip.names.map((n): MapName => ({ ...n, id: newId(), pos: movedBy(n.pos, d) }));
+  const numbers = newNumbers(doc, clip), notes = clip.notes.map((n): MapNote => ({ ...n, id: newId(), pos: movedBy(n.pos, d), number: numbers.get(n)! }));
   return {
-    command: batch(label, [...(gm?.add ? [gm.add] : []), ...(rooms?.commands ?? []), ...objects.map(addObject), ...paths.map(addPath), ...walls.map(addWall), ...lights.map(addLight)]),
-    ids: [...[...objects, ...paths, ...walls, ...lights].map((x) => x.id), ...(rooms?.ids ?? [])],
+    command: batch(label, [...(gm?.add ? [gm.add] : []), ...(rooms?.commands ?? []), ...objects.map(addObject), ...paths.map(addPath), ...walls.map(addWall), ...lights.map(addLight), ...(names.length + notes.length ? [addTexts(names, notes)] : [])]),
+    ids: [...[...objects, ...paths, ...walls, ...lights, ...names, ...notes].map((x) => x.id), ...(rooms?.ids ?? [])],
     ...(rooms && { ground: rooms.ground }),
     ...(rooms?.roofsHidden && { roofsHidden: true }),
   };
@@ -246,7 +267,7 @@ export function pasteBy(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: ()
 export function turnClip(clip: Clip, way: TurnWay): Clip {
   const r = clip.rooms;
   const walls = [...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []), ...clip.walls.flatMap((w) => w.points)];
-  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.paths.flatMap((p) => p.points)];
+  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...[...clip.names, ...clip.notes].map((t) => t.pos), ...clip.paths.flatMap((p) => p.points)];
   const p = turnBox(squaresAround(walls.length ? walls : loose), way), put = (q: Vec2) => putPoint(p, q);
   return {
     from: clip.from,
@@ -254,6 +275,10 @@ export function turnClip(clip: Clip, way: TurnWay): Clip {
     walls: clip.walls.map((w) => ({ ...w, points: w.points.map(put), kinds: [...w.kinds] })),
     paths: clip.paths.map((x) => ({ ...x, points: x.points.map(put) })),
     lights: clip.lights.map((l) => ({ ...l, pos: put(l.pos) })),
+    // Letters are to be read: only their places turn.
+    names: clip.names.map((n) => ({ ...n, pos: put(n.pos) })),
+    notes: clip.notes.map((n) => ({ ...n, pos: put(n.pos) })),
+    ...(clip.cut && { cut: clip.cut }),
     ...(clip.secret && { secret: clip.secret }),
     ...(r && { rooms: { ...putShape(p, r), floor: putFloor(p, r.floor) } }),
     middle: clip.middle ?? middleOf(clipBounds(clip)),

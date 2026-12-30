@@ -19,7 +19,7 @@ function spans(clip: Clip, sizeOf: SizeOf): { x: Span; y: Span } {
     add(x, o.pos.x - rx, o.pos.x + rx);
     add(y, o.pos.y - ry, o.pos.y + ry);
   }
-  for (const p of [...clip.walls.flatMap((w) => w.points), ...clip.lights.map((l) => l.pos)]) { add(x, p.x); add(y, p.y); }
+  for (const p of [...clip.walls.flatMap((w) => w.points), ...[...clip.lights, ...clip.names, ...clip.notes].map((l) => l.pos)]) { add(x, p.x); add(y, p.y); }
   // Roads and rivers may run far off the map: only what is on it counts.
   const on = (v: number, size: number) => Math.max(0, Math.min(size, v)), { width, height } = clip.from;
   for (const p of clip.paths) for (const q of p.points) {

@@ -295,3 +295,34 @@ test('Ctrl+C and Ctrl+X leave a room box being dragged going on, and Ctrl+X take
     expect(await holds(page), k).toEqual({ objects, cave: [], rooms: 0, undo: false });
   }
 });
+
+test('a note that is cut keeps its number, a copied one gets the next, also on another map of the project', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const { doc } = (window as any).__app;
+    doc.names = { items: [{ id: 'inn', pos: { x: 8, y: 4 }, text: 'Inn', letters: 'plain', size: 1, color: '#f7ecd2', rotation: 0 }] };
+    doc.notes = { items: [1, 2, 3].map((number) => ({ id: `n${number}`, pos: { x: 2 + number, y: 4 }, number, title: `Room ${number}`, text: '' })) };
+  });
+  const texts = () => page.evaluate(() => { const { names, notes } = (window as any).__app.doc; return [...(names?.items ?? []).map((n: any) => n.text), ...(notes?.items ?? []).map((n: any) => `${n.number} ${n.title}`)]; });
+  await page.keyboard.press('v');
+  await select(page, ['n2']);
+  await page.keyboard.press('Control+x');
+  expect(await texts()).toEqual(['Inn', '1 Room 1', '3 Room 3']);
+  await hover(page, 6, 7);
+  await page.keyboard.press('Control+v');
+  await page.keyboard.press('Control+v');
+  expect(await texts()).toEqual(['Inn', '1 Room 1', '3 Room 3', '2 Room 2', '4 Room 2']);
+  await undo(page);
+  await undo(page);
+  await undo(page);
+  expect(await texts()).toEqual(['Inn', '1 Room 1', '2 Room 2', '3 Room 3']);
+  await select(page, ['inn', 'n2', 'n3']);
+  await page.keyboard.press('Control+c');
+  await page.evaluate(() => { const w = window as any; w.__shell.actions.session.addMap(w.__mapDoc.createMap({ name: 'Second' })); });
+  await hover(page, 6, 7);
+  await page.keyboard.press('Control+v');
+  expect(await texts()).toEqual(['Inn', '1 Room 2', '2 Room 3']);
+  expect(await selected(page)).toHaveLength(3);
+  await menuAction(page, 'duplicate');
+  expect(await texts()).toEqual(['Inn', 'Inn', '1 Room 2', '2 Room 3', '3 Room 2', '4 Room 3']);
+});

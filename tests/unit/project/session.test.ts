@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { addObject } from '../../../src/model/commands';
 import { History, type Command } from '../../../src/model/history';
+import { addTexts, deleteTexts } from '../../../src/model/textCommands';
+import { name, note } from '../model/items';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
 import type { MapDoc, PlacedObject } from '../../../src/model/types';
 import type { MapView } from '../../../src/render/viewport';
@@ -125,6 +127,16 @@ test('addMap and duplicateMap append and switch; duplicate is a separate copy pl
   const m = s.addMap(named('Imported'));
   expect(s.maps.at(-1)!.id).toBe(m);
   expect(s.activeId).toBe(m);
+});
+
+test('a copied map has the same names and the same numbers', () => {
+  const { host, s, ids } = project('A');
+  host.history.apply(addTexts([name('inn', 2, 2)], [note('n4', 1, 1, { number: 4, title: 'Hall' })]));
+  s.duplicateMap(ids[0]);
+  expect([host.doc.names!.items[0].text, host.doc.notes!.items[0]]).toEqual(['Inn', note('n4', 1, 1, { number: 4, title: 'Hall' })]);
+  host.history.apply(deleteTexts(['n4']));
+  s.switchTo(ids[0]);
+  expect(host.doc.notes!.items).toHaveLength(1);
 });
 
 test('painting a duplicated map leaves the original’s ground unchanged', () => {

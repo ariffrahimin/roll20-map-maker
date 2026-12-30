@@ -9,7 +9,8 @@ import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
 import { MapBuilder } from '../../../src/templates/builder';
 import { TEMPLATES } from '../../../src/templates/templates';
-import { crate, house, light, path, wall } from '../model/items';
+import { crate, house, light, name, note, path, wall } from '../model/items';
+import { pasteAt } from '../../../src/model/clipboard';
 import { sameClip } from './sameClip';
 
 const one: SizeOf = () => ({ w: 1, h: 1 });
@@ -136,4 +137,25 @@ test('what only the GM sees in a kept room is still secret, and the rest is not'
   const back = kept(clipOf(doc)), secret = back.objects.filter((o) => back.secret?.has(o.id)).map((o) => o.asset);
   expect(secret).toEqual(['starter:trapdoor']);
   expect(back.objects).toHaveLength(2);
+});
+
+test('names and notes are kept with a room, and its notes are numbered on in the map it is set down on', () => {
+  const doc = house();
+  doc.names = { items: [name('inn', 6, 4, { rotation: 15, letters: 'by-hand' })] };
+  doc.notes = { items: [note('b', 8, 3, { number: 9, title: 'Kitchen', text: 'Smells of onions.\nA rat.' }), note('a', 3, 3, { number: 4, title: 'Hall' })] };
+  const clip = clipOf(doc, pickRooms(doc, [1, 2])), back = kept(clip);
+  expect([back.names.length, back.notes.length]).toEqual([1, 2]);
+  sameClip(back, clip);
+  const other = createMap({ width: 30, height: 30 });
+  other.notes = { items: [1, 2, 3, 4].map((n) => note(`o${n}`, n, 1, { number: n })) };
+  let n = 0;
+  const p = pasteAt(other, back, { x: 15, y: 15 }, { objects: 'objects', paint: 'base' }, () => `p${n++}`);
+  if ('notice' in p) throw new Error(p.notice);
+  p.command.do(other);
+  expect(other.notes!.items.slice(4).map((x) => [x.number, x.title]).sort()).toEqual([[5, 'Hall'], [6, 'Kitchen']]);
+  expect(other.names!.items[0]).toMatchObject({ text: 'Inn', rotation: 15, letters: 'by-hand' });
+  // By themselves they make a room of one square.
+  const alone = clipOf(doc, ['a']);
+  expect(clipSize(alone, one)).toEqual({ w: 1, h: 1 });
+  expect(mapOfClip(alone, 'x', one).notes!.items).toEqual([{ ...doc.notes!.items[1], id: expect.any(String), number: 1, pos: { x: expect.any(Number), y: expect.any(Number) } }]);
 });

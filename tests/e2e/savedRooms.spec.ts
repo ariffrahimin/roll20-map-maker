@@ -490,3 +490,37 @@ for (const other of [true, false]) test(`a room set down while the GM's layer is
   expect(on.length).toBeGreaterThan(0);
   expect(on).not.toContain(true);
 });
+
+test('a saved room keeps its name and its notes; its picture has the name and no number', async ({ page }) => {
+  const key = await savedRoom(page, () => {
+    const { doc } = (window as any).__app, note = (number: number, x: number, y: number, title: string) => ({ id: `n${number}`, pos: { x, y }, number, title, text: '' });
+    doc.names = { items: [{ id: 'inn', pos: { x: 6.5, y: 4 }, text: 'Inn', letters: 'plain', size: 1.5, color: '#00ff00', rotation: 0 }] };
+    doc.notes = { items: [note(7, 4.5, 5.5, 'Kitchen'), note(3, 8, 5.5, 'Hall')] };
+  });
+  // Green letters are there, the violet of a note's mark isn't.
+  const seen = await page.evaluate(async (key) => {
+    const app = (window as any).__app, url = app.saved.list().find((r: any) => r.key === key).picture, img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    let green = 0, violet = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = data.subarray(i, i + 3);
+      if (g > 200 && r < 80 && b < 80) green++;
+      if (b > 180 && b > g + 80 && r > g + 30 && b > r + 40) violet++;
+    }
+    return { green, violet };
+  }, key);
+  expect(seen.green).toBeGreaterThan(50);
+  expect(seen.violet).toBe(0);
+  await newMap(page);
+  await page.evaluate(() => { (window as any).__app.doc.notes = { items: [{ id: 'own', pos: { x: 1, y: 1 }, number: 4, title: 'Gate', text: '' }] }; });
+  expect(await take(page, key)).toBe(true);
+  await click(page, 12, 9);
+  const put = await page.evaluate(() => { const { names, notes } = (window as any).__app.doc; return [names.items.map((n: any) => n.text), notes.items.map((n: any) => `${n.number} ${n.title}`).sort()]; });
+  expect(put).toEqual([['Inn'], ['4 Gate', '5 Hall', '6 Kitchen']]);
+});
