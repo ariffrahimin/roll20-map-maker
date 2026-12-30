@@ -9,6 +9,7 @@ import { smoothPath } from '../model/pathGeometry';
 import { roofEaves, roofEdges } from '../model/roofGeometry';
 import { ROOF_OVERHANG, roofGroups } from '../model/roofs';
 import { carriedArt } from '../project/projectFile';
+import { namesOf, noteBox, notesOf } from '../model/texts';
 import type { AssetId, MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
@@ -16,7 +17,8 @@ import type { HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool'
 import { Awake } from './awake';
 import { GridOverlay } from './gridOverlay';
 import { LayerStack } from './layerStack';
-import { HOVER_PX, roundIn, strokeMarked } from './marks';
+import { nameBox } from './letters';
+import { HOVER_PX, pill, roundIn, strokeMarked } from './marks';
 import { dressSprite, objectFootprint } from './objectLayer';
 import { PreviewLabel } from './previewLabel';
 import { TextureCache } from './textures';
@@ -387,7 +389,8 @@ export class MapRenderer {
     this.selection.scale.x = marks?.mirror ? -1 : 1;
     this.selection.rotation = ((marks?.quarters ?? 0) * Math.PI) / 2;
     this.drawCopy();
-    const redraw = !marks !== !this.marks;
+    // Names and notes stay upright in what turns.
+    const redraw = !marks !== !this.marks || marks?.quarters !== this.marks?.quarters || marks?.mirror !== this.marks?.mirror;
     this.marks = marks;
     if (redraw) this.drawSelection();
     this.wake();
@@ -536,6 +539,18 @@ export class MapRenderer {
         out.push((g) => g.moveTo(a.x, a.y).lineTo(b.x, b.y));
       });
     }
+    const written = (pos: Vec2, round: Vec2[], degrees = 0) => {
+      // Turned back by as much as the marks are turned as a whole.
+      const { mirror, quarters } = this.marks ?? { mirror: false, quarters: 0 }, a = ((degrees - quarters * 90) * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a), side = mirror ? -1 : 1;
+      const pts = round.flatMap(({ x, y }) => [pos.x + side * (x * cos - y * sin), pos.y + x * sin + y * cos]);
+      out.push((g) => g.poly(pts));
+    };
+    for (const n of namesOf(doc)) {
+      if (!picked.has(n.id)) continue;
+      const { w, h } = nameBox(n);
+      written(n.pos, [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }], n.rotation);
+    }
+    for (const n of notesOf(doc)) if (picked.has(n.id)) { const { w, h } = noteBox(n.number); written(n.pos, pill(w, h, this.screenPx)); }
     return out;
   }
 

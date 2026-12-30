@@ -4,7 +4,7 @@ import { roofGroups } from '../../../src/model/roofs';
 import { createMap } from '../../../src/model/mapDoc';
 import type { Layer } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, light, path, wall } from './items';
+import { crate, light, name, note, path, wall } from './items';
 
 const BOX = { x: 1, y: 1, w: 5, h: 5 };
 
@@ -42,4 +42,15 @@ test('roofs and hidden or locked layers are never picked', () => {
   expect(itemsInBox(doc, all)).toEqual([doc.lights[0].id]);
   set('lights', { locked: true });
   expect(itemsInBox(doc, all)).toEqual([]);
+});
+
+test('names and notes by their middle, unless hidden or locked', () => {
+  const doc = createMap({ width: 20, height: 20 });
+  doc.names = { items: [name('in', 5.9, 3, { size: 4 }), name('out', 6.1, 3)] };
+  doc.notes = { items: [note('n1', 2, 2), note('n2', 8, 8)] };
+  expect(itemsInBox(doc, BOX)).toEqual(['in', 'n1']);
+  doc.names.locked = true;
+  expect(itemsInBox(doc, BOX)).toEqual(['n1']);
+  doc.notes.hidden = true;
+  expect(itemsInBox(doc, BOX)).toEqual([]);
 });

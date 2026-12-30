@@ -1,6 +1,7 @@
 import type { App } from '../../app';
 import type { Command } from '../../model/history';
 import { ROOF_LABELS, ROOF_MATERIALS } from '../../model/roofs';
+import { namesOf, notesOf } from '../../model/texts';
 import type { WallStyle, WallThickness } from '../../model/types';
 import type { TurnWay } from '../../model/placement';
 import { WALL_STYLE_LABELS, WALL_THICKNESS_LABELS, type WallLook } from '../../model/wallLook';
@@ -109,13 +110,16 @@ export const groundOptions = (app: App) => app.library.list('ground').slice().so
 export const roofOptions = () => [h('option', { value: '' }, 'None'), ...ROOF_MATERIALS.map((m) => h('option', { value: m }, ROOF_LABELS[m]))];
 
 /** Turn left, Turn right and Mirror, which do what their keys do, or null when that is nothing: one light or road alone has nothing to turn about. */
-export function turnRow(p: Panel): HTMLElement | null {
-  const { app } = p;
+export function turnRow(p: Panel, turn = (way: TurnWay): void => void p.app.tools.select.turn(way)): HTMLElement | null {
+  const { app } = p, { setDown, placeAsset } = app.tools.select;
   const ids = new Set(app.selected()), among = (list: { id: string }[]) => list.filter((x) => ids.has(x.id)).length, { doc } = app;
-  if (!app.tools.select.setDown && !app.tools.select.placeAsset && !among(doc.objects) && !among(doc.walls) && among(doc.lights) + among(doc.paths ?? []) < 2) return null;
-  const ways: [TurnWay, string, ActionId][] = [['left', 'Turn left', 'rotate-back'], ['right', 'Turn right', 'rotate'], ['mirror', 'Mirror', 'flip']];
+  const loose = among(doc.lights) + among(doc.paths ?? []) + among(namesOf(doc)) + among(notesOf(doc));
+  const block = !!setDown || !!placeAsset || among(doc.objects) + among(doc.walls) > 0 || loose > 1;
+  // One name alone turns too; letters have no mirror.
+  if (!block && !among(namesOf(doc))) return null;
+  const ways: [TurnWay, string, ActionId][] = [['left', 'Turn left', 'rotate-back'], ['right', 'Turn right', 'rotate'], ...(block ? [['mirror', 'Mirror', 'flip'] as [TurnWay, string, ActionId]] : [])];
   return h('div.turn-row', {}, ...ways.map(([way, label, key]) => h('button', {
-    type: 'button', dataset: { turn: way }, title: app.keys.title(label, key), onclick: () => app.tools.select.turn(way),
+    type: 'button', dataset: { turn: way }, title: app.keys.title(label, key), onclick: () => turn(way),
   }, label)));
 }
 

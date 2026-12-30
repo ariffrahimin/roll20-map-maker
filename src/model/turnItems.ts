@@ -8,7 +8,7 @@ import { unitEdges } from './roomWalls';
 import type { Edge } from './rooms';
 import { pruneSelection } from './selection';
 import { updateName } from './textCommands';
-import { NAME_SIZE, namesOf } from './texts';
+import { NAME_SIZE, namesOf, notesOf } from './texts';
 import type { MapDoc, PlacedObject, Vec2, Wall } from './types';
 import { wholeRooms } from './wholeRooms';
 
@@ -34,15 +34,16 @@ export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
  * Turns or mirrors everything among `ids` as one block, except on hidden or locked layers. With walls it turns
  * a quarter, about the box of the rooms and walls, and stays on whole squares; several things without walls turn
  * 15 degrees about the mean of their points. What would leave the map is pushed back onto it, or a notice says
- * that it can't be. One object alone turns or flips where it is, and one name turns; letters are never mirrored. Null for anything else alone.
+ * that it can't be. One object alone turns or flips where it is, and one name turns. Letters are never mirrored, and
+ * with other things a name keeps its angle: only its place turns. Null for anything else alone.
  */
 export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () => string): Turned | null {
   const picked = pruneSelection(doc, ids), has = new Set(picked), label = way === 'mirror' ? 'Mirror' : 'Turn';
   const name = picked.length === 1 && namesOf(doc).find((n) => n.id === picked[0]);
   if (name) return way === 'mirror' ? null : { command: batch(label, [updateName(name.id, { rotation: tidyAngle(name.rotation + (way === 'right' ? TURN_STEP : -TURN_STEP)) })]), ids: picked, ground: [], pushed: { x: 0, y: 0 } };
   const of = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => has.has(x.id));
-  const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []);
-  const middles = [...objects, ...lights].map((x) => x.pos);
+  const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []), texts = [...of(namesOf(doc)), ...of(notesOf(doc))];
+  const middles = [...objects, ...lights, ...texts].map((x) => x.pos);
   const place = (p: Placement, pushed: Vec2): Turned | null => {
     const placed = placeItems(doc, ids, p, newId);
     return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]), pushed } : placed;
@@ -54,7 +55,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
     return p ? place(p, { x: p.d.x - d.x, y: p.d.y - d.y }) : NO_ROOM;
   }
 
-  if (objects.length + lights.length + paths.length < 2) {
+  if (objects.length + lights.length + paths.length + texts.length < 2) {
     return objects.length ? turned(objects.map((o) => updateObject(o.id, turnOne(o, way))), { x: 0, y: 0 }) : null;
   }
 

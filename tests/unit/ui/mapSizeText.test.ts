@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Counted } from '../../../src/model/mapSize';
 import { lossText, sidesText, sizeNote } from '../../../src/ui/mapSizeText';
 
-const none: Counted = { objects: 0, lights: 0, walls: 0, rooms: 0, paths: 0, areas: 0 };
+const none: Counted = { objects: 0, lights: 0, walls: 0, rooms: 0, paths: 0, areas: 0, names: 0, notes: 0 };
 
 describe('sidesText', () => {
   it('says what is added and what is cut on each side', () => {
@@ -23,6 +23,10 @@ describe('lossText', () => {
       .toBe('Cuts off 1 object. Cuts through 1 room, 3 walls and 1 road or river.');
     expect(lossText({ gone: { ...none, lights: 1, paths: 2, areas: 1 }, cut: { ...none, areas: 2 } }))
       .toBe('Cuts off 1 light, 2 roads and rivers and 1 Scatter area. Cuts through 2 Scatter areas.');
+  });
+
+  it('names names and notes', () => {
+    expect(lossText({ gone: { ...none, names: 1, notes: 3 }, cut: none })).toBe('Cuts off 1 name and 3 notes.');
   });
 
   it('is empty when nothing is lost', () => {

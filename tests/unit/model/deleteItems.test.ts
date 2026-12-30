@@ -7,7 +7,7 @@ import { unitEdges } from '../../../src/model/roomWalls';
 import type { Command } from '../../../src/model/history';
 import type { MapDoc } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
-import { crate, house, light, path, wall } from './items';
+import { crate, house, light, name, note, path, snapshot, wall } from './items';
 
 let n = 0;
 const nextId = () => `new-${n++}`;
@@ -110,4 +110,17 @@ test('a hidden roofs layer lets the roof go; a locked one stops the whole delete
   const bare = new MapBuilder('R', 20, 16, 'grass').room(2, 2, 6, 6).doc;
   bare.layers.find((l) => l.kind === 'roofs')!.locked = true;
   expect(deleteItems(bare, bare.walls.map((w) => w.id), nextId)).toHaveProperty('do');
+});
+
+test('a whole room goes with its names and notes in one step; the other numbers stay', () => {
+  const doc = house();
+  doc.names = { items: [name('inn', 6, 4), name('far', 20, 15)] };
+  doc.notes = { items: [note('n1', 3, 3), note('n2', 8, 3, { number: 2 }), note('n3', 20, 10, { number: 3 })] };
+  const before = snapshot(doc), h = new History(doc);
+  h.apply(del(doc, itemsInBox(doc, { x: 1.5, y: 1.5, w: 10, h: 6 })));
+  expect(doc.walls).toEqual([]);
+  expect([doc.names?.items.map((n) => n.id), doc.notes?.items.map((n) => n.number)]).toEqual([['far'], [3]]);
+  h.undo();
+  expect(snapshot(doc)).toEqual(before);
+  expect(h.canUndo()).toBe(false);
 });

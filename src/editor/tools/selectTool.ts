@@ -5,7 +5,9 @@ import { clampToMap, movedBy, partOnMap, segmentsOf, snapPoint } from '../../mod
 import type { Command } from '../../model/history';
 import { isOpeningId, openingById, setWalls, slideOpeningTo } from '../../model/openings';
 import { clampPathPoint } from '../../model/pathStyles';
-import type { AssetId, Light, MapPath, PlacedObject, Vec2, Wall } from '../../model/types';
+import { placeTexts } from '../../model/textCommands';
+import { namesOf, notesOf } from '../../model/texts';
+import type { AssetId, Light, MapName, MapNote, MapPath, PlacedObject, Vec2, Wall } from '../../model/types';
 import { clampDelta } from '../../model/wallEdit';
 import { isOpen, refusal, type Refusal, roofsLayer, wallsLayer } from '../../model/layers';
 import { movedWall, placeItems } from '../../model/placeItems';
@@ -29,7 +31,7 @@ const snapHalf = (v: number) => Math.round(v * 2) / 2;
 export const DRAG_MIN = 4;
 
 /** The dragged things as they were at some moment, by id. */
-interface Held { objects: Map<string, PlacedObject>; lights: Map<string, Light>; paths: Map<string, MapPath>; walls: Map<string, Wall> }
+interface Held { objects: Map<string, PlacedObject>; lights: Map<string, Light>; paths: Map<string, MapPath>; walls: Map<string, Wall>; texts: Map<string, MapName | MapNote> }
 
 const samePoints = (a: Vec2[], b: Vec2[]) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
 
@@ -95,10 +97,10 @@ export class SelectTool implements Tool {
     turn: Placement;
     /** The step they would land at, in whole squares. */
     d: Vec2;
-    /** The rooms' outline, turned, and the whole squares that have to stay on the map: also those with the middle of a picked object or light. */
+    /** The rooms' outline, turned, and the whole squares that have to stay on the map: also those with the middle of a picked object, light, name or note. */
     outline: RoomOutline;
     box: Box;
-    /** What a turn goes by, not turned: the squares it turns about, and the middles of the picked objects and lights. */
+    /** What a turn goes by, not turned: the squares it turns about, and the middles of the picked objects, lights, names and notes. */
     block: { box: Box; middles: Vec2[] };
     /** Where the pointer is, and where it went down. */
     at: Vec2;
@@ -237,6 +239,8 @@ export class SelectTool implements Tool {
       case 'wall':
         if (this.takesSide(e, hit.id) && this.side.start(e, hit.id)) return this.ctx.select([hit.id]);
         return take(hit.id);
+      case 'note':
+      case 'name':
       case 'light':
       case 'object':
         return take(hit.id);
@@ -288,7 +292,7 @@ export class SelectTool implements Tool {
     this.box = null;
   }
 
-  /** Selects `ids` and starts dragging the objects, lights, paths and walls among them. */
+  /** Selects `ids` and starts dragging the objects, lights, paths, walls, names and notes among them. */
   private grab(ids: string[], e: ToolPointer): void {
     this.ctx.select(ids);
     this.hold(ids, e.grid, e.alt);
@@ -300,12 +304,12 @@ export class SelectTool implements Tool {
     this.drag = { ids, at, start: at, before: now, from: now, delta: { x: 0, y: 0 }, alt, moved: false };
   }
 
-  /** The things `ids` name as they are now. Paths and walls change as new objects; the others need a copy. */
+  /** The things `ids` name as they are now. Objects and lights need a copy; the others change as new objects. */
   private held(ids: string[]): Held {
     const has = new Set(ids), { doc } = this.ctx;
     const take = <T extends { id: string }>(list: T[], f: (x: T) => T): Map<string, T> => new Map(list.filter((x) => has.has(x.id)).map((x) => [x.id, f(x)]));
     const copy = <T extends { pos: Vec2 }>(x: T): T => ({ ...x, pos: { ...x.pos } });
-    return { objects: take(doc.objects, copy), lights: take(doc.lights, copy), paths: take(doc.paths ?? [], (x) => x), walls: take(doc.walls, (x) => x) };
+    return { objects: take(doc.objects, copy), lights: take(doc.lights, copy), paths: take(doc.paths ?? [], (x) => x), walls: take(doc.walls, (x) => x), texts: take<MapName | MapNote>([...namesOf(doc), ...notesOf(doc)], (x) => x) };
   }
 
   onPointerMove(e: ToolPointer): void {
@@ -349,6 +353,7 @@ export class SelectTool implements Tool {
       const still = d.x === 0 && d.y === 0;
       this.putPaths(from.paths, (orig) => (still ? orig : { ...orig, points: orig.points.map((q) => clampPathPoint(by(q), this.ctx.doc.width, this.ctx.doc.height)) }));
       this.putWalls(from.walls, (orig) => (still ? orig : movedWall(orig, moveBy(d))));
+      this.putTexts(from.texts, (orig) => (still ? orig : { ...orig, pos: by(orig.pos) }));
     }
     this.ctx.refresh();
   }
@@ -358,7 +363,7 @@ export class SelectTool implements Tool {
     const { doc } = this.ctx, ids = this.ctx.selected(), { clip } = roomShape(doc, whole), has = new Set(pruneSelection(doc, ids));
     const walls = doc.walls.filter((w) => has.has(w.id)), segments = walls.flatMap(segmentsOf);
     this.drag = null;
-    const middles = [...doc.objects, ...doc.lights].filter((x) => has.has(x.id)).map((x) => x.pos);
+    const middles = [...doc.objects, ...doc.lights, ...namesOf(doc), ...notesOf(doc)].filter((x) => has.has(x.id)).map((x) => x.pos);
     // What lies off the map already must not push the rooms around.
     const box = boxAround(clip, [...segments.flatMap(({ a, b }) => partOnMap(a, b, doc) ?? []), ...onMap(doc, middles)]);
     this.carry = {
@@ -426,16 +431,16 @@ export class SelectTool implements Tool {
    * The step everything dragged moves by for the pointer movement `d`: one step for all, so a group
    * keeps its arrangement. Walls go by whole squares and stay on the map; anything else by half
    * squares, except that one object alone lands on the half-square grid. `free` doesn't snap, but for a room's
-   * wall alone, which stays on the squares.
+   * wall alone, which stays on the squares. Names and notes go along with any of these, and by themselves don't snap.
    */
   private dragStep(d: Vec2, free: boolean): Vec2 {
-    const { objects, lights, paths, walls } = this.drag!.from;
+    const { objects, lights, paths, walls, texts } = this.drag!.from;
     if (walls.size) {
-      const [wall] = walls.values(), alone = walls.size + objects.size + lights.size + paths.size === 1;
+      const [wall] = walls.values(), alone = walls.size + objects.size + lights.size + paths.size + texts.size === 1;
       const raw = free && !(alone && wall.room && unitEdges(wall)) ? d : { x: Math.round(d.x), y: Math.round(d.y) };
       return clampDelta([...walls.values()].flatMap((w) => w.points), raw, this.ctx.doc.width, this.ctx.doc.height);
     }
-    if (free) return d;
+    if (free || !(objects.size + lights.size + paths.size)) return d;
     if (objects.size === 1 && !lights.size && !paths.size) {
       const [{ pos: from }] = objects.values();
       return { x: snapHalf(from.x + d.x) - from.x, y: snapHalf(from.y + d.y) - from.y };
@@ -498,6 +503,13 @@ export class SelectTool implements Tool {
       const orig = stored.get(paths[i].id);
       if (orig) paths[i] = f(orig);
     }
+  }
+
+  /** Replaces each name and note in `stored` with `f` of its stored version. The lists change as new ones: the screen sees that by reference. */
+  private putTexts(stored: Held['texts'], f: (orig: MapName | MapNote) => MapName | MapNote): void {
+    const { doc } = this.ctx, put = <T extends MapName | MapNote>(x: T): T => (stored.has(x.id) ? f(stored.get(x.id)!) as T : x);
+    if (namesOf(doc).some((n) => stored.has(n.id))) doc.names = { ...doc.names, items: namesOf(doc).map(put) };
+    if (notesOf(doc).some((n) => stored.has(n.id))) doc.notes = { ...doc.notes, items: notesOf(doc).map(put) };
   }
 
   onAlt(held: boolean, shift = false): void {
@@ -571,11 +583,12 @@ export class SelectTool implements Tool {
     if (id !== null) this.ctx.select([id]);
   }
 
-  /** Picks the whole room under the pointer, or every room under a roof. Both clicks have done their own work by now. */
+  /** Goes to the text of a name or note; else picks the whole room under the pointer, or every room under a roof. Both clicks have done their own work by now. */
   onDoubleClick(e: ToolPointer): void {
     // Two quick Alt-clicks go two things down.
     if (this.clicks < 2 || e.alt) return;
     const { doc } = this.ctx, hit = hitAt(this.ctx, e.grid);
+    if (hit?.kind === 'name' || hit?.kind === 'note') return this.ctx.editText(hit.id);
     if (hit && hit.kind !== 'roof' && !this.isRoomWall(hit)) return;
     const at = roomsAt(doc, e.grid), ids = pickRooms(doc, at.length || !hit ? at : roomsBeside(doc, e.grid));
     if (ids.length) this.ctx.select([...new Set([...(e.shift ? this.ctx.selected().filter((id) => !isOpeningId(id)) : []), ...ids])]);
@@ -634,8 +647,15 @@ export class SelectTool implements Tool {
       if (!samePoints(to, orig.points)) cmds.push(setPathPoints(orig.id, orig.points, to));
     }
     cmds.push(...this.restoreWalls(d.before.walls, 'Move wall'));
+    const written = [...namesOf(this.ctx.doc), ...notesOf(this.ctx.doc)].flatMap((x) => {
+      const was = d.before.texts.get(x.id), rotation = 'rotation' in x ? x.rotation : undefined;
+      const same = !was || (x.pos.x === was.pos.x && x.pos.y === was.pos.y && rotation === ('rotation' in was ? was.rotation : undefined));
+      return same ? [] : [[x.id, { pos: x.pos, ...(rotation !== undefined && { rotation }) }] as const];
+    });
+    this.putTexts(d.before.texts, (orig) => orig);
+    if (written.length) cmds.push(placeTexts(new Map(written)));
     // A drag that ends where it began (after snapping) records nothing.
-    if (cmds.length) this.ctx.history.apply(batch(d.before.paths.size || d.before.walls.size || d.before.lights.size ? 'Move' : 'Move objects', cmds));
+    if (cmds.length) this.ctx.history.apply(batch(d.before.paths.size || d.before.walls.size || d.before.lights.size || d.before.texts.size ? 'Move' : 'Move objects', cmds));
     this.ctx.refresh();
     return false;
   }
@@ -665,6 +685,7 @@ export class SelectTool implements Tool {
       }
       this.putPaths(before.paths, (orig) => orig);
       this.putWalls(before.walls, (orig) => orig);
+      this.putTexts(before.texts, (orig) => orig);
     }
     const what = this.edit?.what;
     if (what?.kind === 'corner') this.putWalls(what.orig, (orig) => orig);

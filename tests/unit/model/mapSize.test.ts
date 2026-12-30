@@ -16,12 +16,12 @@ import type { MapDoc, PaintLayer, ScatterArea } from '../../../src/model/types';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { TEMPLATES } from '../../../src/templates/templates';
 import { itemsInBox } from '../../../src/model/boxSelect';
-import { crate, house, light, path, wall } from './items';
+import { crate, house, light, name, note, path, wall } from './items';
 
 let ids = 0;
 const newId = () => `n${ids++}`;
 const to = (width: number, height: number, keepX: Keep = 0, keepY: Keep = 0): SizeChange => ({ width, height, keepX, keepY });
-const none: Counted = { objects: 0, lights: 0, walls: 0, rooms: 0, paths: 0, areas: 0 };
+const none: Counted = { objects: 0, lights: 0, walls: 0, rooms: 0, paths: 0, areas: 0, names: 0, notes: 0 };
 
 const area = (doc: MapDoc, id: string, x: number, y: number, size: number): ScatterArea => {
   const mask = emptyMask(doc);
@@ -241,7 +241,7 @@ describe('cutting', () => {
     // The second room is 7..10 wide, so 9 cuts it; the first one stays.
     const c = to(9, 20);
     expect(lossesOf(doc, c)).toEqual({
-      gone: { objects: 14, lights: 2, walls: 1, rooms: 0, paths: 1, areas: 1 },
+      gone: { ...none, objects: 14, lights: 2, walls: 1, paths: 1, areas: 1 },
       cut: { ...none, walls: 1, rooms: 1, paths: 1, areas: 1 },
     });
     expect(lossesOf(doc, to(6, 20)).gone.rooms).toBe(1);
@@ -523,4 +523,25 @@ test('when a cut gives the walls of a picked room other ids, nothing stays picke
     const d = make();
     expect(kept(d.doc, [...d.rooms, 'a'], change)).toEqual([...d.rooms, 'a']);
   }
+});
+
+test('names and notes outside the new size go, the others move along, and the marks of the lists stay', () => {
+  const doc = createMap({ width: 20, height: 20 });
+  doc.names = { hidden: true, items: [name('in', 12, 12), name('out', 2, 12)] };
+  doc.notes = { locked: true, items: [note('n1', 3, 3), note('n2', 12, 19, { number: 2 }), note('n3', 1, 1, { number: 3 })] };
+  const before = structuredClone(doc), c = to(10, 20, 2, 2);
+  expect(lossesOf(doc, c)).toEqual({ gone: { ...none, names: 1, notes: 2 }, cut: none });
+  const h = new History(doc);
+  h.apply(resizeMap(doc, c, newId)!);
+  expect(doc.names).toEqual({ hidden: true, items: [name('in', 2, 12)] });
+  expect(doc.notes).toEqual({ locked: true, items: [note('n2', 2, 19, { number: 2 })] });
+  h.undo();
+  expect([doc.names, doc.notes]).toEqual([before.names, before.notes]);
+  // Without any left and without a mark there is no list.
+  doc.names = { items: [name('out', 2, 12)] };
+  delete doc.notes;
+  h.apply(resizeMap(doc, c, newId)!);
+  expect(['names' in doc, 'notes' in doc]).toEqual([false, false]);
+  h.undo();
+  expect([doc.names?.items.length, 'notes' in doc]).toEqual([1, false]);
 });

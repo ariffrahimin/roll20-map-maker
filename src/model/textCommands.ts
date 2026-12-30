@@ -33,6 +33,10 @@ const patched = (label: string, of: TextKind, id: string, patch: object): Comman
   change(label, (kind, list) => (kind === of ? { ...list, items: list.items.map((x) => (x.id === id ? { ...x, ...patch } : x)) } : list));
 
 export const updateName = (id: string, patch: Partial<Omit<MapName, 'id'>>): Command => patched('Change name', 'names', id, patch);
+/** Puts names and notes elsewhere, a name also turned, all as one change. */
+export const placeTexts = (to: ReadonlyMap<string, Pick<MapNote, 'pos'> & Partial<Pick<MapName, 'rotation'>>>, label = 'Move'): Command =>
+  change(label, (_kind, list) => (list.items.some((x) => to.has(x.id)) ? { ...list, items: list.items.map((x) => (to.has(x.id) ? { ...x, ...to.get(x.id) } : x)) } : list));
+
 export const updateNote = (id: string, patch: Partial<Pick<MapNote, 'pos' | 'title' | 'text'>>): Command => patched('Change note', 'notes', id, patch);
 
 /** Gives a note this number; one that has it gets this one's. Null when it is no number for a note, or the note has it already. */

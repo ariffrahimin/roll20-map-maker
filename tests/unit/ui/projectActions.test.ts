@@ -29,6 +29,7 @@ const { createProjectActions } = await import('../../../src/ui/projectActions');
 class FakeHost implements EditorHost {
   doc: MapDoc = createMap({});
   history = new History(this.doc);
+  writing = { count: 0, unsaved: false, land() {} };
   private subs = { history: new Set<() => void>(), doc: new Set<() => void>() };
   private unwatch: (() => void) | null = null;
   constructor() {

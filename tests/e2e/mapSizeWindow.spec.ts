@@ -231,6 +231,18 @@ test('cutting says what goes, and Undo brings it back in one step', async ({ pag
   await expect(page.locator('aside.properties')).toContainText('30 × 20 squares');
 });
 
+test('cutting says how many names and notes go', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const { doc } = (window as any).__app, at = (x: number) => ({ x, y: 4 });
+    doc.names = { items: [{ id: 'mill', pos: at(27), text: 'Mill', letters: 'plain', size: 1, color: '#f7ecd2', rotation: 0 }] };
+    doc.notes = { items: [5, 26, 27, 28].map((x, i) => ({ id: `n${i}`, pos: at(x), number: i + 1, title: '', text: '' })) };
+  });
+  await menuAction(page, 'map-size');
+  await field(page, 'width').fill('25');
+  await expect(loss(page)).toHaveText('Cuts off 1 name and 3 notes.');
+});
+
 test('0, 101 and 2.5 are refused, and nothing is said about them until they are right', async ({ page }) => {
   await openApp(page);
   await menuAction(page, 'map-size');

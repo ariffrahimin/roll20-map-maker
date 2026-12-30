@@ -1,4 +1,5 @@
 import type { Graphics } from 'pixi.js';
+import type { Vec2 } from '../model/types';
 
 /** Widths of a line and of the edge under it, in screen pixels: for a mark, and for what a click would take. */
 const MARK_PX = { line: 2, edge: 5 };
@@ -18,6 +19,15 @@ export function strokeMarked(g: Graphics, draw: (g: Graphics) => void, px: numbe
 
 /** Adds a circle to `g`, with corners too flat to see: Pixi counts them by the radius in `g`'s units, and gives a small one eight. `px` is the size of a screen pixel in those units. */
 export function roundIn(g: Graphics, x: number, y: number, r: number, px: number): Graphics {
-  const n = Math.max(16, Math.ceil(6 * Math.sqrt(r / px)));
-  return g.poly(Array.from({ length: n }, (_, i) => { const a = (2 * Math.PI * i) / n; return [x + r * Math.cos(a), y + r * Math.sin(a)]; }).flat());
+  return g.poly(pill(2 * r, 2 * r, px).flatMap((p) => [x + p.x, y + p.y]));
+}
+
+/** The points of a box round 0,0 with round ends, as flat as those of `roundIn`: a circle when it is as wide as high. */
+export function pill(w: number, h: number, px: number): Vec2[] {
+  const r = h / 2, n = 2 * Math.ceil(Math.max(16, 6 * Math.sqrt(r / px)) / 2), out = w / 2 - r;
+  return Array.from({ length: n + 2 }, (_, i) => {
+    // The two points at the top and at the bottom come twice, once for each end.
+    const right = i <= n / 2, a = ((2 * Math.PI) / n) * (right ? i : i - 1) - Math.PI / 2;
+    return { x: r * Math.cos(a) + (right ? out : -out), y: r * Math.sin(a) };
+  });
 }

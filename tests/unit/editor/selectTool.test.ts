@@ -9,7 +9,7 @@ import { LightTool } from '../../../src/editor/tools/lightTool';
 import { placedNotice } from '../../../src/editor/tools/tool';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
-import { crate as crateAt, house, light, path, snapshot, wall } from '../model/items';
+import { crate as crateAt, house, light, name, note, path, snapshot, wall } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
 import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
@@ -2026,4 +2026,104 @@ test('a click that takes nothing says so when it lies on something locked', asyn
   doc.objects.push(crateAt('b', 5, 5, { layer: 'low' }));
   click(5, 5);
   expect([ctx.calls.notices.length, ctx.calls.selected]).toEqual([1, ['b']]);
+});
+
+describe('names and notes', () => {
+  const map = (): MapDoc => {
+    const doc = createMap({ width: 20, height: 20 });
+    doc.objects.push(crateAt('chair', 10, 10));
+    doc.names = { items: [name('inn', 3.2, 3.3, { text: 'The Inn' }), name('mill', 3, 8)] };
+    doc.notes = { items: [note('n1', 6.1, 6.2, { title: 'Hall' })] };
+    return doc;
+  };
+  const drag = (t: SelectTool, from: [number, number], to: [number, number], more = {}) => {
+    t.onPointerDown(ptr(...from, more));
+    t.onPointerMove(ptr(...to, more));
+  };
+  const spots = (doc: MapDoc) => Object.fromEntries([...doc.objects, ...(doc.names?.items ?? []), ...(doc.notes?.items ?? [])].map((x) => [x.id, [+x.pos.x.toFixed(3), +x.pos.y.toFixed(3)]]));
+
+  test('move freely by themselves, in one step, and Esc puts them back', async () => {
+    const ctx = await fakeCtx(map()), t = new SelectTool(ctx), { doc } = ctx, before = snapshot(doc);
+    drag(t, [3.2, 3.3], [4.33, 4.11]);
+    expect(ctx.selected()).toEqual(['inn']);
+    expect(spots(doc).inn).toEqual([4.33, 4.11]);
+    t.onKey(key('Escape'));
+    expect(snapshot(doc)).toEqual(before);
+    t.onPointerUp(ptr(4.33, 4.11));
+    expect(ctx.history.canUndo()).toBe(false);
+    ctx.select(['inn', 'n1']);
+    drag(t, [6.1, 6.2], [6.23, 6.31]);
+    t.onPointerUp(ptr(6.23, 6.31));
+    expect(spots(doc)).toMatchObject({ inn: [3.33, 3.41], n1: [6.23, 6.31], mill: [3, 8] });
+    expect(ctx.history.top?.label).toBe('Move');
+    ctx.undo();
+    expect(snapshot(doc)).toEqual(before);
+    expect(ctx.history.canUndo()).toBe(false);
+  });
+
+  test('go by half squares with a chair, whichever is held', async () => {
+    const ctx = await fakeCtx(map()), t = new SelectTool(ctx);
+    ctx.select(['chair', 'inn', 'n1']);
+    drag(t, [6.1, 6.2], [6.8, 6.3]);
+    t.onPointerUp(ptr(6.8, 6.3));
+    expect(spots(ctx.doc)).toMatchObject({ chair: [10.5, 10], inn: [3.7, 3.3], n1: [6.6, 6.2] });
+    ctx.undo();
+    expect(spots(ctx.doc)).toMatchObject({ chair: [10, 10], inn: [3.2, 3.3], n1: [6.1, 6.2] });
+  });
+
+  test('R in the middle of a drag turns a name, one step with the drag', async () => {
+    const ctx = await fakeCtx(map()), t = new SelectTool(ctx), before = snapshot(ctx.doc);
+    drag(t, [3.2, 3.3], [5.2, 3.3]);
+    t.onKey(key('r'));
+    t.onPointerMove(ptr(6.2, 3.3));
+    t.onPointerUp(ptr(6.2, 3.3));
+    expect(ctx.doc.names!.items[0]).toMatchObject({ rotation: 15 });
+    expect(spots(ctx.doc).inn).toEqual([6.2, 3.3]);
+    ctx.undo();
+    expect(snapshot(ctx.doc)).toEqual(before);
+  });
+
+  test('a double click goes to the text, and picks no room under it', async () => {
+    const doc = house(), ctx = await fakeCtx(doc), t = new SelectTool(ctx);
+    doc.names = { items: [name('inn', 6, 4)] };
+    doc.notes = { items: [note('n1', 3, 3)] };
+    for (const [id, x, y] of [['inn', 6, 4], ['n1', 3, 3]] as const) {
+      for (let i = 0; i < 2; i++) { t.onPointerDown(ptr(x, y)); t.onPointerUp(ptr(x, y)); }
+      t.onDoubleClick(ptr(x, y));
+      expect([ctx.calls.editing, ctx.selected()]).toEqual([id, [id]]);
+    }
+    // Beside them it is the room, with what stands in it.
+    for (let i = 0; i < 2; i++) { t.onPointerDown(ptr(9, 5.5)); t.onPointerUp(ptr(9, 5.5)); }
+    t.onDoubleClick(ptr(9, 5.5));
+    expect(ctx.selected()).toEqual(expect.arrayContaining(['inn', 'n1']));
+  });
+
+  test('a house that is dragged takes them along, held by its name too', async () => {
+    const doc = house(), ctx = await fakeCtx(doc), t = new SelectTool(ctx);
+    doc.names = { items: [name('inn', 6.2, 4.1)] };
+    doc.notes = { items: [note('n1', 3, 3), note('n2', 8.4, 3, { number: 2 })] };
+    const before = snapshot(doc);
+    ctx.select(itemsInBox(doc, { x: 1.5, y: 1.5, w: 10, h: 6 }));
+    drag(t, [6.2, 4.1], [9.3, 6.2]);
+    expect(t.carry).not.toBeNull();
+    t.onKey(key('r'));
+    t.onPointerUp(ptr(9.3, 6.2));
+    expect(ctx.calls.notices).toEqual([]);
+    const whole = wholeRooms(doc, ctx.selected());
+    expect(whole).not.toBeNull();
+    const on = (p: Vec2) => whole!.squares.some((s) => s.x === Math.floor(p.x) && s.y === Math.floor(p.y));
+    expect([...doc.names!.items, ...doc.notes!.items].map((x) => on(x.pos))).toEqual([true, true, true]);
+    expect(doc.names!.items[0].rotation).toBe(0);
+    ctx.undo();
+    expect(snapshot(doc)).toEqual(before);
+  });
+
+  test('a click on a locked one says so', async () => {
+    const ctx = await fakeCtx(map()), t = new SelectTool(ctx);
+    ctx.doc.notes!.locked = true;
+    t.onPointerDown(ptr(6.1, 6.2));
+    t.onPointerUp(ptr(6.1, 6.2));
+    expect(ctx.selected()).toEqual([]);
+    expect(ctx.calls.notices).toEqual(['Notes is locked']);
+  });
 });

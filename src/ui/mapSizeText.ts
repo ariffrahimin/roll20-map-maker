@@ -28,6 +28,8 @@ const NAMES: [keyof Counted, string, string][] = [
   ['walls', 'wall', 'walls'],
   ['paths', 'road or river', 'roads and rivers'],
   ['areas', 'Scatter area', 'Scatter areas'],
+  ['names', 'name', 'names'],
+  ['notes', 'note', 'notes'],
 ];
 
 /** What a size change takes away and what it cuts through; '' when nothing is lost. */

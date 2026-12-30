@@ -4,7 +4,7 @@ import { lightsLayer, objectLayers, roofsLayer, wallsLayer } from '../../../src/
 import { createMap } from '../../../src/model/mapDoc';
 import { emptyMask } from '../../../src/model/scatterMask';
 import type { MapDoc, WallKind } from '../../../src/model/types';
-import { crate, house, light, path, wall } from '../model/items';
+import { crate, house, light, name, note, path, wall } from '../model/items';
 import { fakeCtx } from './fakeCtx';
 
 const at = (x: number, y: number) => ({ x, y });
@@ -101,4 +101,31 @@ test('each kind of thing names its own layer', async () => {
   expect(named()).toBe(objectLayers(doc)[0].id);
   objectLayers(doc)[0].hidden = true;
   expect(named()).toBe(wallsLayer(doc).id);
+});
+
+test('notes come before names, and both before the roof and all else', async () => {
+  const doc = pile(), ctx = await fakeCtx(doc);
+  doc.names = { items: [name('under', 5, 5), name('over', 5, 5)] };
+  doc.notes = { items: [note('n1', 5, 5), note('n2', 5, 5, { number: 2 })] };
+  expect(names(hitsAt(ctx, at(5, 5))).slice(0, 6)).toEqual(['note n2', 'note n1', 'name over', 'name under', 'roof roof:50', 'light lamp']);
+  doc.names.hidden = doc.notes.locked = true;
+  expect(hitAt(ctx, at(5, 5))?.kind).toBe('roof');
+  expect(lockedAt(ctx, at(5, 5))).toMatchObject({ id: 'text:notes', name: 'Notes', locked: true });
+  doc.notes = { hidden: true, locked: true, items: doc.notes.items };
+  expect(lockedAt(ctx, at(5, 5))).toBeNull();
+  doc.names = { locked: true, items: doc.names.items };
+  expect(lockedAt(ctx, at(5, 5))?.id).toBe('text:names');
+});
+
+test('a name is hit in its turned box, a note never less than 8 screen pixels from its middle', async () => {
+  const doc = createMap({ width: 10, height: 10 }), ctx = await fakeCtx(doc);
+  doc.names = { items: [name('n', 5, 5, { text: 'Old mill', rotation: 90 })] };
+  doc.notes = { items: [note('a', 2, 2)] };
+  expect(hitAt(ctx, at(5, 6.8))).toEqual({ kind: 'name', id: 'n' });
+  expect(hitAt(ctx, at(6.8, 5))).toBeNull();
+  expect(hitAt(ctx, at(2.33, 2))).toEqual({ kind: 'note', id: 'a' });
+  expect(hitAt(ctx, at(2.4, 2))).toBeNull();
+  ctx.pxPerSquare = () => 10;
+  expect(hitAt(ctx, at(2.79, 2))).toEqual({ kind: 'note', id: 'a' });
+  expect(hitAt(ctx, at(2.81, 2))).toBeNull();
 });

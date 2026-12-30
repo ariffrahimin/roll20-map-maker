@@ -3,7 +3,7 @@ import { openingId, segmentsNear } from '../model/openings';
 import { buildPathIndex, type PathIndex } from '../model/pathGeometry';
 import { roofAt } from '../model/roofs';
 import type { ScatterInstance } from '../model/scatterPlace';
-import { namesOf, noteBox, notesOf, textRow } from '../model/texts';
+import { namesOf, noteBox, notesOf, textRow, type TextRow } from '../model/texts';
 import type { Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../model/types';
 import { cornerAt } from '../model/wallEdit';
 import type { ToolContext } from './tools/tool';
@@ -11,7 +11,7 @@ import { SEGMENT_HIT } from './tools/wallTool';
 
 /** One thing under the pointer. An opening is a door, window or opening; a corner's `id` is its first wall's. */
 export type Hit =
-  | { kind: 'roof' | 'light' | 'object' | 'opening' | 'area' | 'path'; id: string }
+  | { kind: 'note' | 'name' | 'roof' | 'light' | 'object' | 'opening' | 'area' | 'path'; id: string }
   | { kind: 'corner'; id: string; refs: { wallId: string; index: number }[] }
   | { kind: 'wall'; id: string; index: number };
 
@@ -34,10 +34,13 @@ function inBox(p: Vec2, middle: Vec2, { w, h }: { w: number; h: number }, degree
   return Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2;
 }
 
-/** The notes and then the names under `p`, unless they are hidden or locked, topmost first. */
+/** The notes (never less than 8 screen pixels from their middle) and then the names under `p`, unless they are hidden or locked, topmost first. */
 export function* textsAt(ctx: ToolContext, p: Vec2): Generator<{ kind: 'names'; item: MapName } | { kind: 'notes'; item: MapNote }> {
-  const { doc } = ctx;
-  if (isOpen(textRow(doc, 'notes'))) for (const item of notesOf(doc).slice().reverse()) if (inBox(p, item.pos, noteBox(item.number))) yield { kind: 'notes', item };
+  const { doc } = ctx, least = 16 / ctx.pxPerSquare();
+  if (isOpen(textRow(doc, 'notes'))) for (const item of notesOf(doc).slice().reverse()) {
+    const { w, h } = noteBox(item.number);
+    if (inBox(p, item.pos, { w: Math.max(w, least), h: Math.max(h, least) })) yield { kind: 'notes', item };
+  }
   if (isOpen(textRow(doc, 'names'))) for (const item of namesOf(doc).slice().reverse()) if (inBox(p, item.pos, ctx.nameBox(item), item.rotation)) yield { kind: 'names', item };
 }
 export const textAt = (ctx: ToolContext, p: Vec2) => textsAt(ctx, p).next().value ?? null;
@@ -86,11 +89,12 @@ function pathsAt(ctx: ToolContext, p: Vec2): Generator<MapPath> {
 export const hitPath = (ctx: ToolContext, p: Vec2): MapPath | null => pathsAt(ctx, p).next().value ?? null;
 
 /**
- * What lies under `p` on visible, unlocked layers, topmost first, worked out only as far as it is asked for. Roofs
- * cover everything under them; scatter areas and paths draw below everything else. Beside a door it is the wall that
+ * What lies under `p` on visible, unlocked layers, topmost first, worked out only as far as it is asked for. Notes and
+ * names lie on everything, and roofs cover everything under them; scatter areas and paths draw below everything else. Beside a door it is the wall that
  * lies there: a door counts only where no other piece of wall is nearer.
  */
 export function* hitsAt(ctx: ToolContext, p: Vec2): Generator<Hit> {
+  for (const { kind, item } of textsAt(ctx, p)) yield { kind: kind === 'notes' ? 'note' : 'name', id: item.id };
   const { doc } = ctx, roof = isOpen(roofsLayer(doc)) ? roofAt(doc, p) : null;
   if (roof) yield { kind: 'roof', id: roof.id };
   for (const l of lightsAt(ctx, p)) yield { kind: 'light', id: l.id };
@@ -110,16 +114,19 @@ export function* hitsAt(ctx: ToolContext, p: Vec2): Generator<Hit> {
 
 export const hitAt = (ctx: ToolContext, p: Vec2): Hit | null => hitsAt(ctx, p).next().value ?? null;
 
-/** The locked, visible layer of the topmost thing under `p` that would be hit if nothing were locked; null when that thing is open, or nothing lies there. */
-export function lockedAt(ctx: ToolContext, p: Vec2): Layer | null {
-  const { doc } = ctx;
-  if (!doc.layers.some((l) => l.locked && !l.hidden)) return null;
-  const open: MapDoc = { ...doc, layers: doc.layers.map((l) => ({ ...l, locked: false })) };
+/** The locked, visible layer, or row of names or notes, of the topmost thing under `p` that would be hit if nothing were locked; null when that thing is open, or nothing lies there. */
+export function lockedAt(ctx: ToolContext, p: Vec2): Layer | TextRow | null {
+  const { doc } = ctx, names = textRow(doc, 'names'), notes = textRow(doc, 'notes');
+  if (![...doc.layers, names, notes].some((l) => l.locked && !l.hidden)) return null;
+  const open: MapDoc = {
+    ...doc, layers: doc.layers.map((l) => ({ ...l, locked: false })),
+    ...(doc.names && { names: { ...doc.names, locked: false } }), ...(doc.notes && { notes: { ...doc.notes, locked: false } }),
+  };
   // The App is the context: its methods stay where they are.
   const hit = hitAt(Object.create(ctx, { doc: { value: open } }) as ToolContext, p);
   if (!hit) return null;
   const on = (list: { id: string; layer?: string }[] = []) => itemLayer(doc, list.find((x) => x.id === hit.id)!);
-  const layer = hit.kind === 'roof' ? roofsLayer(doc) : hit.kind === 'light' ? lightsLayer(doc)
+  const layer = hit.kind === 'note' ? notes : hit.kind === 'name' ? names : hit.kind === 'roof' ? roofsLayer(doc) : hit.kind === 'light' ? lightsLayer(doc)
     : hit.kind === 'object' ? on(doc.objects) : hit.kind === 'area' ? on(doc.scatter) : hit.kind === 'path' ? on(doc.paths) : wallsLayer(doc);
   return layer?.locked ? layer : null;
 }

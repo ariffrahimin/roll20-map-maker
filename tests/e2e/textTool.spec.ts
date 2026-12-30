@@ -302,3 +302,105 @@ test('the Library sends a search for names to the Text tool, with the right choi
   await page.locator('[data-open-tool]').click();
   await expect(page.locator('[data-text-kind="name"]')).toHaveClass(/active/);
 });
+
+const seed = (page: Page, texts: { names?: object[]; notes?: object[] }, base = '') => page.evaluate(([texts, base]) => {
+  const app = (window as any).__app, b = new (window as any).__templates.MapBuilder('Test', 30, 20, 'grass');
+  if (base) new Function('b', base)(b);
+  if (texts.names) b.doc.names = { items: texts.names };
+  if (texts.notes) b.doc.notes = { items: texts.notes };
+  app.setDoc(b.doc);
+}, [texts, base] as const);
+const name = (id: string, x: number, y: number, more: object = {}) => ({ id, pos: { x, y }, text: 'Old mill', letters: 'storybook', size: 1, color: '#f7ecd2', rotation: 0, ...more });
+
+test('Select picks, drags and turns a name, and a double click goes to its text', async ({ page }) => {
+  await openApp(page);
+  await seed(page, { names: [name('mill', 5, 6)], notes: [note(1, 5, 2)] });
+  await resetView(page);
+  await page.keyboard.press('v');
+  const from = await spot(page, 5, 6), to = await spot(page, 6.33, 7.21);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+  const at = (await doc(page)).names[0].pos;
+  expect([at.x, at.y]).toEqual([expect.closeTo(6.33, 1), expect.closeTo(7.21, 1)]);
+  await expect(panel(page).locator('h2').first()).toHaveText('Name');
+  await expect(panel(page).locator('[data-turn]')).toHaveText(['Turn left', 'Turn right']);
+  await page.keyboard.press('r');
+  await panel(page).locator('[data-turn="right"]').click();
+  await expect(panel(page).locator('[data-name-angle]')).toHaveValue('30');
+  await page.keyboard.press('Escape');
+  expect(await steps(page)).toEqual(['Move', 'Turn', 'Turn']);
+  await page.mouse.dblclick(to.x, to.y);
+  expect(await inField(page)).toBe(true);
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  const hall = await spot(page, 5, 2);
+  await page.mouse.dblclick(hall.x, hall.y);
+  await expect(panel(page).locator('[data-note-title]')).toBeFocused();
+  expect(await names(page)).toEqual(['Old mill!']);
+  await expect(panel(page).locator('[data-turn]')).toHaveCount(0);
+});
+
+test('a name being typed can be turned with the buttons before its first letter', async ({ page }) => {
+  await text(page);
+  await click(page, 5, 5);
+  await panel(page).locator('[data-turn="left"]').click();
+  expect(await inField(page)).toBe(true);
+  await page.keyboard.type('Inn');
+  await page.keyboard.press('Enter');
+  expect((await doc(page)).names).toMatchObject([{ text: 'Inn', rotation: 345 }]);
+  expect(await steps(page)).toEqual(['Add name']);
+});
+
+test('several names say what they share, and several things are counted', async ({ page }) => {
+  await openApp(page);
+  await seed(page, { names: [name('a', 5, 5), name('b', 9, 9, { size: 2 })], notes: [note(1, 3, 3), note(2, 4, 4)] }, "b.obj('chest', 12, 12)");
+  const pick = (ids: string[]) => page.evaluate((ids) => { const app = (window as any).__app; app.select(ids.map((id: string) => (id === 'chest' ? app.doc.objects[0].id : id))); }, ids);
+  await pick(['a', 'b']);
+  await expect(panel(page).locator('h2').first()).toHaveText('2 names');
+  await expect(panel(page).locator('[data-name-size]')).toHaveAttribute('placeholder', 'Mixed');
+  await expect(panel(page).locator('[data-letters="storybook"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel(page).locator('[data-name-text]')).toHaveCount(0);
+  await panel(page).locator('[data-letters="carved"]').click();
+  expect([(await doc(page)).names.map((n) => n.letters), await steps(page)]).toEqual([['carved', 'carved'], ['Change name']]);
+  await pick(['n1', 'n2']);
+  await expect(panel(page).locator('[data-selection-summary]')).toHaveText('2 notes');
+  await pick(['chest', 'a', 'b', 'n1']);
+  await expect(panel(page).locator('[data-selection-summary]')).toHaveText('1 object, 2 names, 1 note');
+  await panel(page).locator('[data-action="delete-selection"]').click();
+  expect(await doc(page)).toMatchObject({ names: [], notes: [{ number: 2 }] });
+  await page.keyboard.press('Control+z');
+  expect((await doc(page)).names.length + (await doc(page)).notes.length).toBe(4);
+});
+
+test('the marks of a name and a note stay round them in a house that is dragged and turned', async ({ page }) => {
+  await openApp(page);
+  await seed(page, { names: [name('mill', 5.5, 5.5)], notes: [note(100, 7, 5)] }, 'b.room(4, 4, 8, 6)');
+  await resetView(page);
+  const shown = async (dragged: boolean) => page.evaluate((dragged) => {
+    const { renderer: r } = (window as any).__app, b = r.selection;
+    // Each mark's corners on the map, from the draw calls of the outline.
+    const out: number[][] = [];
+    for (const { data } of b.context.instructions.filter((i: any) => i.action === 'stroke').slice(0, 1)) for (const { shape } of data.path.shapePath.shapePrimitives) {
+      const pts = shape.points as number[], xs: number[] = [], ys: number[] = [];
+      for (let i = 0; i < pts.length; i += 2) { const p = r.world.toLocal(b.toGlobal({ x: pts[i], y: pts[i + 1] })); xs.push(p.x); ys.push(p.y); }
+      out.push([Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), (Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2].map((v) => Math.round(v * 100) / 100));
+    }
+    return { boxes: out.slice(-2), dragged };
+  }, dragged);
+  await page.evaluate(() => (window as any).__app.selectAll());
+  const still = (await shown(false)).boxes;
+  expect(still[0][0]).toBeGreaterThan(still[0][1] * 2);
+  const from = await spot(page, 8.5, 6.5), to = await spot(page, 12.5, 8.5);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.keyboard.press('r');
+  const turned = (await shown(true)).boxes;
+  await page.mouse.up();
+  const { names: [n], notes: [m] } = await doc(page);
+  expect(turned.map((b) => b.slice(0, 2))).toEqual(still.map((b) => b.slice(0, 2)));
+  expect(turned.map((b) => b.slice(2))).toEqual([n, m].map(({ pos }) => [expect.closeTo(pos.x, 1), expect.closeTo(pos.y, 1)]));
+  expect(n.pos.x).not.toBe(5.5);
+});

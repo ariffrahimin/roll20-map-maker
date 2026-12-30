@@ -1,9 +1,11 @@
 import { batch } from '../../model/commands';
 import { setNoteNumber, updateName } from '../../model/textCommands';
 import { cutText, LETTERINGS, lettersIn, NAME_COLORS, NAME_MAX, NAME_SIZE, namesOf, NOTE_MAX, notesOf, NUMBER_MAX, TITLE_MAX } from '../../model/texts';
+import { tidyAngle } from '../../model/placement';
+import { TURN_STEP } from '../../model/turnItems';
 import type { Lettering, MapName, MapNote, NameLook } from '../../model/types';
 import { h } from '../dom';
-import { numberInput, pickKeys, segmented, shared, type Panel } from './fields';
+import { numberInput, pickKeys, segmented, shared, turnRow, type Panel } from './fields';
 import { deleteButton } from './pickedParts';
 
 const COLOR_NAMES = ['Parchment', 'Ink', 'Red', 'Water', 'Forest'];
@@ -116,8 +118,10 @@ export function nameSection(p: Panel, names: MapName[]): HTMLElement {
   return landsWhenLeft(p, h('section', {}, h('h2', {}, many ? `${names.length} names` : 'Name'),
     text && h('label.field.stacked', {}, h('span', {}, 'Text'), text),
     ...lookControls(names, change),
+    // A name without a letter yet would go if this were a step of its own.
+    turnRow(p, (way) => (app.writing.fresh ? change({ rotation: tidyAngle(n.rotation + (way === 'right' ? TURN_STEP : -TURN_STEP)) }) : void app.tools.select.turn(way))),
     deleteButton(p, names.map((x) => x.id)),
-    pickKeys(p, { turns: !many, sized: true, many, mirrors: false })));
+    pickKeys(p, { turns: true, sized: true, many, mirrors: many })));
 }
 
 /** A picked note. */

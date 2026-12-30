@@ -13,14 +13,15 @@ import { applyEdgeChanges, unitEdges, type WallEdge } from './roomWalls';
 import { CELLS_PER_SQUARE, emptyMask, isEmpty } from './scatterMask';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
-import { MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type MapPath, type RoomState, type Vec2, type Wall } from './types';
+import { MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type MapPath, type RoomState, type TextList, type Vec2, type Wall } from './types';
+import { namesOf, notesOf } from './texts';
 import { clipSegment, clipWall, within, type Sides } from './wallClip';
 import { DEFAULT_WALL_LOOK } from './wallLook';
 
 /** What stays put: 0 the left or top side, 1 the middle, 2 the right or bottom side. */
 export type Keep = 0 | 1 | 2;
 export interface SizeChange { width: number; height: number; keepX: Keep; keepY: Keep }
-export type Counted = { objects: number; lights: number; walls: number; rooms: number; paths: number; areas: number };
+export type Counted = { objects: number; lights: number; walls: number; rooms: number; paths: number; areas: number; names: number; notes: number };
 
 type Size = Pick<MapDoc, 'width' | 'height'>;
 
@@ -65,7 +66,7 @@ const moved = <T extends { pos: Vec2 }>(item: T, f: Frame): T => ({ ...item, pos
 const movedWall = (w: Wall, f: Frame): Wall => ({ ...w, points: w.points.map((p) => movedBy(p, f.by)), kinds: [...w.kinds] });
 const movedPath = (p: MapPath, f: Frame): MapPath => ({ ...p, points: p.points.map((q) => clampPathPoint(movedBy(q, f.by), f.now.x1, f.now.y1)) });
 
-/** For an object or light, already moved. */
+/** For an object, a light, a name or a note, already moved. */
 const pointFate = (f: Frame, { pos }: { pos: Vec2 }): Fate => (within(pos, f.was) && !within(pos, f.now) ? 'gone' : 'whole');
 
 /** For a wall, already moved. */
@@ -147,10 +148,12 @@ export function lossesOf(doc: MapDoc, c: SizeChange): { gone: Counted; cut: Coun
     rooms: roomFates(doc, f).fates,
     paths: (doc.paths ?? []).map((p) => pathFate(f, movedPath(p, f))),
     areas: (doc.scatter ?? []).map((a) => areaFate(doc, f, a.mask)),
+    names: namesOf(doc).map((n) => pointFate(f, moved(n, f))),
+    notes: notesOf(doc).map((n) => pointFate(f, moved(n, f))),
   };
   const count = (fate: Fate): Counted => {
     const n = (k: keyof Counted) => fates[k].filter((x) => x === fate).length;
-    return { objects: n('objects'), lights: n('lights'), walls: n('walls'), rooms: n('rooms'), paths: n('paths'), areas: n('areas') };
+    return { objects: n('objects'), lights: n('lights'), walls: n('walls'), rooms: n('rooms'), paths: n('paths'), areas: n('areas'), names: n('names'), notes: n('notes') };
   };
   return { gone: count('gone'), cut: count('cut') };
 }
@@ -200,7 +203,7 @@ function regrid<T extends Cells>(from: T, fromCols: number, to: T, toCols: numbe
 }
 
 /** The parts of a map that its size reaches, each a new version of its own. */
-type Parts = Pick<MapDoc, 'width' | 'height' | 'origin' | 'objects' | 'lights' | 'walls' | 'paths' | 'scatter' | 'rooms' | 'cave'> & {
+type Parts = Pick<MapDoc, 'width' | 'height' | 'origin' | 'objects' | 'lights' | 'walls' | 'paths' | 'scatter' | 'rooms' | 'cave' | 'names' | 'notes'> & {
   /** By paint layer id; undefined for a layer not used yet. */
   grounds: Map<string, GroundState | undefined>;
 };
@@ -236,6 +239,10 @@ function resized(doc: MapDoc, f: Frame, newId: () => string): Parts {
   const paths = (doc.paths ?? []).map((p) => movedPath(p, f)).filter((p) => pathFate(f, p) !== 'gone');
   const scatter = (doc.scatter ?? []).filter((a) => areaFate(doc, f, a.mask) !== 'gone').map((a) => ({ ...a, mask: cells(a.mask) }));
   const o = originOf(doc);
+  const texts = <T extends { pos: Vec2 }>(list?: TextList<T>): TextList<T> | undefined => {
+    const items = (list?.items ?? []).map((x) => moved(x, f)).filter((x) => pointFate(f, x) !== 'gone');
+    return list && (items.length || list.hidden || list.locked) ? { ...list, items } : undefined;
+  };
   const parts: Parts = {
     ...size,
     objects: doc.objects.map((x) => moved(x, f)).filter((x) => pointFate(f, x) !== 'gone'),
@@ -245,6 +252,8 @@ function resized(doc: MapDoc, f: Frame, newId: () => string): Parts {
     scatter: scatter.length ? scatter : undefined,
     rooms: rooms && resizedRooms(doc, rooms, f),
     cave: doc.cave && tidyCave({ ...doc.cave, mask: cells(doc.cave.mask) }),
+    names: texts(doc.names),
+    notes: texts(doc.notes),
     grounds: new Map(paintLayers(doc).map((l, i) => [l.id, l.ground && resizedGround(doc, l.ground, i === 0, f)])),
   };
   putOrigin(parts, { x: o.x + f.by.x, y: o.y + f.by.y });
@@ -253,21 +262,21 @@ function resized(doc: MapDoc, f: Frame, newId: () => string): Parts {
 
 /** Puts `next` in the map and returns what was there. The layers stay, only their ground is exchanged. */
 function exchange(d: MapDoc, next: Parts): Parts {
-  const { width, height, origin, objects, lights, walls, paths, scatter, rooms, cave } = d;
+  const { width, height, origin, objects, lights, walls, paths, scatter, rooms, cave, names, notes } = d;
   const { grounds, ...rest } = next, layers = paintLayers(d);
   const before = new Map(layers.map((l) => [l.id, l.ground]));
   Object.assign(d, rest);
-  for (const k of ['origin', 'paths', 'scatter', 'rooms', 'cave'] as const) if (!next[k]) delete d[k];
+  for (const k of ['origin', 'paths', 'scatter', 'rooms', 'cave', 'names', 'notes'] as const) if (!next[k]) delete d[k];
   for (const l of layers) {
     const g = grounds.get(l.id);
     if (g) l.ground = g; else delete l.ground;
   }
-  return { width, height, origin, objects, lights, walls, paths, scatter, rooms, cave, grounds: before };
+  return { width, height, origin, objects, lights, walls, paths, scatter, rooms, cave, names, notes, grounds: before };
 }
 
 /** Memory the parts hold; an item counts 64 bytes, as in a room change, and a path point 16. */
 function bytesOf(p: Parts): number {
-  let n = roomBytes(p.rooms) + (p.cave?.mask.byteLength ?? 0) + 64 * (p.objects.length + p.lights.length + p.walls.length);
+  let n = roomBytes(p.rooms) + (p.cave?.mask.byteLength ?? 0) + 64 * (p.objects.length + p.lights.length + p.walls.length + namesOf(p).length + notesOf(p).length);
   for (const g of p.grounds.values()) if (g) n += g.weights[0].byteLength + g.weights[1].byteLength;
   for (const a of p.scatter ?? []) n += a.mask.byteLength;
   for (const x of p.paths ?? []) n += 16 * x.points.length;

@@ -378,3 +378,65 @@ describe('without walls', () => {
     expect(doc.objects.slice(-2).map((o) => o.pos)).toEqual([{ x: 20, y: 3 }, { x: 5, y: 5 }]);
   });
 });
+
+describe('names and notes', () => {
+  /** The house with its name over the roof and three notes in it. */
+  const named = (): MapDoc => {
+    const doc = house();
+    doc.names = { items: [{ id: 'inn', pos: { x: 10.25, y: 7.1 }, text: 'Inn', letters: 'carved', size: 1.5, color: '#2a1c10', rotation: 30 }] };
+    doc.notes = { items: [[8.5, 6.5], [11.4, 7.2], [9, 9]].map(([x, y], i) => ({ id: `n${i + 1}`, pos: { x, y }, number: i + 1, title: `Room ${i + 1}`, text: '' })) };
+    return doc;
+  };
+  const all = (doc: MapDoc) => itemsInBox(doc, { x: BOX.x - 0.5, y: BOX.y - 0.5, w: BOX.w + 1, h: BOX.h + 1 });
+  const places = (doc: MapDoc) => [...doc.names!.items, ...doc.notes!.items].map((x) => x.pos);
+  const go = (doc: MapDoc, ids: string[], way: TurnWay) => {
+    const t = turnItems(doc, ids, way, nextId);
+    if (!t || 'notice' in t) throw new Error(JSON.stringify(t));
+    const h = new History(doc);
+    h.apply(t.command);
+    return { h, ids: t.ids };
+  };
+
+  test('go with their house: at the same place in it, their letters as they were, and four turns bring them back', () => {
+    const doc = named(), before = snapshot(doc), at = places(doc), { names, notes } = doc;
+    let ids = all(doc);
+    expect(ids).toEqual(expect.arrayContaining(['inn', 'n1', 'n2', 'n3']));
+    const p = turnBox(BOX, 'right');
+    ids = go(doc, ids, 'right').ids;
+    places(doc).forEach((q, i) => { const want = putPoint(p, at[i]); expect(q.x).toBeCloseTo(want.x, 9); expect(q.y).toBeCloseTo(want.y, 9); });
+    expect(ids).toEqual(expect.arrayContaining(['inn', 'n1', 'n2', 'n3']));
+    expect(doc.names!.items[0]).toEqual({ ...names!.items[0], pos: doc.names!.items[0].pos });
+    for (let i = 0; i < 3; i++) ids = go(doc, ids, 'right').ids;
+    places(doc).forEach((q, i) => { expect(q.x).toBeCloseTo(at[i].x, 9); expect(q.y).toBeCloseTo(at[i].y, 9); });
+    expect(doc.notes!.items.map((n) => [n.number, n.title])).toEqual(notes!.items.map((n) => [n.number, n.title]));
+    const twin = named(), { h } = go(twin, all(twin), 'mirror');
+    expect(places(twin)[1].x).toBeCloseTo(2 * BOX.x + BOX.w - 8.5, 9);
+    expect(twin.names!.items[0].rotation).toBe(30);
+    h.undo();
+    expect(snapshot(twin)).toEqual(before);
+  });
+
+  test('locked notes stay behind, and that is said', () => {
+    const doc = named();
+    doc.notes!.locked = true;
+    const p = placeItems(doc, all(doc), moveBy({ x: 2, y: 3 }), nextId) as Extract<Placed, { command: unknown }>, notes = doc.notes;
+    expect(p.stayed).toEqual(['Notes']);
+    new History(doc).apply(p.command);
+    expect(doc.notes).toEqual(notes);
+    expect(doc.names!.items[0].pos).toEqual({ x: 12.25, y: 10.1 });
+  });
+
+  test('one name turns where it is and has no mirror; one note has neither; two turn about their middle and stay upright', () => {
+    const doc = named();
+    go(doc, ['inn'], 'right');
+    expect(doc.names!.items[0]).toMatchObject({ rotation: 45, pos: { x: 10.25, y: 7.1 } });
+    expect(turnItems(doc, ['inn'], 'mirror', nextId)).toBeNull();
+    for (const way of ['left', 'mirror'] as const) expect(turnItems(doc, ['n1'], way, nextId)).toBeNull();
+    doc.notes = { items: [{ ...doc.notes!.items[0], pos: { x: 12.25, y: 7.1 } }] };
+    go(doc, ['inn', 'n1'], 'mirror');
+    expect(places(doc)).toEqual([{ x: 12.25, y: 7.1 }, { x: 10.25, y: 7.1 }]);
+    go(doc, ['inn', 'n1'], 'right');
+    expect(doc.names!.items[0].rotation).toBe(45);
+    expect(places(doc)[0].y).toBeGreaterThan(7.1);
+  });
+});
