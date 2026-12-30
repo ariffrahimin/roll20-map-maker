@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, DENSITY_RANGE, PRESET_LABELS, SIZE_RANGE } from '../m
 import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPathSettings } from '../model/pathStyles';
 import { validVariant } from '../model/variants';
 import { MAX_PAINT_LAYERS } from '../model/types';
+import { loadTexts } from './loadTexts';
 import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, ObjectsLayer, PathStyle, ScatterArea, ScatterPick, ScatterPreset, Vec2, WallKind } from '../model/types';
 
 export class ProjectFormatError extends Error {
@@ -391,6 +392,7 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   }
 
   placeStrayItems(doc);
+  loadTexts(doc, raw);
   return doc;
 }
 

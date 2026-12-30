@@ -4,7 +4,7 @@ import type { Edge } from '../../../src/model/rooms';
 import { unitEdges, type WallEdge } from '../../../src/model/roomWalls';
 import { saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
-import type { Light, MapDoc, MapPath, PlacedObject, Wall } from '../../../src/model/types';
+import type { Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, Wall } from '../../../src/model/types';
 
 /** A copy of a map to compare with `toEqual`, its masks as text: comparing them number by number takes seconds. */
 export const snapshot = (doc: MapDoc): unknown =>
@@ -26,6 +26,11 @@ export const light = (id: string, x: number, y: number, more: Partial<Light> = {
   ({ id, pos: { x, y }, radius: 4, color: '#ffcc88', intensity: 1, ...more });
 export const wall = (id: string, ...ps: P[]): Wall => ({ id, points: pts(ps), kinds: ps.slice(1).map(() => 'wall' as const) });
 export const path = (id: string, ...ps: P[]): MapPath => ({ id, points: pts(ps), ...defaultPathSettings() });
+
+export const name = (id: string, x: number, y: number, more: Partial<MapName> = {}): MapName =>
+  ({ id, pos: { x, y }, text: 'Inn', letters: 'storybook', size: 1, color: '#f7ecd2', rotation: 0, ...more });
+export const note = (id: string, x: number, y: number, more: Partial<MapNote> = {}): MapNote =>
+  ({ id, pos: { x, y }, number: 1, title: '', text: '', ...more });
 
 /** Two rooms side by side under one thatched roof, with a door between them and one to the south. */
 export const house = (width = 24, height = 20): MapDoc => new MapBuilder('H', width, height, 'grass')

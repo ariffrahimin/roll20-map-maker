@@ -749,3 +749,58 @@ describe('layers only the GM sees', () => {
     expect(loadProject(saveProject(d, new Map())).doc.objects[0].layer).toBe('objects');
   });
 });
+
+describe('names and notes', () => {
+  const inn = { id: 'a', pos: { x: 1, y: 2 }, text: "The Miller's\nRest", letters: 'carved' as const, size: 1.5, color: '#8d2b1f', rotation: 30 };
+  const hall = { id: 'n', pos: { x: 2, y: 1 }, number: 4, title: 'Hall', text: 'Two guards.\n\nA chest.' };
+  const map = () => createMap({ width: 4, height: 4 });
+  /** The map read from a file whose map.json has these beside its own parts. */
+  const read = (more: object) => {
+    const files = unzipSync(saveProject(map(), new Map()));
+    files['map.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files['map.json'])), ...more }));
+    return loadProject(zipSync(files)).doc;
+  };
+
+  test('come back as they were, hidden and locked too', () => {
+    const d = map();
+    d.names = { items: [inn], hidden: true };
+    d.notes = { items: [hall], locked: true };
+    expect(loadProject(saveProject(d, new Map())).doc).toEqual(d);
+  });
+
+  test('a map without them says nothing of them', () => {
+    const json = JSON.parse(strFromU8(unzipSync(saveProject(map(), new Map()))['map.json']));
+    expect(json).not.toHaveProperty('names');
+    expect(json).not.toHaveProperty('notes');
+    expect(read({})).toEqual(map());
+  });
+
+  test('damaged ones are left out and never stop the map from opening', () => {
+    for (const bad of [null, 5, 'x', [], {}, { items: 3 }, { items: [null, 7, {}, { ...inn, pos: { x: 'a', y: 1 } }, { ...inn, text: '  \n ' }, { ...inn, text: 9 }] }]) {
+      expect('names' in read({ names: bad }), JSON.stringify(bad)).toBe(false);
+    }
+    for (const bad of [null, 5, { items: [null, { number: 3 }, { pos: null }] }]) expect('notes' in read({ notes: bad })).toBe(false);
+  });
+
+  test('what a name lacks is put right', () => {
+    const [a, b] = read({ names: { items: [{ id: 'a', pos: { x: 1, y: 1 }, text: 'x'.repeat(200), letters: 'runes', size: 90, color: 'nonsense', rotation: null }, { ...inn, size: 0, color: 'red' }] } }).names!.items;
+    expect(a).toEqual({ id: 'a', pos: { x: 1, y: 1 }, text: 'x'.repeat(120), letters: 'storybook', size: 6, color: '#f7ecd2', rotation: 0 });
+    expect(b).toMatchObject({ size: 0.3, color: '#ff0000' });
+    expect(b.id).not.toBe('a');
+  });
+
+  test('no number and no id is there twice', () => {
+    const items = [{ ...hall, number: 4 }, { ...hall, number: 4, title: 5 }, { ...hall, id: 'walls-1', number: 2.5 }, { ...hall, id: 7, number: undefined, text: 'y'.repeat(5000) }];
+    const d = read({ walls: [{ id: 'walls-1', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], kinds: ['wall'] }], notes: { items } }), notes = d.notes!.items;
+    expect(notes.map((n) => n.number)).toEqual([4, 5, 6, 7]);
+    expect(new Set([...notes.map((n) => n.id), 'walls-1']).size).toBe(5);
+    expect(notes[0].id).toBe('n');
+    expect(notes[1].title).toBe('');
+    expect(notes[3].text).toHaveLength(4000);
+  });
+
+  test('one that lies beside the map stays, as a title keeps to one line', () => {
+    const d = read({ notes: { items: [{ ...hall, pos: { x: -3, y: 90 }, title: 'One\r\ntwo' }] } });
+    expect(d.notes!.items[0]).toMatchObject({ pos: { x: -3, y: 90 }, title: 'One two' });
+  });
+});

@@ -2,6 +2,7 @@ import { GROUND_SLOTS, MASK_PX_PER_SQUARE, MAX_PAINT_LAYERS, type GroundState, t
 import { KIND_NAME, openingById } from './openings';
 import { roofGroupById, roofGroups } from './roofs';
 import { isEmpty } from './scatterMask';
+import { textRow, type TextRow } from './texts';
 
 /** The layers a new map starts with, and an update-1 map is converted to: today's draw order. */
 export function defaultLayers(ground: GroundState): Layer[] {
@@ -31,6 +32,9 @@ export function layerById(doc: Pick<MapDoc, 'layers'>, id: string): Layer | unde
   return doc.layers.find((l) => l.id === id);
 }
 
+/** A layer, or the names or the notes, by the id that messages give. */
+export const rowById = (doc: MapDoc, id: string): Layer | TextRow | undefined => layerById(doc, id) ?? [textRow(doc, 'names'), textRow(doc, 'notes')].find((r) => r.id === id);
+
 export function layerIndex(doc: Pick<MapDoc, 'layers'>, id: string): number {
   return doc.layers.findIndex((l) => l.id === id);
 }
@@ -45,7 +49,7 @@ export const roofsLayer = (doc: Pick<MapDoc, 'layers'>): RoofsLayer => doc.layer
 export const isFixedKind = (kind: Layer['kind']): boolean => kind === 'walls' || kind === 'lights' || kind === 'roofs';
 
 /** True when the layer's contents can be selected and changed: it exists, and is neither hidden nor locked. */
-export const isOpen = (layer: Layer | undefined): boolean => !!layer && !layer.hidden && !layer.locked;
+export const isOpen = (layer: Layer | TextRow | undefined): boolean => !!layer && !layer.hidden && !layer.locked;
 
 /** The items on visible, unlocked layers, bottom to top: by layer, then in list order. */
 export function openInOrder<T extends { layer?: string }>(doc: Pick<MapDoc, 'layers'>, list: T[]): T[] {
@@ -143,7 +147,7 @@ export function layerSummary(doc: MapDoc, layer: Layer): string {
 }
 
 /** Why nothing can be done on this layer, or null when it is open. */
-export function blockedReason(layer: Layer): string | null {
+export function blockedReason(layer: Layer | TextRow): string | null {
   if (layer.locked) return `${layer.name} is locked`;
   if (layer.hidden) return `${layer.name} is hidden`;
   return null;
@@ -156,7 +160,7 @@ export interface Refusal {
 }
 
 /** `blockedReason` with the layer it is about. */
-export function refusal(layer: Layer): Refusal | null {
+export function refusal(layer: Layer | TextRow): Refusal | null {
   const notice = blockedReason(layer);
   return notice === null ? null : { notice, blocked: layer.id };
 }

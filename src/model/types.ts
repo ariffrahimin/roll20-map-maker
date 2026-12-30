@@ -153,6 +153,49 @@ export interface MapDoc {
   scatter?: ScatterArea[];
   /** Missing means no paths. Later paths draw above earlier ones. */
   paths?: MapPath[];
+  /** Missing means no names. They lie above every layer. */
+  names?: TextList<MapName>;
+  /** Missing means no notes. They lie above the names, and players are never given them. */
+  notes?: TextList<MapNote>;
+}
+
+/** The kinds of letters a name can have. */
+export type Lettering = 'storybook' | 'carved' | 'old-script' | 'by-hand' | 'plain';
+
+/** How a name looks, wherever it stands. */
+export interface NameLook {
+  letters: Lettering;
+  /** How high its letters are, in squares. */
+  size: number;
+  /** '#rrggbb' */
+  color: string;
+  /** Degrees, clockwise. */
+  rotation: number;
+}
+
+/** A name on the map, for the players. */
+export interface MapName extends NameLook {
+  id: string;
+  /** Its middle. */
+  pos: Vec2;
+  text: string;
+}
+
+/** A number on the map and what the GM wrote for it. */
+export interface MapNote {
+  id: string;
+  pos: Vec2;
+  /** No other note on the map has it. */
+  number: number;
+  title: string;
+  text: string;
+}
+
+/** All names, or all notes, with the marks that a layer has. */
+export interface TextList<T> {
+  hidden?: boolean;
+  locked?: boolean;
+  items: T[];
 }
 
 export type PathStyle = 'dirt-road' | 'cobblestone-road' | 'trail' | 'river' | 'stream' | 'custom';
