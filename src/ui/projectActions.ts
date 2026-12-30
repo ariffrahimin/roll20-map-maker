@@ -2,7 +2,7 @@ import { unzipSync } from 'fflate';
 import type { App, StairsWays } from '../app';
 import { createMap } from '../model/mapDoc';
 import { isPackArt } from '../assets/artRules';
-import { mapFromChoice } from '../templates/templates';
+import { floorsFromChoice } from '../templates/templates';
 import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
@@ -335,11 +335,11 @@ export function createProjectActions(app: App, ui: {
     };
   };
   const save = saver(false);
-  /** Asks for the new map: a blank one, a template or a pack's map; null when it was cancelled. */
+  /** Asks for the new map, or the floors of a building: blank, a template or a pack's map; null when it was cancelled. */
   const askNewMap = async () => {
     await app.packs.ready;
     const packMaps = app.packs.maps(), choice = await showNewMapDialog(packMaps);
-    return choice && mapFromChoice(choice, packMaps);
+    return choice && floorsFromChoice(choice, packMaps);
   };
   /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
@@ -373,15 +373,17 @@ export function createProjectActions(app: App, ui: {
       if (!(await leaving()()) || !(await restoreOk())) return;
       const name = await showNewProjectDialog();
       if (name === null) return;
-      const doc = await askNewMap();
-      if (!doc) return;
-      setSession(ProjectSession.blank(app, name, doc));
+      const made = await askNewMap();
+      if (!made) return;
+      setSession(ProjectSession.blank(app, name, made.docs, made.ground));
       ui.hideStart();
       await best(() => autosaver.clear());
     }),
     newMap: withSession('Could not add a map', async (s) => {
-      const doc = await askNewMap();
-      if (doc) s.addMap(doc);
+      const made = await askNewMap();
+      if (!made) return;
+      if (made.docs.length > 1) s.addBuilding(made.docs, made.ground);
+      else s.addMap(made.docs[0]);
     }),
     importMap: withSession('Could not import the map', async (s) => {
       const f = await platform.openFile(MAP_FILTER);

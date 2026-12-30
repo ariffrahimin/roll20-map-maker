@@ -3,7 +3,7 @@ import { caveShape } from '../model/caveShape';
 import { caveWithout, stampCave } from '../model/caves';
 import { placeOpening, setCave, setGroundSlot, setRooms, setSegmentKind } from '../model/commands';
 import { distToSegment, openingSpan, segmentsOf } from '../model/geometry';
-import { ensureGround } from '../model/layers';
+import { ensureGround, roofsLayer } from '../model/layers';
 import { createMap, getWeight, maskSize, setWeights, writeGroundRect } from '../model/mapDoc';
 import { PATH_STYLES } from '../model/pathStyles';
 import type { RoofMaterial } from '../model/roofs';
@@ -113,6 +113,12 @@ export class MapBuilder {
     if (floor) this.fill(squares, floor);
     setRooms(next, applyEdgeChanges(this.doc.walls, added, removed, () => this.id('w'), { style, thickness })).do(this.doc);
     setCave(caveWithout(this.doc, squares)).do(this.doc);
+    return this;
+  }
+
+  /** Shows the rooms inside; their roofs are there to be switched on. */
+  hideRoofs(): this {
+    roofsLayer(this.doc).hidden = true;
     return this;
   }
 

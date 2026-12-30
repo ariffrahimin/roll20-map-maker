@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLATES, templateById } from '../../../src/templates/templates';
+import { TEMPLATES, floorsFromChoice, mapFromChoice, templateById } from '../../../src/templates/templates';
 import { buildUvtt } from '../../../src/export/uvtt';
 import { objectOutlines } from '../../../src/model/buildingOutlines';
+import { roofsLayer } from '../../../src/model/layers';
+import { matching, waysOf } from '../../../src/model/stairs';
 import { roofGroups } from '../../../src/model/roofs';
 import { segmentsOf } from '../../../src/model/geometry';
 import { starterVersions, STARTER_PROPS, STARTER_RUGS, STARTER_TEXTURES, STARTER_UNDER } from '../../../src/assets/starterArt';
@@ -89,14 +91,20 @@ describe('template list', () => {
   });
 });
 
-describe.each(TEMPLATES)('$id', (t) => {
-  const doc = t.build();
+/** Each template's maps: what opens, and the other floors of a building. */
+const MAPS = TEMPLATES.flatMap((t) => {
+  const floors = () => { const { above = [], below = [] } = t.others?.() ?? {}; return [...above, ...below]; };
+  return [{ id: t.id, t, build: t.build }, ...floors().map((_, i) => ({ id: `${t.id}, floor ${i + 2}`, t, build: () => floors()[i] }))];
+});
+
+describe.each(MAPS)('$id', ({ t, build }) => {
+  const doc = build();
   const within = (p: { x: number; y: number }, m = 0) => p.x >= -m && p.y >= -m && p.x <= doc.width + m && p.y <= doc.height + m;
 
   it('builds a map of its stated size and name', () => {
     expect(doc.width).toBe(t.width);
     expect(doc.height).toBe(t.height);
-    expect(doc.name).toBe(t.name);
+    expect(doc.name.startsWith(t.name)).toBe(true);
   });
 
   it('everything is on the map', () => {
@@ -127,7 +135,73 @@ describe.each(TEMPLATES)('$id', (t) => {
   });
 
   it('is the same map every time', () => {
-    expect(t.build()).toEqual(t.build());
+    expect(build()).toEqual(build());
+  });
+});
+
+describe('The Crossing Inn', () => {
+  const { docs, ground } = floorsFromChoice({ name: 'The Lucky Duck', width: 1, height: 1, template: 'crossing-inn' });
+  const [upper, inn, cellar] = docs;
+  const at = (doc: MapDoc, a: string) => doc.objects.filter((o) => o.asset === `starter:${a}`);
+
+  it('has three floors, called after the name that was typed, and opens on the ground', () => {
+    expect(docs.map((d) => d.name)).toEqual(['The Lucky Duck, upper floor', 'The Lucky Duck', 'The Lucky Duck, cellar']);
+    expect(ground).toBe(1);
+    expect(floorsFromChoice({ name: 'Mill', width: 1, height: 1, template: 'millbrook' }).docs).toEqual([mapFromChoice({ name: 'Mill', width: 1, height: 1, template: 'millbrook' })]);
+    expect(floorsFromChoice({ name: 'Blank', width: 7, height: 5 }).docs.map((d) => [d.name, d.width, d.height])).toEqual([['Blank', 7, 5]]);
+  });
+
+  it('every stair leads to one that leads back', () => {
+    for (const [doc, stairs] of [[upper, 1], [inn, 2], [cellar, 1]] as const) {
+      const found = doc.objects.flatMap((o) => waysOf(o.asset).map((way) => ({ o, way })));
+      expect(found).toHaveLength(stairs);
+      for (const { o, way } of found) {
+        const there = docs[docs.indexOf(doc) + (way === 'above' ? -1 : 1)], to = matching(doc, o, there, way);
+        expect(to, `${o.asset} on ${doc.name}`).not.toBeNull();
+        expect(matching(there, to!, doc, way === 'above' ? 'below' : 'above')).toBe(o);
+      }
+    }
+  });
+
+  it('has three bedrooms on a landing upstairs, on the walls of the floor below', () => {
+    const { ids } = upper.rooms!, stairs = at(upper, 'stairs-down')[0].pos, doors = upper.walls.flatMap(segmentsOf).filter((s) => s.kind === 'door');
+    expect([doors.length, at(upper, 'bed').length + at(upper, 'double-bed').length]).toEqual([3, 3]);
+    for (let i = 0; i < ids.length; i++) {
+      const p = { x: (i % 24) + 0.5, y: Math.floor(i / 24) + 0.5 }, inside = p.x > 9 && p.x < 17 && p.y > 7 && p.y < 13;
+      expect(ids[i] > 0, `square ${i}`).toBe(inside);
+      if (inside) expect(reaches(upper, { x: stairs.x + 0.5, y: stairs.y - 0.5 }, p, []), `square ${i}`).toBe(true);
+    }
+    expect(upper.walls.flatMap(segmentsOf).filter((s) => s.kind === 'window').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('has a store room and a small cave below, both within reach of the steps', () => {
+    const s = caveShape(cellar)!, steps = at(cellar, 'stairs-up')[0].pos;
+    expect(cellar.cave!.fill).toBe(true);
+    expect(cellar.rooms!.ids.filter(Boolean)).toHaveLength(6 * 5);
+    expect(caveReaches(cellar, at(cellar, 'crystals')[0].pos, { x: 14.6, y: 10 })).toBe(true);
+    expect(cellar.walls.flatMap(segmentsOf).filter((w) => w.kind === 'opening').some((w) => w.a.x === 15 && w.b.x === 15)).toBe(true);
+    expect(cellar.rooms!.ids[Math.floor(steps.y) * 24 + Math.floor(steps.x)]).toBeGreaterThan(0);
+    for (const o of [...cellar.objects, ...cellar.lights]) expect(cellar.rooms!.ids[Math.floor(o.pos.y) * 24 + Math.floor(o.pos.x)] > 0 || distanceAt(s, o.pos) > 0.2, `${o.id} at ${o.pos.x},${o.pos.y}`).toBe(true);
+  });
+
+  it('nothing stands in anything else, in a wall or in a doorway', () => {
+    for (const doc of [upper, cellar]) {
+      const solid = doc.objects.filter((o) => !STARTER_RUGS.has(o.asset)), segs = doc.walls.flatMap(segmentsOf);
+      solid.forEach((o, i) => solid.slice(i + 1).forEach((q) => expect(Math.hypot(o.pos.x - q.pos.x, o.pos.y - q.pos.y), `${o.asset} and ${q.asset} at ${q.pos.x},${q.pos.y}`).toBeGreaterThanOrEqual(0.6)));
+      for (const o of solid) {
+        for (const s of segs) expect(distToSegment(o.pos, s.a, s.b), `${o.asset} at ${o.pos.x},${o.pos.y}`).toBeGreaterThanOrEqual(s.kind === 'door' || s.kind === 'opening' ? 1 : 0.4);
+        if (starterVersions(o.asset) > 1) expect(o.variant, o.asset).toBeDefined();
+      }
+      expect(doc.lights.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('keeps its ground floor but for the ways up and down, and a roof that is hidden', () => {
+    expect([at(inn, 'stairs-up')[0].pos, at(inn, 'trapdoor')[0].pos]).toEqual([{ x: 10, y: 12 }, { x: 18.4, y: 10.6 }]);
+    expect(inn.objects.filter((o) => o.pos.x < 11 && o.pos.y > 11 && o.pos.x > 9 && o.pos.y < 13).map((o) => o.asset)).toEqual(['starter:stairs-up']);
+    expect(roofGroups(inn).map((g) => g.squares.length)).toEqual([4 * 5]);
+    expect(roofsLayer(inn).hidden).toBe(true);
+    expect(inn.objects.length).toBe(30 - 3 + 2);
   });
 });
 

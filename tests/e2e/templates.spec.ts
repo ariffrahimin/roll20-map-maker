@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, openMapSwitcher } from './helpers';
+import { menuAction, openApp, openMapSwitcher } from './helpers';
 
 const openNewMap = async (page: Page) => {
   await openApp(page);
@@ -59,4 +59,28 @@ test('Blank still uses the size fields, and switching back to Blank restores its
   await page.fill('dialog input[name="height"]', '9');
   await page.click('dialog button[data-value="ok"]');
   expect(await doc(page)).toMatchObject({ name: 'Untitled map', width: 12, height: 9, objects: 0 });
+});
+
+test('The Crossing Inn comes with its three floors, as a new project and as a new map', async ({ page }) => {
+  const names = () => page.evaluate(() => { const s = (window as any).__shell.actions.session; return [s.maps.map((m: any) => m.name), s.maps.find((m: any) => m.id === s.activeId).name, s.maps.map((m: any) => m.floor?.level ?? null)]; });
+  const card = page.locator('dialog label.template-card[data-template="crossing-inn"]');
+  await openNewMap(page);
+  await expect(card).toContainText('24 × 16 squares · 3 floors');
+  await expect(page.locator('dialog label.template-card[data-template="millbrook"] .template-size')).not.toContainText('floor');
+  const before = (await names())[0].length;
+  await card.click();
+  await page.fill('dialog input[name="name"]', 'The Lucky Duck');
+  await page.click('dialog button[data-value="ok"]');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const [all, open, levels] = await names();
+  expect(all.slice(before)).toEqual(['The Lucky Duck, upper floor', 'The Lucky Duck', 'The Lucky Duck, cellar']);
+  expect([open, levels.slice(before)]).toEqual(['The Lucky Duck', [1, 0, -1]]);
+  await expect(page.locator('.floors-list .floor-row')).toHaveText(['Upper floor', 'Ground floor', 'Cellar']);
+  await menuAction(page, 'new-project');
+  await page.click('dialog button[data-value="discard"]');
+  await page.click('dialog button[data-value="ok"]');
+  await card.click();
+  await page.click('dialog button[data-value="ok"]');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  expect(await names()).toEqual([['The Crossing Inn, upper floor', 'The Crossing Inn', 'The Crossing Inn, cellar'], 'The Crossing Inn', [1, 0, -1]]);
 });

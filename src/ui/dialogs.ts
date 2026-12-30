@@ -2,7 +2,7 @@ import type { RememberedFolder } from '../assets/library';
 import { MAX_MAP_SIDE, MIN_MAP_SIDE } from '../model/types';
 import { h } from './dom';
 import type { PackMap } from '../packs/artPacks';
-import { TEMPLATES, templateById, type MapTemplate, type NewMapChoice } from '../templates/templates';
+import { TEMPLATES, floorsOf, templateById, type MapTemplate, type NewMapChoice } from '../templates/templates';
 import { templateThumb } from '../templates/thumbs';
 
 export interface DialogButton<T> {
@@ -144,7 +144,7 @@ export async function showNewMapDialog(packMaps: readonly PackMap[] = []): Promi
     card('blank', 'Blank', 'Any size', 'An empty map of grass, the size you choose.', h('span.template-picture.blank')),
     ...packMaps.map((m) => card(m.id, m.name, `${m.pack} · ${m.width} × ${m.height} squares`, m.blurb,
       m.picture ? h('img.template-picture', { src: m.picture, alt: '', loading: 'lazy' }) : h('span.template-picture.blank'))),
-    ...TEMPLATES.map((t) => card(t.id, t.name, `${t.width} × ${t.height} squares`, t.blurb,
+    ...TEMPLATES.map((t) => card(t.id, t.name, `${t.width} × ${t.height} squares${floorsOf(t) > 1 ? ` · ${floorsOf(t)} floors` : ''}`, t.blurb,
       h('img.template-picture', { src: templateThumb(t.id) ?? '', alt: '', loading: 'lazy' }))),
   );
   const chosen = (): MapTemplate | undefined => {
