@@ -71,6 +71,16 @@ type Listener = () => void;
 const TOOL_LAYER: Partial<Record<ToolId, LayerKind>> = { brush: 'paint', room: 'walls', wall: 'walls', light: 'lights', scatter: 'objects', path: 'objects' };
 
 /** The editor: owns the map, its undo history, the asset library, the renderer and the tools. */
+/** `floor` is the next one that way, without its map when that can't be read; null without any. The others are about the stairs with this id on the open map. */
+export interface StairsWays {
+  floor(way: FloorWay): { name: string; doc: MapDoc | null } | null;
+  /** Opens that floor at the same place, with the stairs there picked. */
+  go(id: string, way: FloorWay): void;
+  put(id: string, way: FloorWay): void;
+  /** Adds a floor and puts the stairs on it. */
+  add(id: string, way: FloorWay): void;
+}
+
 export class App implements ToolContext {
   ready = false;
   history: History;
@@ -99,6 +109,8 @@ export class App implements ToolContext {
   saveToLibrary: () => void = () => {};
   /** Adds a floor above or below the open map and opens it, set by the UI. */
   addFloor: (way: FloorWay) => void = () => {};
+  /** Where stairs of the open map lead and what to do about it, set by the UI. */
+  stairs: StairsWays = { floor: () => null, go: () => {}, put: () => {}, add: () => {} };
   /** The pictures the open project uses, set by the UI, which knows all its maps. */
   usedArt: () => ReadonlySet<AssetId> = () => new Set(carriedArt(this.doc));
 
@@ -208,11 +220,11 @@ export class App implements ToolContext {
     this.followFloors();
     this.renderer.refresh();
   }
-  /** Shows what lies beneath the open floor, and the guide, as they are now: after a change to it, or to the list of floors. */
-  followFloors(): void {
+  /** Shows what lies beneath the open floor, and the guide, as they are now: after a change to it, or to the list of floors; `anew` when one that isn't open was changed. */
+  followFloors(anew = false): void {
     const floors = this.floors();
-    this.renderer.setBeneath(beneathOf(this.doc, floors));
-    this.renderer.setGuide(this.settings.get().floorGuide ? guideFloor(this.doc, floors) : null);
+    this.renderer.setBeneath(beneathOf(this.doc, floors), anew);
+    this.renderer.setGuide(this.settings.get().floorGuide ? guideFloor(this.doc, floors) : null, anew);
   }
   setPreviewWall(points: Vec2[] | null, kind: WallKind, width?: number): void {
     this.renderer.setPreviewWall(points, kind, width);

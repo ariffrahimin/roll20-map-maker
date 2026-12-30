@@ -210,6 +210,10 @@ body.dragging-tile { -webkit-user-select: none; user-select: none; }
 .field textarea:focus, .field input[type=number]:focus, .field input[type=text]:focus, .field select:focus { border-color: var(--accent); outline: none; }
 .field input[type=color] { width: 48px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: none; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+/* Where stairs lead: each way with its button beside it, or beneath when there is no room. */
+.stairs-part { display: grid; gap: 8px; margin: 4px 0 10px; }
+.stairs-way { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.stairs-way p { flex: 1 1 130px; margin: 0; }
 .row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .turn-row { display: grid; grid-template-columns: repeat(3, auto); gap: 4px; }
 .order-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }

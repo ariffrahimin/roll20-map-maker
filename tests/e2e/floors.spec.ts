@@ -554,3 +554,87 @@ test('the View menu has no guide on a map without floors', async ({ page }) => {
   await expect(page.locator('div.menu [data-action="grid"]')).toBeVisible();
   await expect(page.locator('div.menu [data-action="floor-guide"]')).toHaveCount(0);
 });
+
+/** Picks what is put on the open map: a starter piece at x,y. */
+const setDown = (page: Page, asset: string, x: number, y: number, rotation = 0) => page.evaluate(([asset, x, y, rotation]) => {
+  const { __app: app } = window as any, o = { id: `${asset}${x}`, asset: `starter:${asset}`, pos: { x, y }, rotation, scale: 1, flipX: false, z: 0 };
+  app.setTool('select');
+  app.history.apply({ label: 'Place', do: (d: any) => d.objects.push(o), undo: (d: any) => d.objects.splice(d.objects.indexOf(o), 1) });
+  app.refresh();
+  app.select([o.id]);
+}, [asset, x, y, rotation] as const);
+const stairsPart = (page: Page) => page.locator('aside.properties .stairs-part');
+const picked = (page: Page) => page.evaluate(() => { const { __app: app } = window as any; return app.doc.objects.filter((o: any) => app.selected().includes(o.id)).map((o: any) => [o.asset, o.pos.x, o.pos.y, o.rotation, o.scale]); });
+
+test('stairs are put on the next floor, and lead there and back', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(async () => { const w = window as any; await w.__shell.actions.addFloor('below'); w.__shell.actions.stepFloor(1); await w.__shell.actions.idle(); });
+  await setDown(page, 'stairs-down', 12, 9, 90);
+  await page.evaluate(() => (window as any).__shell.actions.session.markSaved(null));
+  await expect(stairsPart(page)).toContainText('Nothing matches them on Cellar yet.');
+  await stairsPart(page).getByRole('button', { name: 'Put stairs there' }).click();
+  await expect(stairsPart(page)).toContainText('They lead to Cellar.');
+  expect(await page.evaluate(() => { const w = window as any; return [w.__shell.actions.session.dirty, w.__app.history.dirty, w.__app.floors()[1].objects.length]; })).toEqual([true, false, 1]);
+  await page.evaluate(() => (window as any).__app.renderer.viewport.setView({ zoom: 0.5, offset: { x: 40, y: 30 } }));
+  await stairsPart(page).getByRole('button', { name: 'Go there' }).click();
+  await expect(list(page).locator('[aria-current]')).toHaveText('Cellar');
+  expect(await picked(page)).toEqual([['starter:stairs-up', 12, 9, 270, 1]]);
+  expect(await page.evaluate(() => (window as any).__app.renderer.viewport.view())).toEqual({ zoom: 0.5, offset: { x: 40, y: 30 } });
+  await expect(stairsPart(page)).toContainText('They lead to Ground floor.');
+  await page.keyboard.press('Control+z');
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(0);
+});
+
+test('the other floor shows at once what was put on it, and a file saved then holds it', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => (window as any).__app.addFloor('above'));
+  await expect(rowsOf(page)).toHaveCount(2);
+  await rested(page);
+  const before = await drawn(page), guided = () => page.evaluate(() => (window as any).__app.renderer.guide.children[0].geometry.getIndex().data.length), lines = await guided();
+  await setDown(page, 'stairs-down', 12, 9);
+  await stairsPart(page).getByRole('button', { name: 'Put stairs there' }).click();
+  await rested(page);
+  expect((await drawn(page)).whole).toBeGreaterThan(before.whole);
+  // The four sides of the stairs.
+  expect(await guided()).toBe(lines + 4 * 6);
+  const saved = await page.evaluate(() => { const { session } = (window as any).__shell.actions; return session.toArchive().maps.map((m: any) => m.doc.objects.map((o: any) => o.asset)); });
+  expect(saved).toEqual([['starter:stairs-down'], ['starter:stairs-up']]);
+});
+
+test('spiral stairs lead both ways; several things and other things lead nowhere', async ({ page }) => {
+  await inn(page);
+  await setDown(page, 'spiral-stairs', 12, 9);
+  await expect(stairsPart(page).locator('button')).toHaveText(['Add a floor above', 'Add a floor below']);
+  await stairsPart(page).getByRole('button', { name: 'Add a floor above' }).click();
+  await expect(list(page).locator('[aria-current]')).toHaveText('Upper floor');
+  expect(await picked(page)).toEqual([['starter:spiral-stairs', 12, 9, 0, 1]]);
+  await expect(stairsPart(page).locator('button')).toHaveText(['Add a floor above', 'Go there']);
+  await stairsPart(page).getByRole('button', { name: 'Go there' }).click();
+  await expect(stairsPart(page).locator('button')).toHaveText(['Go there', 'Add a floor below']);
+  await page.evaluate(() => (window as any).__app.addFloor('below'));
+  await page.keyboard.press('PageUp');
+  await page.evaluate(() => (window as any).__app.select(['spiral-stairs12']));
+  await expect(stairsPart(page).locator('p')).toHaveText(['They lead to Upper floor.', 'Nothing matches them on Cellar yet.']);
+  await setDown(page, 'crate', 14, 9);
+  await expect(page.locator('aside.properties .props h2')).toHaveText('Crate');
+  await expect(stairsPart(page)).toHaveCount(0);
+  await page.evaluate(() => (window as any).__app.select(['crate14', 'spiral-stairs12']));
+  await expect(page.locator('aside.properties .props h2')).toHaveText('2 objects');
+  await expect(stairsPart(page)).toHaveCount(0);
+});
+
+test('a trapdoor on a layer of the GM gets steps on one; why it cannot is said', async ({ page }) => {
+  await inn(page);
+  await setDown(page, 'trapdoor', 18.5, 10.5);
+  await page.locator('[data-action="gm-only"]').click();
+  await stairsPart(page).getByRole('button', { name: 'Add a floor below' }).click();
+  await expect(list(page).locator('[aria-current]')).toHaveText('Cellar');
+  expect(await picked(page)).toEqual([['starter:stairs-up', 18.5, 10.5, 0, 0.5]]);
+  expect(await page.evaluate(() => { const { doc } = (window as any).__app; return doc.layers.find((l: any) => l.id === doc.objects[0].layer).gm; })).toBe(true);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('PageUp');
+  await page.evaluate(() => { const w = window as any, cellar = w.__app.floors()[1]; cellar.layers.push({ id: 'g', kind: 'objects', name: 'GM only', gm: true, locked: true }); w.__app.select(['trapdoor18.5']); });
+  await expect(stairsPart(page)).toContainText('Nothing matches it on Cellar yet.');
+  await stairsPart(page).getByRole('button', { name: 'Put steps there' }).click();
+  await expect(page.locator('.map-notice')).toContainText('GM only is locked on Cellar');
+});

@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import type { App } from '../app';
+import type { App, StairsWays } from '../app';
 import { createMap } from '../model/mapDoc';
 import { isPackArt } from '../assets/artRules';
 import { mapFromChoice } from '../templates/templates';
@@ -7,9 +7,10 @@ import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
 import { rememberRecent } from '../project/recent';
-import { ProjectSession, type ProjectSavePoint } from '../project/session';
-import { insertLevel, newFloorName, type FloorWay } from '../model/floors';
+import { ProjectSession, type ProjectSavePoint, type SessionMap } from '../project/session';
+import { insertLevel, newFloorName, shortFloorName, type FloorWay } from '../model/floors';
 import { floorAbove, floorBelow } from '../model/newFloor';
+import { matching, putStairs } from '../model/stairs';
 import { newId } from '../editor/tools/tool';
 import { actionGuard, askSave, askStillSaving, confirmDialog, dialogOpen, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard, type SaveAnswer } from './dialogs';
 
@@ -40,6 +41,7 @@ export interface ProjectActions {
   switchMap(id: string): Promise<void>;
   /** Adds a floor directly above or below a map, the open one if none is given, and opens it. */
   addFloor(way: FloorWay, id?: string): Promise<void>;
+  readonly stairs: StairsWays;
   /** Opens another floor of the open building at the place that is in view. */
   openFloor(id: string): Promise<void>;
   /** Goes up (1) or down (-1) to the next floor that can be read; does nothing past the last one. */
@@ -343,6 +345,24 @@ export function createProjectActions(app: App, ui: {
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
     if (session) await fn(session);
   });
+  function addFloorTo(s: ProjectSession, way: FloorWay, beside: string): void {
+    // What is half drawn goes up with the house.
+    app.finishPending();
+    const building = s.building(beside), here = building.find((m) => m.id === beside)?.floor?.level ?? 0, { level } = insertLevel(here, way);
+    // The house is that of the floor right beneath the new one, as far as that can be read.
+    const under = (building.length ? building : s.maps.filter((m) => m.id === beside)).find((m) => m.openable && (m.floor?.level ?? 0) < level)?.id ?? s.activeId;
+    const ground = building.find((m) => m.floor?.level === 0) ?? s.maps.find((m) => m.id === beside)!;
+    const doc = level > 0 ? floorAbove(s.mapDoc(under)!, under === s.activeId ? app.selected() : [], newId) : floorBelow(s.mapDoc(beside) ?? app.doc);
+    doc.name = newFloorName(ground.name, level, s.maps.map((m) => m.name));
+    s.addFloor(beside, way, doc);
+  }
+  /** The floor right above or below the open one. */
+  function nextFloor(way: FloorWay): SessionMap | null {
+    const floors = session?.building() ?? [], at = floors.findIndex((m) => m.id === session!.activeId);
+    return (at < 0 ? null : floors[at + (way === 'above' ? -1 : 1)]) ?? null;
+  }
+  const floorName = (m: SessionMap) => shortFloorName(m.name, m.floor!.level, session!.building(m.id).map((x) => x.name));
+
   const actions: ProjectActions = {
     get session() {
       return session;
@@ -381,17 +401,37 @@ export function createProjectActions(app: App, ui: {
       if (missing.length) await messageDialog('Some images are missing', missingMessage(missing.length, missing.map((id) => names.get(id) ?? 'an unnamed image'), 'map'));
     }),
     switchMap: (id: string) => withSession('Could not open the map', (s) => s.switchTo(id))(),
-    addFloor: (way: FloorWay, id?: string) => withSession('Could not add a floor', (s) => {
-      // What is half drawn goes up with the house.
-      app.finishPending();
-      const beside = id ?? s.activeId, building = s.building(beside), here = building.find((m) => m.id === beside)?.floor?.level ?? 0, { level } = insertLevel(here, way);
-      // The house is that of the floor right beneath the new one, as far as that can be read.
-      const under = [...(building.length ? building : s.maps.filter((m) => m.id === beside))].find((m) => m.openable && (m.floor?.level ?? 0) < level)?.id ?? s.activeId;
-      const ground = building.find((m) => m.floor?.level === 0) ?? s.maps.find((m) => m.id === beside)!;
-      const doc = level > 0 ? floorAbove(s.mapDoc(under)!, under === s.activeId ? app.selected() : [], newId) : floorBelow(s.mapDoc(beside) ?? app.doc);
-      doc.name = newFloorName(ground.name, level, s.maps.map((m) => m.name));
-      s.addFloor(beside, way, doc);
-    })(),
+    addFloor: (way: FloorWay, id?: string) => withSession('Could not add a floor', (s) => addFloorTo(s, way, id ?? s.activeId))(),
+    stairs: {
+      floor(way: FloorWay) {
+        const next = nextFloor(way);
+        return next && { name: floorName(next), doc: next.openable ? session!.mapDoc(next.id) : null };
+      },
+      go: (id: string, way: FloorWay) => void withSession('Could not open the floor', (s) => {
+        const o = app.doc.objects.find((x) => x.id === id), next = nextFloor(way), there = next?.openable ? s.mapDoc(next.id) : null, to = o && there && matching(app.doc, o, there, way);
+        if (!to) return;
+        s.switchTo(next!.id, 'same place');
+        app.select([to.id]);
+      })(),
+      put(id: string, way: FloorWay) {
+        const o = app.doc.objects.find((x) => x.id === id), next = nextFloor(way), there = next?.openable ? session!.mapDoc(next.id) : null;
+        if (!o || !there) return;
+        const c = putStairs(app.doc, o, there, way, newId, floorName(next!));
+        if ('notice' in c) return app.notify(c.notice);
+        session!.applyTo(next!.id, c);
+        // What lies around the open floor, and the guide, may show them.
+        app.followFloors(true);
+      },
+      add: (id: string, way: FloorWay) => void withSession('Could not add a floor', (s) => {
+        const from = app.doc;
+        addFloorTo(s, way, s.activeId);
+        const o = from.objects.find((x) => x.id === id), c = o && putStairs(from, o, app.doc, way, newId);
+        if (!c || 'notice' in c) return;
+        app.history.apply(c);
+        app.refresh();
+        app.select([matching(from, o, app.doc, way)!.id]);
+      })(),
+    },
     openFloor: (id: string) => withSession('Could not open the floor', (s) => s.switchTo(id, 'same place'))(),
     stepFloor(delta: -1 | 1) {
       const floors = session?.building() ?? [], at = floors.findIndex((m) => m.id === session!.activeId);

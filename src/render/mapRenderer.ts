@@ -240,9 +240,9 @@ export class MapRenderer {
     if (this.guide.set(this.doc, next, sizeOf, anew)) this.wake();
   }
 
-  /** What shows through the open map now; the same as before changes nothing. */
-  setBeneath(beneath: Beneath | null): void {
-    if (sameBeneath(beneath, this.below)) return;
+  /** What shows through the open map now; the same as before changes nothing, unless a map in it was changed (`anew`). */
+  setBeneath(beneath: Beneath | null, anew = false): void {
+    if (beneath === this.below || (!anew && sameBeneath(beneath, this.below))) return;
     const turned = !beneath !== !this.below;
     this.below = beneath;
     this.beneath.set(this.doc, beneath);

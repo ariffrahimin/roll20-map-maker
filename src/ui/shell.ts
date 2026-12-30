@@ -87,6 +87,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const saveToLibrary = actions.guard('Could not save the room', () => saveSelection(app), 'The room was not saved. Your map is as it was.');
   app.saveToLibrary = () => void saveToLibrary();
   app.addFloor = (way) => void actions.addFloor(way);
+  app.stairs = actions.stairs;
   const toolbarActions = {
     newProject: () => void actions.newProject(),
     projects: () => void actions.closeProject(),
@@ -114,11 +115,12 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => !!actions.session && (actions.session.dirty || app.writing.unsaved), onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));
   root.insertBefore(buildToolRail(app), stage);
   root.insertBefore(buildLibraryPanel(app), stage);
-  // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
-  let openMapName = '';
+  // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here. It also says which floors stairs lead to.
+  let shownFor = '';
   root.append(buildPropertiesPanel(app, (redraw) => actions.onSessionChange(() => {
-    if (app.doc.name === openMapName) return;
-    openMapName = app.doc.name;
+    const now = JSON.stringify([app.doc.name, actions.session?.building()]);
+    if (now === shownFor) return;
+    shownFor = now;
     redraw();
   }), buildLayersPanel(app)));
   stage.append(buildFloorsList(app, actions), buildNoticeBar(app));
