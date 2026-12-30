@@ -170,9 +170,15 @@ export function buildLibraryPanel(app: App): HTMLElement {
     const button = (label: string, key: string, onclick: () => void, value = '') => h('button', { type: 'button', dataset: { [key]: value }, onclick }, label);
     const hint = hintFor(query), lines: HTMLElement[] = [];
     if (hint) lines.push(line(hint.text, button(hint.button, 'openTool', () => {
-      if (hint.go.kind) app.tools.wall.kind = hint.go.kind;
-      if (hint.go.shape) app.tools.room.shape = hint.go.shape;
-      app.pickTool(hint.go.tool);
+      const { go } = hint;
+      if (go.tool === 'wall') app.tools.wall.kind = go.kind;
+      else if (go.tool === 'room') app.tools.room.shape = go.shape;
+      app.pickTool(go.tool);
+      // What is picked says which it is: only with nothing picked does the choice stand.
+      if (go.tool === 'text') {
+        app.select([]);
+        app.tools.text.kind = go.kind;
+      }
       app.settingsChanged(); // the panel, when the tool was on already
     })));
     // Without a search, a tab for the GM's own rooms may be empty.

@@ -110,3 +110,9 @@ test('whatever is changed, a key belongs to one action, and the file gives the s
   }
   expect(changes).toBeGreaterThan(300);
 });
+
+test('N is the Text tool, unless the GM gave it to something else before that came', () => {
+  expect(keyTable({})['tool:text']).toEqual(['n']);
+  const mine = keyTable({ grid: ['n'] });
+  expect([mine.grid, mine['tool:text']]).toEqual([['n'], []]);
+});

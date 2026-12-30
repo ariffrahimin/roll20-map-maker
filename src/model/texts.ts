@@ -44,7 +44,21 @@ export function nextNumbers(doc: Pick<MapDoc, 'notes'>, count: number): number[]
   return out;
 }
 
+/** Half the height of a note's mark, in squares. */
+export const NOTE_R = 0.34;
+/** The size of a note's mark, in squares: a disc, wider with more digits. */
+export function noteBox(number: number): { w: number; h: number } {
+  return { w: Math.max(NOTE_R * 2, String(number).length * 0.21 + 0.3), h: NOTE_R * 2 };
+}
+
 const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** How many letters there are, as `cutText` counts them. */
+export function lettersIn(text: string): number {
+  let n = 0;
+  for (const _ of letters.segment(text)) n++;
+  return n;
+}
 
 /** The first `max` letters. What is written with several signs, such as an emoji, stays whole. */
 export function cutText(text: string, max: number): string {

@@ -432,3 +432,14 @@ test('the Select hint tells of the double-click and of Alt', async ({ page }) =>
   await openApp(page);
   await expect(page.locator('aside.properties')).toContainText('Double-click picks a whole room, Alt-click what lies beneath.');
 });
+
+test('a key the GM gave away before the Text tool came stays where it is', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => { const s = (window as any).__settings; s.set({ keys: { grid: ['n'] } }); });
+  await page.keyboard.press('n');
+  expect(await tool(page)).toBe('select');
+  expect(await page.evaluate(() => (window as any).__app.renderer.gridVisible)).toBe(false);
+  await openTab(page);
+  expect([await keys(page, 'grid'), await keys(page, 'tool:text')]).toEqual([['N'], []]);
+  await expect(row(page, 'tool:text')).toContainText('No key');
+});

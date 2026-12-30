@@ -5,6 +5,7 @@ import { roofGroupById } from '../../model/roofs';
 import { openingById, type Opening } from '../../model/openings';
 import { versionOf } from '../../model/variants';
 import type { MapPath, PlacedObject, ScatterArea, Wall } from '../../model/types';
+import { namesOf, notesOf } from '../../model/texts';
 import { lookOf } from '../../model/wallLook';
 import { h } from '../dom';
 import { pictureName } from '../libraryFilter';
@@ -17,6 +18,7 @@ import { pathSection } from './pathSection';
 import { deleteButton, gmButton, kindsAmong, saveButton, summaryOf, trapNote, trapNoteFor } from './pickedParts';
 import { roofSection, roomSection } from './roomSection';
 import { scatterSection } from './scatterSection';
+import { nameSection, noteSection } from './textSection';
 
 /** The one selected area, if the selection is exactly one id and it is an area. */
 function selectedArea(p: Panel): ScatterArea | null {
@@ -42,19 +44,19 @@ function openingSection(p: Panel, o: Opening): HTMLElement {
     pickKeys(p, { turns: false, sized: false, many: false }));
 }
 
-/** A selection of two or more kinds of thing, or of several paths or scatter areas: how many of each, and one Delete for all of it. */
+/** A selection of two or more kinds of thing, or of several paths, scatter areas or notes: how many of each, and one Delete for all of it. */
 function mixedSection(p: Panel, ids: string[]): HTMLElement | null {
   const { app } = p;
   const kinds = kindsAmong(p, ids);
   const several = (list: { id: string }[] = []) => list.filter((x) => ids.includes(x.id)).length > 1;
-  if (kinds.length < 2 && !several(app.doc.paths) && !several(app.doc.scatter)) return null;
+  if (kinds.length < 2 && !several(app.doc.paths) && !several(app.doc.scatter) && !several(notesOf(app.doc))) return null;
   const turns = turnRow(p), total = kinds.reduce((sum, [n]) => sum + n, 0);
   return h('section', {}, h('h2', {}, `${total} things selected`),
     summaryOf(kinds),
     trapNoteFor(p, ids),
     turns,
     deleteButton(p, ids),
-    pickKeys(p, { turns: !!turns, sized: kinds.some(([, what]) => what === 'object'), many: true }));
+    pickKeys(p, { turns: !!turns, sized: kinds.some(([, what]) => what === 'object' || what === 'name'), many: true }));
 }
 
 /** "Layer": the object layer the selected objects, areas and paths sit on; changing it moves them there (one step). */
@@ -124,6 +126,10 @@ function pickedSection(p: Panel): HTMLElement | null {
   if (path) return pathSection(p, path);
   const opening = openingById(app.doc, ids[0]);
   if (opening) return openingSection(p, opening);
+  const names = namesOf(app.doc).filter((n) => ids.includes(n.id));
+  if (names.length) return nameSection(p, names);
+  const note = notesOf(app.doc).find((n) => ids.includes(n.id));
+  if (note) return noteSection(p, note);
   const objs = app.doc.objects.filter((o) => ids.includes(o.id));
   const lights = app.doc.lights.filter((l) => ids.includes(l.id));
   const walls = app.doc.walls.filter((w) => ids.includes(w.id));

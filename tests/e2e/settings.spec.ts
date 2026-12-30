@@ -77,7 +77,7 @@ for (const scheme of ['light', 'dark'] as const) {
         if (!r.width) continue;
         // A long name in the library ends in "…" by design.
         const clipped = b.scrollWidth > b.clientWidth && getComputedStyle(b).textOverflow !== 'ellipsis';
-        if (clipped || r.left < 0 || r.right > innerWidth) bad.push(`${b.className} ${b.textContent}`);
+        if (clipped || r.left < 0 || r.right > innerWidth || (b.closest('nav.tool-rail') && r.bottom > document.querySelector('footer.status-bar')!.getBoundingClientRect().top)) bad.push(`${b.className} ${b.textContent}`);
       }
       const bar = document.querySelector('header.top-bar')!, foot = document.querySelector('footer.status-bar')!;
       if (bar.scrollWidth > bar.clientWidth) bad.push('top bar');
@@ -92,7 +92,7 @@ for (const scheme of ['light', 'dark'] as const) {
     const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('nav.tool-rail button span')!).fontSize));
     const before = await picture(), small = await size();
     const normal: string[][] = [], large: string[][] = [];
-    const tools = ['select', 'brush', 'wall', 'room', 'scatter', 'path', 'light'];
+    const tools = ['select', 'brush', 'wall', 'room', 'scatter', 'path', 'light', 'text'];
     for (const t of tools) { await page.locator(`[data-tool="${t}"]`).click(); normal.push(await cut()); }
     await change(page, { textSize: 'large' });
     expect(await size()).toBeCloseTo(small * 1.15, 1);

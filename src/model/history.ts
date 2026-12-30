@@ -33,6 +33,8 @@ export class History {
   private trimmed = 0;
   private stamp = nextRevision();
   private listeners = new Set<() => void>();
+  /** Ends what is still being typed on the map, as a step of its own, before another step is done, undone or redone. */
+  before: (() => void) | null = null;
 
   constructor(private doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
 
@@ -42,6 +44,7 @@ export class History {
   }
 
   apply(c: Command): void {
+    this.settle();
     c.do(this.doc);
     this.stamp = nextRevision();
     if (this.savedAt > this.done.length) this.savedAt = -1;
@@ -49,6 +52,12 @@ export class History {
     this.undone = [];
     while (this.done.length > 1 && (this.done.length > this.limit || this.bytes > this.maxBytes)) this.trimOldest();
     this.emit();
+  }
+
+  private settle(): void {
+    const { before } = this;
+    this.before = null;
+    before?.();
   }
 
   /** The last done step; null when there is none. */
@@ -76,6 +85,7 @@ export class History {
   }
 
   undo(): boolean {
+    this.settle();
     const c = this.done.pop();
     if (!c) return false;
     c.undo(this.doc);
@@ -86,6 +96,7 @@ export class History {
   }
 
   redo(): boolean {
+    this.settle();
     const c = this.undone.pop();
     if (!c) return false;
     c.do(this.doc);

@@ -14,6 +14,8 @@ export interface Panel {
   /** Does one step and draws the panel anew. */
   apply(c: Command): void;
   render(): void;
+  /** The panel is being drawn anew: a field that goes is not one the GM leaves. */
+  readonly drawing: boolean;
   /** A slider is held: a library change waits for its end before the panel is drawn anew. */
   slideStart(): void;
   slideEnd(): void;
@@ -118,11 +120,11 @@ export function turnRow(p: Panel): HTMLElement | null {
 }
 
 /** The last line for what is picked: the keys that work on it. */
-export function pickKeys(p: Panel, { turns, sized, many }: { turns: boolean; sized: boolean; many: boolean }): HTMLElement | null {
+export function pickKeys(p: Panel, { turns, sized, many, mirrors = turns }: { turns: boolean; sized: boolean; many: boolean; mirrors?: boolean }): HTMLElement | null {
   const it = many ? 'them' : 'it', its = many ? 'their size' : 'its size';
   const parts: ([string, string, string, ...ActionId[]] | false)[] = [
     turns && [`turns ${it}`, `turn ${it}`, ' and ', 'rotate', 'rotate-back'], sized && [`changes ${its}`, `change ${its}`, ' and ', 'smaller', 'bigger'],
-    turns && [`mirrors ${it}`, '', '', 'flip'], [`removes ${it}`, '', '', 'delete'],
+    mirrors && [`mirrors ${it}`, '', '', 'flip'], [`removes ${it}`, '', '', 'delete'],
   ];
   const said = parts.flatMap((part) => {
     if (!part) return [];

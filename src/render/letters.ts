@@ -1,4 +1,4 @@
-import { textRow } from '../model/texts';
+import { NOTE_R, noteBox, textRow } from '../model/texts';
 import type { Lettering, MapDoc, MapName, MapNote } from '../model/types';
 import { SECRET, SECRET_EDGE } from './wallLayer';
 
@@ -82,13 +82,6 @@ function measure({ text, letters }: Pick<MapName, 'text' | 'letters'>): Measured
 export function nameBox(n: Pick<MapName, 'text' | 'letters' | 'size'>): { w: number; h: number } {
   const { halfW, halfH } = measure(n);
   return { w: (halfW * 2 + EDGE) * n.size, h: (halfH * 2 + EDGE) * n.size };
-}
-
-/** Half the height of a note's mark, in squares. */
-const NOTE_R = 0.34;
-/** The size of a note's mark, in squares: a disc, wider with more digits. */
-export function noteBox(number: number): { w: number; h: number } {
-  return { w: Math.max(NOTE_R * 2, String(number).length * 0.21 + 0.3), h: NOTE_R * 2 };
 }
 
 /** The colour round letters: dark round light ones, light round dark ones. */

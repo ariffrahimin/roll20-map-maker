@@ -187,7 +187,9 @@ body.dragging-tile { -webkit-user-select: none; user-select: none; }
 .field output { color: var(--muted); font-variant-numeric: tabular-nums; }
 .field input[type=number], .field input[type=text], .field select { width: 128px; font: inherit; color: var(--text);
   background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; }
-.field input[type=number]:focus, .field input[type=text]:focus, .field select:focus { border-color: var(--accent); outline: none; }
+.field textarea { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 6px; resize: vertical; }
+.field.stacked textarea, .field.stacked input[type=text] { width: 100%; box-sizing: border-box; }
+.field textarea:focus, .field input[type=number]:focus, .field input[type=text]:focus, .field select:focus { border-color: var(--accent); outline: none; }
 .field input[type=color] { width: 48px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: none; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -206,6 +208,20 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .field.stacked { grid-template-columns: 1fr; }
 .segmented.cols-2 { display: grid; grid-template-columns: 1fr 1fr; }
 .segmented.cols-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+.swatches { display: flex; align-items: center; gap: 4px; }
+.swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; }
+.swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.swatches input[type=color] { width: 32px; margin-left: 4px; }
+.segmented button[aria-pressed=true] { background: var(--panel); color: var(--text); border-color: var(--line); }
+.in-storybook { font: italic 600 calc(15px * var(--text-scale)) "EB Garamond", serif; }
+.in-carved { font: 700 calc(13px * var(--text-scale)) "Cinzel", serif; }
+.in-old-script { font: 400 calc(13px * var(--text-scale)) "Uncial Antiqua", serif; }
+.in-by-hand { font: 700 calc(16px * var(--text-scale)) "Caveat", cursive; }
+.in-plain { font: 600 calc(13px * var(--text-scale)) "Source Sans 3", sans-serif; }
+.note-list { display: flex; flex-direction: column; gap: 1px; max-height: 300px; overflow-y: auto; padding: 2px; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); }
+.note-list button { flex: none; text-align: left; background: none; border-color: transparent; padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-list button:hover { background: var(--raised); }
+.note-list button[aria-pressed=true] { background: var(--selected); }
 [data-scatter-search] { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px 8px; }
 [data-scatter-search]:focus { border-color: var(--accent); outline: none; }
 .scatter-picks { display: flex; flex-direction: column; gap: 1px; max-height: 300px; overflow-y: auto; padding: 2px;

@@ -5,7 +5,7 @@
 export type Combo = string;
 
 export type ActionId =
-  | 'tool:select' | 'tool:brush' | 'tool:wall' | 'tool:room' | 'tool:scatter' | 'tool:path' | 'tool:light'
+  | 'tool:select' | 'tool:brush' | 'tool:wall' | 'tool:room' | 'tool:scatter' | 'tool:path' | 'tool:light' | 'tool:text'
   | 'rotate' | 'rotate-back' | 'bigger' | 'smaller' | 'flip' | 'forward' | 'backward' | 'duplicate' | 'delete'
   | 'undo' | 'redo' | 'grid' | 'pan' | 'fit' | 'zoom-actual' | 'zoom-in' | 'zoom-out'
   | 'new-project' | 'new' | 'open' | 'save' | 'save-as' | 'export' | 'settings' | 'shortcuts'
@@ -32,6 +32,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   act('Tools', 'tool:scatter', 'Scatter', 't'),
   act('Tools', 'tool:path', 'Paths', 'p'),
   act('Tools', 'tool:light', 'Lights', 'l'),
+  act('Tools', 'tool:text', 'Text', 'n'),
   act('Objects', 'rotate', 'Turn right', 'r'),
   act('Objects', 'rotate-back', 'Turn left', 'shift+r'),
   act('Objects', 'bigger', 'Bigger (object or brush)', ']'),

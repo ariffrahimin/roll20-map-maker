@@ -45,9 +45,9 @@ export function setNoteNumber(doc: MapDoc, id: string, number: number): Command 
   }));
 }
 
-export function deleteTexts(ids: string[]): Command {
+export function deleteTexts(ids: string[], label = 'Delete'): Command {
   const gone = new Set(ids);
-  return change('Delete', (_kind, list) => ({ ...list, items: list.items.filter((x) => !gone.has(x.id)) }));
+  return change(label, (_kind, list) => ({ ...list, items: list.items.filter((x) => !gone.has(x.id)) }));
 }
 
 /** Hides or locks all names or all notes, as a layer is. */

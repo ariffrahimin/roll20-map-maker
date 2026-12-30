@@ -7,18 +7,24 @@ import { andThen, moveBy, putBox, putPoint, squaresAround, tidyAngle, turnBox, t
 import { unitEdges } from './roomWalls';
 import type { Edge } from './rooms';
 import { pruneSelection } from './selection';
+import { updateName } from './textCommands';
+import { NAME_SIZE, namesOf } from './texts';
 import type { MapDoc, PlacedObject, Vec2, Wall } from './types';
 import { wholeRooms } from './wholeRooms';
 
 /** Degrees a turn takes things that needn't stay on the grid. */
-const STEP = 15;
+export const TURN_STEP = 15;
 
 /** What a turn or mirror changes of an object that stays where it is. */
 export const turnOne = (o: Pick<PlacedObject, 'rotation' | 'flipX'>, way: TurnWay): Partial<PlacedObject> => (
-  way === 'mirror' ? { flipX: !o.flipX } : { rotation: tidyAngle(o.rotation + (way === 'right' ? STEP : -STEP)) });
+  way === 'mirror' ? { flipX: !o.flipX } : { rotation: tidyAngle(o.rotation + (way === 'right' ? TURN_STEP : -TURN_STEP)) });
 
 /** An object's scale after one step bigger or smaller. */
 export const resized = (scale: number, way: 'bigger' | 'smaller'): number => (way === 'bigger' ? Math.min(20, scale * 1.1) : Math.max(0.1, scale * 0.9));
+
+/** How high a name's letters are after one step bigger or smaller. */
+export const resizedName = (size: number, way: 'bigger' | 'smaller'): number =>
+  Math.min(NAME_SIZE.max, Math.max(NAME_SIZE.min, Math.round(size * (way === 'bigger' ? 1.1 : 0.9) * 100) / 100));
 
 /** A turn ready to apply, or the reason there is none. `pushed` is the step that brought it back onto the map, 0, 0 when it fitted. */
 export type Turned = (Extract<Placed, { command: Command }> & { pushed: Vec2 }) | Extract<Placed, Refusal>;
@@ -28,10 +34,12 @@ export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
  * Turns or mirrors everything among `ids` as one block, except on hidden or locked layers. With walls it turns
  * a quarter, about the box of the rooms and walls, and stays on whole squares; several things without walls turn
  * 15 degrees about the mean of their points. What would leave the map is pushed back onto it, or a notice says
- * that it can't be. One object alone turns or flips where it is. Null for anything else alone.
+ * that it can't be. One object alone turns or flips where it is, and one name turns; letters are never mirrored. Null for anything else alone.
  */
 export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () => string): Turned | null {
   const picked = pruneSelection(doc, ids), has = new Set(picked), label = way === 'mirror' ? 'Mirror' : 'Turn';
+  const name = picked.length === 1 && namesOf(doc).find((n) => n.id === picked[0]);
+  if (name) return way === 'mirror' ? null : { command: batch(label, [updateName(name.id, { rotation: tidyAngle(name.rotation + (way === 'right' ? TURN_STEP : -TURN_STEP)) })]), ids: picked, ground: [], pushed: { x: 0, y: 0 } };
   const of = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => has.has(x.id));
   const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []);
   const middles = [...objects, ...lights].map((x) => x.pos);
@@ -56,7 +64,7 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
     const d = pushBack(doc, kept.map((q) => putPoint(p, q)), false);
     return d ? place(andThen(p, moveBy(d)), d) : NO_ROOM;
   }
-  const angle = way === 'right' ? STEP : -STEP;
+  const angle = way === 'right' ? TURN_STEP : -TURN_STEP;
   const cos = Math.cos((angle * Math.PI) / 180), sin = Math.sin((angle * Math.PI) / 180);
   const about = (q: Vec2): Vec2 => ({ x: mean.x + (q.x - mean.x) * cos - (q.y - mean.y) * sin, y: mean.y + (q.x - mean.x) * sin + (q.y - mean.y) * cos });
   const d = pushBack(doc, kept.map(about), false);

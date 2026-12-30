@@ -6,6 +6,7 @@ import { roofGroupById } from '../../model/roofs';
 import { newId } from '../../editor/tools/tool';
 import type { PlacedObject } from '../../model/types';
 import { h } from '../dom';
+import { namesOf, notesOf } from '../../model/texts';
 import type { Panel } from './fields';
 
 /** Says that players will see a trap; `inRoom` when a whole room is picked, whose panel can't hide it. */
@@ -46,6 +47,7 @@ export function kindsAmong(p: Panel, ids: string[]): [number, string][] {
   const counts: [number, string][] = [
     [among(doc.objects), 'object'], [among(doc.walls), 'wall'], [among(doc.paths ?? []), 'path'], [among(doc.lights), 'light'],
     [among(doc.scatter ?? []), 'scatter area'], [ids.filter((id) => roofGroupById(doc, id)).length, 'roof'],
+    [among(namesOf(doc)), 'name'], [among(notesOf(doc)), 'note'],
   ];
   return counts.filter(([n]) => n);
 }

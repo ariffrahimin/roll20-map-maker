@@ -1,5 +1,6 @@
 import type { AssetLibrary } from '../../assets/library';
 import type { ActionId } from '../keymap';
+import type { Writing } from '../writing';
 import type { History } from '../../model/history';
 import { type Refusal, roofsLayer } from '../../model/layers';
 import type { GroundRect } from '../../model/mapDoc';
@@ -8,7 +9,7 @@ import type { Placement } from '../../model/placement';
 import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Square } from '../../model/squares';
-import type { Layer, LayerKind, MapDoc, MapPath, PlacedObject, Vec2, WallKind } from '../../model/types';
+import type { Layer, LayerKind, MapDoc, MapName, MapPath, PlacedObject, Vec2, WallKind } from '../../model/types';
 
 /** How a rectangle looks: dragged, about to be painted or built, or picking what is inside; or the squares under the brush, an outline without a fill. */
 export type PreviewLook = 'paint' | 'select' | 'brush';
@@ -74,6 +75,12 @@ export interface ToolContext {
   notify(text: string, blocked?: string): void;
   /** Paint was asked for where no texture is chosen: says so and shows the textures. */
   needTexture(): void;
+  /** The size of a name's letters in squares, before it is turned. */
+  nameBox(n: MapName): { w: number; h: number };
+  /** Puts the cursor in the field of this name or note. */
+  editText(id: string): void;
+  /** The name or note that is being typed. */
+  readonly writing: Writing;
   /** The props an area shows now (empty for an unknown area). */
   instancesOf(areaId: string): ScatterInstance[];
 }
@@ -89,7 +96,7 @@ export interface ToolPointer {
   held?: boolean;
 }
 
-export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'scatter' | 'path' | 'pan';
+export type ToolId = 'brush' | 'select' | 'wall' | 'room' | 'light' | 'scatter' | 'path' | 'text' | 'pan';
 
 export interface Tool {
   readonly id: ToolId;

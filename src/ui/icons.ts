@@ -1,6 +1,6 @@
 /** The app's line icons: 24-unit paths drawn with a 1.7 stroke in the current text colour. */
 export type IconName =
-  | 'select' | 'paint' | 'walls' | 'rooms' | 'scatter' | 'paths' | 'lights' | 'grid'
+  | 'select' | 'paint' | 'walls' | 'rooms' | 'scatter' | 'paths' | 'lights' | 'text' | 'grid'
   | 'undo' | 'redo' | 'export' | 'search' | 'chevron-down' | 'chevron-right' | 'plus' | 'more'
   | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map' | 'objects' | 'roofs';
 
@@ -13,6 +13,7 @@ export const ICON_PATHS: Record<IconName, string> = {
   scatter: 'M6 7m-2 0a2 2 0 104 0a2 2 0 10-4 0M17 6m-2 0a2 2 0 104 0a2 2 0 10-4 0M12 13m-2 0a2 2 0 104 0a2 2 0 10-4 0M6 18m-2 0a2 2 0 104 0a2 2 0 10-4 0M18 18m-2 0a2 2 0 104 0a2 2 0 10-4 0',
   paths: 'M5 21c1-5 6-6 7-10S16 5 19 3',
   lights: 'M12 12m-4 0a4 4 0 108 0a4 4 0 10-8 0M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  text: 'M5 8V4h14v4M12 4v16M8.5 20h7',
   grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
   undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11',
   redo: 'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13',

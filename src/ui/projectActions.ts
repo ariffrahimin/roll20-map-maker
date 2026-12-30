@@ -137,7 +137,7 @@ export function createProjectActions(app: App, ui: {
   /** The library's images over the opened file's own, so images this machine can't read are kept as they were. */
   const images = (s: ProjectSession) => (s.fileImages.size ? new Map([...s.fileImages, ...app.library.userAssets()]) : app.library.userAssets());
   const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), images(s), s.keepAssets);
-  const autosaver = new Autosaver(platform, () => snapshot(session!), () => session?.dirty ?? false, () => session?.path ?? null, () => session?.revision ?? 0);
+  const autosaver = new Autosaver(platform, () => snapshot(session!), () => !!session && (session.dirty || app.writing.unsaved), () => session?.path ?? null, () => (session?.revision ?? 0) + app.writing.count);
   const unsaved = () => {
     // A slip in either must not keep the question away, or the window could never be closed.
     for (const finish of [() => ui.landTyping(), () => app.finishPending()]) {
@@ -262,7 +262,7 @@ export function createProjectActions(app: App, ui: {
     s.markSaved(platform.remembersPaths ? where : null, at);
     await remember(s);
     // Work that isn't in the file stays in the recovery copy, made anew: one older than the file must not be offered.
-    await best(() => (session?.dirty ? autosaver.tick() : autosaver.clear()));
+    await best(() => (session?.dirty || app.writing.unsaved ? autosaver.tick() : autosaver.clear()));
     return true;
   };
 

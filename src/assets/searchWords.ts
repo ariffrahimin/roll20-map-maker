@@ -82,10 +82,10 @@ export interface ToolHint {
   words: readonly string[];
   text: string;
   button: string;
-  go: { tool: 'wall' | 'room' | 'path' | 'light' | 'scatter'; kind?: WallKind; shape?: RoomShape };
+  go: { tool: 'wall'; kind: WallKind } | { tool: 'room'; shape: RoomShape } | { tool: 'text'; kind: 'name' | 'note' } | { tool: 'path' | 'light' | 'scatter' };
 }
 
-const OPENINGS = 'Doors, windows and openings are in the Walls tool.', ROOMS = 'Rooms, with floor and roof, are in the Rooms tool.';
+const OPENINGS = 'Doors, windows and openings are in the Walls tool.', ROOMS = 'Rooms, with floor and roof, are in the Rooms tool.', TEXTS = 'Names and notes are in the Text tool.';
 
 /** The first one that fits is shown: a secret door before a door. */
 export const TOOL_HINTS: readonly ToolHint[] = [
@@ -98,5 +98,7 @@ export const TOOL_HINTS: readonly ToolHint[] = [
   { words: ['cave', 'caves'], text: 'Caves are dug with the Rooms tool.', button: 'Open Rooms', go: { tool: 'room', shape: 'cave' } },
   { words: ['road', 'roads', 'river', 'rivers', 'path', 'paths', 'stream', 'trail'], text: 'Roads and rivers are in the Paths tool.', button: 'Open Paths', go: { tool: 'path' } },
   { words: ['light', 'lights', 'lamp', 'lantern', 'torch', 'candle'], text: 'Things that shine need a light from the Lights tool.', button: 'Open Lights', go: { tool: 'light' } },
+  { words: ['text', 'name', 'names', 'label', 'labels'], text: TEXTS, button: 'Open Text', go: { tool: 'text', kind: 'name' } },
+  { words: ['note', 'notes', 'number', 'numbers'], text: TEXTS, button: 'Open Text', go: { tool: 'text', kind: 'note' } },
   { words: ['forest', 'forests'], text: 'Scatter fills an area with trees.', button: 'Open Scatter', go: { tool: 'scatter' } },
 ];

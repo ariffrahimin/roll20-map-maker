@@ -4,7 +4,8 @@ import type { Platform } from '../platform/types';
 import { saveProjectArchive } from '../project/projectArchive';
 import { loadProject, saveProject } from '../project/projectFile';
 import { prepareExport, prepareSecrets, runExport } from '../export/exportFlow';
-import { nameBox, noteBox } from '../render/letters';
+import { noteBox } from '../model/texts';
+import { nameBox } from '../render/letters';
 import { fieldKind } from '../editor/clipboardInput';
 import { isReload } from '../editor/keymap';
 import { openSettings, type Settings } from '../settings/settings';
@@ -104,7 +105,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     shortcuts: toolbarActions.shortcuts,
   };
 
-  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => actions.session?.dirty ?? false, onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));
+  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => !!actions.session && (actions.session.dirty || app.writing.unsaved), onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));
   root.insertBefore(buildToolRail(app), stage);
   root.insertBefore(buildLibraryPanel(app), stage);
   // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here.
@@ -121,7 +122,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
 
   const syncTitle = () => {
     const s = actions.session;
-    document.title = s ? `Map Maker — ${s.name} — ${app.doc.name}${s.dirty ? ' •' : ''}` : 'Map Maker';
+    document.title = s ? `Map Maker — ${s.name} — ${app.doc.name}${s.dirty || app.writing.unsaved ? ' •' : ''}` : 'Map Maker';
   };
   actions.onSessionChange(syncTitle);
   syncTitle();

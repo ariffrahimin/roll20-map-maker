@@ -3,7 +3,8 @@ import { openingId, segmentsNear } from '../model/openings';
 import { buildPathIndex, type PathIndex } from '../model/pathGeometry';
 import { roofAt } from '../model/roofs';
 import type { ScatterInstance } from '../model/scatterPlace';
-import type { Layer, Light, MapDoc, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../model/types';
+import { namesOf, noteBox, notesOf, textRow } from '../model/texts';
+import type { Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../model/types';
 import { cornerAt } from '../model/wallEdit';
 import type { ToolContext } from './tools/tool';
 import { SEGMENT_HIT } from './tools/wallTool';
@@ -22,12 +23,24 @@ function footprint(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale'>): 
 
 /** True when `p` lies inside the object's rotated footprint. */
 function covers(ctx: ToolContext, o: Pick<PlacedObject, 'asset' | 'scale' | 'pos' | 'rotation'>, p: Vec2): boolean {
-  const { w, h } = footprint(ctx, o);
-  const a = (-o.rotation * Math.PI) / 180;
-  const dx = p.x - o.pos.x, dy = p.y - o.pos.y;
+  return inBox(p, o.pos, footprint(ctx, o), o.rotation);
+}
+
+/** True when `p` lies in a box of this size round `middle`, turned by so many degrees. */
+function inBox(p: Vec2, middle: Vec2, { w, h }: { w: number; h: number }, degrees = 0): boolean {
+  const a = (-degrees * Math.PI) / 180;
+  const dx = p.x - middle.x, dy = p.y - middle.y;
   const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
   return Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2;
 }
+
+/** The notes and then the names under `p`, unless they are hidden or locked, topmost first. */
+export function* textsAt(ctx: ToolContext, p: Vec2): Generator<{ kind: 'names'; item: MapName } | { kind: 'notes'; item: MapNote }> {
+  const { doc } = ctx;
+  if (isOpen(textRow(doc, 'notes'))) for (const item of notesOf(doc).slice().reverse()) if (inBox(p, item.pos, noteBox(item.number))) yield { kind: 'notes', item };
+  if (isOpen(textRow(doc, 'names'))) for (const item of namesOf(doc).slice().reverse()) if (inBox(p, item.pos, ctx.nameBox(item), item.rotation)) yield { kind: 'names', item };
+}
+export const textAt = (ctx: ToolContext, p: Vec2) => textsAt(ctx, p).next().value ?? null;
 
 /** The lights whose dot is under `p` (never less than 8 screen pixels from its middle), the nearest first. */
 function lightsAt(ctx: ToolContext, p: Vec2): Light[] {

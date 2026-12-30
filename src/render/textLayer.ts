@@ -1,7 +1,7 @@
 import { CanvasSource, Container, Sprite, Texture } from 'pixi.js';
-import { namesOf, notesOf } from '../model/texts';
+import { namesOf, notesOf, noteBox } from '../model/texts';
 import type { MapDoc, Vec2 } from '../model/types';
-import { lettersMissing, loadLetters, nameBox, noteBox, paintName, paintNumber, textsShown } from './letters';
+import { lettersMissing, loadLetters, nameBox, paintName, paintNumber, textsShown } from './letters';
 import type { PathView } from './pathLayer';
 
 /** Pixels a square that a text is painted with: steps of two, so that not every zoom paints it anew. */

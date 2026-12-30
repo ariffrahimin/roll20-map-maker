@@ -71,6 +71,8 @@ describe('what the Library shows', () => {
     expect(hintFor('river')?.go).toEqual({ tool: 'path' });
     expect(hintFor('lamp')?.go).toEqual({ tool: 'light' });
     expect(hintFor('forest')?.go).toEqual({ tool: 'scatter' });
+    for (const q of ['text', 'name', 'names', 'label']) expect(hintFor(q), q).toEqual(expect.objectContaining({ text: 'Names and notes are in the Text tool.', button: 'Open Text', go: { tool: 'text', kind: 'name' } }));
+    for (const q of ['note', 'notes', 'number']) expect(hintFor(q)?.go, q).toEqual({ tool: 'text', kind: 'note' });
     for (const q of ['do', '', '  ', 'trapdoor', 'chair', 'doorway']) expect(hintFor(q), q).toBeNull();
   });
 });

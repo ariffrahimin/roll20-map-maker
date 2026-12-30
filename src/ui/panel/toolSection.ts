@@ -14,6 +14,7 @@ import { brushKeys, groundOptions, roofOptions, segmented, slider, squares, turn
 import { nextLightSection } from './lightSection';
 import { newPathSection } from './pathSection';
 import { newScatterSection } from './scatterSection';
+import { textToolSection } from './textSection';
 
 /** The settings of the tool in use. */
 export function toolSection(p: Panel): HTMLElement | null {
@@ -21,6 +22,7 @@ export function toolSection(p: Panel): HTMLElement | null {
   const t = app.activeTool.id;
   if (t === 'path') return newPathSection(p);
   if (t === 'scatter') return newScatterSection(p);
+  if (t === 'text') return textToolSection(p);
   if (t === 'brush') {
     const b = app.tools.brush;
     const target = app.layerTarget('paint');

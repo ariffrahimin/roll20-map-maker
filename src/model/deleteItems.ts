@@ -6,6 +6,8 @@ import { roofGroupById, withRoofs } from './roofs';
 import { planRoomChange } from './rooms';
 import { applyEdgeChanges, unitEdges } from './roomWalls';
 import { pruneSelection } from './selection';
+import { deleteTexts } from './textCommands';
+import { namesOf, notesOf } from './texts';
 import type { MapDoc } from './types';
 import { wholeRooms, type WholeRooms } from './wholeRooms';
 
@@ -37,6 +39,8 @@ export function deleteItems(doc: MapDoc, ids: string[], newId: () => string): Co
   for (const l of doc.lights) if (gone.has(l.id)) cmds.push(deleteLight(l.id));
   for (const a of doc.scatter ?? []) if (gone.has(a.id)) cmds.push(deleteArea(a.id));
   for (const p of doc.paths ?? []) if (gone.has(p.id)) cmds.push(deletePath(p.id));
+  const texts = [...namesOf(doc), ...notesOf(doc)].filter((x) => gone.has(x.id)).map((x) => x.id);
+  if (texts.length) cmds.push(deleteTexts(texts));
   return cmds.length ? batch('Delete', cmds) : null;
 }
 

@@ -7,6 +7,7 @@ import { afterLayersChanged, claimLayer, forPlayers, initialMemory, remember, re
 import { keyTable } from './editor/keyEdits';
 import { Keymap, PICK_ACTIONS, TOOL_ACTIONS, type ActionId } from './editor/keymap';
 import { keyOnMap, landTool } from './editor/picked';
+import { Writing } from './editor/writing';
 import { StepPicks } from './editor/stepPicks';
 import { BrushTool } from './editor/tools/brushTool';
 import { LightTool } from './editor/tools/lightTool';
@@ -18,6 +19,7 @@ import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
 import { ScatterTool } from './editor/tools/scatterTool';
+import { TextTool } from './editor/tools/textTool';
 import { WallTool } from './editor/tools/wallTool';
 import { itemsInBox } from './model/boxSelect';
 import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
@@ -38,16 +40,18 @@ import type { Placement } from './model/placement';
 import type { RoomOutline } from './model/roomClip';
 import { pruneSelection } from './model/selection';
 import type { Placed } from './model/placeItems';
+import { namesOf, notesOf } from './model/texts';
 import { roofGroupById, roofGroups } from './model/roofs';
 import { planRoomChange } from './model/rooms';
 import { setCave, setRooms } from './model/commands';
 import { stampCave } from './model/caves';
 import { caveShape, distanceAt } from './model/caveShape';
-import type { AssetId, Layer, LayerKind, MapDoc, MapPath, Vec2, Wall, WallKind } from './model/types';
+import type { AssetId, Layer, LayerKind, MapDoc, MapName, MapPath, Vec2, Wall, WallKind } from './model/types';
 import { ArtPacks } from './packs/artPacks';
 import { PackStore } from './packs/packStore';
 import type { Platform } from './platform/types';
 import { carriedArt } from './project/projectFile';
+import { nameBox } from './render/letters';
 import { MapRenderer } from './render/mapRenderer';
 import { mapOfClip } from './rooms/roomMap';
 import { READY_ROOMS } from './rooms/readyRooms';
@@ -71,7 +75,9 @@ export class App implements ToolContext {
   readonly saved: SavedRooms;
   /** The art packs on this computer, and those the website has. */
   readonly packs: ArtPacks;
-  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool; path: PathTool };
+  readonly tools: { brush: BrushTool; select: SelectTool; wall: WallTool; room: RoomTool; light: LightTool; scatter: ScatterTool; path: PathTool; text: TextTool };
+  /** The name or note being typed. */
+  readonly writing: Writing;
   activeTool: Tool;
   /** Extra handlers for app-level shortcuts (save, open, export...), set by the UI. */
   actions: Partial<Record<ActionId, () => void>> = {};
@@ -102,7 +108,7 @@ export class App implements ToolContext {
   /** The size and first corner of the map as it was last shown. */
   private shownGrid = '';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>(), 'pick-tool': new Set<Listener>(), 'show-saved': new Set<Listener>() };
+  private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>(), 'edit-text': new Set<Listener>(), 'pick-tool': new Set<Listener>(), 'show-saved': new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
   /** The key (`KeyboardEvent.code`) held down to move the map. */
@@ -156,7 +162,9 @@ export class App implements ToolContext {
     this.layerState = layerStateOf(doc);
     this.shownGrid = gridKey(doc);
     this.watchHistory();
-    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this) };
+    // Whoever says whether all is saved goes by the history.
+    this.writing = new Writing(this, () => this.emit('history'));
+    this.tools = { brush: new BrushTool(this), select: new SelectTool(this), wall: new WallTool(this), room: new RoomTool(this), light: new LightTool(this), scatter: new ScatterTool(this), path: new PathTool(this), text: new TextTool(this) };
     this.activeTool = this.tools.select;
     this.tools.select.onPlacingChange = () => {
       const { setDown, placeAsset } = this.tools.select;
@@ -246,6 +254,7 @@ export class App implements ToolContext {
     if (layer && !(layer.kind === 'objects' && layer.gm)) this.setMemory(remember(this.mem, layer));
   }
   private setSelection(ids: string[]): void {
+    if (this.writing.id !== null && !ids.includes(this.writing.id)) this.writing.land();
     this.selection = ids;
     this.renderer.setSelection(ids);
     this.activeTool.sync?.();
@@ -253,6 +262,13 @@ export class App implements ToolContext {
   }
   selected(): string[] {
     return this.selection;
+  }
+  nameBox(n: MapName): { w: number; h: number } {
+    return nameBox(n);
+  }
+  editText(id: string): void {
+    if (this.selection.length !== 1 || this.selection[0] !== id) this.select([id]);
+    this.emit('edit-text');
   }
   instancesOf(areaId: string): ScatterInstance[] {
     return this.renderer.scatter.instancesOf(areaId);
@@ -383,6 +399,7 @@ export class App implements ToolContext {
    */
   setDoc(doc: MapDoc, history?: History, view?: MapView | null): void {
     this.dropWish();
+    this.writing.land();
     this.activeTool.cancel();
     const was = { doc: this.doc, history: this.history, view: this.currentView(), mem: this.mem, selection: this.selection };
     try {
@@ -473,8 +490,9 @@ export class App implements ToolContext {
     return this.renderer.viewport.view();
   }
 
-  /** Finishes a half-drawn wall, path, stroke or drag into the open map's history. What can't stand on its own yet, such as a room outline, stays as it is. */
+  /** Finishes what is being typed, or a half-drawn wall, path, stroke or drag, into the open map's history. What can't stand on its own yet, such as a room outline, stays as it is. */
   finishPending(): void {
+    this.writing.land();
     if (this.activeTool.finishPending) this.activeTool.finishPending();
     else this.activeTool.commitPending();
   }
@@ -488,6 +506,14 @@ export class App implements ToolContext {
   zoomTo(zoom: number): void {
     const { width, height } = this.renderer.screenSize;
     this.renderer.viewport.zoomTo({ x: width / 2, y: height / 2 }, zoom);
+    this.viewJumped();
+  }
+
+  /** Moves the view only when this place isn't in it: then it comes to the middle. */
+  bringIntoView(p: Vec2): void {
+    const { width, height } = this.renderer.screenSize, { viewport } = this.renderer, at = viewport.gridToScreen(p), edge = 24;
+    if (at.x >= edge && at.y >= edge && at.x <= width - edge && at.y <= height - edge) return;
+    viewport.panBy(width / 2 - at.x, height / 2 - at.y);
     this.viewJumped();
   }
 
@@ -546,13 +572,15 @@ export class App implements ToolContext {
 
   undo(): void {
     // Undo while a wall, road or room outline is being drawn takes back its last point only; it doesn't also undo the step
-    // before it. With a copied room still to be set down, or a box being dragged, it drops that.
-    if (this.dropWish() || this.tools.select.stopSetDown() || this.activeTool.takeBack?.() || this.activeTool.commitPending()) return;
+    // before it. With a copied room still to be set down, or a box being dragged, it drops that; and a name without a letter yet.
+    if (this.dropWish() || this.tools.select.stopSetDown() || this.writing.dropEmpty() || this.activeTool.takeBack?.() || this.activeTool.commitPending()) return;
+    this.writing.land();
     this.takeStep('undo');
   }
 
   redo(): void {
     // What is being drawn stays unfinished: recording it as a step would wipe the redo history.
+    this.writing.land();
     this.activeTool.commitPending(true);
     this.takeStep('redo');
     // As when the drawing began: a Backspace too many must find nothing picked.
@@ -857,6 +885,7 @@ export class App implements ToolContext {
       case 'tool:light': return this.pickTool('light');
       case 'tool:scatter': return this.pickTool('scatter');
       case 'tool:path': return this.pickTool('path');
+      case 'tool:text': return this.pickTool('text');
       case 'grid': return this.setGridVisible(!this.renderer.gridVisible);
       case 'undo': return this.undo();
       case 'redo': return this.redo();
@@ -905,7 +934,7 @@ export class App implements ToolContext {
     if (!el.isConnected) {
       const now = changes();
       if (!panel || !label || now.length !== before.length || now.some((x, i) => x !== before[i])) return;
-      back = [...panel.querySelectorAll<HTMLInputElement>('label.field input, label.field select')].find((x) => { const [h, l] = words(x); return h === heading && l === label; });
+      back = [...panel.querySelectorAll<HTMLInputElement>('label.field input, label.field textarea, label.field select')].find((x) => { const [h, l] = words(x); return h === heading && l === label; });
     }
     back?.focus({ preventScroll: true });
     if (from != null) back?.setSelectionRange(from, to);
@@ -927,6 +956,8 @@ export class App implements ToolContext {
       }
       this.follow();
     });
+    // After a tap the browser presses its mouse once more, which would take the cursor out of the field that the tap opened.
+    canvas.addEventListener('mousedown', (e) => { if (!this.hover?.held) e.preventDefault(); });
     canvas.addEventListener('pointerleave', () => this.leaveMap());
     canvas.addEventListener('pointermove', (e) => {
       this.hover = this.pointer(e);
@@ -1031,9 +1062,9 @@ export class App implements ToolContext {
 export const cantTake = (clip: Clip | null, how: 'copied' | 'saved'): string => `Scatter areas and ${clip?.rooms ? 'other ' : ''}roofs can't be ${how}`;
 const cantCopy = (clip: Clip | null): string => cantTake(clip, 'copied');
 
-const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|');
+const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|') + [doc.names, doc.notes].map((l) => `|${l?.hidden ? 1 : 0}${l?.locked ? 1 : 0}`).join('');
 
 function itemExists(doc: MapDoc, id: string): boolean {
-  const lists: { id: string }[][] = [doc.objects, doc.scatter ?? [], doc.paths ?? [], doc.walls, doc.lights];
+  const lists: { id: string }[][] = [doc.objects, doc.scatter ?? [], doc.paths ?? [], doc.walls, doc.lights, namesOf(doc), notesOf(doc)];
   return lists.some((list) => list.some((item) => item.id === id)) || roofGroupById(doc, id) !== null || openingById(doc, id) !== null;
 }

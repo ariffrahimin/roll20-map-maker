@@ -12,6 +12,7 @@ const TOOLS: { id: Exclude<ToolId, 'pan'>; label: string; icon: IconName }[] = [
   { id: 'scatter', label: 'Scatter', icon: 'scatter' },
   { id: 'path', label: 'Paths', icon: 'paths' },
   { id: 'light', label: 'Lights', icon: 'lights' },
+  { id: 'text', label: 'Text', icon: 'text' },
 ];
 
 /** The column of tools down the left edge, each with its icon and name, then the grid switch. */

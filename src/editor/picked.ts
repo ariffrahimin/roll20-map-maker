@@ -4,7 +4,9 @@ import type { Command } from '../model/history';
 import type { Placed } from '../model/placeItems';
 import type { TurnWay } from '../model/placement';
 import { pruneSelection } from '../model/selection';
-import { resized, turnItems } from '../model/turnItems';
+import { updateName } from '../model/textCommands';
+import { namesOf } from '../model/texts';
+import { resized, resizedName, turnItems } from '../model/turnItems';
 import { TOOL_ACTIONS, type ActionId } from './keymap';
 import { TURNS } from './tools/placing';
 import { newId, type Tool, type ToolContext } from './tools/tool';
@@ -36,13 +38,17 @@ function planned(ctx: ToolContext, action: ActionId, repeat: boolean): (() => vo
     const del = deleteItems(doc, ids, newId);
     return !!del && place('notice' in del ? del : { command: del, ids: [], ground: [] });
   }
-  const picked = new Set(ids), objs = doc.objects.filter((o) => picked.has(o.id));
+  const picked = new Set(ids), objs = doc.objects.filter((o) => picked.has(o.id)), names = namesOf(doc).filter((n) => picked.has(n.id));
   let c: Command | null = null;
-  if (!objs.length) return false;
+  if (!objs.length && !names.length) return false;
   if (action === 'bigger' || action === 'smaller') {
     const sized = objs.filter((o) => resized(o.scale, action) !== o.scale);
-    if (sized.length) c = batch('Scale', sized.map((o) => updateObject(o.id, { scale: resized(o.scale, action) })));
-  } else if (action === 'forward' || action === 'backward') c = reorderObjects(doc, picked, action === 'forward' ? 'up' : 'down');
+    const written = names.filter((n) => resizedName(n.size, action) !== n.size);
+    if (sized.length + written.length) {
+      c = batch('Scale', [...sized.map((o) => updateObject(o.id, { scale: resized(o.scale, action) })), ...written.map((n) => updateName(n.id, { size: resizedName(n.size, action) }))]);
+    }
+  } else if (!objs.length) return false;
+  else if (action === 'forward' || action === 'backward') c = reorderObjects(doc, picked, action === 'forward' ? 'up' : 'down');
   else return false;
   return !c || (() => {
     ctx.history.apply(c);

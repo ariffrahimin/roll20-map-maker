@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { NAME_COLORS } from '../../../src/model/texts';
-import { edgeOf, noteBox } from '../../../src/render/letters';
+import { noteBox } from '../../../src/model/texts';
+import { edgeOf } from '../../../src/render/letters';
 
 test('light letters have a dark edge and dark ones a light edge', () => {
   expect(NAME_COLORS.map(edgeOf)).toEqual(['#1d140b', '#fbf3df', '#fbf3df', '#fbf3df', '#fbf3df']);
