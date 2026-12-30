@@ -9,9 +9,11 @@ import { planRoomChange } from '../../../src/model/rooms';
 import { emptyMask, writeCells } from '../../../src/model/scatterMask';
 import { packCells, stampCave } from '../../../src/model/caves';
 import type { MapPath, PaintLayer, PlacedObject, ScatterArea } from '../../../src/model/types';
-import { ProjectFormatError, carriedArt, cleanRules, loadProject, saveProject } from '../../../src/project/projectFile';
-import { loadProjectArchive, saveProjectArchive } from '../../../src/project/projectArchive';
+import { ProjectFormatError, carriedArt, cleanRules, loadProject, mapEntries, readMapEntries, saveProject } from '../../../src/project/projectFile';
+import { archiveFromBattlemap, loadProjectArchive, saveProjectArchive } from '../../../src/project/projectArchive';
 import { baseGround, ensureGround, itemLayer } from '../../../src/model/layers';
+import { templateById } from '../../../src/templates/templates';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -816,5 +818,35 @@ describe('names and notes', () => {
   test('one that lies beside the map stays, as a title keeps to one line', () => {
     const d = read({ notes: { items: [{ ...hall, pos: { x: -3, y: 90 }, title: 'One\r\ntwo' }] } });
     expect(d.notes!.items[0]).toMatchObject({ pos: { x: -3, y: 90 }, title: 'One two' });
+  });
+});
+
+describe('floors', () => {
+  test('a floor is kept in the map\'s own part, a damaged one is left out', () => {
+    const doc = createMap({});
+    doc.floor = { building: 'inn', level: 1, open: true };
+    expect(readMapEntries(mapEntries(doc)).floor).toEqual({ building: 'inn', level: 1, open: true });
+    for (const bad of [{ building: 'inn', level: 'x' }, null, 4]) {
+      const entries = mapEntries(doc), raw = JSON.parse(strFromU8(entries['map.json']));
+      entries['map.json'] = strToU8(JSON.stringify({ ...raw, floor: bad }));
+      const back = readMapEntries(entries);
+      expect('floor' in back).toBe(false);
+      expect(back.width).toBe(doc.width);
+    }
+  });
+
+  test('a map from a .battlemap file is never a floor', () => {
+    const doc = createMap({});
+    doc.floor = { building: 'inn', level: 1, open: true };
+    const file = saveProject(doc, new Map());
+    expect('floor' in loadProject(file).doc).toBe(false);
+    expect('floor' in archiveFromBattlemap(file).maps[0].doc!).toBe(false);
+  });
+
+  test('a map without floors is written as before', () => {
+    // Recorded with 0.12.0.
+    const h = createHash('sha256');
+    for (const [name, bytes] of Object.entries(mapEntries(templateById('millbrook')!.build())).sort(([a], [b]) => (a < b ? -1 : 1))) h.update(name).update(bytes);
+    expect(h.digest('hex')).toBe('415e9120183187c6d5ca74885e4cd05f753ace8d42a3e0ab3f965234d4b8e7eb');
   });
 });

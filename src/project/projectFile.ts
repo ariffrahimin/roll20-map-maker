@@ -5,6 +5,7 @@ import type { AssetMeta, StoredAsset } from '../assets/types';
 import { packCells, tidyCave, unpackCells } from '../model/caves';
 import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
+import { readFloor } from '../model/floors';
 import { putOrigin } from '../model/origin';
 import { CELLS_PER_SQUARE, emptyMask, maskBounds, readCells, writeCells, type CellRect } from '../model/scatterMask';
 import { DEFAULT_LIGHT } from '../model/lights';
@@ -13,7 +14,7 @@ import { EDGES_RANGE, MAX_PATH_POINTS, PATH_POINT_MARGIN, WIDTH_RANGE, defaultPa
 import { validVariant } from '../model/variants';
 import { MAX_PAINT_LAYERS } from '../model/types';
 import { loadTexts } from './loadTexts';
-import type { AssetId, GroundState, Layer, MapDoc, PaintLayer, MapPath, ObjectsLayer, PathStyle, ScatterArea, ScatterPick, ScatterPreset, Vec2, WallKind } from '../model/types';
+import type { AssetId, FloorOf, GroundState, Layer, MapDoc, PaintLayer, MapPath, ObjectsLayer, PathStyle, ScatterArea, ScatterPick, ScatterPreset, Vec2, WallKind } from '../model/types';
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {
@@ -113,6 +114,21 @@ export function zipEntries(files: Record<string, Uint8Array>): Uint8Array {
     z[path] = path.startsWith('assets/') && path !== 'assets/index.json' ? [bytes, { level: 0 }] : bytes;
   }
   return zipSync(z, { level: 6 });
+}
+
+/** The floor a map that can't be read says it is; undefined when its map.json can't be read either. */
+export function floorInEntries(files: Record<string, Uint8Array>): FloorOf | undefined {
+  try {
+    return readFloor(JSON.parse(strFromU8(files['map.json'])).floor);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The entries of a map that can't be read, saying another floor and nothing else new. */
+export function withFloor(files: Record<string, Uint8Array>, floor: FloorOf | undefined): Record<string, Uint8Array> {
+  const { floor: _was, ...rest } = JSON.parse(strFromU8(files['map.json']));
+  return { ...files, 'map.json': strToU8(JSON.stringify({ ...rest, ...(floor && { floor }) })) };
 }
 
 export function saveProject(doc: MapDoc, userAssets: Map<AssetId, StoredAsset>): Uint8Array {
@@ -313,6 +329,9 @@ export function readMapEntries(files: Record<string, Uint8Array>): MapDoc {
   if (typeof doc.name !== 'string') doc.name = 'Untitled map';
   checkItems(doc);
   loadOrigin(doc, raw.origin);
+  const floor = readFloor(raw.floor);
+  if (floor) doc.floor = floor;
+  else delete doc.floor;
   const { w, h } = maskSize(doc);
   const expected = w * h * 4;
   /** A paint layer's ground from its saved slots and weight files; null if its files are missing or the wrong size. */
@@ -449,6 +468,8 @@ export function loadProject(zip: Uint8Array): LoadedProject {
     throw new ProjectFormatError('This file is not a map project.');
   }
   const doc = readMapEntries(files);
+  // On its own a map is no floor, also if it was one.
+  delete doc.floor;
   const { userAssets, names } = readAssetEntries(files);
   const missing = carriedArt(doc).filter((id) => !userAssets.has(id));
   return { doc, userAssets, missing, names };

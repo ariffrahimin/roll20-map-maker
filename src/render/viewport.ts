@@ -5,6 +5,9 @@ export const MAX_ZOOM = 8;
 /** How much one step zooms in, by key, menu or button. */
 export const ZOOM_STEP = 1.25;
 
+/** Screen pixels per square at actual size. */
+export const SCREEN_PX_PER_SQUARE = 70;
+
 export type MapView = { zoom: number; offset: Vec2 };
 
 /** Maps grid units to screen pixels: screen = grid * basePx * zoom + offset. */
@@ -12,7 +15,7 @@ export class Viewport {
   zoom = 1;
   offset: Vec2 = { x: 0, y: 0 };
 
-  constructor(readonly screenPxPerSquare = 70) {}
+  constructor(readonly screenPxPerSquare = SCREEN_PX_PER_SQUARE) {}
 
   /** Screen pixels per square at the current zoom. */
   get pxPerSquare(): number {

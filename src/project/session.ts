@@ -1,9 +1,10 @@
-import { History, HISTORY_MAX_BYTES, nextRevision, type SavePoint } from '../model/history';
+import { History, HISTORY_MAX_BYTES, nextRevision, type Command, type SavePoint } from '../model/history';
 import type { StoredAsset } from '../assets/types';
-import type { AssetId, MapDoc } from '../model/types';
-import type { MapView } from '../render/viewport';
+import { floorOrder, floorShift, insertLevel, tidyFloors, type FloorWay } from '../model/floors';
+import type { AssetId, FloorOf, MapDoc } from '../model/types';
+import { SCREEN_PX_PER_SQUARE, type MapView } from '../render/viewport';
 import { newMapId, type ArchiveMap, type LoadedArchive, type ProjectArchive } from './projectArchive';
-import { ProjectFormatError, carriedArt, mapEntries, readMapEntries } from './projectFile';
+import { ProjectFormatError, carriedArt, floorInEntries, mapEntries, readMapEntries, withFloor } from './projectFile';
 
 /** The editor the session swaps maps into; the App satisfies it. Whatever it holds is the open map. */
 export interface EditorHost {
@@ -25,6 +26,8 @@ export interface SessionMap {
   readonly name: string;
   readonly openable: boolean;
   readonly problem?: string;
+  /** The building it belongs to, if it is a floor. */
+  readonly floor?: FloorOf;
 }
 
 /** The state of a project when a save took its snapshot; see `ProjectSession.markSaved`. */
@@ -42,6 +45,8 @@ interface Entry {
   view: MapView | null;
   raw?: Record<string, Uint8Array>;
   problem?: string;
+  /** Of a map that can't be read; the others' is in their doc. */
+  floor?: FloorOf;
 }
 
 /** Runs `swap`, which puts another map in the host. If that throws, the host gets back the map, undo steps and view it had, after `restore`. */
@@ -59,6 +64,18 @@ function orPutBack(host: EditorHost, swap: () => void, restore: () => void = () 
     }
     throw e;
   }
+}
+
+function putFloor(doc: MapDoc, floor: FloorOf | undefined): void {
+  if (floor) doc.floor = floor;
+  else delete doc.floor;
+}
+
+/** Makes these maps, highest first, the floors of one new building; one alone stays a map of its own. */
+function build(docs: MapDoc[], ground: number): void {
+  if (docs.length < 2) return;
+  const building = newMapId();
+  docs.forEach((d, i) => { d.floor = { building, level: ground - i, ...(i < ground && { open: true as const }) }; });
 }
 
 export class ProjectSession {
@@ -85,10 +102,13 @@ export class ProjectSession {
     this.changed = changed;
   }
 
-  static blank(host: EditorHost, name: string, first: MapDoc): ProjectSession {
-    const id = newMapId();
+  /** A new project with one map, or with the floors of a building, highest first, open at the one at `ground`. */
+  static blank(host: EditorHost, name: string, maps: MapDoc | MapDoc[], ground = 0): ProjectSession {
+    const docs = Array.isArray(maps) ? maps : [maps], first = docs[ground];
+    build(docs, ground);
     host.setDoc(first, new History(first), null);
-    return new ProjectSession(host, name, [{ id, name: first.name, doc: null, history: null, view: null }], id, null, true, new Set(), new Map());
+    const entries = docs.map((doc): Entry => (doc === first ? { id: newMapId(), name: doc.name, doc: null, history: null, view: null } : { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null }));
+    return new ProjectSession(host, name, entries, entries[ground].id, null, true, new Set(), new Map());
   }
 
   /**
@@ -116,14 +136,54 @@ export class ProjectSession {
         view: null,
         raw: m.raw,
         problem: m.problem,
+        ...(m.raw && !m.doc && { floor: floorInEntries(m.raw) }),
       }));
-      return new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
+      const s = new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
+      s.settle();
+      return s;
     }
     throw why;
   }
 
   get maps(): readonly SessionMap[] {
-    return this.entries.map((e) => ({ id: e.id, name: e.id === this.active ? this.host.doc.name : e.doc ? e.doc.name : e.name, openable: this.isOpenable(e), problem: e.problem }));
+    return this.entries.map((e) => ({ id: e.id, name: e.id === this.active ? this.host.doc.name : e.doc ? e.doc.name : e.name, openable: this.isOpenable(e), problem: e.problem, floor: this.floorOf(e) }));
+  }
+
+  /** The maps of a map's building, highest first; none when it is a map of its own. */
+  building(id = this.active): readonly SessionMap[] {
+    const maps = this.maps, building = maps.find((m) => m.id === id)?.floor?.building;
+    return building === undefined ? [] : maps.filter((m) => m.floor?.building === building);
+  }
+
+  /** The open map's building as far as it can be read, highest floor first. */
+  floorDocs(): readonly MapDoc[] {
+    return this.building().flatMap((m) => this.docOf(this.find(m.id)) ?? []);
+  }
+
+  private docOf(e: Entry): MapDoc | null {
+    return e.doc ?? (e.id === this.active ? this.host.doc : null);
+  }
+
+  private floorOf(e: Entry): FloorOf | undefined {
+    const doc = this.docOf(e);
+    return doc ? doc.floor : e.floor;
+  }
+
+  private setFloor(e: Entry, floor: FloorOf | undefined): void {
+    const doc = this.docOf(e), was = this.floorOf(e);
+    if (was?.building === floor?.building && was?.level === floor?.level && was?.open === floor?.open) return;
+    if (!doc) {
+      e.floor = floor;
+      e.raw = withFloor(e.raw!, floor);
+    } else putFloor(doc, floor);
+  }
+
+  /** Puts each building's floors together and in order, numbers them, and ends buildings of one map. */
+  private settle(): void {
+    const now = () => this.entries.map((e) => ({ id: e.id, floor: this.floorOf(e) }));
+    const tidy = tidyFloors(now());
+    for (const e of this.entries) this.setFloor(e, tidy.get(e.id));
+    this.entries = floorOrder(now()).map((id) => this.find(id));
   }
 
   get activeId(): string {
@@ -159,27 +219,36 @@ export class ProjectSession {
     return e;
   }
 
-  switchTo(id: string): void {
+  /** Opens a map as it was left, or, going from floor to floor, at the place that is in view now. */
+  switchTo(id: string, at: 'its view' | 'same place' = 'its view'): void {
     if (id === this.active) return;
     const target = this.find(id);
     if (!target.doc) throw new Error('This map can’t be opened.');
     this.host.finishPending();
     this.swap(() => {
       this.stash();
+      if (at === 'same place') target.view = this.sameView(target.doc!);
       this.show(target);
     });
     this.touch();
   }
 
+  /** The view of the open map, on another floor's squares. */
+  private sameView(to: MapDoc): MapView {
+    const { zoom, offset } = this.host.currentView(), d = floorShift(this.host.doc, to), px = zoom * SCREEN_PX_PER_SQUARE;
+    return { zoom, offset: { x: offset.x - d.x * px, y: offset.y - d.y * px } };
+  }
+
   /** Runs a change to the list that opens another map. If that map can't be shown, the list, the open map and its undo steps stay as they were. */
   private swap(change: () => void): void {
-    const { active, recency } = this, list = [...this.entries], held = list.map((e) => ({ ...e }));
+    const { active, recency } = this, list = [...this.entries], held = list.map((e) => ({ ...e })), docs = list.map((e) => this.docOf(e)), floors = docs.map((d) => d?.floor);
     try {
       orPutBack(this.host, change, () => {
         list.forEach((e, i) => Object.assign(e, held[i]));
         this.entries = list;
         this.active = active;
         this.recency = recency;
+        docs.forEach((d, i) => { if (d) putFloor(d, floors[i]); });
       });
     } catch (e) {
       // Who follows the list may have seen it half changed.
@@ -212,6 +281,53 @@ export class ProjectSession {
     return this.append(doc, this.entries.length);
   }
 
+  /**
+   * Puts `doc` directly above or below a map, which becomes a ground floor if it was a map of its own, and opens it at the
+   * place that is in view. Above the ground it is open around its house.
+   */
+  addFloor(beside: string, way: FloorWay, doc: MapDoc): string {
+    this.host.finishPending();
+    const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: this.sameView(doc) };
+    this.swap(() => {
+      this.stash();
+      const next = this.find(beside), here = this.floorOf(next) ?? { building: newMapId(), level: 0 };
+      this.setFloor(next, here);
+      const { level, moved } = insertLevel(here.level, way);
+      for (const x of this.entries) {
+        const f = this.floorOf(x);
+        if (f?.building === here.building) this.setFloor(x, { ...f, level: moved(f.level) });
+      }
+      doc.floor = { building: here.building, level, ...(level > 0 && { open: true as const }) };
+      this.entries.splice(this.entries.indexOf(next) + 1, 0, e);
+      this.settle();
+      this.show(e);
+    });
+    this.touch(true);
+    return e.id;
+  }
+
+  /** Adds the maps of a new building, highest floor first, and opens the one at `ground`. */
+  addBuilding(docs: MapDoc[], ground: number): string {
+    this.host.finishPending();
+    build(docs, ground);
+    const added = docs.map((doc): Entry => ({ id: newMapId(), name: doc.name, doc, history: new History(doc), view: null }));
+    this.swap(() => {
+      this.stash();
+      this.entries.push(...added);
+      this.show(added[ground]);
+    });
+    this.touch(true);
+    return added[ground].id;
+  }
+
+  /** Applies a step to a map that need not be open; Undo takes it back there. */
+  applyTo(id: string, c: Command): void {
+    const e = this.find(id), history = id === this.active ? this.host.history : e.history;
+    if (!history) throw new Error('This map can’t be opened.');
+    history.apply(c);
+    this.touch();
+  }
+
   private append(doc: MapDoc, index: number): string {
     this.host.finishPending();
     const e: Entry = { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null };
@@ -231,7 +347,10 @@ export class ProjectSession {
     const src = id === this.active ? this.host.doc : e.doc!;
     const copy = readMapEntries(mapEntries(src));
     copy.name = `Copy of ${src.name}`;
-    return this.append(copy, this.entries.indexOf(e) + 1);
+    // A map of its own, after the whole building it comes from.
+    delete copy.floor;
+    const building = this.building(id), last = building.length ? this.find(building[building.length - 1].id) : e;
+    return this.append(copy, this.entries.indexOf(last) + 1);
   }
 
   renameMap(id: string, name: string): void {
@@ -248,26 +367,50 @@ export class ProjectSession {
     const index = this.entries.indexOf(e);
     if (this.isOpenable(e) && this.entries.filter((x) => this.isOpenable(x)).length <= 1) throw new Error('A project needs at least one map');
     if (id === this.active) {
-      const after = this.entries.slice(index + 1).find((x) => x.doc);
-      const before = this.entries.slice(0, index).reverse().find((x) => x.doc);
+      // The next one, else the one before it: of its own building as long as there is one.
+      const building = this.floorOf(e)?.building, near = [...this.entries.slice(index + 1), ...this.entries.slice(0, index).reverse()].filter((x) => x.doc);
+      const next = near.find((x) => building !== undefined && this.floorOf(x)?.building === building) ?? near[0];
       this.host.finishPending();
       this.swap(() => {
         this.entries.splice(index, 1);
         this.recency = this.recency.filter((x) => x !== id);
-        this.show((after ?? before)!);
+        this.settle();
+        this.show(next);
       });
     } else {
       this.entries.splice(index, 1);
       this.recency = this.recency.filter((x) => x !== id);
+      this.settle();
     }
     this.touch(true);
   }
 
+  /** What a map would change places with: the next floor of its building, or a whole building or map beside it. */
+  private beside(id: string, delta: -1 | 1): Entry[] {
+    const e = this.find(id), own = this.floorOf(e)?.building, next = this.entries[this.entries.indexOf(e) + delta];
+    if (!next) return [];
+    const building = this.floorOf(next)?.building;
+    if (own !== undefined) return building === own ? [next] : [];
+    return building === undefined ? [next] : this.entries.filter((x) => this.floorOf(x)?.building === building);
+  }
+
+  /** Whether moving it up or down in the list does anything: a floor stays in its building. */
+  canMove(id: string, delta: -1 | 1): boolean {
+    return this.beside(id, delta).length > 0;
+  }
+
   moveMap(id: string, delta: -1 | 1): void {
-    const i = this.entries.indexOf(this.find(id));
-    const j = i + delta;
-    if (j < 0 || j >= this.entries.length) return;
-    [this.entries[i], this.entries[j]] = [this.entries[j], this.entries[i]];
+    const e = this.find(id), past = this.beside(id, delta), floor = this.floorOf(e);
+    if (!past.length) return;
+    if (floor) {
+      const other = this.floorOf(past[0])!, { level } = floor;
+      this.setFloor(e, { ...floor, level: other.level });
+      this.setFloor(past[0], { ...other, level });
+      this.settle();
+    } else {
+      this.entries.splice(this.entries.indexOf(e), 1);
+      this.entries.splice(delta < 0 ? this.entries.indexOf(past[0]) : this.entries.indexOf(past[past.length - 1]) + 1, 0, e);
+    }
     this.touch(true);
   }
 

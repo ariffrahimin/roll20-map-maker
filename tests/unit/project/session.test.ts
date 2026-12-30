@@ -1,3 +1,4 @@
+import { strFromU8, strToU8 } from 'fflate';
 import { describe, expect, test } from 'vitest';
 import { addObject } from '../../../src/model/commands';
 import { History, type Command } from '../../../src/model/history';
@@ -6,8 +7,9 @@ import { name, note } from '../model/items';
 import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
 import type { MapDoc, PlacedObject } from '../../../src/model/types';
 import type { MapView } from '../../../src/render/viewport';
-import { ProjectFormatError, readMapEntries } from '../../../src/project/projectFile';
-import type { LoadedArchive } from '../../../src/project/projectArchive';
+import { ProjectFormatError, mapEntries, readMapEntries } from '../../../src/project/projectFile';
+import { loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../../../src/project/projectArchive';
+import { Viewport } from '../../../src/render/viewport';
 import type { App } from '../../../src/app';
 import { ProjectSession, type EditorHost } from '../../../src/project/session';
 
@@ -486,4 +488,181 @@ test('adding, duplicating and deleting finish what is half drawn on the map it b
   expect(host.pending).toBeNull();
   s.switchTo(ids[0]);
   expect(on()).toEqual(['one', 'two']);
+});
+
+describe('floors', () => {
+  const BASE_PX = new Viewport().pxPerSquare;
+  /** What the list shows: names with their levels. */
+  const list = (s: ProjectSession) => s.maps.map((m) => (m.floor ? `${m.name} ${m.floor.level}` : m.name));
+  const levelsKept = (s: ProjectSession) => s.toArchive().maps.map((m) => m.doc?.floor?.level);
+  function inn() {
+    const p = project('Before', 'Inn', 'After'), { s, ids } = p;
+    s.switchTo(ids[1]);
+    const up = s.addFloor(ids[1], 'above', named('Up'));
+    s.switchTo(ids[1]);
+    const cellar = s.addFloor(ids[1], 'below', named('Cellar'));
+    return { ...p, inn: ids[1], up, cellar };
+  }
+
+  test('a floor above and one below stand with their map, highest first', () => {
+    const { s, host, cellar } = inn();
+    expect(list(s)).toEqual(['Before', 'Up 1', 'Inn 0', 'Cellar -1', 'After']);
+    expect(s.activeId).toBe(cellar);
+    expect(host.doc.floor).toMatchObject({ level: -1 });
+    expect(levelsKept(s)).toEqual([undefined, 1, 0, -1, undefined]);
+    // Only what is added above the ground is open.
+    expect(s.toArchive().maps.map((m) => m.doc?.floor?.open)).toEqual([undefined, true, undefined, undefined, undefined]);
+    expect(new Set(s.toArchive().maps.flatMap((m) => m.doc?.floor?.building ?? [])).size).toBe(1);
+  });
+
+  test('one goes between two others', () => {
+    const { s, inn: ground, up, cellar } = inn();
+    s.addFloor(ground, 'above', named('Middle'));
+    expect(list(s)).toEqual(['Before', 'Up 2', 'Middle 1', 'Inn 0', 'Cellar -1', 'After']);
+    s.addFloor(cellar, 'above', named('Vault'));
+    expect(list(s)).toEqual(['Before', 'Up 2', 'Middle 1', 'Inn 0', 'Vault -1', 'Cellar -2', 'After']);
+    s.addFloor(up, 'below', named('Gallery'));
+    expect(list(s).slice(1, 4)).toEqual(['Up 3', 'Gallery 2', 'Middle 1']);
+    expect(s.toArchive().maps.map((m) => !!m.doc?.floor?.open).slice(1)).toEqual([true, true, true, false, false, false, false]);
+  });
+
+  test('it opens at the same place, also when the first corner lies elsewhere', () => {
+    const { host, s, ids } = project('Inn');
+    host.view = { zoom: 2, offset: { x: 30, y: 40 } };
+    const up = named('Up');
+    up.origin = { x: 3, y: -1 };
+    const id = s.addFloor(ids[0], 'above', up);
+    // Square (0, 0) of the inn is (3, -1) up there, and has to stay at 30, 40.
+    expect(host.view).toEqual({ zoom: 2, offset: { x: 30 - 3 * 2 * BASE_PX, y: 40 + 2 * BASE_PX } });
+    host.view = { zoom: 1, offset: { x: 5, y: 6 } };
+    s.switchTo(ids[0], 'same place');
+    expect(host.view).toEqual({ zoom: 1, offset: { x: 5 + 3 * BASE_PX, y: 6 - BASE_PX } });
+    // From the list a map comes back as it was left.
+    host.view = { zoom: 3, offset: { x: 0, y: 0 } };
+    s.switchTo(id);
+    expect(host.view).toEqual({ zoom: 1, offset: { x: 5, y: 6 } });
+  });
+
+  test('the building and its documents, highest first', () => {
+    const { s, ids, up, inn: ground, cellar } = inn();
+    expect(s.building().map((m) => m.id)).toEqual([up, ground, cellar]);
+    expect(s.building(ids[0])).toEqual([]);
+    expect(s.floorDocs().map((d) => d.name)).toEqual(['Up', 'Inn', 'Cellar']);
+    s.switchTo(ids[0]);
+    expect(s.building()).toEqual([]);
+    expect(s.floorDocs()).toEqual([]);
+  });
+
+  test('Move goes up and down inside the building, and others pass it whole', () => {
+    const { s, ids, up, inn: ground, cellar } = inn();
+    expect([up, ground, cellar].map((id) => [s.canMove(id, -1), s.canMove(id, 1)])).toEqual([[false, true], [true, true], [true, false]]);
+    s.moveMap(up, 1);
+    expect(list(s)).toEqual(['Before', 'Inn 1', 'Up 0', 'Cellar -1', 'After']);
+    s.moveMap(up, -1);
+    s.moveMap(up, -1);
+    expect(list(s)).toEqual(['Before', 'Up 1', 'Inn 0', 'Cellar -1', 'After']);
+    s.moveMap(ids[0], 1);
+    expect(list(s)).toEqual(['Up 1', 'Inn 0', 'Cellar -1', 'Before', 'After']);
+    expect(s.canMove(ids[0], -1)).toBe(true);
+    s.moveMap(ids[2], -1);
+    s.moveMap(ids[2], -1);
+    expect(list(s)).toEqual(['After', 'Up 1', 'Inn 0', 'Cellar -1', 'Before']);
+    expect(s.canMove(ids[2], -1)).toBe(false);
+  });
+
+  test('deleting closes up, and the last one left is a map of its own', () => {
+    const { s, host, up, inn: ground, cellar } = inn();
+    s.deleteMap(ground);
+    expect(list(s)).toEqual(['Before', 'Up 0', 'Cellar -1', 'After']);
+    // The open one goes: another floor opens, not another map.
+    s.deleteMap(cellar);
+    expect(s.activeId).toBe(up);
+    expect('floor' in host.doc).toBe(false);
+    expect(list(s)).toEqual(['Before', 'Up', 'After']);
+  });
+
+  test('a duplicate is a map of its own, after the building', () => {
+    const { s, host, up } = inn();
+    s.duplicateMap(up);
+    expect(list(s)).toEqual(['Before', 'Up 1', 'Inn 0', 'Cellar -1', 'Copy of Up', 'After']);
+    expect('floor' in host.doc).toBe(false);
+  });
+
+  test('a map that cannot be shown changes nothing', () => {
+    const { s, host, inn: ground } = inn(), before = list(s), bad = named('Bad'), show = host.setDoc.bind(host);
+    host.setDoc = (doc, h, v) => { if (doc === bad) throw new Error('no'); show(doc, h, v); };
+    expect(() => s.addFloor(ground, 'above', bad)).toThrow('no');
+    expect(list(s)).toEqual(before);
+    expect(levelsKept(s)).toEqual([undefined, 1, 0, -1, undefined]);
+    const alone = project('One');
+    alone.host.setDoc = (doc) => { if (doc === bad) throw new Error('no'); };
+    expect(() => alone.s.addFloor(alone.ids[0], 'above', bad)).toThrow('no');
+    expect('floor' in alone.host.doc).toBe(false);
+  });
+
+  test('a new building opens at its ground floor', () => {
+    const { s, host } = project('First');
+    s.addBuilding([named('Up'), named('Ground'), named('Cellar')], 1);
+    expect(list(s)).toEqual(['First', 'Up 1', 'Ground 0', 'Cellar -1']);
+    expect(host.doc.name).toBe('Ground');
+    expect(s.toArchive().maps[1].doc!.floor!.open).toBe(true);
+    s.addBuilding([named('Alone')], 0);
+    expect(list(s).at(-1)).toBe('Alone');
+    const b = ProjectSession.blank(host, 'P', [named('Up'), named('Ground')], 1);
+    expect(list(b)).toEqual(['Up 1', 'Ground 0']);
+    expect(host.doc.name).toBe('Ground');
+  });
+
+  test('a step on a floor that is not open is unsaved work, with Undo there', () => {
+    const { s, host, inn: ground } = inn();
+    s.markSaved('p');
+    expect(s.dirty).toBe(false);
+    const before = s.revision;
+    let told = 0;
+    s.onChange(() => told++);
+    s.applyTo(ground, addObject(obj('stairs')));
+    expect([s.dirty, s.revision > before, told > 0]).toEqual([true, true, true]);
+    expect(host.doc.objects).toEqual([]);
+    s.switchTo(ground);
+    expect(host.doc.objects.map((o) => o.id)).toEqual(['stairs']);
+    host.history.undo();
+    expect(host.doc.objects).toEqual([]);
+    s.applyTo(ground, addObject(obj('here')));
+    expect(host.doc.objects.map((o) => o.id)).toEqual(['here']);
+  });
+
+  const archived = (s: ProjectSession): LoadedArchive => loadProjectArchive(saveProjectArchive(s.toArchive(), new Map()));
+
+  test('goes through the project file, and opening puts it in order without a change', () => {
+    const { s } = inn(), back = ProjectSession.fromArchive(new FakeHost(), archived(s), 'p');
+    expect(list(back)).toEqual(list(s));
+    expect(back.toArchive()).toEqual(s.toArchive());
+    const mixed = archived(s);
+    mixed.maps.reverse();
+    // As after a duplicate in an older version.
+    mixed.maps.find((m) => m.name === 'After')!.doc!.floor = { ...mixed.maps.find((m) => m.name === 'Up')!.doc!.floor! };
+    const tidy = ProjectSession.fromArchive(new FakeHost(), mixed, 'p');
+    expect(list(tidy)).toEqual(['After 2', 'Up 1', 'Inn 0', 'Cellar -1', 'Before']);
+    expect(tidy.dirty).toBe(false);
+  });
+
+  test('a floor that cannot be read keeps its place, and its level follows', () => {
+    const { s, up } = inn(), a = archived(s), broken = a.maps.find((m) => m.id === up)!;
+    const raw = mapEntries(broken.doc!);
+    delete raw['ground/weights-0.bin'];
+    Object.assign(broken, { doc: null, raw, problem: 'damaged' });
+    const back = ProjectSession.fromArchive(new FakeHost(), a, 'p');
+    expect(list(back)).toEqual(['Before', 'Up 1', 'Inn 0', 'Cellar -1', 'After']);
+    back.switchTo(back.maps[2].id);
+    expect(back.floorDocs().map((d) => d.name)).toEqual(['Inn', 'Cellar']);
+    back.addFloor(back.maps[2].id, 'above', named('Middle'));
+    expect(list(back)).toEqual(['Before', 'Up 2', 'Middle 1', 'Inn 0', 'Cellar -1', 'After']);
+    const kept = back.toArchive().maps[1].raw!;
+    expect(JSON.parse(strFromU8(kept['map.json']))).toEqual({ ...JSON.parse(strFromU8(raw['map.json'])), floor: { building: expect.any(String), level: 2, open: true } });
+    expect(back.canMove(up, 1)).toBe(true);
+    // One that says nothing about itself is a map like any other.
+    const lost = archived(s), m = lost.maps.find((x) => x.id === up)!;
+    Object.assign(m, { doc: null, raw: { 'map.json': strToU8('{') }, problem: 'damaged' });
+    expect(list(ProjectSession.fromArchive(new FakeHost(), lost, 'p'))).toEqual(['Before', 'Up', 'Inn 0', 'Cellar -1', 'After']);
+  });
 });

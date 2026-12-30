@@ -128,6 +128,14 @@ export type Layer = PaintLayer | ObjectsLayer | WallsLayer | LightsLayer | Roofs
 /** Paint layers a map may hold (a 100x100 map's paint layer is about 20 MB). */
 export const MAX_PAINT_LAYERS = 8;
 
+/** Which building a map belongs to, and which floor of it: 0 is the ground floor, cellars are below 0. */
+export interface FloorOf {
+  building: string;
+  level: number;
+  /** What lies beneath shows wherever slot 0 of the base ground is; that slot holds what older versions show there. */
+  open?: true;
+}
+
 export interface MapDoc {
   version: 2;
   name: string;
@@ -140,6 +148,8 @@ export interface MapDoc {
    * cutting squares on the left or top changes nothing else.
    */
   origin?: Vec2;
+  /** Missing means a map of its own, not a floor of a building. */
+  floor?: FloorOf;
   /** Bottom to top. layers[0] is the base paint layer; exactly one walls, one lights and one roofs layer. */
   layers: Layer[];
   objects: PlacedObject[];
