@@ -14,7 +14,7 @@ function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }
     writeFile: async () => {},
     fileExists: async () => false,
     openPath: async () => { throw new Error('unused'); },
-    pickFolder: async () => null,
+    pickFolder: async () => null, pickOutputFolder: async () => null,
     listImages: async () => Object.entries(files).map(([path, f]) => ({ path, group: f.group, name: path.split('/').pop()! })),
     readFile: async (p) => files[p].bytes,
     saveFile: async () => null,

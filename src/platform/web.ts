@@ -1,4 +1,4 @@
-import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, Platform } from './types';
+import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, OutputFolder, Platform } from './types';
 
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
@@ -46,6 +46,10 @@ export class WebPlatform implements Platform {
     this.folders.set(id, files);
     const label = files[0].webkitRelativePath.split('/')[0] || 'Folder';
     return { id, label };
+  }
+
+  async pickOutputFolder(): Promise<OutputFolder> {
+    return { label: 'your downloads', has: async () => false, write: async (name, data) => this.download(name, data) };
   }
 
   async listImages(f: FolderRef): Promise<ImageEntry[]> {

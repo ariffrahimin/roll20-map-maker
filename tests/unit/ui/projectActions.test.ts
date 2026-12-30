@@ -71,7 +71,7 @@ function desktop() {
   const p: Platform = {
     isMac: false,
     remembersPaths: true,
-    pickFolder: async () => null,
+    pickFolder: async () => null, pickOutputFolder: async () => null,
     listImages: async () => [],
     readFile: async () => new Uint8Array(),
     saveFile: async (name, data, filter) => {

@@ -5,7 +5,7 @@ import { refusal } from '../../model/layers';
 import { tidyAngle } from '../../model/placement';
 import { TURN_STEP } from '../../model/turnItems';
 import type { Lettering, MapName, MapNote, NameLook } from '../../model/types';
-import { copyNotesButton, noteHeading } from '../copyNotes';
+import { copyNotesButton, noteHeading, notesText } from '../copyNotes';
 import { h } from '../dom';
 import { numberInput, pickKeys, segmented, shared, turnRow, type Panel } from './fields';
 import { deleteButton } from './pickedParts';
@@ -154,7 +154,7 @@ const copyButtons = new WeakMap<Panel, HTMLElement>();
 /** All notes by number; a click picks one and brings it into view. */
 export function notesSection(p: Panel): HTMLElement {
   const { app } = p, picked = new Set(app.selected()), notes = notesOf(app.doc).slice().sort((a, b) => a.number - b.number);
-  if (!copyButtons.has(p)) copyButtons.set(p, copyNotesButton(() => notesOf(app.doc)));
+  if (!copyButtons.has(p)) copyButtons.set(p, copyNotesButton(() => notesText(notesOf(app.doc))));
   return h('section', {}, h('h2', {}, 'Notes on this map'),
     notes.length
       ? h('div.note-list', {}, ...notes.map((n) => h('button', {

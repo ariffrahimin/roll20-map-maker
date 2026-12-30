@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { BaseDirectory, exists, readDir, readFile } from '@tauri-apps/plugin-fs';
-import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, Platform } from './types';
+import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, OutputFolder, Platform } from './types';
 
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
@@ -37,6 +37,14 @@ export class TauriPlatform implements Platform {
     const path = await open({ directory: true, multiple: false, recursive: true, title: 'Choose a folder of art' });
     if (typeof path !== 'string') return null;
     return { id: path, label: basename(path) };
+  }
+
+  async pickOutputFolder(): Promise<OutputFolder | null> {
+    const dir = await open({ directory: true, multiple: false, recursive: true, title: 'Choose a folder for the maps' });
+    if (typeof dir !== 'string') return null;
+    // A whole drive ends in its separator already.
+    const place = (name: string) => `${dir}${/[\\/]$/.test(dir) ? '' : sepOf(dir)}${name}`;
+    return { label: basename(dir), has: (name) => this.fileExists(place(name)), write: (name, data) => this.writeFile(place(name), data) };
   }
 
   async listImages(f: FolderRef): Promise<ImageEntry[]> {

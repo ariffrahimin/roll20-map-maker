@@ -1,6 +1,13 @@
 /** A folder the user picked. `id` is a path on desktop, or an opaque key in the browser. */
 export type FolderRef = { id: string; label: string };
 
+/** A folder that files are written into. In the browser it is the downloads: nothing is known to be there already. */
+export interface OutputFolder {
+  label: string;
+  has(name: string): Promise<boolean>;
+  write(name: string, data: Uint8Array): Promise<void>;
+}
+
 export interface FileFilter {
   name: string;
   extensions: string[];
@@ -30,6 +37,8 @@ export interface Platform {
   /** True on desktop, where files have paths that can be remembered and reopened. */
   readonly remembersPaths: boolean;
   pickFolder(): Promise<FolderRef | null>;
+  /** Asks for a folder to save several files in; null when cancelled. */
+  pickOutputFolder(): Promise<OutputFolder | null>;
   listImages(f: FolderRef): Promise<ImageEntry[]>;
   readFile(path: string): Promise<Uint8Array>;
   /** Returns where it was saved, or null if the user cancelled. On desktop `onChosen` runs once a place is chosen, before the writing. */

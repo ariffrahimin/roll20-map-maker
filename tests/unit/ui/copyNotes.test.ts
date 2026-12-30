@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { notesText } from '../../../src/ui/copyNotes';
+import { floorsNotes, notesText } from '../../../src/ui/copyNotes';
 import { note } from '../model/items';
 
 const of = (number: number, title: string, text: string) => note(`n${number}`, 1, 1, { number, title, text });
@@ -23,4 +23,9 @@ test('signs of a web page come out as they were typed, and empty lines make no e
     plain: '1. A <b> & "c"\n<script>x</script> &amp;\n\nend',
   });
   expect(notesText([])).toEqual({ html: '', plain: '' });
+});
+
+test('the notes of a building stand under the name of their floor', () => {
+  expect(notesText([of(2, 'Two', 'b'), of(1, 'One', '')], 'Inn & yard')).toEqual({ html: '<h2>Inn &amp; yard</h2><h3>1. One</h3><h3>2. Two</h3><p>b</p>', plain: 'INN & YARD\n\n1. One\n\n2. Two\nb' });
+  expect(floorsNotes([{ floor: 'Up', notes: [of(1, 'A', '')] }, { floor: 'Empty', notes: [] }, { floor: 'Down', notes: [of(1, 'B', '')] }])).toEqual({ html: '<h2>Up</h2><h3>1. A</h3><h2>Down</h2><h3>1. B</h3>', plain: 'UP\n\n1. A\n\n\nDOWN\n\n1. B' });
 });

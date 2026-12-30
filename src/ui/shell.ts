@@ -82,7 +82,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   const exportMap = actions.guard('Export failed', async () => {
     if (!actions.session) return;
     app.finishPending();
-    await exportWithDialog(app);
+    await exportWithDialog(app, actions.session.building().filter((m) => !m.openable).map((m) => m.name));
   });
   const saveToLibrary = actions.guard('Could not save the room', () => saveSelection(app), 'The room was not saved. Your map is as it was.');
   app.saveToLibrary = () => void saveToLibrary();

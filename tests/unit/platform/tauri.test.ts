@@ -76,6 +76,22 @@ test('pickFolder returns null when cancelled and a ref when chosen', async () =>
   expect(dialog.open).toHaveBeenLastCalledWith(expect.objectContaining({ directory: true, recursive: true }));
 });
 
+test('pickOutputFolder asks for a folder and writes into it, with its own separator', async () => {
+  const p = new TauriPlatform();
+  dialog.open.mockResolvedValueOnce(null);
+  expect(await p.pickOutputFolder()).toBe(null);
+  expect(dialog.open).toHaveBeenLastCalledWith({ directory: true, multiple: false, recursive: true, title: 'Choose a folder for the maps' });
+  for (const [picked, label, path] of [['/Users/me/My Maps', 'My Maps', '/Users/me/My Maps/Inn.uvtt'], ['C:\\Maps\\Inn', 'Inn', 'C:\\Maps\\Inn\\Inn.uvtt'], ['D:\\', 'D:', 'D:\\Inn.uvtt']]) {
+    dialog.open.mockResolvedValueOnce(picked);
+    const folder = (await p.pickOutputFolder())!;
+    expect(folder.label).toBe(label);
+    expect(await folder.has('Inn.uvtt')).toBe(false);
+    await folder.write('Inn.uvtt', new Uint8Array([4]));
+    expect(files.get(path)).toEqual(new Uint8Array([4]));
+    expect(await folder.has('Inn.uvtt')).toBe(true);
+  }
+});
+
 test('saveFile writes to the chosen path, or returns null when cancelled', async () => {
   const p = new TauriPlatform();
   dialog.save.mockResolvedValueOnce(null);

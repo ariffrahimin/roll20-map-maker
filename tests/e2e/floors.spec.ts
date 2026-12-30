@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SOLID_GROUNDS, addSolidGrounds, frames, openApp, openMapSwitcher, settingsSaved, pixelsAtGrid, resetView, type RGB } from './helpers';
+import { SOLID_GROUNDS, addSolidGrounds, frames, menuAction, openApp, openMapSwitcher, settingsSaved, pixelsAtGrid, resetView, type RGB } from './helpers';
 
 const hex = (h: string): RGB => ({ r: parseInt(h.slice(1, 3), 16), g: parseInt(h.slice(3, 5), 16), b: parseInt(h.slice(5, 7), 16) });
 const near = (p: RGB, q: RGB, tol = 12) => Math.abs(p.r - q.r) <= tol && Math.abs(p.g - q.g) <= tol && Math.abs(p.b - q.b) <= tol;
@@ -637,4 +637,139 @@ test('a trapdoor on a layer of the GM gets steps on one; why it cannot is said',
   await expect(stairsPart(page)).toContainText('Nothing matches it on Cellar yet.');
   await stairsPart(page).getByRole('button', { name: 'Put steps there' }).click();
   await expect(page.locator('.map-notice')).toContainText('GM only is locked on Cellar');
+});
+
+/** The inn with a cellar and an upper floor, secrets below and notes on two floors; what is saved lands in `__out`. */
+async function innToExport(page: Page): Promise<void> {
+  await inn(page);
+  await page.evaluate(async () => {
+    const w = window as any, { actions } = w.__shell, app = w.__app;
+    await actions.addFloor('above');
+    actions.stepFloor(-1);
+    await actions.idle();
+    await actions.addFloor('below');
+    const [up, down, cellar] = app.floors(), note = (id: string, number: number, title: string) => ({ id, pos: { x: 3, y: 3 }, number, title, text: 'Text' });
+    up.lights.push({ id: 'l', pos: { x: 11, y: 9 }, radius: 4, color: '#ffcc88', intensity: 1 });
+    down.notes = { items: [note('a', 1, 'Bar')] };
+    cellar.notes = { items: [note('b', 1, 'Rats')] };
+    cellar.walls.push({ id: 'w', points: [{ x: 3, y: 3 }, { x: 6, y: 3 }, { x: 7, y: 3 }], kinds: ['wall', 'secret'] });
+    app.refresh();
+    w.__out = {}; w.__there = []; w.__asked = 0;
+    app.platform.pickOutputFolder = async () => { w.__asked++; return w.__folder === null ? null : { label: 'Maps', has: async (n: string) => w.__there.includes(n), write: async (n: string, d: Uint8Array) => { if (n === w.__bad) throw 'The disk is full.'; w.__out[n] = d; } }; };
+    app.platform.saveFile = async (n: string, d: Uint8Array) => { w.__out[n] = d; return n; };
+  });
+}
+const out = (page: Page) => page.evaluate(() => Object.keys((window as any).__out));
+const dialog = (page: Page) => page.locator('dialog[open]');
+const answer = (page: Page, value: string) => page.click(`dialog[open] button[data-value="${value}"]`);
+
+test('one export writes every floor, each with its own walls and lights', async ({ page }) => {
+  await innToExport(page);
+  await menuAction(page, 'export');
+  const which = dialog(page).locator('[data-floors] button');
+  await expect(which).toHaveText(['All 3 floors', 'Only this one']);
+  await expect(which.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog(page).locator('[data-secrets="summary"]')).toHaveText('Hidden from players: 1 secret door, 2 notes.');
+  await expect(dialog(page).locator('[data-roof-hint]')).toBeVisible();
+  await expect(dialog(page).locator('.size')).toHaveText('Image size: 1680 × 1120 px (24 × 16 squares) for each floor');
+  await which.last().click();
+  await expect(dialog(page).locator('[data-secrets="summary"]')).toHaveText('Hidden from players: 1 secret door, 1 note.');
+  await expect(dialog(page).locator('[data-roof-hint]')).toBeHidden();
+  await which.first().click();
+  await page.evaluate(() => { const w = window as any; w.__said = []; new MutationObserver(() => { const t = document.querySelector('[data-working]')?.textContent; if (t && w.__said.at(-1) !== t) w.__said.push(t); }).observe(document.body, { childList: true, subtree: true }); });
+  await answer(page, 'ok');
+  await expect(dialog(page)).toContainText('Export complete');
+  await expect(dialog(page)).toContainText('Saved 3 maps to Maps. In Roll20, make a page for each floor, open its Page Menu and upload its file there. Squares lie the same on every page.');
+  expect(await page.evaluate(() => [(window as any).__said, (window as any).__asked])).toEqual([['Floor 1 of 3', 'Floor 2 of 3', 'Floor 3 of 3'], 1]);
+  expect(await out(page)).toEqual(['The Inn, upper floor.uvtt', 'The Inn.uvtt', 'The Inn (GM only).png', 'The Inn, cellar.uvtt', 'The Inn, cellar (GM only).png']);
+  const each = await page.evaluate(() => { const w = window as any; return w.__app.floors().map((d: any) => { const u = JSON.parse(new TextDecoder().decode(w.__out[`${d.name}.uvtt`])); return [u.resolution.map_size, u.lights.length, u.line_of_sight.length > 0, u.portals.length]; }); });
+  expect(each.map((e: any[]) => e[1])).toEqual([1, 0, 0]);
+  expect(each.map((e: any[]) => e[0])).toEqual([1, 2, 3].map(() => ({ x: 24, y: 16 })));
+  const lines = await page.evaluate(() => { const w = window as any, of = (n: string) => JSON.stringify(JSON.parse(new TextDecoder().decode(w.__out[n])).line_of_sight); return [of('The Inn, upper floor.uvtt'), of('The Inn.uvtt'), of('The Inn, cellar.uvtt')]; });
+  expect(new Set(lines).size).toBe(3);
+  await page.evaluate(() => { document.addEventListener('copy', () => {}, true); });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await dialog(page).locator('[data-action="copy-notes"]').click();
+  await expect(dialog(page).locator('[data-action="copy-notes"]')).toHaveText('Copied');
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r/g, '')).toBe('THE INN\n\n1. Bar\nText\n\n\nTHE INN, CELLAR\n\n1. Rats\nText');
+});
+
+test('files that are there are replaced only when the GM says so; a folder that fails says what is in it', async ({ page }) => {
+  await innToExport(page);
+  await page.evaluate(() => { (window as any).__there = ['The Inn.uvtt', 'The Inn, cellar.uvtt', 'The Inn, upper floor.uvtt', 'Other.uvtt']; });
+  const start = async () => { await menuAction(page, 'export'); await answer(page, 'ok'); };
+  await start();
+  await expect(dialog(page).locator('h2')).toHaveText('Replace 3 files in Maps?');
+  await answer(page, 'cancel');
+  await expect(dialog(page)).toHaveCount(0);
+  expect(await out(page)).toEqual([]);
+  await page.evaluate(() => { const w = window as any; w.__there = []; w.__bad = 'The Inn (GM only).png'; });
+  await start();
+  await expect(dialog(page)).toContainText('2 of 5 files were saved in Maps: The Inn, upper floor.uvtt, The Inn.uvtt. Then this went wrong: The disk is full.');
+  await answer(page, 'ok');
+  // No folder, no files; and "all" is chosen again.
+  await page.evaluate(() => { const w = window as any; w.__out = {}; w.__folder = null; });
+  await menuAction(page, 'export');
+  await dialog(page).locator('[data-floors] button').last().click();
+  await answer(page, 'ok');
+  await expect(dialog(page)).toContainText('Saved The Inn, cellar.uvtt');
+  await answer(page, 'ok');
+  expect(await page.evaluate(() => (window as any).__asked)).toBe(2);
+  await start();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(await out(page)).toEqual(['The Inn, cellar.uvtt', 'The Inn, cellar (GM only).png']);
+});
+
+test('floors of other sizes, too large ones, and one that cannot be opened', async ({ page }) => {
+  await innToExport(page);
+  await page.evaluate(() => { const w = window as any, [up] = w.__app.floors(); const big = w.__mapDoc.createMap({ width: 100, height: 100 }); Object.assign(up, { width: 100, height: 100, layers: big.layers, rooms: undefined, walls: [], lights: [] }); });
+  await menuAction(page, 'export');
+  const error = dialog(page).locator('p.error'), hint = dialog(page).getByText("These floors have different sizes, so their squares won't match in Roll20.");
+  await expect(hint).toBeVisible();
+  await dialog(page).locator('select[name="ppg"]').selectOption('175');
+  await expect(error).toContainText('The Inn, upper floor: This image would be 17500 × 17500 px');
+  await expect(dialog(page).locator('button[data-value="ok"]')).toBeDisabled();
+  await dialog(page).locator('[data-floors] button').last().click();
+  await expect(error).toHaveCount(0);
+  await dialog(page).locator('[data-floors] button').first().click();
+  await dialog(page).locator('[data-fix]').click();
+  await expect(dialog(page).locator('select[name="ppg"]')).toHaveValue('140');
+  await answer(page, 'cancel');
+  await page.evaluate(() => {
+    const w = window as any, { session } = w.__shell.actions, e = session.entries[0];
+    Object.assign(e, { doc: null, history: null, floor: { building: session.maps[1].floor.building, level: 1 }, raw: {}, problem: 'Damaged.' });
+    session.renameProject('Broken');
+  });
+  await menuAction(page, 'export');
+  await expect(dialog(page).locator('[data-floors] button').first()).toHaveText('All 2 floors');
+  await expect(dialog(page).locator('[data-left-out]')).toHaveText('The Inn, upper floor can’t be opened, so it is left out.');
+  await answer(page, 'ok');
+  await expect(dialog(page)).toContainText('Saved 2 maps to Maps.');
+  await expect(dialog(page)).toContainText('The Inn, upper floor can’t be opened, so it was left out.');
+});
+
+test('a file over the free limit is told of by floor before the folder is asked for', async ({ page }) => {
+  await innToExport(page);
+  await page.evaluate(() => {
+    const to = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (done, type, q) { to.call(this, (b) => done(b && type === 'image/png' ? new Blob([b, new Uint8Array(21 * 1024 * 1024)], { type }) : b), type, q); };
+  });
+  await menuAction(page, 'export');
+  await answer(page, 'ok');
+  await expect(dialog(page).locator('h2')).toHaveText('These files are large for a Free Roll20 account');
+  await expect(dialog(page)).toContainText('The Inn, cellar: This file is ');
+  expect(await page.evaluate(() => (window as any).__asked)).toBe(0);
+  await answer(page, 'webp');
+  await expect(dialog(page)).toContainText('Saved 3 maps to Maps.');
+  expect(await out(page)).toEqual(['The Inn, upper floor.uvtt', 'The Inn.uvtt', 'The Inn (GM only).webp', 'The Inn, cellar.uvtt', 'The Inn, cellar (GM only).webp']);
+});
+
+test('a map without floors is exported as before', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => { const w = window as any; w.__saves = []; w.__app.platform.saveFile = async (n: string) => { w.__saves.push(n); return n; }; });
+  await menuAction(page, 'export');
+  await expect(dialog(page).locator('[data-floors]')).toHaveCount(0);
+  await answer(page, 'ok');
+  await expect(dialog(page)).toContainText('Saved The Inn.uvtt');
+  expect(await page.evaluate(() => (window as any).__saves)).toEqual(['The Inn.uvtt']);
 });
