@@ -18,7 +18,8 @@ export interface SavedRoom {
   /** In squares; 0 when it can't be read. */
   w: number;
   h: number;
-  floors: number;
+  /** How many floors it has; missing unless its state is 'ok'. */
+  floors?: number;
   saved: number;
   /** The URL of its picture; null without one. */
   picture: string | null;
@@ -53,7 +54,7 @@ export class SavedRooms {
       if (!held.length) return;
     }
     this.unread = !keys;
-    for (const key of held) this.rooms.push({ key, name: '', w: 0, h: 0, floors: 1, saved: 0, picture: null, state: 'held' });
+    for (const key of held) this.rooms.push({ key, name: '', w: 0, h: 0, saved: 0, picture: null, state: 'held' });
     this.loaded = true;
     this.changed();
   }
@@ -145,10 +146,9 @@ const urlOf = (picture: Uint8Array): string => URL.createObjectURL(new Blob([pic
 /** What to list for a room's file. Its maps are read as well, so that one that can't be set down says so at once. */
 function read(key: string, file: Uint8Array): SavedRoom {
   const label = readRoomInfo(file), info = label?.info;
-  const room = { key, name: info?.name ?? '', w: info?.w ?? 0, h: info?.h ?? 0, floors: info?.floors ?? 1, saved: info?.saved ?? 0, picture: label?.picture ? urlOf(label.picture) : null };
+  const room = { key, name: info?.name ?? '', w: info?.w ?? 0, h: info?.h ?? 0, saved: info?.saved ?? 0, picture: label?.picture ? urlOf(label.picture) : null };
   try {
-    readRoom(file);
-    return { ...room, state: 'ok' };
+    return { ...room, floors: readRoom(file).docs.length, state: 'ok' };
   } catch (e) {
     return { ...room, state: e instanceof NewerFormatError ? 'newer' : 'damaged' };
   }

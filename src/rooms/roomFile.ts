@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
+import { readFloor } from '../model/floors';
 import { assetEntries, carriedArt, mapEntries, NewerFormatError, ProjectFormatError, readAssetEntries, readMapEntries, zipEntries } from '../project/projectFile';
 
 /** The label of a saved room. */
@@ -29,11 +30,16 @@ export const ROOM_FORMAT = 2;
 const LABEL = 'room.json', PICTURE = 'room.webp', MAX_LETTERS = 60;
 /** The other floors of a house are in a folder each, named by its level. */
 const FLOORS = 'floors/', FLOOR = /^floors\/(0|-?[1-9]\d?)\/(.+)$/;
+const MAP_FILE = String.raw`map\.json|ground/(?:layer-\d+-)?weights-[01]\.bin|scatter/area-\d+\.bin|rooms/(?:ids|h|v|roofs)\.bin`;
+/** The files that a room is read from. */
+const USED = new RegExp(`^(?:${MAP_FILE}|assets/[^/]+|floors/-?\\d+/(?:${MAP_FILE}))$`);
 
 const levelOf = (doc: MapDoc) => doc.floor?.level ?? NaN;
 
-/** The floors with the ground floor (else the one nearest to it) first; null unless each has its level and they follow each other. */
+/** The floors with the ground floor (else the one nearest to it) first; null unless they are of one building and their levels follow each other. */
 function floorsInOrder(docs: MapDoc[]): MapDoc[] | null {
+  const buildings = new Set(docs.map((d) => readFloor(d.floor)?.building));
+  if (buildings.size > 1 || buildings.has(undefined)) return null;
   const levels = docs.map(levelOf).sort((a, b) => a - b);
   if (!levels.every((l, i) => l === levels[0] + i)) return null;
   return [...docs].sort((a, b) => Math.abs(levelOf(a)) - Math.abs(levelOf(b)) || levelOf(b) - levelOf(a));
@@ -41,16 +47,19 @@ function floorsInOrder(docs: MapDoc[]): MapDoc[] | null {
 
 /**
  * A saved room's file: a .battlemap with a label and a picture in it, which the app's own map reader passes over. A house
- * with several floors has the others beside its first. Throws when their levels don't follow each other.
+ * with several floors has the others beside its first. Throws when they aren't floors of one house that follow each other.
  */
 export function writeRoom(docs: MapDoc[], art: Map<AssetId, StoredAsset>, { name, w, h, saved }: Omit<RoomInfo, 'format' | 'floors'>, picture: Uint8Array): Uint8Array {
   const house = docs.length > 1, [first, ...others] = house ? floorsInOrder(docs) ?? [] : docs;
-  if (!first) throw new Error('The floors of this house do not follow each other.');
+  if (!first) throw new Error('The floors of this house do not belong together.');
   const files = mapEntries(first);
   for (const doc of others) for (const [path, bytes] of Object.entries(mapEntries(doc))) files[`${FLOORS}${levelOf(doc)}/${path}`] = bytes;
   const label: RoomInfo = { format: house ? 2 : 1, name, w, h, saved, ...(house && { floors: docs.length }) };
   return zipEntries({ ...files, ...assetEntries(new Set([first, ...others].flatMap(carriedArt)), art), [LABEL]: strToU8(JSON.stringify(label)), [PICTURE]: picture });
 }
+
+/** This version writes whole numbers only. */
+const isNewer = (format: number) => format > ROOM_FORMAT || (format > 1 && !Number.isInteger(format));
 
 const damaged = () => new ProjectFormatError('This saved room is damaged.');
 
@@ -58,25 +67,27 @@ const damaged = () => new ProjectFormatError('This saved room is damaged.');
 function otherFloors(files: Record<string, Uint8Array>): Map<number, Record<string, Uint8Array>> {
   const out = new Map<number, Record<string, Uint8Array>>();
   for (const [path, bytes] of Object.entries(files)) {
-    // Some programs list the folders themselves too.
-    if (!path.startsWith(FLOORS) || path.endsWith('/')) continue;
+    if (!path.startsWith(FLOORS)) continue;
     const [, level, file] = FLOOR.exec(path) ?? [];
     if (!file) throw damaged();
-    out.set(Number(level), { ...out.get(Number(level)), [file]: bytes });
+    const entries = out.get(Number(level)) ?? {};
+    entries[file] = bytes;
+    out.set(Number(level), entries);
   }
   return out;
 }
 
 /** The maps and pictures of a saved room. Throws ProjectFormatError when it is damaged or its label says what is not so, NewerFormatError when a later version made it. */
 export function readRoom(file: Uint8Array): RoomMaps {
-  let files: Record<string, Uint8Array>, info: RoomInfo | null;
+  // First the label by itself: what a later version changed may not be readable here.
+  const info = labelOf(file);
+  if (info && isNewer(info.format)) throw new NewerFormatError(`This room was made by a newer version of the app (format ${info.format}).`);
+  let files: Record<string, Uint8Array>;
   try {
-    files = unzipSync(file);
-    info = readLabel(files[LABEL]);
+    files = unzipSync(file, { filter: (f) => USED.test(f.name) });
   } catch {
     throw damaged();
   }
-  if (info && info.format > ROOM_FORMAT) throw new NewerFormatError(`This room was made by a newer version of the app (format ${info.format}).`);
   const first = readMapEntries(files), others = otherFloors(files), house = others.size > 0;
   if (!info || (info.floors ?? 1) !== others.size + 1 || house !== (info.format === 2)) throw damaged();
   const { userAssets } = readAssetEntries(files);
@@ -98,8 +109,17 @@ function readLabel(bytes: Uint8Array | undefined): RoomInfo | null {
   if (!bytes) return null;
   const raw = JSON.parse(strFromU8(bytes));
   const side = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
-  if (typeof raw?.name !== 'string' || typeof raw.format !== 'number' || !side(raw.w) || !side(raw.h)) return null;
+  if (typeof raw?.name !== 'string' || typeof raw.format !== 'number' || raw.format < 1 || !side(raw.w) || !side(raw.h)) return null;
   return { format: raw.format, name: raw.name, w: raw.w, h: raw.h, saved: typeof raw.saved === 'number' ? raw.saved : 0, ...(Number.isInteger(raw.floors) && { floors: raw.floors }) };
+}
+
+/** The room's label and nothing else. Null when it can't be read. */
+function labelOf(file: Uint8Array): RoomInfo | null {
+  try {
+    return readLabel(unzipSync(file, { filter: (f) => f.name === LABEL })[LABEL]);
+  } catch {
+    return null;
+  }
 }
 
 /** The room's label and picture only: its map isn't read. Null when there is no label that can be read. */

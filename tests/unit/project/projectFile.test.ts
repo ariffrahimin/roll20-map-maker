@@ -752,6 +752,23 @@ describe('pictures of art packs', () => {
     files['assets/index.json'] = strToU8(JSON.stringify([{ ...tree.meta, words: ['oak', 7], flat: 'yes', extra: 1 }]));
     expect(loadProject(zipSync(files)).userAssets.get('pack:test:tree')!.meta).toEqual(tree.meta);
   });
+
+  test('a list of pictures that is none is a damaged file', () => {
+    const files = unzipSync(saveProject(used(), art));
+    for (const bad of ['{"a":1}', '5', 'null', '[null]', '[{"name":"x"}]', '[{"id":7}]']) {
+      expect(() => loadProject(zipSync({ ...files, 'assets/index.json': strToU8(bad) })), bad).toThrow(ProjectFormatError);
+    }
+  });
+
+  test('thousands of pictures, or of versions of one, are read in a moment', () => {
+    const files = unzipSync(saveProject(used(), art)), n = 8000, all = Array.from({ length: n }, (_, i) => i);
+    const metas = all.map((i) => ({ ...tree.meta, id: `pack:test:p${i}` })), one = new Uint8Array([1]);
+    const pictures = all.flatMap((i) => [[`assets/test:p${i}.webp`, one], [`assets/test:tree.${i + 2}.webp`, one]]);
+    const file = zipSync({ ...files, ...Object.fromEntries(pictures), 'assets/index.json': strToU8(JSON.stringify([...metas, ...all.map(() => tree.meta)])) });
+    const from = performance.now(), { userAssets } = loadProject(file);
+    expect(performance.now() - from).toBeLessThan(3000);
+    expect([userAssets.size, userAssets.get('pack:test:tree')!.more!.length]).toEqual([n + 1, n]);
+  });
 });
 
 describe('layers only the GM sees', () => {

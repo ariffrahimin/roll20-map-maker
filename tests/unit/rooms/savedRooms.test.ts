@@ -183,6 +183,8 @@ test("a damaged house can't be taken, renamed or mistaken for its ground floor",
   const r = new SavedRooms(disk());
   await r.load();
   expect(r.list()).toMatchObject([{ name: 'Inn', state: 'damaged' }]);
+  // What its label says may be what is wrong.
+  expect(r.list()[0].floors).toBeUndefined();
   await expect(r.open('room-1.battlemap')).rejects.toThrow();
   await expect(r.rename('room-1.battlemap', 'x')).rejects.toThrow();
 });

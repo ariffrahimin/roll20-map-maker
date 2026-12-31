@@ -62,7 +62,9 @@ test('the ground floor comes first, else the one nearest to it', () => {
   expect(order(at(3, 2, 1))).toEqual([1, 2, 3]);
   expect(order(at(-3, -1, -2))).toEqual([-1, -2, -3]);
   // What could not be read again isn't written.
-  for (const bad of [at(0, 1, 1), at(0, 1, 3), inn().map(({ floor: _floor, ...d }) => d as never)]) expect(() => writeRoom(bad, art, label, picture)).toThrow();
+  const floors = (...all: unknown[]) => inn().map((d, i) => ({ ...d, floor: all[i] }) as never), of = (building: string) => [0, 1, -1].map((level) => ({ building, level }));
+  expect(() => writeRoom(floors(...of('x'.repeat(64))), art, label, picture)).not.toThrow();
+  for (const bad of [floors(...of('')), floors(...of('x'.repeat(65))), floors(...of('b').slice(0, 2), { building: 'c', level: -1 }), at(98, 99, 100), at(-98, -100, -99), at(0, 1, 1), at(0, 1, 3), inn().map(({ floor: _floor, ...d }) => d as never)]) expect(() => writeRoom(bad, art, label, picture)).toThrow();
 });
 
 test('a house whose file is damaged, or says what is not so, is refused', () => {
@@ -88,6 +90,8 @@ test('a house whose file is damaged, or says what is not so, is refused', () => 
     'a folder that is no level': moved('floors/01/'),
     'a floor that says no level': { ...entries, [`${up}map.json`]: map(`${up}map.json`, undefined) },
     'another than the ground floor in the hand': { ...moved('floors/0/'), 'map.json': map('map.json', { building: 'b', level: 1 }), 'floors/0/map.json': map(`${up}map.json`, { building: 'b', level: 0 }) },
+    'floors of two houses': { ...entries, [`${up}map.json`]: map(`${up}map.json`, { building: 'c', level: 1 }) },
+    'pictures that are no list': { ...entries, 'assets/index.json': text({ a: 1 }) },
     'no label': only((f) => f !== 'room.json'),
     'a label cut off': { ...entries, 'room.json': strToU8('{"format":2,') },
   };
@@ -98,6 +102,30 @@ test('a house whose file is damaged, or says what is not so, is refused', () => 
   expect(() => readRoom(new Uint8Array([1, 2]))).toThrow(ProjectFormatError);
   expect(read({ ...entries, 'room.json': text({ ...label, format: ROOM_FORMAT + 1, floors: 'all' }) })).toThrow(NewerFormatError);
   expect(read({ ...entries, [`${up}map.json`]: text({ version: 3 }) })).toThrow(NewerFormatError);
+  // Half a number is none that this version writes, so a later one did.
+  expect(read({ ...entries, 'room.json': text({ ...label, format: 1.5 }) })).toThrow(NewerFormatError);
+});
+
+test('one from a newer version is called that also when the rest of it can’t be read here', () => {
+  const entries = unzipSync(writeRoom([house()], art, label, picture)), newer = strToU8(JSON.stringify({ ...label, format: 3 }));
+  // The way a file in a zip file is packed is a number in its list; this one there is not yet.
+  const file = zipSync({ ...entries, 'room.json': newer, 'later.bin': new Uint8Array(100) }), name = strToU8('later.bin'), view = new DataView(file.buffer, file.byteOffset);
+  for (let i = 0; i < file.length - name.length; i++) if (name.every((c, n) => file[i + n] === c)) {
+    const listed = view.getUint32(i - 30, true) !== 0x04034b50;
+    view.setUint16(listed ? i - 36 : i - 22, 77, true);
+  }
+  expect(() => unzipSync(file)).toThrow();
+  expect(() => readRoom(file)).toThrow(NewerFormatError);
+  expect(() => readRoom(zipSync({ ...entries, 'room.json': strToU8('{"form'), 'map.json': strToU8('{"version":3}') }))).toThrow(NewerFormatError);
+});
+
+test('files a room has no use for are not read, however many there are', () => {
+  const docs = inn(), entries = unzipSync(writeRoom(docs, art, label, picture)), none = new Uint8Array();
+  const many = Object.fromEntries(['floors/1/', 'floors/1/x/', 'floors/x', '', 'assets/x/', 'scatter/'].flatMap((dir) => Array.from({ length: 4000 }, (_, i) => [`${dir}${i}`, none])));
+  const odd = Object.fromEntries(['__proto__', 'constructor', 'toString'].flatMap((n) => [`floors/1/${n}`, `floors/${n}/map.json`]).map((n) => [n, new Uint8Array([1])]));
+  const file = zipSync({ ...entries, ...many, ...odd }), from = performance.now(), back = readRoom(file);
+  expect(performance.now() - from).toBeLessThan(3000);
+  expect(back.docs.map(snapshot)).toEqual(docs.map(snapshot));
 });
 
 test('a new name changes nothing else in the file', () => {

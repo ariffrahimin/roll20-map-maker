@@ -445,6 +445,19 @@ export function cleanRules(raw: any): Pick<AssetMeta, 'flat' | 'under' | 'outlin
 
 const packMeta = ({ id, name, category, group, pxPerSquare, width, height, ...rest }: AssetMeta): AssetMeta => ({ id, name, category, group, pxPerSquare, width, height, ...cleanRules(rest) });
 
+/** The picture files by the id in their names (what comes before the first dot), each with the rest of its name. */
+function picturesById(files: Record<string, Uint8Array>): Map<string, { rest: string; bytes: Uint8Array }[]> {
+  const out = new Map<string, { rest: string; bytes: Uint8Array }[]>();
+  for (const [path, bytes] of Object.entries(files)) {
+    const [, id, rest] = /^assets\/([^.]*)\.(.*)$/s.exec(path) ?? [];
+    if (id === undefined || !bytes.length) continue;
+    const had = out.get(id);
+    if (had) had.push({ rest, bytes });
+    else out.set(id, [{ rest, bytes }]);
+  }
+  return out;
+}
+
 export function readAssetEntries(files: Record<string, Uint8Array>): { userAssets: Map<AssetId, StoredAsset>; names: Map<AssetId, string> } {
   const userAssets = new Map<AssetId, StoredAsset>();
   let index: AssetMeta[] = [];
@@ -453,17 +466,23 @@ export function readAssetEntries(files: Record<string, Uint8Array>): { userAsset
   } catch {
     index = [];
   }
-  for (const meta of index) {
-    const prefix = `assets/${hashOf(meta.id)}.`;
-    const there = Object.keys(files).filter((f) => f.startsWith(prefix) && files[f].length > 0);
+  if (!Array.isArray(index) || !index.every((m) => typeof m?.id === 'string')) throw new ProjectFormatError('The list of images in this file is damaged.');
+  const byId = picturesById(files);
+  // One that is listed twice is read once, as the last of them says.
+  for (const meta of new Map(index.map((m) => [m.id, m])).values()) {
+    const there = byId.get(hashOf(meta.id)) ?? [];
     if (!isPackArt(meta.id)) {
-      if (there.length) userAssets.set(meta.id, { meta, bytes: files[there[0]] });
+      if (there.length) userAssets.set(meta.id, { meta, bytes: there[0].bytes });
       continue;
     }
     // `.webp` is the first version, `.2.webp` the second.
-    const version = (n: number) => there.find((f) => (n === 1 ? /^[a-z]+$/ : new RegExp(`^${n}\\.[a-z]+$`)).test(f.slice(prefix.length)));
+    const versions = new Map<string, Uint8Array>();
+    for (const { rest, bytes } of there) {
+      const n = /^(?:(\d+)\.)?[a-z]+$/.exec(rest);
+      if (n && !versions.has(n[1] ?? '')) versions.set(n[1] ?? '', bytes);
+    }
     const pictures: Uint8Array[] = [];
-    for (let name = version(1); name; name = version(pictures.length + 1)) pictures.push(files[name]);
+    for (let next = versions.get(''); next; next = versions.get(String(pictures.length + 1))) pictures.push(next);
     const [bytes, ...more] = pictures;
     if (bytes) userAssets.set(meta.id, { meta: packMeta(meta), bytes, ...(more.length ? { more } : {}) });
   }
