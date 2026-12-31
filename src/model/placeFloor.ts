@@ -105,6 +105,8 @@ export function hiddenFloors(doc: MapDoc, squares: Square[]): PaintLayer[] {
 
 /** Index of the highest layer that, with those above it, covers the squares fully: nothing below it shows. 0 when none does. */
 function lowestShown(doc: MapDoc, layers: Around[], squares: Square[]): number {
+  // With the base alone there is nothing to find out.
+  if (!layers.slice(1).some((l) => l.layer.ground)) return 0;
   const mw = maskSize(doc).w;
   /** Mask pixels, by the index of their first weight, where what is below still shows. */
   let open: number[] = [];
@@ -125,9 +127,10 @@ function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[
   const has = (s: Square) => s.x * PX >= rect.mx && s.y * PX >= rect.my && s.x * PX < rect.mx + rect.w && s.y * PX < rect.my + rect.h;
   const turns = p.mirror || p.quarters > 0, { first, right, down } = gridSteps(p, PX, PX, rect.w);
   const inRect = (s: Square): Square => ({ x: s.x - rect.mx / PX, y: s.y - rect.my / PX });
+  // Where the squares lie over themselves, what lands covers the look anyway.
+  const covered = new Set(to.map((s) => s.y * doc.width + s.x)), left = squares.filter((s) => has(s) && !covered.has(s.y * doc.width + s.x));
   out.forEach((map, m) => {
-    for (const s of squares) {
-      if (!has(s)) continue;
+    for (const s of left) {
       for (let y = 0; y < PX; y++) {
         const at = rowAt(rect.w, inRect(s), y);
         map.fill(0, at, at + PX * 4);
