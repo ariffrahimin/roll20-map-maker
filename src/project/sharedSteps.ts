@@ -23,6 +23,8 @@ export interface SharedStep {
   readonly added: Set<string>;
   /** Null while its added floors are there. */
   away: Away | null;
+  /** The part on the open map when nothing was done there: it does nothing, but Undo finds the step by it. */
+  readonly empty?: Command;
 }
 
 /** Which steps in the maps' histories belong together. */
@@ -49,16 +51,19 @@ export class SharedSteps {
     return [...gone];
   }
 
-  /** Takes a deleted map out of every step. Returns the steps of which only added floors are left. */
-  leave(id: string): SharedStep[] {
-    return this.all().filter((s) => {
+  /** Takes a deleted map out of every step. Returns the steps of which only added floors are left, and lets go of those that do nothing any more, whose `empty` parts have to go. */
+  leave(id: string): { onlyAdded: SharedStep[]; idle: SharedStep[] } {
+    const left = this.all().filter((s) => {
       const c = s.parts.get(id);
       if (!c) return false;
       this.byCommand.delete(c);
       s.parts.delete(id);
       s.added.delete(id);
-      return s.parts.size > 0 && s.parts.size === s.added.size;
+      return s.parts.size > 0;
     });
+    const idle = left.filter((s) => s.empty && s.parts.size === 1 && [...s.parts.values()][0] === s.empty);
+    for (const s of idle) this.byCommand.delete(s.empty!);
+    return { onlyAdded: left.filter((s) => s.parts.size === s.added.size), idle };
   }
 
   /** `building` with the floors that Undo has taken out of it, where they would come back. */

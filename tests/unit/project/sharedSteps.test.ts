@@ -138,6 +138,36 @@ describe('a step on several floors', () => {
     expect(host.history.canUndo()).toBe(true);
   });
 
+  test('the open floor near the limit keeps a small shared step, and loses no more than it has to', () => {
+    const { host, s, a, b, c } = tower(), room = 256;
+    for (const id of [a, c, b]) s.switchTo(id);
+    s.applyTo(a, sized('a0', 1));
+    for (let i = 0; i < 25; i++) s.applyTo(b, sized(`old${i}`, 10));
+    s.applyShared([a, b, c].map((id) => ({ id, command: sized(`house${id}`, 0.5) })));
+    for (let i = 0; i < 10; i++) {
+      s.applyTo(b, sized(`new${i}`, 3));
+      s.enforceUndoBudget(room);
+    }
+    // 250 + 1.5 + 30: three of the old ones are enough, once what was open longer ago is gone.
+    let steps = 0;
+    while (host.history.canUndo()) { expect(s.step('undo')).toHaveProperty('did'); steps++; }
+    expect(steps).toBe(22 + 1 + 10);
+    expect(state(s)).toEqual(['A 1: a0', 'B 0: old0 old1 old2', 'C -1:']);
+  });
+
+  test('the budget is kept also when every step is shared, the oldest going first', () => {
+    const { host, s, a, b, c } = tower();
+    for (let i = 0; i < 9; i++) s.applyShared([[a, b], [b, c], [c, a]][i % 3].map((id) => ({ id, command: sized(`s${i}`, 10) })));
+    s.enforceUndoBudget(75);
+    const held = [a, b, c].reduce((n, id) => { s.switchTo(id); return n + host.history.bytes; }, 0);
+    expect(held).toBe(60);
+    for (const id of [a, b, c]) { s.switchTo(id); while ('did' in (s.step('undo') ?? {})); }
+    for (const id of [a, b, c]) { s.switchTo(id); while ('did' in (s.step('undo') ?? {})); }
+    expect(state(s)).toEqual(['A 1: s0 s2 s3 s5', 'B 0: s0 s1 s3 s4', 'C -1: s1 s2 s4 s5']);
+    s.enforceUndoBudget(0);
+    for (const id of [a, b, c]) { s.switchTo(id); expect(host.history.bytes).toBe(0); }
+  });
+
   test('memory is counted once the step is whole, also when it pushes an old one out', () => {
     const { host, s, a, b, c } = tower();
     s.applyShared([{ id: a, command: put('a0') }, { id: b, command: put('b0') }]);
@@ -169,6 +199,30 @@ describe('a step on several floors', () => {
     s.switchTo(a);
     expect(s.step('redo')).toBeNull();
     expect(state(s)).toEqual(['A 1:', 'B 0: note last', 'C -1:']);
+  });
+
+  test('one that fails on a floor leaves all as it was, and Undo and Redo too', () => {
+    const { host, s, a, b, c } = tower(), bad: Command = { label: 'bad', do() { throw new Error('broken'); }, undo() {} };
+    s.applyTo(a, put('a1'));
+    s.applyTo(c, put('c1'));
+    s.switchTo(a);
+    s.step('undo');
+    s.switchTo(b);
+    s.applyShared([{ id: b, command: put('b1') }, { id: c, command: put('c2') }]);
+    s.step('undo');
+    const before = state(s), maps = s.maps;
+    for (const at of [a, b, c]) {
+      const steps = [a, b, c].map((id) => ({ id, command: id === at ? bad : put('x') }));
+      expect(() => s.applyShared(steps, [floor('Top', 'above', 't')])).toThrow('broken');
+      expect(() => s.applyShared(steps)).toThrow('broken');
+    }
+    expect(() => s.applyShared([{ id: b, command: put('x') }], [floor('Top', 'above', 't'), { ...floor('Low', 'below', 'l'), command: bad }])).toThrow('broken');
+    expect([state(s), s.maps]).toEqual([before, maps]);
+    expect(host.history.canUndo()).toBe(false);
+    expect(s.step('redo')).toHaveProperty('did');
+    s.switchTo(a);
+    expect(s.step('redo')).toHaveProperty('did');
+    expect(state(s)).toEqual(['A 1: a1', 'B 0: b1', 'C -1: c1 c2']);
   });
 
   test('one floor and nothing added is an ordinary step', () => {
@@ -441,6 +495,20 @@ describe('what happens to the floors between a shared step and its Undo', () => 
     expect(state(s)).toEqual(['Up 0: u1', 'Cellar -1: c1']);
   });
 
+  test('when all it added is deleted and nothing was done on the open map, the step is gone, and the others stay', () => {
+    const { host, s, b } = tower();
+    s.applyTo(b, put('b1'));
+    s.applyShared([], [floor('Top', 'above', 't'), floor('Low', 'below', 'l')]);
+    s.applyTo(b, put('b2'));
+    s.deleteMap(idOf(s, 'Top'));
+    saved(s);
+    s.deleteMap(idOf(s, 'Low'));
+    s.step('undo');
+    expect(state(s)[1]).toBe('B 0: b1');
+    s.step('undo');
+    expect([state(s)[1], host.history.canUndo()]).toEqual(['B 0:', false]);
+  });
+
   test('Undo on an added floor, the one it was made from gone: the nearest of the building opens', () => {
     const { s, a, b, c } = tower();
     s.applyShared([b, a, c].map((id, i) => ({ id, command: put(`x${i}`) })), [floor('Top', 'above', 't')]);
@@ -577,6 +645,8 @@ describe('random steps on the floors of buildings', () => {
     done = new Map<string, string[]>();
     undone = new Map<string, string[]>();
     shared: { on: Map<string, string>; added: Set<string> }[] = [];
+    /** Steps that the session itself put on the open map of one that only added floors: they do nothing. */
+    empty = new Set<string>();
 
     apply(steps: Map<string, string>, added: string[] = []): void {
       if (steps.size > 1) this.shared.push({ on: new Map(steps), added: new Set(added) });
@@ -603,10 +673,21 @@ describe('random steps on the floors of buildings', () => {
         s.on.delete(id);
         s.added.delete(id);
         if (s.on.size === s.added.size) for (const [on, x] of s.on) this.drop(this.done.get(on)!, x);
+        // Undo would do nothing.
+        if (s.on.size === 1) for (const [on, x] of s.on) if (this.empty.has(x)) this.done.set(on, this.done.get(on)!.filter((y) => y !== x));
       }
       this.done.delete(id);
       this.undone.delete(id);
       this.cut();
+    }
+
+    /** Drops steps until no more than `max` is held: each time the oldest one of the first map in `order` whose oldest one is the oldest on all of its maps. */
+    save(order: string[], weigh: (x: string) => number, max: number): void {
+      const held = () => order.reduce((n, id) => n + this.done.get(id)!.reduce((m, x) => m + weigh(x), 0), 0);
+      while (held() > max) {
+        const on = order.filter((id) => this.done.get(id)!.length).map((id) => this.shared.find((s) => s.on.get(id) === this.done.get(id)![0])?.on ?? new Map([[id, this.done.get(id)![0]]]));
+        for (const [id] of on.find((all) => [...all].every(([id, x]) => this.done.get(id)![0] === x))!) this.done.get(id)!.shift();
+      }
     }
 
     private drop(list: string[], x: string): boolean {
@@ -672,7 +753,8 @@ describe('random steps on the floors of buildings', () => {
       for (const { id, doc, history } of live) {
         const { done, undone } = stacks(history);
         same([names(done), names(undone)], [model.done.get(id), model.undone.get(id)], `steps on ${id}`);
-        same(doc.objects.slice(doc.objects.length - done.length).map((o) => o.id), names(done), `what stands on ${id}`);
+        const seen = names(done).filter((x) => !model.empty.has(x));
+        same(doc.objects.slice(doc.objects.length - seen.length).map((o) => o.id), seen, `what stands on ${id}`);
       }
       same([ids.includes(s.activeId), inside.recency.filter((id) => !live.some((e) => e.id === id))], [true, []], 'the open map, and those open before');
       const tidy = tidyFloors([...maps]);
@@ -741,12 +823,10 @@ describe('random steps on the floors of buildings', () => {
         s.applyShared(steps, added);
         const news = s.maps.filter((m) => !had.has(m.id)), on = new Map(steps.map((x) => [x.id, x.command.label]));
         if (!here.length) {
-          // The step that the session itself puts on the open map is named as the others are, and leaves its name there.
           const own = host.history.top!, x = `own${++count}`;
           labels.set(own, x);
           on.set(s.activeId, x);
-          Object.assign(own, { do: (d: MapDoc) => { d.objects = [...d.objects, obj(x)]; }, undo: (d: MapDoc) => { d.objects = d.objects.slice(0, -1); } });
-          own.do(host.doc);
+          model.empty.add(x);
         }
         for (const m of news) on.set(m.id, added.find((n) => n.doc === s.mapDoc(m.id))!.command.label);
         for (const m of news) { model.done.set(m.id, []); model.undone.set(m.id, []); }
@@ -788,15 +868,11 @@ describe('random steps on the floors of buildings', () => {
       [1, 'begin to save', () => { point = { at: s.savePoint(), state: now() }; }],
       [1, 'end of saving', () => { s.markSaved('/p', point.at); kept = point.state; }],
       [1, 'memory', () => {
-        const held = () => s.maps.reduce((n, m) => n + all().find((e) => e.id === m.id)!.history.bytes, 0), max = upTo(held() + 1);
+        const weights = new Map([...labels].map(([c, x]) => [x, c.bytes ?? 0])), held = () => s.maps.reduce((n, m) => n + all().find((e) => e.id === m.id)!.history.bytes, 0), max = upTo(held() + 1);
+        const { recency } = inside, never = s.maps.map((m) => m.id).filter((id) => !recency.includes(id)).reverse();
+        model.save([...never, ...recency.filter((id) => id !== s.activeId && s.maps.some((m) => m.id === id)), s.activeId], (x) => weights.get(x)!, max);
         s.enforceUndoBudget(max);
         expect(held()).toBeLessThanOrEqual(max);
-        // Which go is the session's to say, as long as they are the oldest ones; what has to follow, the model knows.
-        for (const { id, history } of all()) {
-          const done = names(stacks(history).done), was = model.done.get(id)!;
-          expect(was.slice(was.length - done.length)).toEqual(done);
-          model.done.set(id, done);
-        }
       }],
     ];
     const weight = acts.reduce((n, [w]) => n + w, 0);

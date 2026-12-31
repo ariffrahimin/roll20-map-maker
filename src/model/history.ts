@@ -47,7 +47,7 @@ export class History {
   private held = 0;
   private owed = false;
 
-  constructor(private doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
+  constructor(readonly doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
 
   /** Runs `work` and only then tells who listens to these histories: nobody sees a step that is done on some of its maps only. */
   static together(histories: readonly History[], work: () => void): void {
@@ -68,6 +68,11 @@ export class History {
   apply(c: Command): void {
     this.settle();
     c.do(this.doc);
+    this.record(c);
+  }
+
+  /** Takes in a step that has been done on the map already, for one that is done on several maps before any of them records it. */
+  record(c: Command): void {
     this.stamp = nextRevision();
     if (this.savedAt > this.done.length) this.savedAt = -1;
     this.done.push(c);
@@ -89,6 +94,11 @@ export class History {
   /** The last done step; null when there is none. */
   get top(): Command | null {
     return this.done.at(-1) ?? null;
+  }
+
+  /** The first of the done steps that are kept; null when there is none. */
+  get oldest(): Command | null {
+    return this.done[0] ?? null;
   }
 
   /** The next step Redo would do; null when there is none. */
@@ -116,6 +126,15 @@ export class History {
     if (!count) return;
     const gone = which === 'old' ? Array.from({ length: count }, () => this.trimOldest()) : this.undone.splice(0, count);
     this.forgot?.(gone, which);
+    this.emit();
+  }
+
+  /** Takes out a done step that changes nothing, wherever it is; the others stay. */
+  leaveOut(step: Command): void {
+    const at = this.done.indexOf(step);
+    if (at < 0) return;
+    this.done.splice(at, 1);
+    if (this.savedAt > at) this.savedAt--;
     this.emit();
   }
 

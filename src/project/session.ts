@@ -86,6 +86,17 @@ function build(docs: MapDoc[], ground: number): void {
   docs.forEach((d, i) => { d.floor = { building, level: ground - i, ...(i < ground && { open: true as const }) }; });
 }
 
+/** Does each command on its history's map, without recording it. When one throws, those before it are undone and this throws too. */
+function doAll(parts: { command: Command; history: History }[]): void {
+  let n = 0;
+  try {
+    for (; n < parts.length; n++) parts[n].command.do(parts[n].history.doc);
+  } catch (e) {
+    while (n--) parts[n].command.undo(parts[n].history.doc);
+    throw e;
+  }
+}
+
 export class ProjectSession {
   private entries: Entry[];
   private active: string;
@@ -268,20 +279,28 @@ export class ProjectSession {
 
   /** Runs a change to the list that opens another map. If that map can't be shown, the list, the open map and its undo steps stay as they were. */
   private swap(change: () => void): void {
-    const { active, recency } = this, list = [...this.entries], held = list.map((e) => ({ ...e })), docs = list.map((e) => this.docOf(e)), floors = docs.map((d) => d?.floor);
+    const { active, recency } = this, putBack = this.holdList();
     try {
       orPutBack(this.host, change, () => {
-        list.forEach((e, i) => Object.assign(e, held[i]));
-        this.entries = list;
+        putBack();
         this.active = active;
         this.recency = recency;
-        docs.forEach((d, i) => { if (d) putFloor(d, floors[i]); });
       });
     } catch (e) {
       // Who follows the list may have seen it half changed.
       this.emit();
       throw e;
     }
+  }
+
+  /** What it gives back puts the list, and the floors of the maps in it, back as they are now. */
+  private holdList(): () => void {
+    const list = [...this.entries], held = list.map((e) => ({ ...e })), docs = list.map((e) => this.docOf(e)), floors = docs.map((d) => d?.floor);
+    return () => {
+      list.forEach((e, i) => Object.assign(e, held[i]));
+      this.entries = list;
+      docs.forEach((d, i) => { if (d) putFloor(d, floors[i]); });
+    };
   }
 
   /** Moves the host's open map into its entry. */
@@ -350,7 +369,7 @@ export class ProjectSession {
 
   /**
    * Does the steps as one. `added`: floors beside the building's outermost ones, outwards; the open map becomes a ground
-   * floor if it was an ordinary map. Throws before anything is changed when one can't be opened.
+   * floor if it was an ordinary map. When a map can't be opened or a command throws, this throws too and nothing is changed.
    */
   applyShared(steps: FloorStep[], added: NewFloor[] = []): void {
     const parts = new Map(steps.map((s) => [s.id, s.command]));
@@ -361,16 +380,24 @@ export class ProjectSession {
       return;
     }
     // Undo there has to take the added floors away again, also when nothing else was done on the open map.
-    if (added.length && !parts.has(this.active)) parts.set(this.active, { label: added[0].command.label, do() {}, undo() {} });
+    const empty: Command | null = added.length && !parts.has(this.active) ? { label: added[0].command.label, do() {}, undo() {} } : null;
+    if (empty) parts.set(this.active, empty);
     this.host.history.settle();
     const floors = added.map(({ doc, way, command }) => ({ way, command, e: { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null } satisfies Entry }));
     for (const { e, command } of floors) parts.set(e.id, command);
-    const step: SharedStep = { parts, from: this.active, added: new Set(floors.map(({ e }) => e.id)), away: null };
-    for (const { e, way } of floors) this.putOutermost(e, way);
+    const step: SharedStep = { parts, from: this.active, added: new Set(floors.map(({ e }) => e.id)), away: null, ...(empty && { empty }) }, putBack = this.holdList();
+    let all: ReturnType<typeof this.inOrder>;
+    try {
+      for (const { e, way } of floors) this.putOutermost(e, way);
+      all = this.inOrder(step);
+      doAll(all);
+    } catch (e) {
+      putBack();
+      throw e;
+    }
     this.shared.add(step);
-    const all = this.inOrder(step);
     for (const { history } of all) history.forgot = this.forgot;
-    History.together(this.histories(), () => { for (const { history, command } of all) history.apply(command); });
+    History.together(this.histories(), () => { for (const { history, command } of all) history.record(command); });
     this.touch();
   }
 
@@ -492,8 +519,10 @@ export class ProjectSession {
   private leaveShared(id: string, history: History | null): void {
     History.together(this.histories(), () => {
       if (history?.next) history.forget(history.next, 'undone');
+      const { onlyAdded, idle } = this.shared.leave(id);
       // Floors whose step has nothing left but them are maps like any other now: Undo doesn't take the last of a house away.
-      for (const { parts } of this.shared.leave(id)) for (const [other, c] of parts) this.historyOf(other)?.forget(c, 'old');
+      for (const { parts } of onlyAdded) for (const [other, c] of parts) this.historyOf(other)?.forget(c, 'old');
+      for (const { parts } of idle) for (const [other, c] of parts) this.historyOf(other)?.leaveOut(c);
     });
   }
 
@@ -638,21 +667,29 @@ export class ProjectSession {
     return [this.host.history, ...[...this.entries, ...this.away.values()].flatMap((e) => (e.history ? [e.history] : []))];
   }
 
-  /** Keeps total undo memory within `maxBytes`: least recently used other maps first, the open map last. */
+  /** Whether a history's oldest step can go without taking newer ones along: it is the oldest on all its maps. */
+  private canDrop({ oldest }: History): boolean {
+    const step = oldest && this.shared.of(oldest);
+    return !!oldest && (!step || [...step.parts].every(([id, c]) => this.historyOf(id)?.oldest === c));
+  }
+
+  /**
+   * Keeps total undo memory within `maxBytes`: least recently used other maps first, the open map last. A step shared with
+   * a map where older ones are kept waits until those are gone, or it would take them along.
+   */
   enforceUndoBudget(maxBytes = HISTORY_MAX_BYTES): void {
     const stored = new Map(this.entries.filter((e) => e.history).map((e) => [e.id, e.history!]));
     const order = this.recency.filter((id) => stored.has(id)).map((id) => stored.get(id)!);
     for (const e of this.entries) if (e.history && !order.includes(e.history)) order.unshift(e.history);
     order.push(this.host.history);
     const held = () => order.reduce((n, h) => n + h.bytes, 0);
-    let total = held(), dropped = false;
+    let dropped = false;
     History.together(order, () => {
-      for (const h of order) {
-        while (total > maxBytes && h.dropOldest()) {
-          dropped = true;
-          // Counted anew: a shared step goes from the other maps too.
-          total = held();
-        }
+      while (held() > maxBytes) {
+        // There is one as long as there are steps: of all that are kept, the one that was made first.
+        const next = order.find((h) => this.canDrop(h));
+        if (!next?.dropOldest()) break;
+        dropped = true;
       }
     });
     if (dropped) this.emit();
