@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from '../../../src/model/scatterPresets';
 import { versionOf } from '../../../src/model/variants';
 import { pruneSelection } from '../../../src/model/selection';
 import type { MapDoc } from '../../../src/model/types';
+import { starterLibrary, wood } from '../model/woods';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
 type Mods = Parameters<typeof ptr>[2];
@@ -389,6 +390,18 @@ test('break apart keeps each prop\'s version', async () => {
     const i = byPos.get(`${o.pos.x},${o.pos.y}`)!;
     expect(o.variant).toBe(versionOf(i.asset, `${area.id}:${i.key}`));
   }
+});
+
+test('a copied area broken apart keeps the drawings of the one it was copied from', async () => {
+  const doc = createMap({ width: 20, height: 20 }), area = wood(doc, 'wood', 9, 9, 4), instances = placeArea(doc, area, await starterLibrary());
+  const drawings = (a: typeof area) => {
+    const on = { ...doc, objects: [], scatter: [a] } as MapDoc;
+    breakApart(on, a, instances).do(on);
+    return on.objects.map((o) => o.variant);
+  };
+  expect(instances.length).toBeGreaterThan(10);
+  expect(drawings({ ...area, id: 'copy', look: 'wood' })).toEqual(drawings(area));
+  expect(drawings({ ...area, id: 'copy' })).not.toEqual(drawings(area));
 });
 
 test('[ and ] change the brush by half a square, from 0.5 to 10, and its circle follows', async () => {

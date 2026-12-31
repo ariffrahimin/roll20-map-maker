@@ -24,10 +24,10 @@ export function shape(clip: Clip): unknown {
     // They are numbered anew.
     notes: [...clip.notes].sort((a, b) => a.number - b.number).map(({ id: _id, pos, number: _number, ...n }) => [at(pos), n]),
     paths: clip.paths.map(({ id: _id, layer: _layer, points, ...p }) => [points.map(at), p]),
-    // Where their trees are counted from tells that they are the same trees.
+    // Where their trees are counted from, and the id their drawings go by, tell that they are the same trees.
     areas: clip.areas.map((a) => {
-      const { id: _id, layer: _layer, box: _box, cells, at: from, ...rest } = a, b = areaBox(a);
-      return [at(b), b.w, b.h, code(cells), at(from), rest];
+      const { id, look, layer: _layer, box: _box, cells, at: from, ...rest } = a, b = areaBox(a);
+      return [at(b), b.w, b.h, code(cells), at(from), look ?? id, rest];
     }),
     // Edge by edge: walls that touch may have been joined.
     walls: clip.walls.flatMap((w) => unitEdges(w)?.map((e) => edge({ ...e, look: lookOf(w) })) ?? [JSON.stringify([w.points.map(at), w.kinds, lookOf(w)])]).sort(),

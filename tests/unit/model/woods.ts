@@ -3,6 +3,7 @@ import { emptyMask, stamp } from '../../../src/model/scatterMask';
 import { placeArea } from '../../../src/model/scatterPlace';
 import { DEFAULT_SETTINGS, PRESETS } from '../../../src/model/scatterPresets';
 import type { MapDoc, ScatterArea, Vec2 } from '../../../src/model/types';
+import { versionOf } from '../../../src/model/variants';
 import type { Platform } from '../../../src/platform/types';
 
 export async function starterLibrary(): Promise<AssetLibrary> {
@@ -22,8 +23,8 @@ export function wood(doc: MapDoc, id: string, x: number, y: number, r = 1, more:
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
-/** An area's props as seen from `from`, as text: picture, place, turn, size and flip. */
+/** An area's props as seen from `from`, as text: picture and which drawing of it, place, turn, size and flip. */
 export function props(doc: MapDoc, a: ScatterArea, lib: AssetLibrary, from: Vec2 = { x: 0, y: 0 }, inside: (p: Vec2) => boolean = () => true): string[] {
   const seen = placeArea(doc, a, lib).map((i) => ({ ...i, pos: { x: i.pos.x - from.x, y: i.pos.y - from.y } })).filter((i) => inside(i.pos));
-  return seen.map((i) => [i.asset, round(i.pos.x), round(i.pos.y), round(i.rotation), round(i.scale), i.flipX].join(' ')).sort();
+  return seen.map((i) => [i.asset, versionOf(i.asset, `${a.look ?? a.id}:${i.key}`), round(i.pos.x), round(i.pos.y), round(i.rotation), round(i.scale), i.flipX].join(' ')).sort();
 }

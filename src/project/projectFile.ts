@@ -177,6 +177,7 @@ function loadArea(doc: MapDoc, raw: any, bin: Uint8Array | undefined): ScatterAr
     sizeMax,
     seed: typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? raw.seed >>> 0 : 0,
     ...loadAt(raw.at),
+    ...(typeof raw.look === 'string' && raw.look.length >= 1 && raw.look.length <= 100 ? { look: raw.look } : {}),
     mask,
   };
 }

@@ -72,3 +72,16 @@ test('shadows stay beneath every prop left of and above the first corner', () =>
   }
   layer.destroy();
 });
+
+test('a copied area is drawn with the drawings of the one it was copied from', () => {
+  const doc = createMap({ width: 12, height: 10 }), a: ScatterArea = { id: 'a', preset: 'forest', picks: [...PRESETS.forest], density: 1, sizeMin: 0.8, sizeMax: 1.2, seed: 1, mask: emptyMask(doc).fill(1) };
+  const drawn = (area: ScatterArea) => {
+    const asked: string[] = [], layer = new ScatterLayer(lib, { ...(textures as object), peek: (id: string, version: number) => { asked.push(`${id} ${version}`); return Texture.EMPTY; } } as never);
+    layer.sync({ ...doc, scatter: [area] });
+    layer.destroy();
+    return asked;
+  };
+  expect(drawn(a).length).toBeGreaterThan(20);
+  expect(drawn({ ...a, id: 'copy', look: 'a' })).toEqual(drawn(a));
+  expect(drawn({ ...a, id: 'copy' })).not.toEqual(drawn(a));
+});

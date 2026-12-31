@@ -557,11 +557,14 @@ describe('scatter areas', () => {
     expect(notice(paste(to, clip, { x: 15, y: 15 }))).toBe('Objects is locked');
   });
 
-  test('a turned one has the turned shape, and four turns change nothing', () => {
+  test('a turned one has the turned shape, and four turns change nothing', async () => {
     const doc = wooded(), clip = clipOf(doc, ['wood']), once = turnClip(clip, 'right'), again = (['right', 'right', 'right'] as const).reduce((c, way) => turnClip(c, way), once);
     expect([once.areas[0].box.w, once.areas[0].box.h]).toEqual([clip.areas[0].box.h, clip.areas[0].box.w]);
     expect(once.areas[0].cells).not.toEqual(clip.areas[0].cells);
     expect(again.areas).toEqual(clip.areas);
+    const lib = await starterLibrary(), was = props(doc, doc.scatter![0], lib);
+    run(doc, pasteBy(doc, again, { x: 3, y: 2 }, { objects: layerId(doc), paint: 'base' }, nextId));
+    expect(props(doc, doc.scatter![1], lib, { x: 3, y: 2 })).toEqual(was);
     // With a house it goes round with it.
     const b = new MapBuilder('H', 24, 20, 'grass').room(3, 3, 9, 6).doc;
     b.scatter = [wood(b, 'rubble', 8, 5)];

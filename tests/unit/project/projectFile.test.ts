@@ -247,7 +247,17 @@ test('where the spots of an area are counted from is kept when it is a real plac
   for (const at of [undefined, { x: 0.3, y: 0 }, { x: 0, y: 1e9 }, { x: '1', y: 0 }, { x: 1 }, '1', 1e9, null, [1, 2], { x: 0, y: 0 }]) expect('at' in back(at), JSON.stringify(at)).toBe(false);
 });
 
-test('an area that was never moved is written as before', () => {
+test('the id that a copied area goes by for its drawings is kept when it is a short text, and else left out', () => {
+  const d = createMap({ width: 6, height: 5 });
+  const back = (look: unknown) => {
+    d.scatter = [area(d, 'a1', { x: 3, y: 4, w: 10, h: 7 }, look === undefined ? {} : { look: look as string })];
+    return readMapEntries(mapEntries(d)).scatter![0];
+  };
+  for (const look of ['a', 'x'.repeat(100)]) expect(back(look).look).toBe(look);
+  for (const look of [undefined, '', 'x'.repeat(101), 7, null, ['a'], { a: 1 }]) expect('look' in back(look), JSON.stringify(look)).toBe(false);
+});
+
+test('an area that was never moved or copied is written as before', () => {
   const d = createMap({ width: 6, height: 5 });
   d.scatter = [area(d, 'a1', { x: 3, y: 4, w: 10, h: 7 })];
   const { scatter } = JSON.parse(strFromU8(mapEntries(readMapEntries(mapEntries(d)))['map.json']));

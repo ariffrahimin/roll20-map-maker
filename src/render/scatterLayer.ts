@@ -8,7 +8,7 @@ import type { MapDoc, MapPath, ScatterArea } from '../model/types';
 import { shouldCache } from './cacheLimit';
 import { dressSprite, objectFootprint } from './objectLayer';
 import { dressShadow } from './propShadows';
-import { versionOf } from '../model/variants';
+import { versionInArea } from '../model/variants';
 import type { TextureCache } from './textures';
 
 /**
@@ -336,7 +336,7 @@ export class ScatterLayer extends Container {
 
   private dress(s: Sprite, inst: ScatterInstance, area: Placed): void {
     this.shown.set(s, inst);
-    const version = versionOf(inst.asset, `${area.area.id}:${inst.key}`);
+    const version = versionInArea(area.area, inst.asset, inst.key);
     const prop = dressSprite(s, inst, this.lib, this.textures, version);
     const shadow = this.dressShadow(s, inst, area, version);
     if (!prop && !shadow) return;

@@ -1,5 +1,5 @@
 import { artVersions } from '../assets/artRules';
-import type { AssetId } from './types';
+import type { AssetId, ScatterArea } from './types';
 
 /** 32-bit FNV-1a hash of a string: small and stable across runs and platforms. */
 export function hashString(s: string): number {
@@ -15,10 +15,13 @@ export function validVariant(asset: AssetId, v: unknown): v is number {
 
 /**
  * The 0-based version of `asset` to draw: `stored` when it names a real version, else one picked
- * from a hash of `owner` (the object id, or `${areaId}:${key}` for a scatter instance), so it
+ * from a hash of `owner` (the object id; for a scatter instance see `versionInArea`), so it
  * never changes between opens.
  */
 export function versionOf(asset: AssetId, owner: string, stored?: unknown): number {
   if (validVariant(asset, stored)) return stored;
   return hashString(owner) % Math.max(1, artVersions(asset));
 }
+
+/** The version that a scatter area shows of `asset` at the candidate spot `key` (see ScatterInstance.key). */
+export const versionInArea = (area: Pick<ScatterArea, 'id' | 'look'>, asset: AssetId, key: string): number => versionOf(asset, `${area.look ?? area.id}:${key}`);

@@ -90,7 +90,7 @@ something to try at once.
 
 ## 7. Files and older versions
 
-- **Projects:** nothing new, but for one number in a moved scatter area. 0.14.0 opens them; there the trees of such an area stand in other places.
+- **Projects:** nothing new, but for two fields of a scatter area: `at`, where a moved one's trees are counted from, and `look`, the id that a copied one's drawings are picked by. 0.14.0 opens them; there the trees of such an area stand in other places, and a copy shows other drawings of them.
 - **A saved room with one floor** is the same file as today, and 0.14.0 reads it.
 - **A saved house with several floors** has the others in the same file. 0.14.0 shows it as "Made by a newer version" and leaves it alone.
 - Rooms saved before this update work as they are, and can be sent.

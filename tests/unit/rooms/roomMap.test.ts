@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { areaBox, liftArea } from '../../../src/model/areas';
 import { clipOfMap, copyItems, turnClip, type Clip } from '../../../src/model/clipboard';
 import { GAP } from '../../../src/model/floorClip';
 import { fillSquares } from '../../../src/model/squares';
@@ -14,7 +15,7 @@ import { MapBuilder } from '../../../src/templates/builder';
 import { TEMPLATES } from '../../../src/templates/templates';
 import { crate, house, light, name, note, path, wall } from '../model/items';
 import { pasteAt } from '../../../src/model/clipboard';
-import { wood } from '../model/woods';
+import { props, starterLibrary, wood } from '../model/woods';
 import { sameClip } from './sameClip';
 
 const one: SizeOf = () => ({ w: 1, h: 1 });
@@ -114,6 +115,21 @@ describe('scatter areas in a kept room', () => {
     expect(back.areas).toHaveLength(2);
     sameClip(back, clip);
     for (const way of ['right', 'left', 'mirror'] as TurnWay[]) sameClip(turnClip(back, way), turnClip(clip, way), way);
+  });
+
+  test('set down twice, it is the same wood both times, drawing for drawing', async () => {
+    const lib = await starterLibrary(), doc = createMap({ width: 30, height: 30 }), to = createMap({ width: 30, height: 30 });
+    doc.scatter = [wood(doc, 'wood', 14, 15, 3)];
+    const back = kept(clipOf(doc, ['wood'])), corner = areaBox(clipOf(doc, ['wood']).areas[0]), was = props(doc, doc.scatter[0], lib, corner);
+    expect(was.length).toBeGreaterThan(10);
+    let n = 0;
+    for (const at of [{ x: 8, y: 8 }, { x: 20, y: 19 }]) {
+      const p = pasteAt(to, back, at, { objects: 'objects', paint: 'base' }, () => `p${n++}`);
+      if ('notice' in p) throw new Error(p.notice);
+      p.command.do(to);
+      expect(props(to, to.scatter!.at(-1)!, lib, areaBox(liftArea(to, to.scatter!.at(-1)!)))).toEqual(was);
+    }
+    expect(to.scatter!.map((a) => a.look)).toEqual(['wood', 'wood']);
   });
 
   test('a wood alone, and one as large as the largest map', () => {
