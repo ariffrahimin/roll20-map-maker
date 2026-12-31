@@ -2,13 +2,14 @@ import { paintGround } from './commands';
 import type { Command } from './history';
 import { paintLayers, type Refusal, refusal } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
-import { gridSteps, putSquare, type Placement } from './placement';
+import { gridSteps, moveBy, putSquare, type Placement } from './placement';
 import { dominantSlot, type Square } from './squares';
 import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type GroundState, type MapDoc, type PaintLayer } from './types';
 
 const PX = MASK_PX_PER_SQUARE;
 /** No texture: an upper paint layer that shows what is below. */
 const EMPTY = -1;
+const STAY = moveBy({ x: 0, y: 0 });
 
 /** A visible paint layer, with the slots (or EMPTY) that lie beside the squares, and the one there is most of. */
 type Around = { layer: PaintLayer; slots: number[]; look: number };
@@ -43,6 +44,19 @@ export function placeFloor(doc: MapDoc, squares: Square[], p: Placement): { comm
     }
   }
   return { commands, ground };
+}
+
+/** Gives the squares what lies around them on every visible layer, as those have it that `placeFloor` leaves: on an open floor they are open again. */
+export function clearFloor(doc: MapDoc, squares: Square[]): Command[] | Refusal {
+  const beside = outside(doc, squares), rect = rectOf(squares), commands: Command[] = [];
+  for (const layer of paintLayers(doc)) {
+    if (layer.hidden || !layer.ground) continue;
+    const before = readGroundRect(doc, rect, layer.ground), after = patchOf(doc, layer.ground, rect, squares, [], STAY, around(doc, layer, beside).look);
+    if (before.every((map, m) => sameBytes(map, after[m]))) continue;
+    if (layer.locked) return refusal(layer)!;
+    commands.push(paintGround(rect, before, after, layer.id));
+  }
+  return commands;
 }
 
 /** The squares that touch the outside of `squares`, once for each side. Squares of rooms only when there are no others. */
@@ -105,7 +119,7 @@ function lowestShown(doc: MapDoc, layers: Around[], squares: Square[]): number {
   return 0;
 }
 
-/** The area with `look` on the old squares and what those had on the new ones. */
+/** The area with `look` on the old squares and what those had on the new ones, if there are any. */
 function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[], to: Square[], p: Placement, look: number): GroundPatch {
   const mw = maskSize(doc).w, out = readGroundRect(doc, rect, g);
   const has = (s: Square) => s.x * PX >= rect.mx && s.y * PX >= rect.my && s.x * PX < rect.mx + rect.w && s.y * PX < rect.my + rect.h;
@@ -121,7 +135,7 @@ function patchOf(doc: MapDoc, g: GroundState, rect: GroundRect, squares: Square[
       }
     }
     squares.forEach((s, k) => {
-      if (!has(to[k])) return;
+      if (!to.length || !has(to[k])) return;
       const from = g.weights[m], corner = rowAt(rect.w, inRect(to[k]), 0);
       for (let y = 0; y < PX; y++) {
         let i = rowAt(mw, s, y);

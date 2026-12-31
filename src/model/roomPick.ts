@@ -30,7 +30,7 @@ export function roomsBeside(doc: MapDoc, p: Vec2): number[] {
 }
 
 /** The squares that `p` lies in or on the edge of; one can be there more than once. */
-function squaresAt(p: Vec2): Square[] {
+export function squaresAt(p: Vec2): Square[] {
   const a = squareAt({ x: p.x - EPS, y: p.y - EPS }), b = squareAt({ x: p.x + EPS, y: p.y + EPS });
   return [a, { x: b.x, y: a.y }, { x: a.x, y: b.y }, b];
 }

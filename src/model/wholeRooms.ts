@@ -1,4 +1,5 @@
 import { edgeKey } from './roomClip';
+import type { Edge } from './rooms';
 import { unitEdges } from './roomWalls';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
@@ -40,6 +41,18 @@ export function wholeRooms(doc: MapDoc, ids: string[]): WholeRooms | null {
   const whole = new Set(rooms), squares: Square[] = [];
   roomAt.forEach((id, i) => { if (whole.has(id)) squares.push({ x: i % w, y: Math.floor(i / w) }); });
   return { rooms, squares, walls: doc.walls.filter((x) => rooms.some((id) => walls.get(id)!.has(x.id))).map((x) => x.id) };
+}
+
+/** The same for rooms known by their ids, whatever walls they have left. */
+export function roomsWhole(doc: MapDoc, rooms: number[]): WholeRooms {
+  const { width: w, height: h } = doc, ids = doc.rooms?.ids ?? [], of = new Set(rooms), squares: Square[] = [];
+  ids.forEach((id, i) => { if (of.has(id)) squares.push({ x: i % w, y: Math.floor(i / w) }); });
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : ids[y * w + x]);
+  const around = (e: Edge) => {
+    const a = at(e.x, e.y), b = e.dir === 'h' ? at(e.x, e.y - 1) : at(e.x - 1, e.y);
+    return a !== b && (of.has(a) || of.has(b));
+  };
+  return { rooms: [...rooms].sort((a, b) => a - b), squares, walls: doc.walls.filter((x) => x.room && unitEdges(x)?.some(around)).map((x) => x.id) };
 }
 
 /**

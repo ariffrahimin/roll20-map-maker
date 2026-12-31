@@ -1,28 +1,32 @@
 import { landArea, liftArea } from './areas';
 import { batch, replaceArea, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
-import type { Command } from './history';
-import { isOpen, itemLayer, lightsLayer, refusal, type Refusal, roofsLayer } from './layers';
+import type { Command, FloorStep } from './history';
+import { isOpen, itemLayer, lightsLayer, refusal, type Refusal, roofsLayer, wallsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { clampPathPoint } from './pathStyles';
 import { hiddenFloors, placeFloor } from './placeFloor';
 import { putEdge, putObject, putPoint, putSquare, type Placement } from './placement';
 import { roofGroupById, roofGroups } from './roofs';
-import { edgeKey, landShape, putShape, roomShape } from './roomClip';
+import { edgeKey, landShape, putShape, roomShape, type RoomShape } from './roomClip';
+import { squaresAt } from './roomPick';
 import { planRoomChange, type Edge } from './rooms';
 import { applyEdgeChanges, sameLook, underHandDrawn, unitEdges, type WallEdge } from './roomWalls';
 import { pruneSelection } from './selection';
-import type { Square } from './squares';
+import { inMap, type Square } from './squares';
 import { placeTexts } from './textCommands';
 import { namesOf, notesOf, textRow, type TextRow } from './texts';
 import type { Layer, MapDoc, PlacedObject, RoomState, Vec2, Wall } from './types';
-import { wholeRooms, type WholeRooms } from './wholeRooms';
+import { roomsWhole, wholeRooms, type WholeRooms } from './wholeRooms';
 
 /**
  * A move ready to apply, or the reason there is none. `ids` is what to select after it, `ground` what it
  * paints; `roofsHidden` says that a roof that isn't being moved gives way on a hidden layer. `stayed` names the
  * hidden and locked layers with objects, lights, names, notes or a floor in the moved rooms, which are left behind, bottom layer first.
+ * For a house with floors `others` are the steps on its other floors, and `says` whole sentences about those.
  */
-export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[] } | Refusal;
+export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[]; others?: FloorStep[]; says?: string[] } | Refusal;
+/** What goes of a floor: whole rooms by their ids, whatever walls they have left, and squares with floor but no room. */
+export interface FloorPart { rooms: number[]; boards: Square[] }
 /** The same for whole rooms, before the things in them are added to the command. */
 type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Command }>, 'command'> | Refusal;
 
@@ -31,15 +35,18 @@ type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Com
  * with their floor and roof (then `p` keeps them on whole squares, and on the map); where they land,
  * rooms and caves give way. Everything keeps its id, layer and draw order. With a scatter area `p` moves by half
  * squares at least; what of it comes to lie beyond the map is cut off. Null when nothing would change.
+ * With `part`, for a house with floors, that says which rooms go, not the picked walls, and floor without rooms goes too.
  */
-export function placeItems(doc: MapDoc, ids: string[], p: Placement, newId: () => string): Placed | null {
+export function placeItems(doc: MapDoc, ids: string[], p: Placement, newId: () => string, part?: FloorPart): Placed | null {
   if (!p.mirror && !p.quarters && !p.d.x && !p.d.y) return null;
-  const picked = pruneSelection(doc, ids), has = new Set(picked), whole = wholeRooms(doc, ids);
+  const why = part?.rooms.length ? refusal(wallsLayer(doc)) : null;
+  if (why) return why;
+  const picked = pruneSelection(doc, ids), has = new Set(picked), whole = part ? roomsWhole(doc, part.rooms) : wholeRooms(doc, ids);
   const areas = (doc.scatter ?? []).filter((a) => has.has(a.id)).map((a) => ({ a, to: landArea(doc, liftArea(doc, a), p, a.id) }));
   const loose = [...placeLoose(doc, has, (q) => putPoint(p, q), (o) => putObject(p, o)), ...areas.map(({ a, to }) => replaceArea(a, to, 'Move'))];
   const gone = new Set(areas.filter(({ to }) => !to).map(({ a }) => a.id)), left = (all: string[]) => all.filter((id) => !gone.has(id));
   if (whole) {
-    const rooms = moveRooms(doc, whole, picked, p, newId);
+    const rooms = moveRooms(doc, whole, part?.boards ?? [], picked, p, newId);
     if ('notice' in rooms) return rooms;
     return { ...rooms, ids: left(rooms.ids), command: batch('Move', [...rooms.commands, ...loose]) };
   }
@@ -70,10 +77,15 @@ export function movedWall(w: Wall, p: Placement): Wall {
   return rest;
 }
 
-/** Moves whole rooms with their floor and roof, and every picked wall. */
-function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placement, newId: () => string): PlacedRooms {
+const NO_ROOMS: RoomShape = { x: 0, y: 0, w: 0, h: 0, ids: new Uint16Array(0), roofs: new Uint8Array(0), walls: [], wallIds: [] };
+
+/** Moves whole rooms with their floor and roof, `boards`, which are floor without rooms, and every picked wall. */
+function moveRooms(doc: MapDoc, whole: WholeRooms, boards: Square[], picked: string[], p: Placement, newId: () => string): PlacedRooms {
   const has = new Set(picked), w = doc.width, noId = () => '';
-  const { clip, rest } = roomShape(doc, whole), landed = whole.squares.map((s) => putSquare(p, s));
+  const { clip, rest } = whole.squares.length ? roomShape(doc, whole) : { clip: NO_ROOMS, rest: [] };
+  const landed = whole.squares.map((s) => putSquare(p, s)), landedBoards = boards.map((s) => putSquare(p, s));
+  const squares = [...whole.squares, ...boards], covered = [...landed, ...landedBoards];
+  if (!covered.every((s) => inMap(doc, s))) return { notice: 'There is no room for this on the map' };
 
   // The map without the rooms. An edge that still borders a room that stays keeps its wall.
   const { next, added } = planRoomChange(doc, whole.squares, 'erase'), around = new Set(whole.walls);
@@ -92,12 +104,12 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placemen
   const sides = [...clip.walls, ...underHandDrawn(doc.walls.filter((x) => !has.has(x.id)), bare)];
   const without: MapDoc = { ...doc, rooms: next, walls: applyEdgeChanges(walls, added, gone, noId) };
 
-  const roofs = roofsLayer(doc), givesWay = landed.some((s) => next.roofs?.[s.y * w + s.x]);
+  const roofs = roofsLayer(doc), givesWay = covered.some((s) => next.roofs?.[s.y * w + s.x]);
   if (roofs.locked && (givesWay || clip.roofs.some((c) => c))) return refusal(roofs)!;
-  const floor = placeFloor(doc, whole.squares, p);
+  const floor = placeFloor(doc, squares, p);
   if ('notice' in floor) return floor;
 
-  const land = landShape(without, putShape(p, { ...clip, walls: [...along, ...sides] }), { x: 0, y: 0 }, noId);
+  const land = landShape(without, putShape(p, { ...clip, walls: [...along, ...sides] }), { x: 0, y: 0 }, noId, landedBoards);
   // A wall gives way to hand-drawn walls where it lands, but not to those that go along: it lay under them before.
   const goes = (x: Wall) => !x.room && has.has(x.id), placed = [...along, ...clip.walls].map((e) => putEdge(p, e));
   const built = [...land.walls.filter(goes), ...applyEdgeChanges(land.walls.filter((x) => !goes(x)), placed, [], noId)];
@@ -107,10 +119,10 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placemen
   const after = withOldIds(built, doc.walls, doc.walls.filter((x) => has.has(x.id)).map((x) => putWall(p, x)), onMine, newId);
 
   const moved = new Set(after.filter((x) => (x.room ? unitEdges(x)!.every(onMine) : has.has(x.id))).map((x) => x.id));
-  const stayed = leftBehind(doc, whole.squares), isWall = new Set(doc.walls.map((x) => x.id));
+  const stayed = leftBehind(doc, squares), isWall = new Set(doc.walls.map((x) => x.id));
   const others = picked.filter((id) => !id.startsWith('roof:') && (!isWall.has(id) || moved.has(id)));
   return {
-    commands: [...floor.commands, setRooms(rooms, after), ...(land.cave === doc.cave ? [] : [setCave(land.cave)])],
+    commands: [...floor.commands, setRooms(doc.rooms && rooms, after), ...(land.cave === doc.cave ? [] : [setCave(land.cave)])],
     ids: [...new Set([...others, ...moved, ...roofsAfter(doc, rooms, picked, whole.squares, landed)])],
     ground: floor.ground,
     ...(roofs.hidden && givesWay && { roofsHidden: true as const }),
@@ -118,13 +130,16 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, picked: string[], p: Placemen
   };
 }
 
-/** Names of the hidden and locked layers with an object or light whose middle is in the squares, or hidden with a floor there, bottom layer first, then of names and notes. */
+/** Names of the hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. */
 function leftBehind(doc: MapDoc, squares: Square[]): string[] {
   const inside = new Set(squares.map((s) => s.y * doc.width + s.x));
   const within = ({ pos }: { pos: Vec2 }) => pos.x >= 0 && pos.x < doc.width && inside.has(Math.floor(pos.y) * doc.width + Math.floor(pos.x));
   const texts: TextRow[] = (['names', 'notes'] as const).filter((k) => doc[k]?.items.some(within)).map((k) => textRow(doc, k));
   const holds = new Set<Layer | undefined>([...doc.objects.filter(within).map((o) => itemLayer(doc, o)), ...hiddenFloors(doc, squares)]);
   if (doc.lights.some(within)) holds.add(lightsLayer(doc));
+  // Rooms don't move when Walls is closed, but floor without rooms does.
+  const touches = (q: Vec2) => squaresAt(q).some((s) => inMap(doc, s) && inside.has(s.y * doc.width + s.x));
+  if (doc.walls.some((x) => !x.room && x.points.every(touches))) holds.add(wallsLayer(doc));
   return [...doc.layers.filter((l) => holds.has(l)), ...texts].filter((l) => !isOpen(l)).map((l) => l.name);
 }
 

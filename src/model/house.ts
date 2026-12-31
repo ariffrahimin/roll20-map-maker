@@ -273,7 +273,7 @@ export function houseOf(floors: readonly Floor[], open: string, ids: string[]): 
 }
 
 /** "Attic, Upper floor and Cellar". */
-const list = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join());
+export const list = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join());
 
 /** "Upper floor and Cellar go along." and so on, for the panel. */
 export function goesAlong(h: House): string {

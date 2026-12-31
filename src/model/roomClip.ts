@@ -110,11 +110,12 @@ export function landRooms(doc: MapDoc, clip: RoomClip, d: Vec2, paintLayer: stri
  * The map's rooms, walls and cave once the clip's rooms are set down moved by `d` (whole squares, wholly
  * on the map); `roofsChange` says that a roof comes or goes. Rooms and caves on those squares give way: a
  * room that is only partly covered keeps the rest and gets a wall along the cut. The clip's walls win
- * where another room has one too; hand-drawn walls stay. Never modifies `doc`.
+ * where another room has one too; hand-drawn walls stay. Floor without rooms lands on the squares `boards`: what is
+ * there gives way as well. Never modifies `doc`.
  */
-export function landShape(doc: MapDoc, clip: RoomShape, d: Vec2, newId: () => string): { rooms: RoomState; walls: Wall[]; cave: CaveState | undefined; roofsChange: boolean } {
-  const { width: w, height: h } = doc, squares = landedSquares(clip, d);
-  const cleared = planRoomChange(doc, squares, 'erase'), rooms = settle(doc, cleared.next, clip, landedAt(clip, d), squares);
+export function landShape(doc: MapDoc, clip: RoomShape, d: Vec2, newId: () => string, boards: Square[] = []): { rooms: RoomState; walls: Wall[]; cave: CaveState | undefined; roofsChange: boolean } {
+  const { width: w, height: h } = doc, mine = landedSquares(clip, d), squares = [...mine, ...boards];
+  const cleared = planRoomChange(doc, squares, 'erase'), rooms = settle(doc, cleared.next, clip, landedAt(clip, d), mine);
   const old = roomsOf(doc).roofs;
   const roofsChange = squares.some(({ x, y }) => (old?.[y * w + x] ?? 0) !== (rooms.roofs?.[y * w + x] ?? 0));
 

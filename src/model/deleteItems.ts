@@ -9,22 +9,23 @@ import { pruneSelection } from './selection';
 import { deleteTexts } from './textCommands';
 import { namesOf, notesOf } from './texts';
 import type { MapDoc } from './types';
-import { wholeRooms, type WholeRooms } from './wholeRooms';
+import { roomsWhole, wholeRooms, type WholeRooms } from './wholeRooms';
 
 /**
  * Deletes everything named in `ids` (roofs included) as one step, except on hidden or locked layers.
  * A whole room goes with its roof, also when that is hidden; walls it shares with a room that stays
  * are kept. A door, window or opening, which is only ever picked alone, leaves plain wall. Null when there
- * is nothing to delete, a notice when a locked roof stops all of it.
+ * is nothing to delete, a notice when a locked roof stops all of it. With `rooms`, their ids, those go whatever walls
+ * they have left, not the ones that the picked walls go around.
  */
-export function deleteItems(doc: MapDoc, ids: string[], newId: () => string): Command | Refusal | null {
+export function deleteItems(doc: MapDoc, ids: string[], newId: () => string, rooms?: number[]): Command | Refusal | null {
   const gone = new Set(pruneSelection(doc, ids));
   const closed = gone.size === 1 ? closeOpening(doc, [...gone][0], newId) : null;
   if (closed) return closed;
   const roofIds = [...gone].filter((id) => id.startsWith('roof:'));
   const cmds: Command[] = [];
   // First: it records the walls as they are, so it must run before any wall is deleted.
-  const whole = wholeRooms(doc, ids);
+  const whole = rooms?.length ? roomsWhole(doc, rooms) : wholeRooms(doc, ids);
   if (whole) {
     const roofs = roofsLayer(doc);
     if (roofs.locked && whole.squares.some((s) => doc.rooms?.roofs?.[s.y * doc.width + s.x])) return refusal(roofs)!;

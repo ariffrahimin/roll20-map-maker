@@ -1,3 +1,4 @@
+import type { Corner } from './placement';
 import type { Vec2, Wall, WallKind } from './types';
 
 const EPS = 1e-6;
@@ -28,12 +29,15 @@ export function cornerAt(walls: Wall[], p: Vec2, r: number): { pos: Vec2; refs: 
   return { pos: { ...at }, refs };
 }
 
-/** `d` shrunk so that every point moved by it stays on a width × height map. */
-export function clampDelta(points: Vec2[], d: Vec2, width: number, height: number): Vec2 {
+/** `d` shrunk so that every point moved by it stays on a width × height map, or on its own one. */
+export function clampDelta(points: Corner[], d: Vec2, width: number, height: number): Vec2 {
   if (!points.length) return d;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const p of points) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-  return { x: Math.min(width - x1, Math.max(-x0, d.x)), y: Math.min(height - y1, Math.max(-y0, d.y)) };
+  /** The least and the most that all of them can go. */
+  let x0 = -Infinity, y0 = -Infinity, x1 = Infinity, y1 = Infinity;
+  for (const { x, y, map = { x: 0, y: 0, w: width, h: height } } of points) {
+    x0 = Math.max(x0, map.x - x); y0 = Math.max(y0, map.y - y); x1 = Math.min(x1, map.x + map.w - x); y1 = Math.min(y1, map.y + map.h - y);
+  }
+  return { x: Math.min(x1, Math.max(x0, d.x)), y: Math.min(y1, Math.max(y0, d.y)) };
 }
 
 /**

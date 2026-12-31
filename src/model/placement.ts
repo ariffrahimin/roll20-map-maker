@@ -30,6 +30,12 @@ export function andThen(a: Placement, b: Placement): Placement {
   return { mirror: a.mirror !== b.mirror, quarters, d: putPoint(b, a.d) };
 }
 
+/** The same placement on a map whose squares lie `shift` further: what lies in the same place on both goes to the same place. */
+export const placementOn = (p: Placement, shift: Vec2): Placement => andThen(andThen(moveBy({ x: -shift.x, y: -shift.y }), p), moveBy(shift));
+
+/** A point to keep on a map: the open one, or another floor's, whose box in the open map's squares is `map`. */
+export type Corner = Vec2 & { map?: Box };
+
 /** The corner with the smallest x and y of the box between the places of `a` and `b`. */
 function putLow(p: Placement, a: Vec2, b: Vec2): Vec2 {
   const c = putPoint(p, a), e = putPoint(p, b);
