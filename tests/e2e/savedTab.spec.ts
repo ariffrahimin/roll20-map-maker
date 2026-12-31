@@ -357,19 +357,21 @@ test('the tile of a house says how many floors it has', async ({ page }) => {
   await check();
 });
 
-test('ten ready-made rooms stand below, without a menu, and are found by other words too', async ({ page }) => {
+test('an inn with three floors and ten ready-made rooms stand below, without a menu, and are found by other words too', async ({ page }) => {
   await withRooms(page, 'Kitchen');
   const ready = list(page).locator('[data-part="ready"]'), shown = () => ready.locator('.room-tile:visible .room-name').allTextContents();
   await expect(ready.locator('h3')).toHaveText('Ready-made');
-  expect(await shown()).toEqual(['Tavern bar', 'Bedroom', 'Kitchen', 'Study', 'Guard post', 'Chapel', 'Cells', 'Crypt', 'Stable', 'Campsite']);
+  expect(await shown()).toEqual(['Crossing Inn', 'Tavern bar', 'Bedroom', 'Kitchen', 'Study', 'Guard post', 'Chapel', 'Cells', 'Crypt', 'Stable', 'Campsite']);
   await expect(ready.locator('[data-room-menu]')).toHaveCount(0);
-  await expect(ready.locator('.room-tile').first()).toHaveAttribute('title', 'Tavern bar, 8 × 6 squares');
-  expect(await ready.locator('img').evaluateAll((is) => Promise.all(is.map((i) => (i as HTMLImageElement).decode().then(() => true))))).toHaveLength(10);
+  await expect(ready.locator('.room-tile').first()).toHaveAttribute('title', 'Crossing Inn, 12 × 6 squares, 3 floors');
+  await expect(ready.locator('.room-size').first()).toHaveText('12 × 6, 3 floors');
+  await expect(ready.locator('.room-tile').nth(1)).toHaveAttribute('title', 'Tavern bar, 8 × 6 squares');
+  expect(await ready.locator('img').evaluateAll((is) => Promise.all(is.map((i) => (i as HTMLImageElement).decode().then(() => true))))).toHaveLength(11);
   await search(page).fill('jail');
   expect([await shown(), await names(page)]).toEqual([['Cells'], []]);
   await expect(list(page).locator('[data-part="own"]')).toBeHidden();
   await search(page).fill('inn');
-  expect(await shown()).toEqual(['Tavern bar', 'Bedroom']);
+  expect(await shown()).toEqual(['Crossing Inn', 'Tavern bar', 'Bedroom']);
   await search(page).fill('kitchen');
   expect([await shown(), await names(page)]).toEqual([['Kitchen'], ['Kitchen']]);
   await tab(page, 'ground').click();
@@ -377,6 +379,16 @@ test('ten ready-made rooms stand below, without a menu, and are found by other w
   await tab(page, 'saved').click();
   await search(page).fill('zzz');
   await expect(ready).toBeHidden();
+});
+
+test('the ready-made inn is taken with all its floors', async ({ page }) => {
+  await openApp(page);
+  await tab(page, 'saved').click();
+  const got = page.evaluate(() => new Promise((done) => {
+    (window as any).__app.takeRoom = async (id: string, open: () => Promise<any>) => { const r = await open(); done([id, r.lost, r.clip.others.map((o: any) => o.by), r.picture.w, r.picture.h]); };
+  }));
+  await list(page).locator('[data-room="ready:crossing-inn"]').click();
+  expect(await got).toEqual(['ready:crossing-inn', 0, [1, -1], 14, 8]);
 });
 
 test('a click and a click set each ready-made room down, one step each', async ({ page }) => {

@@ -1,17 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { STARTER_PROPS, STARTER_RUGS, STARTER_TEXTURES } from '../../../src/assets/starterArt';
-import { clipOfMap, copyItems, pasteAt, turnClip, type Clip } from '../../../src/model/clipboard';
+import { clipOfMap, copyItems, landing, pasteAt, pasteBy, turnClip, type Clip } from '../../../src/model/clipboard';
 import { segmentsOf } from '../../../src/model/geometry';
+import { copyHouse, pasteOthers } from '../../../src/model/houseClip';
 import { createMap } from '../../../src/model/mapDoc';
+import { targetsOf } from '../../../src/model/targets';
 import type { MapDoc, PlacedObject } from '../../../src/model/types';
-import { clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
+import { clipOfMaps, clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
 import { readyPicture } from '../../../src/rooms/readyPictures';
 import { READY_ROOMS } from '../../../src/rooms/readyRooms';
+import { matchesRoom } from '../../../src/ui/libraryFilter';
+import { expectStairs, inn, pick } from '../model/building';
 import { sameClip } from './sameClip';
 
 /** What the design promises: name, squares, search words, and what is in it. */
 const TABLE: Record<string, [name: string, w: number, h: number, words: string, holds: Record<string, number>]> = {
+  'crossing-inn': ['Crossing Inn', 12, 6, 'tavern, house, taproom, bedrooms, cellar', { table: 3, 'stairs-up': 1, trapdoor: 1 }],
   'tavern-bar': ['Tavern bar', 8, 6, 'inn, pub, taproom, drink', { 'bar-counter': 1, 'keg-rack': 1, stool: 3, hearth: 1 }],
   bedroom: ['Bedroom', 6, 5, 'inn, chamber, sleep', { 'double-bed': 1, wardrobe: 1, desk: 1, 'large-rug': 1 }],
   kitchen: ['Kitchen', 6, 5, 'cook, pantry, food', { stove: 1, 'kitchen-counter': 2, cauldron: 1, 'larder-shelf': 1 }],
@@ -33,7 +38,7 @@ function covers(o: PlacedObject, x: number, y: number): boolean {
 }
 const doors = (d: MapDoc) => d.walls.flatMap(segmentsOf).filter((s) => s.kind === 'door');
 
-test('the ten of the design, in its order', () => {
+test('the inn, then the ten of the first design, in its order', () => {
   expect(READY_ROOMS.map((r) => r.id)).toEqual(Object.keys(TABLE));
 });
 
@@ -94,6 +99,53 @@ describe.each(READY_ROOMS.map((r) => [r.id, r] as const))('%s', (id, room) => {
   test('a small picture of its own', () => {
     expect(readyPicture(id)).toBeTruthy();
     expect(readFileSync(`src/assets/rooms/${id}.webp`).length).toBeLessThanOrEqual(60 * 1024);
+  });
+});
+
+describe('the inn', () => {
+  const room = READY_ROOMS[0], docs = () => [room.build(), ...room.others!()];
+  const things = (d: MapDoc) => d.objects.map((o) => kind(o.asset));
+
+  test('it is the only one with floors, and says how many', () => {
+    expect(READY_ROOMS.filter((r) => r.others || r.floors)).toEqual([room]);
+    expect(docs().map((d) => d.floor!.level)).toEqual([0, 1, -1]);
+    expect(room.floors).toBe(3);
+  });
+
+  test('it is the house of The Crossing Inn, the same every time, without what is around it', () => {
+    sameClip(clipOfMaps(docs())!, copyHouse(pick(inn(), 0)!).clip);
+    expect(docs()).toEqual(docs());
+    const [ground, upper, cellar] = docs();
+    for (const d of [ground, upper, cellar]) {
+      expect([d.scatter ?? [], d.paths ?? [], d.cave]).toEqual([[], [], undefined]);
+      for (const o of d.objects) expect(STARTER_PROPS[kind(o.asset)], o.asset).toBeDefined();
+      for (const l of d.layers) if (l.kind === 'paint') for (const t of l.ground?.slots ?? []) if (t) expect(STARTER_TEXTURES).toContain(kind(t));
+    }
+    for (const what of ['well', 'campfire', 'statue', 'tree', 'rock', 'mushrooms', 'crystals']) expect(docs().flatMap(things)).not.toContain(what);
+  });
+
+  test('it is found by other words too', () => {
+    for (const query of ['inn', 'tavern', 'house', 'crossing inn']) expect(matchesRoom(room, query), query).toBe(true);
+    expect(matchesRoom(room, 'jail')).toBe(false);
+  });
+
+  test('set down on a new map: the bar below, bedrooms above, a cellar, and stairs that match', () => {
+    const doc = createMap({ name: 'Village', width: 24, height: 18 }), clip = clipOfMaps(docs())!, start = structuredClone(doc);
+    let n = 0;
+    const newId = () => `n${n++}`, d = landing(doc, clip, { x: 12, y: 9 });
+    if ('notice' in d) throw new Error(d.notice);
+    const here = pasteBy(doc, clip, d, targetsOf(doc), newId), rest = pasteOthers(clip, d, [{ id: 'v', level: 0, name: 'Village', doc }], 'v', newId);
+    if ('notice' in here) throw new Error(here.notice);
+    if ('notice' in rest) throw new Error(rest.notice);
+    expect([rest.steps, rest.says, rest.added.map((a) => a.way)]).toEqual([[], [], ['above', 'below']]);
+    here.command.do(doc);
+    for (const a of rest.added) a.command.do(a.doc);
+    const [upper, cellar] = rest.added.map((a) => a.doc);
+    expect(expectStairs([doc, upper, cellar].map((d, i) => ({ id: `${i}`, level: [0, 1, -1][i], name: '', doc: d })))).toBe(4);
+    const count = (d: MapDoc, what: string) => things(d).filter((t) => t === what).length;
+    expect([count(doc, 'table'), count(upper, 'bed'), count(cellar, 'keg-rack')]).toEqual([3, 3, 1]);
+    here.command.undo(doc);
+    expect(doc).toEqual(start);
   });
 });
 

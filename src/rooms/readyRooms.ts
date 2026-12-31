@@ -1,8 +1,14 @@
 import { STARTER_PROPS } from '../assets/starterArt';
 import { clipOfMap } from '../model/clipboard';
+import { houseOf, type Floor } from '../model/house';
+import { copyHouse } from '../model/houseClip';
+import { pickRooms } from '../model/roomPick';
+import { roomsOf } from '../model/rooms';
 import type { MapDoc } from '../model/types';
 import { MapBuilder } from '../templates/builder';
-import { mapOfClip, type SizeOf } from './roomMap';
+import { crossingInn } from '../templates/maps/crossingInn';
+import type { MapTemplate } from '../templates/templates';
+import { mapOfClip, mapsOfClip, type SizeOf } from './roomMap';
 
 /** A room that comes with the app. */
 export interface ReadyRoom {
@@ -13,8 +19,12 @@ export interface ReadyRoom {
   h: number;
   /** What else it is found by. */
   words: readonly string[];
-  /** The room as a small map of its own, the same every time. */
+  /** The room as a small map of its own, the same every time; of a house its ground floor. */
   build(): MapDoc;
+  /** A house's other floors, as `mapsOfClip` gives them. */
+  others?(): MapDoc[];
+  /** How many floors a house has. */
+  floors?: number;
 }
 
 const sizeOf: SizeOf = (id) => STARTER_PROPS[id.replace(/^starter:/, '')];
@@ -30,7 +40,27 @@ function room(id: string, name: string, w: number, h: number, words: string[], l
   };
 }
 
+/** The house of a finished map, whose rooms on the ground floor are all its own, with all its floors. */
+function house(t: MapTemplate, name: string): MapDoc[] {
+  const { above, below } = t.others!();
+  const floor = (doc: MapDoc, level: number): Floor => {
+    doc.floor = { building: t.id, level, ...(level > 0 && { open: true }) };
+    return { id: `${level}`, level, name: doc.name, doc };
+  };
+  const ground = t.build(), floors = [floor(ground, 0), ...above.map((d, i) => floor(d, i + 1)), ...below.map((d, i) => floor(d, -i - 1))];
+  const rooms = [...new Set(roomsOf(ground).ids)].filter((id) => id);
+  return mapsOfClip(copyHouse(houseOf(floors, '0', pickRooms(ground, rooms))!).clip, 0, name, sizeOf);
+}
+
+const INN = 'Crossing Inn';
+
 export const READY_ROOMS: readonly ReadyRoom[] = [
+  {
+    id: 'crossing-inn', name: INN, w: 12, h: 6, floors: 3, words: ['tavern', 'house', 'taproom', 'bedrooms', 'cellar'],
+    build: () => house(crossingInn, INN)[0],
+    others: () => house(crossingInn, INN).slice(1),
+  },
+
   room('tavern-bar', 'Tavern bar', 8, 6, ['inn', 'pub', 'taproom', 'drink'], (b) => b
     .room(1, 1, 8, 6, { floor: 'wood-planks' })
     .opening('door', 5.5, 7).opening('window', 2.5, 7).opening('window', 7.5, 7).opening('window', 7.5, 1)
