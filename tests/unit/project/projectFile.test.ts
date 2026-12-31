@@ -237,6 +237,23 @@ test('scatter settings are sanitised on load', () => {
   expect(out.picks).toEqual([{ asset: 'starter:bush', more: true }]);
 });
 
+test('where the spots of an area are counted from is kept when it is a real place, and else left out', () => {
+  const d = createMap({ width: 6, height: 5 }), box = { x: 3, y: 4, w: 10, h: 7 };
+  const back = (at: unknown) => {
+    d.scatter = [area(d, 'a1', box, at === undefined ? {} : { at: at as ScatterArea['at'] })];
+    return readMapEntries(mapEntries(d)).scatter![0];
+  };
+  for (const at of [{ x: 3, y: -2.5 }, { x: 0, y: 0.5 }, { x: -400, y: 0 }]) expect(back(at).at).toEqual(at);
+  for (const at of [undefined, { x: 0.3, y: 0 }, { x: 0, y: 1e9 }, { x: '1', y: 0 }, { x: 1 }, '1', 1e9, null, [1, 2], { x: 0, y: 0 }]) expect('at' in back(at), JSON.stringify(at)).toBe(false);
+});
+
+test('an area that was never moved is written as before', () => {
+  const d = createMap({ width: 6, height: 5 });
+  d.scatter = [area(d, 'a1', { x: 3, y: 4, w: 10, h: 7 })];
+  const { scatter } = JSON.parse(strFromU8(mapEntries(readMapEntries(mapEntries(d)))['map.json']));
+  expect(JSON.stringify(scatter)).toBe('[{"id":"a1","preset":"forest","picks":[{"asset":"starter:tree","more":true},{"asset":"starter:rock","more":false}],"density":0.4,"sizeMin":0.7,"sizeMax":1.3,"seed":4000000000,"maskBox":{"x":3,"y":4,"w":10,"h":7}}]');
+});
+
 test('an empty-mask area is not saved', () => {
   const d = createMap({ width: 2, height: 2 });
   d.scatter = [{ ...area(d, 'a1', { x: 0, y: 0, w: 1, h: 1 }), mask: emptyMask(d) }];

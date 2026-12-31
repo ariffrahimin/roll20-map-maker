@@ -10,6 +10,7 @@ import { readyRoom } from '../../../src/rooms/takeRoom';
 import { TEMPLATES } from '../../../src/templates/templates';
 import { piece } from '../assets/packPiece';
 import { crate, house } from '../model/items';
+import { wood } from '../model/woods';
 
 const meta = (id: string) => ({ id, name: `${id}.png`, category: 'object' as const, group: '', width: 8, height: 8, pxPerSquare: 8 });
 /** A library that can read pictures whose first byte is 1. */
@@ -48,6 +49,16 @@ test("pictures that are missing or can't be read are left out and counted, each 
   expect([room.lost, room.art, room.picture]).toEqual([3, [], null]);
   expect(room.clip.objects.map((o) => o.asset)).toEqual(['starter:crate']);
   expect(room.clip.rooms).toBeDefined();
+});
+
+test('the pictures of its scatter areas are among those it brings', async () => {
+  const lib = await library(), doc = house();
+  const picks = ['starter:rock', 'user:new', 'user:missing'].map((asset) => ({ asset, more: false }));
+  doc.scatter = [wood(doc, 'mixed', 5, 4, 1, { picks }), wood(doc, 'lost', 8, 4, 1, { picks: picks.slice(2) })];
+  const small = mapOfClip(copyItems(doc, [...everything(doc), 'mixed', 'lost']).clip!, 'x', () => undefined), art = new Map([['user:new', { meta: meta('user:new'), bytes: new Uint8Array([1]) }]]);
+  const room = (await readyRoom('r', loadProject(writeRoom(small, art, { format: 1, name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1]))), null, lib))!;
+  expect([room.art.map(([id]) => id), room.lost]).toEqual([['user:new'], 1]);
+  expect(room.clip.areas.map((a) => a.picks.map((p) => p.asset))).toEqual([['starter:rock', 'user:new']]);
 });
 
 test('a room with nothing left is none', async () => {

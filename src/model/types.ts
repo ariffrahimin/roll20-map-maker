@@ -244,6 +244,8 @@ export interface ScatterArea {
   sizeMax: number;
   /** uint32. */
   seed: number;
+  /** Where its candidate spots are counted from, in squares from the map's first corner, by halves: it moves with the area, so that its trees do. Missing: from that corner. */
+  at?: Vec2;
   /** Full map size, (width*8) x (height*8), row-major; 1 means in the area. */
   mask: Uint8Array;
 }

@@ -8,7 +8,7 @@ import type { AssetId, MapDoc, ScatterArea, Vec2 } from './types';
 
 /** One prop worked out from a scatter area. */
 export type ScatterInstance = {
-  /** `"i,j"` of the candidate spot it came from, counted from the map's first corner (see MapDoc.origin). */
+  /** `"i,j"` of the candidate spot it came from, counted from the map's first corner (see MapDoc.origin) and the area's `at`. */
   key: string;
   asset: AssetId;
   pos: Vec2;
@@ -22,7 +22,7 @@ export type ScatterInstance = {
 /**
  * Draw order of a prop by its candidate key `"i,j"`: rows top to bottom, then columns left to
  * right, so a lower prop overlaps the one above it. Higher draws on top; it is negative above and left of
- * the map's first corner.
+ * where the spots are counted from.
  */
 export function drawZ(key: string): number {
   const comma = key.indexOf(',');
@@ -65,12 +65,12 @@ type Prop = { asset: AssetId; weight: number; size: number };
 
 /**
  * Every candidate spot of a whole map (position, size, prop, indexed j * ni + i) and which of
- * them survive stacking. Depends only on seed, props, size range, map size and where the map's first corner is.
+ * them survive stacking. Depends only on seed, props, size range, map size and where the spots are counted from.
  */
 type Field = {
   /** Candidates per row. */
   ni: number;
-  /** The candidate column and row that start at the map's first corner: hashes and keys count from there. */
+  /** The candidate column and row that start where the spots are counted from: hashes and keys count from there. */
   i0: number;
   j0: number;
   /** Survivor candidate indices (j * ni + i), ascending. */
@@ -128,12 +128,13 @@ export function placeAreaUnpathed(doc: MapDoc, area: ScatterArea, lib: AssetLibr
   }
   if (!props.length || isEmpty(area.mask)) return [];
 
-  const f = field(doc.width, doc.height, originOf(doc), area.seed, area.sizeMin, area.sizeMax, props, hold);
+  const corner = originOf(doc), from = { x: corner.x + (area.at?.x ?? 0), y: corner.y + (area.at?.y ?? 0) };
+  const f = field(doc.width, doc.height, from, area.seed, area.sizeMin, area.sizeMax, props, hold);
   const segs: WallSegment[] = [];
   for (const w of doc.walls) segs.push(...segmentsOf(w));
 
   const { seed, density } = area;
-  /** A candidate's column and row, counted from the map's first corner. */
+  /** A candidate's column and row, counted from `from`. */
   const spot = (c: number): [number, number] => {
     const i = c % f.ni;
     return [i - f.i0, (c - i) / f.ni - f.j0];
@@ -211,8 +212,8 @@ function field(width: number, height: number, origin: Vec2, seed: number, sizeMi
 
 /**
  * Greedy stacking over every candidate of the map, in rank order (ties by key): a candidate
- * survives unless an earlier survivor lies closer than STACK_FACTOR * (ra + rb). Positions are measured from the
- * map's first corner until the end, so moving that corner can't change which props stack.
+ * survives unless an earlier survivor lies closer than STACK_FACTOR * (ra + rb). Positions are measured from
+ * `origin` until the end, so moving it can't change which props stack. It lies on a multiple of CANDIDATE_SPACING.
  */
 function stack(width: number, height: number, origin: Vec2, seed: number, sizeMin: number, sizeMax: number, props: Prop[]): Field {
   const S = CANDIDATE_SPACING;

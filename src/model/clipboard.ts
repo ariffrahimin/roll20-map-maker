@@ -1,5 +1,6 @@
 import { artVersions, liesUnder } from '../assets/artRules';
-import { addLight, addObject, addPath, addWall, batch } from './commands';
+import { areaBox, landArea, liftArea, putArea, type AreaClip } from './areas';
+import { addArea, addLight, addObject, addPath, addWall, batch } from './commands';
 import { putFloor, swapTextures } from './floorClip';
 import { movedBy } from './geometry';
 import { gmLayerFor, isGmItem } from './gmLayer';
@@ -7,7 +8,7 @@ import type { Command } from './history';
 import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
-import { andThen, putObject, putPoint, squaresAround, turnBox, type Placement, type TurnWay } from './placement';
+import { andThen, moveBy, putObject, putPoint, squaresAround, turnBox, type Placement, type TurnWay } from './placement';
 import { copyRooms, landRooms, putShape, roomOutline, type RoomClip, type RoomOutline } from './roomClip';
 import { roofGroupById } from './roofs';
 import { roomsOf } from './rooms';
@@ -16,7 +17,7 @@ import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
 import { addTexts } from './textCommands';
 import { namesOf, nextNumbers, notesOf, textRow, type TextRow } from './texts';
-import type { AssetId, Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, Vec2, Wall } from './types';
+import type { AssetId, Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from './types';
 import { versionOf } from './variants';
 import { wholeRooms, type WholeRooms } from './wholeRooms';
 
@@ -24,17 +25,18 @@ import { wholeRooms, type WholeRooms } from './wholeRooms';
 export interface Clip {
   /** The map it was copied from, to tell a paste on the same map. */
   from: MapDoc;
-  /** Objects and paths name the layer they were on. */
+  /** Objects, paths and scatter areas name the layer they were on. */
   objects: PlacedObject[];
   walls: Wall[];
   paths: MapPath[];
+  areas: AreaClip[];
   lights: Light[];
   names: MapName[];
   /** With the numbers they had. */
   notes: MapNote[];
   /** They were cut out, so a note keeps its number wherever it is free. */
   cut?: true;
-  /** Those of its objects and paths that only the GM saw: every copy of them goes on such a layer. Missing when there are none. */
+  /** Those of its objects, paths and scatter areas that only the GM saw: every copy of them goes on such a layer. Missing when there are none. */
   secret?: ReadonlySet<string>;
   /** The rooms that were picked whole, with the walls around them, their roofs and their floor. */
   rooms?: RoomClip;
@@ -62,9 +64,9 @@ const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((p) => ({ ...p }));
 const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (artVersions(o.asset) > 1 ? { variant: versionOf(o.asset, o.id, o.variant) } : {});
 
 /**
- * Copies of the objects, walls, paths, lights, names and notes among `ids`, except on hidden or locked layers, and
- * of the rooms they hold whole. `clip` is null when there are none; `leftOut` says that `ids` also had
- * scatter areas, or roofs of rooms that aren't copied: those can't be.
+ * Copies of the objects, walls, paths, scatter areas, lights, names and notes among `ids`, except on hidden or locked
+ * layers, and of the rooms they hold whole. `clip` is null when there are none; `leftOut` says that `ids` also had
+ * roofs of rooms that aren't copied: those can't be.
  */
 export function copyItems(doc: MapDoc, ids: string[]): { clip: Clip | null; leftOut: boolean } {
   const picked = new Set(pruneSelection(doc, ids)), whole = wholeRooms(doc, ids), clip = lift(doc, (id) => picked.has(id), whole);
@@ -85,12 +87,13 @@ export function clipOfMap(doc: MapDoc): Clip | null {
 function lift(doc: MapDoc, picked: (id: string) => boolean, whole: WholeRooms | null): Clip {
   const take = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => picked(x.id));
   const lifted = whole && copyRooms(doc, whole), around = new Set(whole?.walls);
-  const secret = new Set([...take(doc.objects), ...take(doc.paths ?? [])].filter((x) => isGmItem(doc, x)).map((x) => x.id));
+  const secret = new Set([...take(doc.objects), ...take(doc.paths ?? []), ...take(doc.scatter ?? [])].filter((x) => isGmItem(doc, x)).map((x) => x.id));
   return {
     from: doc,
     objects: take(doc.objects).map((o) => ({ ...o, ...versionShown(o), pos: { ...o.pos }, layer: itemLayer(doc, o)?.id })),
     walls: [...take(doc.walls).filter((w) => !around.has(w.id)), ...(lifted?.rest ?? [])].map(({ room: _room, ...w }) => ({ ...w, points: copyPoints(w.points), kinds: [...w.kinds] })),
     paths: take(doc.paths ?? []).map((p) => ({ ...p, points: copyPoints(p.points), layer: itemLayer(doc, p)?.id })),
+    areas: take(doc.scatter ?? []).map((a) => ({ ...liftArea(doc, a), layer: itemLayer(doc, a)?.id })).filter((a) => a.cells.length),
     lights: take(doc.lights).map((l) => ({ ...l, pos: { ...l.pos } })),
     names: take(namesOf(doc)).map((n) => ({ ...n, pos: { ...n.pos } })),
     notes: take(notesOf(doc)).map((n) => ({ ...n, pos: { ...n.pos } })),
@@ -99,16 +102,24 @@ function lift(doc: MapDoc, picked: (id: string) => boolean, whole: WholeRooms | 
   };
 }
 
-/** The clip without the objects and roads that use the pictures `gone`; floor made of them becomes flagstone, so that it has no holes. Null when nothing is left. */
+/**
+ * The clip without the objects and roads that use the pictures `gone`, and without the scatter areas that have no
+ * others; floor made of them becomes flagstone, so that it has no holes. Null when nothing is left.
+ */
 export function withoutArt(clip: Clip, gone: ReadonlySet<AssetId>): Clip | null {
-  const left: Clip = { ...clip, objects: clip.objects.filter((o) => !gone.has(o.asset)), paths: clip.paths.filter((p) => !gone.has(p.texture)) };
+  const left: Clip = {
+    ...clip,
+    objects: clip.objects.filter((o) => !gone.has(o.asset)),
+    paths: clip.paths.filter((p) => !gone.has(p.texture)),
+    areas: clip.areas.map((a) => ({ ...a, picks: a.picks.filter((p) => !gone.has(p.asset)) })).filter((a) => a.picks.length),
+  };
   if (clip.rooms) left.rooms = { ...clip.rooms, floor: swapTextures(clip.rooms.floor, gone, 'starter:flagstone') };
   return left.rooms || clipIds(left).length ? left : null;
 }
 
 /** Ids of what a clip holds, in the map it was copied from. */
 export function clipIds(clip: Clip): string[] {
-  return [...[...clip.objects, ...clip.paths, ...clip.walls, ...clip.lights, ...clip.names, ...clip.notes].map((x) => x.id), ...(clip.rooms?.wallIds ?? [])];
+  return [...[...clip.objects, ...clip.paths, ...clip.areas, ...clip.walls, ...clip.lights, ...clip.names, ...clip.notes].map((x) => x.id), ...(clip.rooms?.wallIds ?? [])];
 }
 
 /** The outline of the clip's rooms, in squares on the map they were copied from; null when it has none. */
@@ -118,7 +129,7 @@ export function outlineOf(clip: Clip): RoomOutline | null {
 
 /** True when something in the clip can't go back to its own layer, so pasting needs an object layer to use instead. What only the GM sees finds its own. */
 export function needsObjectLayer(doc: MapDoc, clip: Clip): boolean {
-  return [...clip.objects, ...clip.paths].some((x) => !clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
+  return [...clip.objects, ...clip.paths, ...clip.areas].some((x) => !clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
 }
 
 /** The layer a thing was copied from, where a copy of it can go back to it; not for something secret on a layer that players see by now. */
@@ -141,15 +152,18 @@ function boundsOf(points: Vec2[]): Bounds {
 
 const middleOf = (b: Bounds): Vec2 => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
 
-/** What has to stay on the map. Paths don't count: rivers and roads run off it on purpose. */
+/** What has to stay on the map. Paths don't count: rivers and roads run off it on purpose. Scatter areas count only without anything else that does. */
 function anchors(clip: Clip): Vec2[] {
   const r = clip.rooms;
-  return [
+  const pts = [
     ...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.walls.flatMap((w) => w.points),
     ...[...clip.names, ...clip.notes].map((t) => t.pos),
     ...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []),
   ];
+  return pts.length ? pts : areaCorners(clip);
 }
+
+const areaCorners = (clip: Clip): Vec2[] => clip.areas.map(areaBox).flatMap((b) => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }]);
 
 /** The bounds of what has to stay on the map, or of the paths when there is nothing else. */
 function clipBounds(clip: Clip): Bounds {
@@ -200,7 +214,13 @@ function newNumbers(doc: MapDoc, clip: Clip): Map<MapNote, number> {
 
 /** Copies of the clip moved by `d`, on top of everything else; its rooms take the place of what is there. */
 function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => string, label: string): Paste {
-  const things = [...clip.objects, ...clip.paths], chosen = layerById(doc, to.gm ?? '');
+  // The spots of an area lie half a square apart, also where only a step in between brings the group onto the map.
+  const half = moveBy({ x: Math.round(d.x * 2) / 2, y: Math.round(d.y * 2) / 2 });
+  const landed = (clip.from === doc ? clip.areas : inOrder(clip, clip.areas)).flatMap((a) => {
+    const area = landArea(doc, a, half, newId());
+    return area ? [{ a, area }] : [];
+  });
+  const things = [...clip.objects, ...clip.paths, ...landed.map((x) => x.a)], chosen = layerById(doc, to.gm ?? '');
   const stray = things.some((x) => clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
   const gm = !stray ? null : chosen?.kind === 'objects' && chosen.gm ? { id: chosen.id } : gmLayerFor(doc, newId);
   if (gm && 'notice' in gm) return gm;
@@ -220,13 +240,14 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   if (clip.from !== doc) inOrder(clip, clip.objects, (a, b) => a.z - b.z).forEach((o, z) => { objects[clip.objects.indexOf(o)].z = z; });
   stack(doc, objects);
   const paths = (clip.from === doc ? clip.paths : inOrder(clip, clip.paths)).map((p): MapPath => ({ ...p, id: newId(), points: p.points.map((q) => clampPathPoint(movedBy(q, d), doc.width, doc.height)), layer: layerFor(p) }));
+  const areas = landed.map(({ a, area }): ScatterArea => ({ ...area, layer: layerFor(a) }));
   const walls = clip.walls.map((w): Wall => ({ ...w, id: newId(), points: w.points.map((q) => movedBy(q, d)), kinds: [...w.kinds] }));
   const lights = clip.lights.map((l): Light => ({ ...l, id: newId(), pos: movedBy(l.pos, d) }));
   const names = clip.names.map((n): MapName => ({ ...n, id: newId(), pos: movedBy(n.pos, d) }));
   const numbers = newNumbers(doc, clip), notes = clip.notes.map((n): MapNote => ({ ...n, id: newId(), pos: movedBy(n.pos, d), number: numbers.get(n)! }));
   return {
-    command: batch(label, [...(gm?.add ? [gm.add] : []), ...(rooms?.commands ?? []), ...objects.map(addObject), ...paths.map(addPath), ...walls.map(addWall), ...lights.map(addLight), ...(names.length + notes.length ? [addTexts(names, notes)] : [])]),
-    ids: [...[...objects, ...paths, ...walls, ...lights, ...names, ...notes].map((x) => x.id), ...(rooms?.ids ?? [])],
+    command: batch(label, [...(gm?.add ? [gm.add] : []), ...(rooms?.commands ?? []), ...objects.map(addObject), ...paths.map(addPath), ...areas.map(addArea), ...walls.map(addWall), ...lights.map(addLight), ...(names.length + notes.length ? [addTexts(names, notes)] : [])]),
+    ids: [...[...objects, ...paths, ...areas, ...walls, ...lights, ...names, ...notes].map((x) => x.id), ...(rooms?.ids ?? [])],
     ...(rooms && { ground: rooms.ground }),
     ...(rooms?.roofsHidden && { roofsHidden: true }),
   };
@@ -267,13 +288,14 @@ export function pasteBy(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: ()
 export function turnClip(clip: Clip, way: TurnWay): Clip {
   const r = clip.rooms;
   const walls = [...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []), ...clip.walls.flatMap((w) => w.points)];
-  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...[...clip.names, ...clip.notes].map((t) => t.pos), ...clip.paths.flatMap((p) => p.points)];
+  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...[...clip.names, ...clip.notes].map((t) => t.pos), ...clip.paths.flatMap((p) => p.points), ...areaCorners(clip)];
   const p = turnBox(squaresAround(walls.length ? walls : loose), way), put = (q: Vec2) => putPoint(p, q);
   return {
     from: clip.from,
     objects: clip.objects.map((o) => ({ ...o, ...putObject(p, o) })),
     walls: clip.walls.map((w) => ({ ...w, points: w.points.map(put), kinds: [...w.kinds] })),
     paths: clip.paths.map((x) => ({ ...x, points: x.points.map(put) })),
+    areas: clip.areas.map((a) => putArea(p, a)),
     lights: clip.lights.map((l) => ({ ...l, pos: put(l.pos) })),
     // Letters are to be read: only their places turn.
     names: clip.names.map((n) => ({ ...n, pos: put(n.pos) })),

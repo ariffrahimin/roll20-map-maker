@@ -1,3 +1,4 @@
+import { areaBox } from '../model/areas';
 import { pasteBy, type Clip } from '../model/clipboard';
 import { createMap } from '../model/mapDoc';
 import type { AssetId, MapDoc } from '../model/types';
@@ -26,6 +27,7 @@ function spans(clip: Clip, sizeOf: SizeOf): { x: Span; y: Span } {
     add(x, on(q.x - p.width / 2, width), on(q.x + p.width / 2, width));
     add(y, on(q.y - p.width / 2, height), on(q.y + p.width / 2, height));
   }
+  for (const b of clip.areas.map(areaBox)) { add(x, b.x, b.x + b.w); add(y, b.y, b.y + b.h); }
   const r = clip.rooms;
   if (r) { add(x, r.x, r.x + r.w); add(y, r.y, r.y + r.h); }
   return { x, y };
