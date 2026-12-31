@@ -1,5 +1,5 @@
 import { STARTER_PROPS } from '../assets/starterArt';
-import { clipOfMap } from '../model/clipboard';
+import { clipOfMap, type Clip } from '../model/clipboard';
 import { houseOf, type Floor } from '../model/house';
 import { copyHouse } from '../model/houseClip';
 import { pickRooms } from '../model/roomPick';
@@ -40,6 +40,10 @@ function room(id: string, name: string, w: number, h: number, words: string[], l
   };
 }
 
+/** The rooms of a clip without roofs, so that they are set down as their picture shows them, and with wall in their openings: what those led to is not in it. */
+const closed = (clip: Clip): Clip =>
+  (clip.rooms ? { ...clip, rooms: { ...clip.rooms, roofs: new Uint8Array(clip.rooms.roofs.length), walls: clip.rooms.walls.map((e) => (e.kind === 'opening' ? { ...e, kind: 'wall' } : e)) } } : clip);
+
 /** The house of a finished map, whose rooms on the ground floor are all its own, with all its floors. */
 function house(t: MapTemplate, name: string): MapDoc[] {
   const { above, below } = t.others!();
@@ -49,7 +53,8 @@ function house(t: MapTemplate, name: string): MapDoc[] {
   };
   const ground = t.build(), floors = [floor(ground, 0), ...above.map((d, i) => floor(d, i + 1)), ...below.map((d, i) => floor(d, -i - 1))];
   const rooms = [...new Set(roomsOf(ground).ids)].filter((id) => id);
-  return mapsOfClip(copyHouse(houseOf(floors, '0', pickRooms(ground, rooms))!).clip, 0, name, sizeOf);
+  const { clip } = copyHouse(houseOf(floors, '0', pickRooms(ground, rooms))!);
+  return mapsOfClip({ ...closed(clip), others: clip.others!.map((o) => ({ ...o, clip: closed(o.clip) })) }, 0, name, sizeOf);
 }
 
 const INN = 'Crossing Inn';

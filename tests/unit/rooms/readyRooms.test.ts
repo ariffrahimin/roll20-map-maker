@@ -5,6 +5,7 @@ import { clipOfMap, copyItems, landing, pasteAt, pasteBy, turnClip, type Clip } 
 import { segmentsOf } from '../../../src/model/geometry';
 import { copyHouse, pasteOthers } from '../../../src/model/houseClip';
 import { createMap } from '../../../src/model/mapDoc';
+import { roofGroups } from '../../../src/model/roofs';
 import { targetsOf } from '../../../src/model/targets';
 import type { MapDoc, PlacedObject } from '../../../src/model/types';
 import { clipOfMaps, clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
@@ -113,7 +114,13 @@ describe('the inn', () => {
   });
 
   test('it is the house of The Crossing Inn, the same every time, without what is around it', () => {
-    sameClip(clipOfMaps(docs())!, copyHouse(pick(inn(), 0)!).clip);
+    const whole = copyHouse(pick(inn(), 0)!).clip, below = whole.others!.find((o) => o.by === -1)!.clip.rooms!;
+    // But for two things: it has no roof, and the cellar is closed where its cave was.
+    expect(whole.rooms!.roofs.some((r) => r)).toBe(true);
+    whole.rooms!.roofs.fill(0);
+    expect(below.walls.filter((e) => e.kind === 'opening')).toHaveLength(1);
+    below.walls = below.walls.map((e) => ({ ...e, kind: 'wall' }));
+    sameClip(clipOfMaps(docs())!, whole);
     expect(docs()).toEqual(docs());
     const [ground, upper, cellar] = docs();
     for (const d of [ground, upper, cellar]) {
@@ -122,6 +129,14 @@ describe('the inn', () => {
       for (const l of d.layers) if (l.kind === 'paint') for (const t of l.ground?.slots ?? []) if (t) expect(STARTER_TEXTURES).toContain(kind(t));
     }
     for (const what of ['well', 'campfire', 'statue', 'tree', 'rock', 'mushrooms', 'crystals']) expect(docs().flatMap(things)).not.toContain(what);
+  });
+
+  test('set down it shows what its tile does: no roof on any floor, and no opening into rock', () => {
+    for (const d of docs()) {
+      expect(roofGroups(d)).toEqual([]);
+      expect(d.walls.flatMap((w) => w.kinds)).not.toContain('opening');
+    }
+    expect(docs().map((d) => doors(d).length)).toEqual([2, 3, 0]);
   });
 
   test('it is found by other words too', () => {
