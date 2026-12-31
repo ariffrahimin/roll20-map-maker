@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { afterLayersChanged, initialMemory, remember, resolveTarget } from '../../../src/editor/layerTargets';
+import { afterLayersChanged, initialMemory, remember, resolveTarget, targetsOf } from '../../../src/editor/layerTargets';
 import { blockedReason } from '../../../src/model/layers';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { LightTool } from '../../../src/editor/tools/lightTool';
@@ -85,6 +85,22 @@ describe('resolveTarget', () => {
     expect(blockedReason({ id: 'f', kind: 'paint', name: 'House floor', locked: true })).toBe('House floor is locked');
     expect(blockedReason({ id: 'f', kind: 'paint', name: 'House floor', hidden: true })).toBe('House floor is hidden');
     expect(blockedReason({ id: 'f', kind: 'paint', name: 'House floor' })).toBeNull();
+  });
+});
+
+describe('targetsOf', () => {
+  test('the base ground, and the bottom object layer that players see, whatever the GM has below it', () => {
+    const doc = layered();
+    expect(targetsOf(doc)).toEqual({ objects: 'objects', paint: 'base' });
+    (layerById(doc, 'objects') as ObjectsLayer).gm = true;
+    expect(targetsOf(doc)).toEqual({ objects: 'props', paint: 'base' });
+  });
+
+  test('without one, the layer to add for it', () => {
+    const doc = layered(), before = structuredClone(doc.layers);
+    for (const id of ['objects', 'props']) (layerById(doc, id) as ObjectsLayer).gm = true;
+    expect(targetsOf(doc)).toEqual({ objects: 'objects-2', paint: 'base', create: { id: 'objects-2', kind: 'objects', name: 'Objects' } });
+    expect(doc.layers).toHaveLength(before.length);
   });
 });
 

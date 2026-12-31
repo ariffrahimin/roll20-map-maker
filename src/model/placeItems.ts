@@ -7,7 +7,7 @@ import { clampPathPoint } from './pathStyles';
 import { hiddenFloors, placeFloor } from './placeFloor';
 import { putEdge, putObject, putPoint, putSquare, type Placement } from './placement';
 import { roofGroupById, roofGroups } from './roofs';
-import { edgeKey, landShape, putShape, roomShape, type RoomShape } from './roomClip';
+import { edgeKey, landShape, NO_ROOMS, putShape, roomShape } from './roomClip';
 import { squaresAt } from './roomPick';
 import { planRoomChange, type Edge } from './rooms';
 import { applyEdgeChanges, sameLook, underHandDrawn, unitEdges, type WallEdge } from './roomWalls';
@@ -15,7 +15,7 @@ import { pruneSelection } from './selection';
 import { inMap, type Square } from './squares';
 import { placeTexts } from './textCommands';
 import { namesOf, notesOf, textRow, type TextRow } from './texts';
-import type { Layer, MapDoc, PlacedObject, RoomState, Vec2, Wall } from './types';
+import type { Layer, MapDoc, PaintLayer, PlacedObject, RoomState, Vec2, Wall } from './types';
 import { roomsWhole, wholeRooms, type WholeRooms } from './wholeRooms';
 
 /**
@@ -77,8 +77,6 @@ export function movedWall(w: Wall, p: Placement): Wall {
   return rest;
 }
 
-const NO_ROOMS: RoomShape = { x: 0, y: 0, w: 0, h: 0, ids: new Uint16Array(0), roofs: new Uint8Array(0), walls: [], wallIds: [] };
-
 /** Moves whole rooms with their floor and roof, `boards`, which are floor without rooms, and every picked wall. */
 function moveRooms(doc: MapDoc, whole: WholeRooms, boards: Square[], picked: string[], p: Placement, newId: () => string): PlacedRooms {
   const has = new Set(picked), w = doc.width, noId = () => '';
@@ -130,12 +128,12 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, boards: Square[], picked: str
   };
 }
 
-/** Names of the hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. Without `floor` the paint is meant to stay, and isn't named. */
-export function leftBehind(doc: MapDoc, squares: Square[], floor = true): string[] {
+/** Names of the hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. `paint` are the paint layers that are left behind. */
+export function leftBehind(doc: MapDoc, squares: Square[], paint: PaintLayer[] = hiddenFloors(doc, squares)): string[] {
   const inside = new Set(squares.map((s) => s.y * doc.width + s.x));
   const within = ({ pos }: { pos: Vec2 }) => pos.x >= 0 && pos.x < doc.width && inside.has(Math.floor(pos.y) * doc.width + Math.floor(pos.x));
   const texts: TextRow[] = (['names', 'notes'] as const).filter((k) => doc[k]?.items.some(within)).map((k) => textRow(doc, k));
-  const holds = new Set<Layer | undefined>([...doc.objects.filter(within).map((o) => itemLayer(doc, o)), ...(floor ? hiddenFloors(doc, squares) : [])]);
+  const holds = new Set<Layer | undefined>([...doc.objects.filter(within).map((o) => itemLayer(doc, o)), ...paint]);
   if (doc.lights.some(within)) holds.add(lightsLayer(doc));
   // Rooms don't move when Walls is closed, but floor without rooms does.
   const touches = (q: Vec2) => squaresAt(q).some((s) => inMap(doc, s) && inside.has(s.y * doc.width + s.x));

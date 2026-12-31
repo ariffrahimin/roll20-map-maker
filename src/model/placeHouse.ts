@@ -7,9 +7,13 @@ import { clearFloor } from './placeFloor';
 import { leftBehind, placeItems, type Placed } from './placeItems';
 import { placementOn, putSquare, squaresAround, type Corner, type Placement } from './placement';
 import { inMap, type Square } from './squares';
+import type { MapDoc } from './types';
 
-/** A refusal with the floor it is about. The layer is on another map: there is none here to point at. */
-const refusedOn = ({ floor }: Piece, { notice }: Refusal): Refusal => ({ notice: `${notice} on ${floor.name}` });
+/** A refusal with the name of the floor it is about. The layer is on another map: there is none here to point at. */
+export const refusedOn = (floor: string, { notice }: Refusal): Refusal => ({ notice: `${notice} on ${floor}` });
+export const noRoomOn = (floor: string): Refusal => refusedOn(floor, { notice: 'There is no room for this' });
+export const tookRooms = (floors: string[]): string[] => (floors.length ? [`On ${list(floors)} it took the place of other rooms.`] : []);
+export const roofsHiddenOn = (floor: string, doc: MapDoc): string => `${roofsLayer(doc).name} is hidden on ${floor}.`;
 
 /** What is said of layers whose things a floor keeps. */
 const stayedOn = ({ floor }: Piece, layers: string[]): string[] => (layers.length ? [`What is on ${list(layers)} stayed where it was on ${floor.name}.`] : []);
@@ -29,17 +33,17 @@ export function alongWith(placed: Exclude<Placed, Refusal>, h: House, p: Placeme
   const others: FloorStep[] = [], took: string[] = [], says: string[] = [];
   for (const piece of h.others) {
     const { floor: { id, name, doc }, shift, squares, ids } = piece, q = placementOn(p, shift), landed = squares.map((s) => putSquare(q, s));
-    if (!landed.every((s) => inMap(doc, s))) return { notice: `There is no room for this on ${name}` };
+    if (!landed.every((s) => inMap(doc, s))) return noRoomOn(name);
     const there = placeItems(doc, ids, q, newId, piece);
     // The house would come apart without a word.
     if (!there) throw new Error(`Nothing goes along on ${name}`);
-    if ('notice' in there) return refusedOn(piece, there);
+    if ('notice' in there) return refusedOn(name, there);
     others.push({ id, command: batch(placed.command.label, [there.command]) });
     if (takesRooms(piece, landed)) took.push(name);
     says.push(...stayedOn(piece, there.stayed ?? []));
-    if (there.roofsHidden) says.push(`${roofsLayer(doc).name} is hidden on ${name}.`);
+    if (there.roofsHidden) says.push(roofsHiddenOn(name, doc));
   }
-  if (took.length) says.unshift(`On ${list(took)} it took the place of other rooms.`);
+  says.unshift(...tookRooms(took));
   return { ...placed, ...(others.length && { others }), ...(says.length && { says }) };
 }
 
@@ -60,15 +64,15 @@ export function cornersOf(h: House): Corner[] {
 export function deleteOthers(h: House, newId: () => string): { steps: FloorStep[]; says: string[] } | Refusal {
   const steps: FloorStep[] = [], says: string[] = [];
   for (const piece of h.others) {
-    const { floor: { id, doc }, rooms, ids, squares } = piece, commands: Command[] = [];
+    const { floor: { id, name, doc }, rooms, ids, squares } = piece, commands: Command[] = [];
     const why = rooms.length ? refusal(wallsLayer(doc)) : null, gone = why ?? deleteItems(doc, ids, newId, rooms);
-    if (gone && 'notice' in gone) return refusedOn(piece, gone);
+    if (gone && 'notice' in gone) return refusedOn(name, gone);
     if (gone) commands.push(gone);
     const cleared = doc.floor?.open ? clearFloor(doc, squares) : [];
-    if ('notice' in cleared) return refusedOn(piece, cleared);
+    if ('notice' in cleared) return refusedOn(name, cleared);
     commands.push(...cleared);
     if (commands.length) steps.push({ id, command: batch('Delete', commands) });
-    says.push(...stayedOn(piece, leftBehind(doc, squares, !!doc.floor?.open)));
+    says.push(...stayedOn(piece, leftBehind(doc, squares, doc.floor?.open ? undefined : [])));
   }
   return { steps, says };
 }

@@ -28,7 +28,7 @@ function at(doc: MapDoc, mx: number, my: number, g: GroundState = baseGround(doc
 }
 const one = { w: 1, h: 1 };
 function paste(doc: MapDoc, c: FloorClip, squares: Square[], to: Square, layer = baseLayer(doc)) {
-  const p = pasteFloor(doc, c, squares, to, layer);
+  const p = pasteFloor(doc, [{ floor: c, squares, at: to }], layer);
   if ('notice' in p) throw new Error(p.notice);
   const h = new History(doc);
   h.apply(batch('Paste', p.commands));
@@ -94,7 +94,7 @@ test('an upper layer is covered fully, also when nothing was painted on it yet',
   const layer: PaintLayer = { id: 'up', kind: 'paint', name: 'Up' };
   other.layers.splice(1, 0, layer);
   const c = copyFloor(doc, [{ x: 1, y: 1 }], { x: 1, y: 1 }, one);
-  expect(pasteFloor(other, c, [{ x: 3, y: 3 }], { x: 3, y: 3 }, layer)).toHaveProperty('commands');
+  expect(pasteFloor(other, [{ floor: c, squares: [{ x: 3, y: 3 }], at: { x: 3, y: 3 } }], layer)).toHaveProperty('commands');
   expect(layer.ground).toBeUndefined();
   paste(other, c, [{ x: 3, y: 3 }], { x: 3, y: 3 }, layer);
   expect(at(other, 48 + 5, 48, layer.ground)).toEqual(at(doc, 16 + 5, 16));
@@ -107,11 +107,11 @@ test('with no free place for a texture nothing is painted, and the layer is name
   const c = copyFloor(doc, [{ x: 1, y: 1 }], { x: 1, y: 1 }, one);
   for (let k = 1; k < 8; k++) g.slots[k] = `starter:t${k}`;
   const before = structuredClone(other);
-  expect(pasteFloor(other, c, [{ x: 3, y: 3 }], { x: 3, y: 3 }, baseLayer(other))).toEqual({ notice: 'There is no room on Base ground for the textures of this floor' });
+  expect(pasteFloor(other, [{ floor: c, squares: [{ x: 3, y: 3 }], at: { x: 3, y: 3 } }], baseLayer(other))).toEqual({ notice: 'There is no room on Base ground for the textures of this floor' });
   expect(other).toEqual(before);
   // Two new textures need two free places.
   g.slots[0] = 'starter:t0'; g.slots[7] = null;
-  expect(pasteFloor(other, c, [{ x: 3, y: 3 }], { x: 3, y: 3 }, baseLayer(other))).toHaveProperty('notice');
+  expect(pasteFloor(other, [{ floor: c, squares: [{ x: 3, y: 3 }], at: { x: 3, y: 3 } }], baseLayer(other))).toHaveProperty('notice');
 });
 
 describe('on an open floor', () => {
@@ -167,4 +167,20 @@ describe('on an open floor', () => {
     paste(doc, c, to, { x: 5, y: 4 });
     expect(slotsAt(doc, to)).toEqual([1, 1, 2, 0, 1, 1]);
   });
+});
+
+test('two floors are painted in one go, and the same texture of both shares a place', () => {
+  const doc = createMap({ width: 9, height: 9, baseTexture: 'starter:moss' }), full = new Uint8ClampedArray(256).fill(255), rest = new Uint8ClampedArray(256).fill(55), most = new Uint8ClampedArray(256).fill(200);
+  const a: FloorClip = { ...one, textures: ['starter:wood'], weights: [full] }, b: FloorClip = { ...one, textures: ['starter:stone', 'starter:wood'], weights: [most, rest] };
+  const before = structuredClone(doc), p = pasteFloor(doc, [{ floor: a, squares: [{ x: 1, y: 5 }], at: { x: 1, y: 5 } }, { floor: b, squares: [{ x: 4, y: 2 }], at: { x: 4, y: 2 } }], baseLayer(doc));
+  if ('notice' in p) throw new Error(p.notice);
+  expect(p.rect).toEqual({ mx: 16, my: 32, w: 64, h: 64 });
+  const h = new History(doc);
+  h.apply(batch('Paste', p.commands));
+  expect(baseGround(doc).slots.filter((s) => s)).toEqual(['starter:moss', 'starter:wood', 'starter:stone']);
+  expect(at(doc, 16, 80)).toEqual({ 'starter:wood': 255 });
+  expect(at(doc, 79, 47)).toEqual({ 'starter:stone': 200, 'starter:wood': 55 });
+  expect(at(doc, 32, 80)).toEqual({ 'starter:moss': 255 });
+  h.undo();
+  expect(doc).toEqual(before);
 });

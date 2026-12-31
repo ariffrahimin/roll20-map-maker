@@ -1,3 +1,4 @@
+import type { FloorWay } from './floors';
 import { baseGround } from './layers';
 import { createMap } from './mapDoc';
 import { originOf, putOrigin } from './origin';
@@ -151,3 +152,6 @@ export function floorBelow(doc: MapDoc): MapDoc {
   out.cave = { mask: emptyMask(out), fill: true };
   return out;
 }
+
+/** An empty floor of the same size and first corner: open above the ground, solid rock below. */
+export const emptyFloor = (doc: MapDoc, way: FloorWay): MapDoc => (way === 'above' ? blank(doc, AROUND) : floorBelow(doc));

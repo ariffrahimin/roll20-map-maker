@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { baseGround } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { resizeMap } from '../../../src/model/mapSize';
-import { FLOORBOARDS, floorAbove, floorBelow } from '../../../src/model/newFloor';
+import { emptyFloor, FLOORBOARDS, floorAbove, floorBelow } from '../../../src/model/newFloor';
 import { applyEdgeChanges } from '../../../src/model/roomWalls';
 import { planRoomChange } from '../../../src/model/rooms';
 import { floorSlotFor } from '../../../src/model/floorSlot';
@@ -169,6 +169,17 @@ test('the floor below is solid rock', () => {
   expect([down.width, down.height, down.origin, down.rooms, down.walls, down.objects]).toEqual([9, 7, { x: 1, y: 1 }, undefined, [], []]);
   expect(baseGround(down).slots[0]).toBe('starter:cave-rock');
   expect(floorSlotFor(down, 'starter:flagstone')).toEqual({ slot: 1, assign: true });
+});
+
+test('an empty floor has the size and first corner of the map: open to be above, rock below', () => {
+  const doc = createMap({ width: 9, height: 7 });
+  doc.origin = { x: 1, y: 1 };
+  room(doc, box(2, 2, 3, 3));
+  const up = emptyFloor(doc, 'above');
+  expect([up.width, up.height, up.origin, up.rooms, up.walls, up.cave]).toEqual([9, 7, { x: 1, y: 1 }, undefined, [], undefined]);
+  expect(baseGround(up).slots).toEqual(['starter:solid-rock', ...Array(7).fill(null)]);
+  expect(rectSquares({ x: 0, y: 0 }, { x: 8, y: 6 }).every((s) => solidSlot(up, s) === 0)).toBe(true);
+  expect(emptyFloor(doc, 'below')).toEqual(floorBelow(doc));
 });
 
 describe.each(TEMPLATES.map((t) => [t.id, t] as const))('%s', (_id, t) => {

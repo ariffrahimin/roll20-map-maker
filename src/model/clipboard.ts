@@ -1,25 +1,29 @@
 import { artVersions, liesUnder } from '../assets/artRules';
 import { areaBox, areaCorners, landArea, liftArea, putArea, type AreaClip } from './areas';
 import { addArea, addLight, addObject, addPath, addWall, batch } from './commands';
-import { putFloor, swapTextures } from './floorClip';
+import { putFloor, swapTextures, type FloorClip } from './floorClip';
 import { movedBy } from './geometry';
 import { gmLayerFor, isGmItem } from './gmLayer';
 import type { Command } from './history';
 import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
-import { andThen, moveBy, putObject, putPoint, squaresAround, turnBox, type Placement, type TurnWay } from './placement';
-import { copyRooms, landRooms, putShape, roomOutline, type RoomClip, type RoomOutline } from './roomClip';
+import { andThen, moveBy, placementOn, putObject, putPoint, squaresAround, turnBox, type Placement, type TurnWay } from './placement';
+import { copyBoards, copyRooms, landRooms, NO_ROOMS, putBoards, putShape, roomOutline, type BoardClip, type RoomClip, type RoomOutline } from './roomClip';
 import { roofGroupById } from './roofs';
 import { roomsOf } from './rooms';
 import { unitEdges } from './roomWalls';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
+import type { Square } from './squares';
 import { addTexts } from './textCommands';
 import { namesOf, nextNumbers, notesOf, textRow, type TextRow } from './texts';
 import type { AssetId, Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from './types';
 import { versionOf } from './variants';
 import { wholeRooms, type WholeRooms } from './wholeRooms';
+
+/** A clip of another floor of the same house. */
+export interface OtherFloor { by: number; shift: Vec2; clip: Clip }
 
 /** What Copy remembers: its own copies of the things, so later changes to the map don't reach it. */
 export interface Clip {
@@ -40,6 +44,10 @@ export interface Clip {
   secret?: ReadonlySet<string>;
   /** The rooms that were picked whole, with the walls around them, their roofs and their floor. */
   rooms?: RoomClip;
+  /** Painted squares without a room, which only a house with floors takes along. */
+  boards?: BoardClip;
+  /** The house's other floors: `by` levels above this one, below if negative, each on its own map's squares, which lie `shift` further. */
+  others?: OtherFloor[];
   /**
    * The point that goes where it is pasted, when that isn't the middle of what is in it. A turned clip keeps the
    * one it had: its own middle can lie half a square away, and then it would land a square beside itself.
@@ -69,10 +77,17 @@ const versionShown = (o: PlacedObject): Pick<PlacedObject, 'variant'> => (artVer
  * roofs of rooms that aren't copied: those can't be.
  */
 export function copyItems(doc: MapDoc, ids: string[]): { clip: Clip | null; leftOut: boolean } {
-  const picked = new Set(pruneSelection(doc, ids)), whole = wholeRooms(doc, ids), clip = lift(doc, (id) => picked.has(id), whole);
+  const { clip, leftOut } = copyPart(doc, ids, wholeRooms(doc, ids));
+  return { clip: clipIds(clip).length ? clip : null, leftOut };
+}
+
+/** The same with the rooms in `whole`, whatever walls of them can be picked, and the floor of `boards`, which have none. */
+export function copyPart(doc: MapDoc, ids: string[], whole: WholeRooms | null, boards: Square[] = []): { clip: Clip; leftOut: boolean } {
+  const picked = new Set(pruneSelection(doc, ids)), lifted = lift(doc, (id) => picked.has(id), whole);
+  const clip: Clip = boards.length ? { ...lifted, boards: copyBoards(doc, boards) } : lifted;
   const taken = new Set(clipIds(clip)), copied = new Set(whole?.squares.map((s) => s.y * doc.width + s.x));
   const leftOut = [...picked].some((id) => !taken.has(id) && !roofGroupById(doc, id)?.squares.every((i) => copied.has(i)));
-  return { clip: taken.size ? clip : null, leftOut };
+  return { clip, leftOut };
 }
 
 /** Everything on a map that can be copied, whatever is hidden or locked; null when there is nothing. A room counts also with fewer walls than it takes to pick one. */
@@ -113,8 +128,11 @@ export function withoutArt(clip: Clip, gone: ReadonlySet<AssetId>): Clip | null 
     paths: clip.paths.filter((p) => !gone.has(p.texture)),
     areas: clip.areas.map((a) => ({ ...a, picks: a.picks.filter((p) => !gone.has(p.asset)) })).filter((a) => a.picks.length),
   };
-  if (clip.rooms) left.rooms = { ...clip.rooms, floor: swapTextures(clip.rooms.floor, gone, 'starter:flagstone') };
-  return left.rooms || clipIds(left).length ? left : null;
+  const laid = (f: FloorClip) => swapTextures(f, gone, 'starter:flagstone');
+  if (clip.rooms) left.rooms = { ...clip.rooms, floor: laid(clip.rooms.floor) };
+  if (clip.boards) left.boards = { ...clip.boards, floor: laid(clip.boards.floor) };
+  if (clip.others) left.others = clip.others.flatMap((o) => { const c = withoutArt(o.clip, gone); return c ? [{ ...o, clip: c }] : []; });
+  return left.rooms || left.boards || clipIds(left).length ? left : null;
 }
 
 /** Ids of what a clip holds, in the map it was copied from. */
@@ -122,9 +140,9 @@ export function clipIds(clip: Clip): string[] {
   return [...[...clip.objects, ...clip.paths, ...clip.areas, ...clip.walls, ...clip.lights, ...clip.names, ...clip.notes].map((x) => x.id), ...(clip.rooms?.wallIds ?? [])];
 }
 
-/** The outline of the clip's rooms, in squares on the map they were copied from; null when it has none. */
+/** The outline of the clip's rooms and boards, in squares on the map they were copied from; null when it has none. */
 export function outlineOf(clip: Clip): RoomOutline | null {
-  return clip.rooms ? roomOutline(clip.rooms) : null;
+  return clip.rooms || clip.boards ? roomOutline(clip.rooms ?? NO_ROOMS, clip.boards) : null;
 }
 
 /** True when something in the clip can't go back to its own layer, so pasting needs an object layer to use instead. What only the GM sees finds its own. */
@@ -152,13 +170,15 @@ function boundsOf(points: Vec2[]): Bounds {
 
 const middleOf = (b: Bounds): Vec2 => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
 
+/** Two corners each of the box of the clip's rooms and that of its boards. */
+const builtCorners = ({ rooms, boards }: Clip): Vec2[] => [rooms, boards].flatMap((r) => (r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []));
+
 /** What has to stay on the map. Paths don't count: rivers and roads run off it on purpose. Scatter areas count only without anything else that does. */
 function anchors(clip: Clip): Vec2[] {
-  const r = clip.rooms;
   const pts = [
     ...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...clip.walls.flatMap((w) => w.points),
     ...[...clip.names, ...clip.notes].map((t) => t.pos),
-    ...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []),
+    ...builtCorners(clip),
   ];
   return pts.length ? pts : areaCorners(clip.areas.map(areaBox));
 }
@@ -170,7 +190,7 @@ function clipBounds(clip: Clip): Bounds {
 }
 
 /** Walls and rooms stay on whole squares, anything else on half ones, so nothing changes its place within a square. */
-const stepOf = (clip: Clip): number => (clip.walls.length || clip.rooms ? 1 : 0.5);
+const stepOf = (clip: Clip): number => (clip.walls.length || clip.rooms || clip.boards ? 1 : 0.5);
 
 /**
  * The step nearest `want` that keeps `lo + step` and `hi + step` between 0 and `size`: a whole number
@@ -231,7 +251,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
     const why = l && refusal(l);
     if (why) return why;
   }
-  const rooms = clip.rooms && landRooms(doc, clip.rooms, d, to.paint, newId);
+  const rooms = (clip.rooms || clip.boards) && landRooms(doc, clip.rooms, clip.boards, d, to.paint, newId);
   if (rooms && 'notice' in rooms) return rooms;
   const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), layer: layerFor(o) }));
   // Off their own map all go on one layer, in the order they were seen in there.
@@ -254,14 +274,21 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
 /**
  * The step that brings the clip's middle to `at`, shifted back onto the map where the copy would
  * leave it, or why there is none. The outline shown before a room is set down and the paste agree on it.
+ * The other floors of a house stay on the map with it where they can: floors that are added are as large.
  */
 export function landing(doc: MapDoc, clip: Clip, at: Vec2): Vec2 | Refusal {
-  const pts = anchors(clip), unit = stepOf(clip);
-  const b = clipBounds(clip), middle = clip.middle ?? middleOf(b), want = { x: at.x - middle.x, y: at.y - middle.y };
+  const above = (clip.others ?? []).flatMap(({ shift, clip: c }) => builtCorners(c).map((q) => ({ x: q.x - shift.x, y: q.y - shift.y })));
+  const all = above.length ? landWithin(doc, clip, at, above) : null;
+  return all && !('notice' in all) ? all : landWithin(doc, clip, at, []);
+}
+
+function landWithin(doc: MapDoc, clip: Clip, at: Vec2, more: Vec2[]): Vec2 | Refusal {
+  const pts = [...anchors(clip), ...more], unit = stepOf(clip);
+  const b = more.length ? boundsOf(pts) : clipBounds(clip), middle = clip.middle ?? middleOf(clipBounds(clip)), want = { x: at.x - middle.x, y: at.y - middle.y };
   if (!pts.length) return { x: Math.round(want.x / unit) * unit, y: Math.round(want.y / unit) * unit };
   const x = fitStep(want.x, b.x0, b.x1, doc.width, unit), y = fitStep(want.y, b.y0, b.y1, doc.height, unit);
   // Rooms can't lie between squares, not even to make a tight fit.
-  const offGrid = !!clip.rooms && !(Number.isInteger(x) && Number.isInteger(y));
+  const offGrid = !!(clip.rooms || clip.boards) && !(Number.isInteger(x) && Number.isInteger(y));
   return x === null || y === null || offGrid ? { notice: 'The copy is bigger than this map' } : { x, y };
 }
 
@@ -284,10 +311,15 @@ export function pasteBy(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: ()
  * and turning what was pasted with `turnItems`. Without them it turns about the squares around its points.
  */
 export function turnClip(clip: Clip, way: TurnWay): Clip {
-  const r = clip.rooms;
-  const walls = [...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []), ...clip.walls.flatMap((w) => w.points)];
+  const walls = [...builtCorners(clip), ...clip.walls.flatMap((w) => w.points)];
   const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...[...clip.names, ...clip.notes].map((t) => t.pos), ...clip.paths.flatMap((p) => p.points), ...areaCorners(clip.areas.map(areaBox))];
-  const p = turnBox(squaresAround(walls.length ? walls : loose), way), put = (q: Vec2) => putPoint(p, q);
+  const p = turnBox(squaresAround(walls.length ? walls : loose), way);
+  return { ...putClip(p, clip), middle: clip.middle ?? middleOf(clipBounds(clip)), turned: clip.turned ? andThen(clip.turned, p) : p };
+}
+
+/** The clip where `p` puts it, with the other floors of its house over and under it as before. */
+function putClip(p: Placement, clip: Clip): Clip {
+  const put = (q: Vec2) => putPoint(p, q);
   return {
     from: clip.from,
     objects: clip.objects.map((o) => ({ ...o, ...putObject(p, o) })),
@@ -300,9 +332,9 @@ export function turnClip(clip: Clip, way: TurnWay): Clip {
     notes: clip.notes.map((n) => ({ ...n, pos: put(n.pos) })),
     ...(clip.cut && { cut: clip.cut }),
     ...(clip.secret && { secret: clip.secret }),
-    ...(r && { rooms: { ...putShape(p, r), floor: putFloor(p, r.floor) } }),
-    middle: clip.middle ?? middleOf(clipBounds(clip)),
-    turned: clip.turned ? andThen(clip.turned, p) : p,
+    ...(clip.rooms && { rooms: { ...putShape(p, clip.rooms), floor: putFloor(p, clip.rooms.floor) } }),
+    ...(clip.boards && { boards: putBoards(p, clip.boards) }),
+    ...(clip.others && { others: clip.others.map((o) => ({ ...o, clip: putClip(placementOn(p, o.shift), o.clip) })) }),
   };
 }
 

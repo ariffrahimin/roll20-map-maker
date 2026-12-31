@@ -1,3 +1,4 @@
+import type { Targets } from '../model/clipboard';
 import type { History } from '../model/history';
 import { addLayer } from '../model/layerCommands';
 import { baseLayer, refusal, layerById, objectLayers } from '../model/layers';
@@ -45,6 +46,15 @@ export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): {
   return { layer: doc.layers.find((l) => l.kind === kind) ?? null };
 }
 
+/** Where a paste goes on a map that isn't open, as on one just opened. Without an object layer that players see, `objects` is the one in `create`, to be added first. */
+export function targetsOf(doc: MapDoc): Targets & { create?: ObjectsLayer } {
+  const { layer, create } = resolveTarget(doc, initialMemory(doc), 'objects');
+  return { objects: (layer ?? create)!.id, paint: baseLayer(doc).id, ...(create && { create }) };
+}
+
+/** Just above the topmost paint layer: where an object layer that is made goes. */
+export const objectsIndex = (doc: MapDoc): number => doc.layers.reduce((m, l, i) => (l.kind === 'paint' ? i : m), 0) + 1;
+
 /** `mem` for things that players are to see, whatever layer is selected. */
 export function forPlayers(doc: MapDoc, mem: LayerMemory): LayerMemory {
   const sel = layerById(doc, mem.selected);
@@ -86,8 +96,7 @@ export function claimLayer(doc: MapDoc, history: History, mem: LayerMemory, kind
   const t = resolveTarget(doc, mem, kind);
   let layer = t.layer;
   if (!layer && t.create) {
-    const topPaint = doc.layers.reduce((m, l, i) => (l.kind === 'paint' ? i : m), 0);
-    history.apply(addLayer(t.create, topPaint + 1));
+    history.apply(addLayer(t.create, objectsIndex(doc)));
     layer = layerById(doc, t.create.id) ?? null;
   }
   if (!layer) return { layer: null, mem };

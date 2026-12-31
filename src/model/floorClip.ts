@@ -104,33 +104,44 @@ export function swapTextures(f: FloorClip, gone: ReadonlySet<AssetId>, to: Asset
   return { ...f, textures, weights };
 }
 
+/** A lifted floor to paint on `squares`, moved so that its top-left is `at`. */
+export interface FloorToPaint { floor: FloorClip; squares: Square[]; at: Square }
+
 /**
- * Commands that paint the clip on `squares` of `layer`, moved so that its top-left is `at`, and the
- * mask area they touch. A notice instead when the layer has no free place for one of the textures.
- * A gap stays one only on the ground of an open floor.
+ * Commands that paint the floors on `layer` in one go, and the mask area they touch. A notice instead when the layer
+ * has no free place for one of the textures. A gap stays one only on the ground of an open floor.
  */
-export function pasteFloor(doc: MapDoc, from: FloorClip, squares: Square[], at: Square, layer: PaintLayer): { commands: Command[]; rect: GroundRect } | Refusal {
+export function pasteFloor(doc: MapDoc, floors: FloorToPaint[], layer: PaintLayer): { commands: Command[]; rect: GroundRect } | Refusal {
   const slots = (layer.ground && paintSlots(doc, layer.ground).slice()) ?? new Array<AssetId | null>(GROUND_SLOTS).fill(null);
-  const clip = slots[0] === GAP ? from : swapTextures(from, new Set([GAP]), ROCK), commands: Command[] = [], places: number[] = [];
-  for (const asset of clip.textures) {
-    const f = floorSlotFor(doc, asset, { slots });
-    if (!f) return { notice: `There is no room on ${layer.name} for the textures of this floor` };
-    if (f.assign) commands.push(setGroundSlot(f.slot, asset, layer.id));
-    slots[f.slot] = asset;
-    places.push(f.slot);
+  const gaps = slots[0] === GAP, commands: Command[] = [], painted: (FloorToPaint & { places: number[] })[] = [];
+  for (const f of floors) {
+    const floor = gaps ? f.floor : swapTextures(f.floor, new Set([GAP]), ROCK), places: number[] = [];
+    for (const asset of floor.textures) {
+      const to = floorSlotFor(doc, asset, { slots });
+      if (!to) return { notice: `There is no room on ${layer.name} for the textures of this floor` };
+      if (to.assign) commands.push(setGroundSlot(to.slot, asset, layer.id));
+      slots[to.slot] = asset;
+      places.push(to.slot);
+    }
+    painted.push({ ...f, floor, places });
   }
-  const rect: GroundRect = { mx: at.x * PX, my: at.y * PX, w: clip.w * PX, h: clip.h * PX };
+  const x = Math.min(...floors.map((f) => f.at.x)), y = Math.min(...floors.map((f) => f.at.y));
+  const right = Math.max(...floors.map((f) => f.at.x + f.floor.w)), bottom = Math.max(...floors.map((f) => f.at.y + f.floor.h));
+  const rect: GroundRect = { mx: x * PX, my: y * PX, w: (right - x) * PX, h: (bottom - y) * PX };
   const blank = (): GroundPatch => [new Uint8ClampedArray(rect.w * rect.h * 4), new Uint8ClampedArray(rect.w * rect.h * 4)];
   const before = layer.ground ? readGroundRect(doc, rect, layer.ground) : blank();
-  const after: GroundPatch = [before[0].slice(), before[1].slice()];
-  eachRow(maskSize(doc).w, rect.w, squares, at, (_m, c) => {
-    after[0].fill(0, c * 4, (c + PX) * 4);
-    after[1].fill(0, c * 4, (c + PX) * 4);
-    clip.weights.forEach((weights, t) => {
-      const map = after[places[t] >> 2], ch = places[t] & 3;
-      for (let i = c; i < c + PX; i++) map[i * 4 + ch] = weights[i];
+  const after: GroundPatch = [before[0].slice(), before[1].slice()], first = rect.my * rect.w + rect.mx;
+  for (const { floor, squares, at, places } of painted) {
+    eachRow(rect.w, floor.w * PX, squares, at, (onMap, c) => {
+      const to = onMap - first;
+      after[0].fill(0, to * 4, (to + PX) * 4);
+      after[1].fill(0, to * 4, (to + PX) * 4);
+      floor.weights.forEach((weights, t) => {
+        const map = after[places[t] >> 2], ch = places[t] & 3;
+        for (let i = 0; i < PX; i++) map[(to + i) * 4 + ch] = weights[c + i];
+      });
     });
-  });
+  }
   commands.push(paintGround(rect, before, after, layer.id));
   return { commands, rect };
 }
