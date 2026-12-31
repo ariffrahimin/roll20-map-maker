@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { afterLayersChanged, initialMemory, remember, resolveTarget, targetsOf } from '../../../src/editor/layerTargets';
+import { afterLayersChanged, initialMemory, remember, resolveTarget } from '../../../src/editor/layerTargets';
 import { blockedReason } from '../../../src/model/layers';
 import { BrushTool } from '../../../src/editor/tools/brushTool';
 import { LightTool } from '../../../src/editor/tools/lightTool';
@@ -14,6 +14,7 @@ import { setGroundSlot } from '../../../src/model/commands';
 import { baseGround, layerById } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { pruneSelection } from '../../../src/model/selection';
+import { targetsOf } from '../../../src/model/targets';
 import type { Layer, MapDoc, ObjectsLayer, PaintLayer, PlacedObject } from '../../../src/model/types';
 import { fakeCtx, key, ptr } from './fakeCtx';
 

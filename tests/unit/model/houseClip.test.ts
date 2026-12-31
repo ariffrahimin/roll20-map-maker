@@ -9,10 +9,10 @@ import { alongWith, cornersOf, deleteOthers } from '../../../src/model/placeHous
 import { type TurnWay } from '../../../src/model/placement';
 import { playersMap } from '../../../src/model/secrets';
 import { dominantSlot, type Square } from '../../../src/model/squares';
+import { targetsOf } from '../../../src/model/targets';
 import { turnItems, type Turned } from '../../../src/model/turnItems';
 import type { Layer, MapDoc, ObjectsLayer, Vec2 } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
-import { targetsOf } from '../../../src/editor/layerTargets';
 import { all, box, building, expectStairs, inn, manor, map, pick, roomsAt } from './building';
 import { checkRooms, crate, note, roomEdges, snapshot, wall } from './items';
 import { grove } from './woods';

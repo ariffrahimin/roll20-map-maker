@@ -1,4 +1,3 @@
-import { objectsIndex, targetsOf } from '../editor/layerTargets';
 import { copyPart, needsObjectLayer, pasteBy, type Clip, type Paste } from './clipboard';
 import { batch } from './commands';
 import { floorShift, newFloorName, shortFloorName, type FloorWay } from './floors';
@@ -12,6 +11,7 @@ import { noRoomOn, refusedOn, roofsHiddenOn, tookRooms } from './placeHouse';
 import { leftBehind } from './placeItems';
 import { squaresTaken } from './roomClip';
 import { inMap } from './squares';
+import { objectsIndex, targetsOf } from './targets';
 import type { MapDoc, Vec2 } from './types';
 import { roomsWhole } from './wholeRooms';
 
