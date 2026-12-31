@@ -29,11 +29,14 @@ export function roomsBeside(doc: MapDoc, p: Vec2): number[] {
   return best ? [best] : [];
 }
 
-/** The rooms of the squares that `p` lies in or on the edge of: 0 for a square without one. */
-function touching(doc: MapDoc, p: Vec2): Set<number> {
+/** The squares that `p` lies in or on the edge of; one can be there more than once. */
+function squaresAt(p: Vec2): Square[] {
   const a = squareAt({ x: p.x - EPS, y: p.y - EPS }), b = squareAt({ x: p.x + EPS, y: p.y + EPS });
-  return new Set([a, { x: b.x, y: a.y }, { x: a.x, y: b.y }, b].map((s) => roomOf(doc, s)));
+  return [a, { x: b.x, y: a.y }, { x: a.x, y: b.y }, b];
 }
+
+/** The rooms of those squares: 0 for a square without one. */
+const touching = (doc: MapDoc, p: Vec2): Set<number> => new Set(squaresAt(p).map((s) => roomOf(doc, s)));
 
 /** The middles of the pieces that the grid lines cut a-b into. */
 function middles(a: Vec2, b: Vec2): Vec2[] {
@@ -48,7 +51,7 @@ function middles(a: Vec2, b: Vec2): Vec2[] {
 }
 
 /** The rooms that can't be reached from the edge of the map, going from square to square, without a step on `rooms`. */
-function enclosedBy(doc: MapDoc, rooms: Set<number>): number[] {
+export function enclosedBy(doc: MapDoc, rooms: Set<number>): number[] {
   if (!doc.rooms) return [];
   const { width: w, height: h, rooms: { ids } } = doc, seen = new Uint8Array(w * h), next: number[] = [];
   const step = (x: number, y: number) => {
@@ -83,4 +86,13 @@ export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
   // So does a neighbour that has no other walls left than these: it counts as whole with them, and would leave its things behind.
   const more = (wholeRooms(doc, ids)?.rooms ?? []).filter((id) => !of.has(id));
   return more.length ? pickRooms(doc, [...of, ...more]) : ids;
+}
+
+/** What lies on these squares, as `pickRooms` takes it, except the walls of rooms: also where there is floor without a room. */
+export function thingsOn(doc: MapDoc, squares: Square[]): string[] {
+  const on = new Uint8Array(doc.width * doc.height);
+  for (const s of squares) on[s.y * doc.width + s.x] = 1;
+  const inside = (p: Vec2) => squaresAt(p).some((s) => inMap(doc, s) && on[s.y * doc.width + s.x]);
+  const holds = (line: Vec2[]) => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
+  return itemsWithin(doc, inside, holds, (w) => !w.room && holds(w.points));
 }

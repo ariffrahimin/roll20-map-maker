@@ -21,28 +21,29 @@ type Side = { dir: 'h' | 'v'; at: number; from: number; to: number };
 
 const EPS = 1e-6;
 
-/** Groups of room squares that share a side. */
-function houses(doc: MapDoc): Square[][] {
-  const ids = doc.rooms?.ids;
-  if (!ids) return [];
+/** The squares of the map that `on` has a number for, in groups that share a side. */
+export function touchingSquares(doc: Pick<MapDoc, 'width' | 'height'>, on: Uint8Array | Uint16Array): Square[][] {
   const { width: w, height: h } = doc, seen = new Uint8Array(w * h), out: Square[][] = [];
-  ids.forEach((id, i) => {
-    if (!id || seen[i]) return;
-    const house: Square[] = [{ x: i % w, y: Math.floor(i / w) }];
+  on.forEach((v, i) => {
+    if (!v || seen[i]) return;
+    const group: Square[] = [{ x: i % w, y: Math.floor(i / w) }];
     seen[i] = 1;
     // Grows while it is walked through.
-    for (const { x, y } of house) {
+    for (const { x, y } of group) {
       for (const n of [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }]) {
         const k = n.y * w + n.x;
-        if (n.x < 0 || n.y < 0 || n.x >= w || n.y >= h || !ids[k] || seen[k]) continue;
+        if (n.x < 0 || n.y < 0 || n.x >= w || n.y >= h || !on[k] || seen[k]) continue;
         seen[k] = 1;
-        house.push(n);
+        group.push(n);
       }
     }
-    out.push(house);
+    out.push(group);
   });
   return out;
 }
+
+/** Groups of room squares that share a side. */
+const houses = (doc: MapDoc): Square[][] => (doc.rooms ? touchingSquares(doc, doc.rooms.ids) : []);
 
 /** The outer sides of a house, in and around it, each as long as it runs straight on with no other meeting it. */
 function outerSides(house: Square[]): Side[] {
