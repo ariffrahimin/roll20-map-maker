@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import { landArea, liftArea } from '../../../src/model/areas';
 import { ensureGround, paintLayers, type Refusal } from '../../../src/model/layers';
 import { deleteItems } from '../../../src/model/deleteItems';
-import { floorSquares, type Floor, type House } from '../../../src/model/house';
+import { floorSquares, houseOf, type Floor, type House } from '../../../src/model/house';
 import { alongWith, cornersOf, deleteOthers } from '../../../src/model/placeHouse';
 import { placeItems, type Placed } from '../../../src/model/placeItems';
 import { moveBy, placementOn, putEdge, putObject, putPoint, putSquare, type Placement, type TurnWay } from '../../../src/model/placement';
@@ -13,8 +14,9 @@ import type { Layer, MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 import { clampDelta } from '../../../src/model/wallEdit';
 import { mapEntries } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
-import { box, building, inn, map, pick, roomsAt, type Box } from './building';
+import { all, box, building, inn, map, pick, roomsAt, type Box } from './building';
 import { checkRooms, crate, edgeName, name, note, path, roomEdges, snapshot, wall } from './items';
+import { grove } from './woods';
 
 let n = 0;
 const newId = () => `new-${n++}`;
@@ -44,7 +46,7 @@ const saved = (doc: MapDoc) => Object.fromEntries(Object.entries(mapEntries(doc)
   return [file, { ...rest, walls: walls.map(({ id: _id, ...w }) => JSON.stringify(w)).sort() }];
 }));
 
-/** A house of three floors and a cellar, with something of every kind: a terrace on its roof, stairs that match, doors and windows. */
+/** A house of three floors and a cellar, with something of every kind: scatter areas on each, a terrace on its roof, stairs that match, doors and windows. */
 const manor = (): Floor[] => {
   const ground = new MapBuilder('M', 30, 30, 'grass').room(10, 10, 15, 14, { floor: 'flagstone' }).room(16, 10, 18, 13, { floor: 'wood-planks', roof: 'thatch' })
     .opening('door', 16, 11.5).opening('door', 12.5, 15).opening('window', 13.5, 10).obj('stairs-up', 11, 13).obj('trapdoor', 17.5, 12.5).obj('bed', 14.5, 11.5, 90).light(12, 12, 4).doc;
@@ -55,6 +57,10 @@ const manor = (): Floor[] => {
   upper.notes = { items: [note('trap', 14.5, 10.5)] };
   upper.paths = [path('carpet', [11, 11], [14, 11.5], [14, 14])];
   terrace.objects.push(crate('pot', 12.5, 12.5));
+  terrace.scatter = [grove(terrace, 'ivy', 12, 11, 16, 12)];
+  upper.scatter = [grove(upper, 'leaves', 10, 12, 12, 15)];
+  ground.scatter = [grove(ground, 'moss', 13, 10, 15, 11)];
+  cellar.scatter = [grove(cellar, 'pebbles', 20, 20, 22, 21), grove(cellar, 'rubble', 15, 11, 18, 12)];
   return building({ 2: terrace, 1: upper, 0: ground, [-1]: cellar });
 };
 
@@ -81,7 +87,7 @@ function look(doc: MapDoc, squares: Square[], ids: string[]) {
     rooms: squares.map((s) => doc.rooms?.ids[at(s)] ?? 0), roofs: squares.map((s) => doc.rooms?.roofs?.[at(s)] ?? 0),
     floor: squares.map((s) => paintLayers(doc)[0].ground!.slots[dominantSlot(doc, s)]),
     objects: of(doc.objects), lights: of(doc.lights), paths: of(doc.paths), names: of(doc.names?.items), notes: of(doc.notes?.items),
-    drawn: of(doc.walls).filter((w) => !w.room),
+    areas: of(doc.scatter), drawn: of(doc.walls).filter((w) => !w.room),
   };
 }
 const edgeText = (e: ReturnType<typeof roomEdges>[number]) => `${edgeName(e)} ${e.kind} ${e.look.style}`;
@@ -104,6 +110,7 @@ function check(floors: Floor[], h: House, make: () => Placed, p: Placement): () 
     for (const k of ['lights', 'names', 'notes'] as const) expect(now[k]).toEqual(was[k].map((x) => ({ ...x, pos: putPoint(q, x.pos) })));
     expect(now.paths).toEqual(was.paths.map((x) => ({ ...x, points: x.points.map((v) => putPoint(q, v)) })));
     expect(now.drawn).toEqual(was.drawn.map((x) => ({ ...x, points: x.points.map((v) => putPoint(q, v)) })));
+    expect(now.areas).toEqual(was.areas.map((a) => landArea(doc, liftArea(doc, a), q, a.id)));
     const edges = new Set(roomEdges(doc).map(edgeText));
     for (const e of was.edges) expect(edges.has(edgeText({ ...e, ...putEdge(q, e) })), `${doc.floor!.level}: ${edgeText(e)}`).toBe(true);
     if (doc.rooms) checkRooms(doc);
@@ -175,6 +182,57 @@ describe('a house goes with all its floors', () => {
       expect(b).toEqual({ x: a.x + 3, y: a.y - 2 });
       expect(pick(floors, 0)!.others[0].squares).toEqual(pick(floors, 0)!.open.squares.map((s) => ({ x: s.x + 3, y: s.y - 2 })));
     }
+  });
+});
+
+describe('scatter areas', () => {
+  /** A house of two floors in the upper right corner, with rubble in the cellar and a wood beside and in it on the ground. */
+  const beside = () => {
+    const ground = roomsAt([18, 0, 22, 2]), cellar = roomsAt([18, 0, 22, 2]);
+    ground.scatter = [grove(ground, 'wood', 15, 0, 20, 3), grove(ground, 'other', 2, 2, 5, 5)];
+    cellar.scatter = [grove(cellar, 'rubble', 18, 0, 20, 1)];
+    const floors = building({ 0: ground, [-1]: cellar }), start = floors.map((f) => snapshot(f.doc!));
+    return { floors, ground, cellar, start, h: houseOf(floors, 'f0', [...all(ground), 'wood'])! };
+  };
+  const cells = (doc: MapDoc, id: string) => doc.scatter!.find((a) => a.id === id)!.mask;
+
+  test('a picked wood goes with the house and the rubble on its other floor', () => {
+    const { floors, ground, cellar, h, start } = beside(), step = done(plan(h, moveBy({ x: -2, y: 3 })));
+    expect(step.ids).toContain('wood');
+    const undo = run(floors, h, step);
+    expect(cells(ground, 'wood')).toEqual(grove(ground, '', 13, 3, 18, 6).mask);
+    expect(cells(ground, 'other')).toEqual(grove(ground, '', 2, 2, 5, 5).mask);
+    expect(cells(cellar, 'rubble')).toEqual(grove(cellar, '', 16, 3, 18, 4).mask);
+    expect(pick(floors, 0)!.others[0].squares).toEqual(box(16, 3, 20, 5));
+    undo();
+    expect(floors.map((f) => snapshot(f.doc!))).toEqual(start);
+  });
+
+  test("it turns with the house, which stays on every floor's map; what of the wood is beyond the edge is cut off", () => {
+    const { floors, ground, cellar, h, start } = beside(), undo = run(floors, h, done(planTurn(h, 'right')));
+    // About the middle of the house, 5 × 3 squares, then one step down, back onto the map. The wood's left half is above it now.
+    expect(pick(floors, 0)!.open.squares).toEqual(box(19, 0, 21, 4));
+    expect(pick(floors, 0)!.others[0].squares).toEqual(box(19, 0, 21, 4));
+    expect(cells(cellar, 'rubble')).toEqual(grove(cellar, '', 21, 0, 22, 2).mask);
+    expect(cells(ground, 'wood')).toEqual(grove(ground, '', 19, 0, 22, 2).mask);
+    undo();
+    expect(floors.map((f) => snapshot(f.doc!))).toEqual(start);
+  });
+
+  test('a wood that ends up beyond the edge altogether is no longer picked, and the house goes all the same', () => {
+    const { floors, ground, h } = beside(), step = done(plan(houseOf(floors, 'f0', [...h.open.ids, 'other'])!, moveBy({ x: -18, y: 0 })));
+    expect(step.ids).toContain('wood');
+    expect(step.ids).not.toContain('other');
+    run(floors, h, step);
+    expect(ground.scatter!.map((a) => a.id)).toEqual(['wood']);
+    expect(cells(ground, 'wood')).toEqual(grove(ground, '', 0, 0, 2, 3).mask);
+    expect(pick(floors, 0)!.others[0].squares).toEqual(box(0, 0, 4, 2));
+  });
+
+  test('an area turned by itself says how, too', () => {
+    const { ground } = beside(), t = turnItems(ground, ['other'], 'right', newId) as Exclude<Turned, Refusal>;
+    expect(putPoint(t.by!, { x: 3.5, y: 3.5 })).toEqual({ x: 3.5, y: 3.5 });
+    expect(t.by!.quarters).toBe(1);
   });
 });
 
@@ -361,6 +419,7 @@ describe('deleting the other floors', () => {
     for (const level of [2, 1, -1]) {
       const doc = docOn(floors, level);
       expect([doc.objects, doc.walls, doc.lights, doc.paths ?? [], doc.names?.items ?? [], doc.notes?.items ?? []].flat()).toEqual([]);
+      expect((doc.scatter ?? []).map((a) => a.id)).toEqual(level === -1 ? ['pebbles'] : []);
       expect(floorSquares(doc).some((v) => v)).toBe(false);
     }
     // As when a room is deleted by hand, its paint stays where nothing lies beneath.

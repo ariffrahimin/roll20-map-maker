@@ -95,7 +95,8 @@ export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
 export function thingsOn(doc: MapDoc, squares: Square[]): string[] {
   const on = new Uint8Array(doc.width * doc.height);
   for (const s of squares) on[s.y * doc.width + s.x] = 1;
-  const inside = (p: Vec2) => squaresAt(p).some((s) => inMap(doc, s) && on[s.y * doc.width + s.x]);
+  const isOn = (s: Square) => on[s.y * doc.width + s.x] === 1;
+  const inside = (p: Vec2) => squaresAt(p).some((s) => inMap(doc, s) && isOn(s));
   const holds = whole(inside);
-  return itemsWithin(doc, inside, holds, (w) => !w.room && holds(w.points));
+  return itemsWithin(doc, inside, holds, (w) => !w.room && holds(w.points), (a) => areaLiesOn(doc, a, isOn));
 }
