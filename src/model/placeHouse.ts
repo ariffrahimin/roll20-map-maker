@@ -14,6 +14,8 @@ export const refusedOn = (floor: string, { notice }: Refusal): Refusal => ({ not
 export const noRoomOn = (floor: string): Refusal => refusedOn(floor, { notice: 'There is no room for this' });
 export const tookRooms = (floors: string[]): string[] => (floors.length ? [`On ${list(floors)} it took the place of other rooms.`] : []);
 export const roofsHiddenOn = (floor: string, doc: MapDoc): string => `${roofsLayer(doc).name} is hidden on ${floor}.`;
+/** What is said of a locked paint layer that a floor set down lies under. */
+export const lockedOverOn = (floor: string, layers: string[]): string[] => layers.map((l) => `${l} is locked on ${floor}, so its paint still lies over the house.`);
 
 /** What is said of layers whose things a floor keeps. */
 const stayedOn = ({ floor }: Piece, layers: string[]): string[] => (layers.length ? [`What is on ${list(layers)} stayed where it was on ${floor.name}.`] : []);

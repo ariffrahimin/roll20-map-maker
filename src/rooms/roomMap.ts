@@ -1,7 +1,7 @@
 import { areaBox } from '../model/areas';
 import type { Box } from '../model/boxSelect';
 import { clipOfMap, pasteBy, type Clip } from '../model/clipboard';
-import { GAP, type FloorClip } from '../model/floorClip';
+import { GAP, withoutGaps, type FloorClip } from '../model/floorClip';
 import { floorShift } from '../model/floors';
 import { createMap } from '../model/mapDoc';
 import { putOrigin } from '../model/origin';
@@ -51,12 +51,6 @@ function sideOf(s: Span, size: number): { from: number; side: number } {
   return { from, side: Math.min(hi, size) - from };
 }
 
-/** The floor without its gaps: a layer over the ground of an open floor has nothing there. */
-function withoutGaps(f: FloorClip): FloorClip {
-  const kept = f.textures.map((_t, i) => i).filter((i) => f.textures[i] !== GAP);
-  return { ...f, textures: kept.map((i) => f.textures[i]), weights: kept.map((i) => f.weights[i]) };
-}
-
 /** The squares of the clip's own map that a small map of it takes in, with a margin of one. */
 function frameOf(clip: Clip, sizeOf: SizeOf): Box {
   const { x, y } = spans(clip, sizeOf), across = sideOf(x, clip.from.width), down = sideOf(y, clip.from.height);
@@ -81,7 +75,7 @@ function smallMap(clip: Clip, name: string, frame: Box, as?: { floor: FloorOf; o
     done.command.do(doc);
   };
   put(rooms ? { ...rest, rooms: laid(rooms) } : rest, rooms ? 'floor' : 'base');
-  if (boards) put({ from: clip.from, objects: [], walls: [], paths: [], areas: [], lights: [], names: [], notes: [], boards: laid(boards) }, 'boards');
+  if (boards) put({ from: clip.from, layers: clip.layers, objects: [], walls: [], paths: [], areas: [], lights: [], names: [], notes: [], boards: laid(boards) }, 'boards');
   return doc;
 }
 

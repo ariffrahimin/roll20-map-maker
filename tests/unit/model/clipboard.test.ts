@@ -224,6 +224,21 @@ describe('layers', () => {
     expect(needsObjectLayer(doc, clip)).toBe(true);
     expect(layersOf(doc, run(doc, paste(doc, clip, { x: 9, y: 9 })).slice(0, 2))).toEqual([layerId(doc), layerId(doc)]);
   });
+  test('what is done to the layers after copying does not change what lies over what', () => {
+    // The table is on the lower layer, though it was put down last.
+    const make = () => { const doc = twoLayers(); doc.objects.find((o) => o.id === 'table')!.z = 9; return doc; };
+    const over = (after: (doc: MapDoc) => void, turned = false) => {
+      const doc = make(), copied = clipOf(doc, ['table', 'chair-1']), other = map();
+      after(doc);
+      const ids = run(other, paste(other, turned ? turnClip(copied, 'right') : copied, { x: 9, y: 9 }));
+      return other.objects.filter((o) => ids.includes(o.id)).sort((a, b) => a.z - b.z).map((o) => o.asset);
+    };
+    const was = over(() => {});
+    expect(was).toEqual(['starter:table', 'starter:chair']);
+    expect(over((d) => { d.layers.reverse(); })).toEqual(was);
+    expect(over((d) => { d.layers = d.layers.filter((l) => l.id !== 'upper'); })).toEqual(was);
+    expect(over((d) => { d.layers.reverse(); }, true)).toEqual(was);
+  });
   test('walls and lights alone need no object layer', () => {
     const doc = furnished();
     expect(needsObjectLayer(map(), clipOf(doc, ['w', 'l']))).toBe(false);

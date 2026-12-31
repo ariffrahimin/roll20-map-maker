@@ -1,18 +1,19 @@
 import { copyPart, needsObjectLayer, pasteBy, type Clip, type Paste } from './clipboard';
 import { batch } from './commands';
+import { lockedOver } from './floorClip';
 import { floorShift, newFloorName, shortFloorName, type FloorWay } from './floors';
 import type { FloorStep, NewFloor } from './history';
 import { floorSquares, list, type Floor, type House, type Piece } from './house';
 import { addLayer } from './layerCommands';
-import { baseLayer, type Refusal } from './layers';
+import { baseLayer, layerById, type Refusal } from './layers';
 import { emptyFloor } from './newFloor';
 import { hiddenFloors } from './placeFloor';
-import { noRoomOn, refusedOn, roofsHiddenOn, tookRooms } from './placeHouse';
+import { lockedOverOn, noRoomOn, refusedOn, roofsHiddenOn, tookRooms } from './placeHouse';
 import { leftBehind } from './placeItems';
 import { squaresTaken } from './roomClip';
 import { inMap } from './squares';
 import { objectsIndex, targetsOf } from './targets';
-import type { MapDoc, Vec2 } from './types';
+import type { MapDoc, PaintLayer, Vec2 } from './types';
 import { roomsWhole } from './wholeRooms';
 
 /** What a piece leaves out because its layer is hidden or locked. The base ground counts even when it is hidden: a floor has no holes. */
@@ -71,6 +72,7 @@ export function pasteOthers(clip: Clip, d: Vec2, floors: readonly Floor[], open:
         const p = pasteOn(as, part, step, newId), on = floorSquares(as);
         if ('notice' in p) return refusedOn(name, p);
         if (squares.some((s) => on[s.y * doc.width + s.x])) took.push(name);
+        if (p.ground) says.push(...lockedOverOn(name, lockedOver(as, squares, layerById(as, p.ground.layer) as PaintLayer).map((l) => l.name)));
         if (p.roofsHidden) says.push(roofsHiddenOn(name, doc));
         command = p.command;
       }

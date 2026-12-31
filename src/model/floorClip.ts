@@ -1,7 +1,7 @@
 import { paintGround, setGroundSlot } from './commands';
 import { GAP, floorSlotFor, paintSlots } from './floorSlot';
 import type { Command } from './history';
-import { baseLayer, paintLayers, type Refusal } from './layers';
+import { baseLayer, isOpen, paintLayers, refusal, type Refusal } from './layers';
 import { maskSize, readGroundRect, type GroundPatch, type GroundRect } from './mapDoc';
 import { putGrid, type Placement } from './placement';
 import type { Square } from './squares';
@@ -104,18 +104,25 @@ export function swapTextures(f: FloorClip, gone: ReadonlySet<AssetId>, to: Asset
   return { ...f, textures, weights };
 }
 
+/** The floor without its gaps: on a layer over the ground of an open floor there is nothing where they are. */
+export function withoutGaps(f: FloorClip): FloorClip {
+  const kept = f.textures.map((_t, i) => i).filter((i) => f.textures[i] !== GAP);
+  return { ...f, textures: kept.map((i) => f.textures[i]), weights: kept.map((i) => f.weights[i]) };
+}
+
 /** A lifted floor to paint on `squares`, moved so that its top-left is `at`. */
 export interface FloorToPaint { floor: FloorClip; squares: Square[]; at: Square }
 
 /**
  * Commands that paint the floors on `layer` in one go, and the mask area they touch. A notice instead when the layer
- * has no free place for one of the textures. A gap stays one only on the ground of an open floor.
+ * has no free place for one of the textures. A gap stays one only on the ground of an open floor, and is rock anywhere
+ * else; `asCopied`, gaps go through all layers there, and paint above `layer` gives way.
  */
-export function pasteFloor(doc: MapDoc, floors: FloorToPaint[], layer: PaintLayer): { commands: Command[]; rect: GroundRect } | Refusal {
+export function pasteFloor(doc: MapDoc, floors: FloorToPaint[], layer: PaintLayer, asCopied = false): { commands: Command[]; rect: GroundRect } | Refusal {
   const slots = (layer.ground && paintSlots(doc, layer.ground).slice()) ?? new Array<AssetId | null>(GROUND_SLOTS).fill(null);
-  const gaps = slots[0] === GAP, commands: Command[] = [], painted: (FloorToPaint & { places: number[] })[] = [];
+  const gaps = slots[0] === GAP, through = asCopied && !gaps && !!doc.floor?.open, commands: Command[] = [], painted: (FloorToPaint & { places: number[] })[] = [];
   for (const f of floors) {
-    const floor = gaps ? f.floor : swapTextures(f.floor, new Set([GAP]), ROCK), places: number[] = [];
+    const floor = gaps ? f.floor : through ? withoutGaps(f.floor) : swapTextures(f.floor, new Set([GAP]), ROCK), places: number[] = [];
     for (const asset of floor.textures) {
       const to = floorSlotFor(doc, asset, { slots });
       if (!to) return { notice: `There is no room on ${layer.name} for the textures of this floor` };
@@ -128,6 +135,8 @@ export function pasteFloor(doc: MapDoc, floors: FloorToPaint[], layer: PaintLaye
   const x = Math.min(...floors.map((f) => f.at.x)), y = Math.min(...floors.map((f) => f.at.y));
   const right = Math.max(...floors.map((f) => f.at.x + f.floor.w)), bottom = Math.max(...floors.map((f) => f.at.y + f.floor.h));
   const rect: GroundRect = { mx: x * PX, my: y * PX, w: (right - x) * PX, h: (bottom - y) * PX };
+  const cleared = asCopied ? clearWay(doc, floors, layer, rect, through) : [];
+  if ('notice' in cleared) return cleared;
   const blank = (): GroundPatch => [new Uint8ClampedArray(rect.w * rect.h * 4), new Uint8ClampedArray(rect.w * rect.h * 4)];
   const before = layer.ground ? readGroundRect(doc, rect, layer.ground) : blank();
   const after: GroundPatch = [before[0].slice(), before[1].slice()], first = rect.my * rect.w + rect.mx;
@@ -142,6 +151,46 @@ export function pasteFloor(doc: MapDoc, floors: FloorToPaint[], layer: PaintLaye
       });
     });
   }
-  commands.push(paintGround(rect, before, after, layer.id));
+  commands.push(paintGround(rect, before, after, layer.id), ...cleared);
   return { commands, rect };
+}
+
+/** Paint layers over `layer` that show and are locked, with paint on one of the squares. */
+export function lockedOver(doc: MapDoc, squares: Square[], layer: PaintLayer): PaintLayer[] {
+  const mw = maskSize(doc).w, all = paintLayers(doc);
+  return all.slice(all.indexOf(layer) + 1).filter((l) => l.locked && !l.hidden && l.ground?.weights.some((g) => {
+    let painted = false;
+    eachRow(mw, 0, squares, { x: 0, y: 0 }, (m) => { painted ||= g.subarray(m * 4, (m + PX) * 4).some((w) => w); });
+    return painted;
+  }));
+}
+
+/**
+ * What the other layers need for the floors on `layer` to look as they were copied: those over it are cleared on their
+ * squares, and with `gaps` those under it where the floors have one, down to an open ground. A locked layer over it stays
+ * as it is (see `lockedOver`); one under it that would close a gap refuses.
+ */
+function clearWay(doc: MapDoc, floors: FloorToPaint[], layer: PaintLayer, rect: GroundRect, gaps: boolean): Command[] | Refusal {
+  const all = paintLayers(doc), base = baseLayer(doc), first = rect.my * rect.w + rect.mx, commands: Command[] = [];
+  for (const l of all) {
+    const over = all.indexOf(l) > all.indexOf(layer);
+    if (l === layer || !l.ground || (over ? !isOpen(l) : !gaps || (l.hidden && l !== base))) continue;
+    const before = readGroundRect(doc, rect, l.ground), after: GroundPatch = [before[0].slice(), before[1].slice()];
+    for (const { floor, squares, at } of floors) {
+      const gap = floor.weights[floor.textures.indexOf(GAP)];
+      if (!over && !gap) continue;
+      eachRow(rect.w, floor.w * PX, squares, at, (onMap, c) => {
+        for (let x = 0; x < PX; x++) {
+          if (!over && !gap[c + x]) continue;
+          const i = (onMap - first + x) * 4;
+          for (const g of after) g.fill(0, i, i + 4);
+          if (l === base) after[0][i] = 255;
+        }
+      });
+    }
+    if (before.every((g, m) => g.every((w, i) => w === after[m][i]))) continue;
+    if (!isOpen(l)) return refusal(l)!;
+    commands.push(paintGround(rect, before, after, l.id));
+  }
+  return commands;
 }

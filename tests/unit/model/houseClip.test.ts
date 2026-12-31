@@ -2,18 +2,19 @@ import { describe, expect, test } from 'vitest';
 import { clipIds, copyItems, landing, outlineOf, pasteAt, pasteBy, turnClip, withoutArt, type Clip } from '../../../src/model/clipboard';
 import type { Command, FloorStep, NewFloor } from '../../../src/model/history';
 import { floorSquares, houseOf, type Floor, type House, type Piece } from '../../../src/model/house';
+import { copyFloor } from '../../../src/model/floorClip';
 import { copyHouse, pasteOthers } from '../../../src/model/houseClip';
-import { baseGround, layerById, objectLayers, paintLayers, type Refusal } from '../../../src/model/layers';
-import { createMap } from '../../../src/model/mapDoc';
+import { baseGround, ensureGround, layerById, objectLayers, paintLayers, type Refusal } from '../../../src/model/layers';
+import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
 import { alongWith, cornersOf, deleteOthers } from '../../../src/model/placeHouse';
 import { type TurnWay } from '../../../src/model/placement';
 import { playersMap } from '../../../src/model/secrets';
 import { dominantSlot, type Square } from '../../../src/model/squares';
 import { targetsOf } from '../../../src/model/targets';
 import { turnItems, type Turned } from '../../../src/model/turnItems';
-import type { Layer, MapDoc, ObjectsLayer, Vec2 } from '../../../src/model/types';
+import type { Layer, MapDoc, ObjectsLayer, PaintLayer, Vec2 } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
-import { all, box, building, expectStairs, inn, manor, map, pick, roomsAt } from './building';
+import { all, box, building, expectStairs, inn, manor, map, pick, roomsAt, type Box } from './building';
 import { checkRooms, crate, note, roomEdges, snapshot, wall } from './items';
 import { grove } from './woods';
 
@@ -314,6 +315,153 @@ describe('setting it down', () => {
     expect(cornerOf(pick(floors, 0)!.others[0].squares)).toEqual({ x: c.x + 1, y: c.y + 1 });
     expect(there.walls[0].points).toEqual([{ x: c.x + 3, y: c.y + 1 }, { x: c.x + 3, y: c.y + 5 }]);
     expect(there.scatter![0].mask).toEqual(grove(there, '', c.x + 2, c.y + 1, c.x + 3, c.y + 3).mask);
+  });
+});
+
+describe('on a floor with several layers', () => {
+  const at = (doc: MapDoc, id: string) => layerById(doc, id) as PaintLayer;
+  /** Paints squares x0..x1, y0..y1 of a layer; '' opens them. */
+  const paint = (doc: MapDoc, id: string, [x0, y0, x1, y1]: Box, asset: string, by = [255]) => {
+    const g = ensureGround(doc, at(doc, id)), slot = asset ? Math.max(1, g.slots.includes(asset) ? g.slots.indexOf(asset) : g.slots.indexOf(null, 1)) : 0;
+    if (asset) g.slots[slot] = asset;
+    for (let my = y0 * 16; my < (y1 + 1) * 16; my++) for (let mx = x0 * 16; mx < (x1 + 1) * 16; mx++) {
+      const w = by[mx % by.length], all = new Array<number>(8).fill(0);
+      if (asset) all[slot] = w;
+      // On the base ground what is left is open.
+      if (id === 'base') all[0] += 255 - all[slot] + (asset ? 0 : 255 - all[0]);
+      setWeights(doc, mx, my, all, g);
+    }
+  };
+  /** An upper floor whose base is wooden all over, with a layer of cobbles over that, one of props, and one of lace on top. */
+  const layered = (): MapDoc => {
+    const doc = map(24).doc;
+    doc.floor = { building: 'b', level: 1, open: true };
+    doc.layers.splice(1, 0, { id: 'cobbles', kind: 'paint', name: 'Cobbles' });
+    doc.layers.splice(3, 0, { id: 'props', kind: 'objects', name: 'Props' });
+    paint(doc, 'base', [0, 0, 23, 15], 'starter:dark-planks');
+    paint(doc, 'cobbles', [0, 0, 23, 15], 'starter:cobblestone');
+    return doc;
+  };
+  /** A house whose upper floor has a room, boards beside it, and a gap in both, soft at its edge. */
+  const house = (gaps = true): Clip => {
+    const top = map(24).room(2, 2, 4, 5).paint(5, 2, 8, 6, 'wood-planks').obj('bed', 3.5, 4.5).doc, floors = building({ 0: roomsAt([2, 2, 7, 5]), 1: top });
+    if (gaps) {
+      const g = baseGround(top), k = g.slots.indexOf('starter:wood-planks');
+      for (const [x, w] of [[3, [0]], [6, [0, 254, 155, 255]]] as const) for (let my = 48; my < 64; my++) for (let mx = x * 16; mx < x * 16 + 16; mx++) {
+        const all = new Array<number>(8).fill(0);
+        const on = w[mx % w.length], room = x === 3 ? g.slots.findIndex((_s, i) => i && getWeight(top, i, 2 * 16, 48) > 0) : k;
+        all[room] = on;
+        all[0] = 255 - on;
+        setWeights(top, mx, my, all);
+      }
+    }
+    return copyHouse(pick(floors, 0)!).clip;
+  };
+  /** How the ground of the house's upper floor looks where it lies `x` further right: each texture with its weights. */
+  const LOOK = box(2, 2, 7, 5);
+  const look = (doc: MapDoc, x: number) => { const f = copyFloor(doc, LOOK.map((s) => ({ x: s.x + x, y: s.y })), { x: 2 + x, y: 2 }, { w: 6, h: 4 }); return Object.fromEntries(f.textures.map((t, i) => [t, [...f.weights[i]].join()]).sort()); };
+  /** The same of the clip, set down on an empty floor. */
+  const plainly = (clip: Clip) => { const doc = map(24).doc; setDown(clip, { x: 0, y: 0 }, building({ 0: map(24).doc, 1: doc })); return look(doc, 0); };
+  const floorsWith = (upper: MapDoc) => building({ 0: map(24).doc, 1: upper });
+  const step = { x: 10, y: 0 }, TOOK = 'On Upper floor it took the place of other rooms.';
+
+  test.each([['without gaps', false], ['with gaps', true]])('painted over: the house looks as it was copied, %s, and the ground beside it stays', (_name, gaps) => {
+    const upper = layered(), clip = house(gaps), was = plainly(clip), beside = look(upper, 4), start = snapshot(upper);
+    expect('gap' in was).toBe(gaps);
+    const { undo, says } = setDown(clip, step, floorsWith(upper));
+    expect(look(upper, 10)).toEqual(was);
+    expect(look(upper, 4)).toEqual(beside);
+    expect(says).toEqual([TOOK]);
+    expect(upper.objects.map((o) => o.layer)).toEqual(['props']);
+    undo();
+    expect(snapshot(upper)).toEqual(start);
+  });
+
+  test('a gap goes down through the layers between, and what lies under a floor stays', () => {
+    const upper = layered(), clip = house();
+    upper.layers.splice(2, 0, { id: 'top', kind: 'paint', name: 'Top' });
+    setDown(clip, step, floorsWith(upper));
+    expect(look(upper, 10)).toEqual(plainly(clip));
+    const cobbles = at(upper, 'cobbles').ground!, k = cobbles.slots.indexOf('starter:cobblestone');
+    expect([getWeight(upper, k, 12 * 16, 2 * 16, cobbles), getWeight(upper, k, 13 * 16, 3 * 16, cobbles)]).toEqual([255, 0]);
+  });
+
+  test.each(['locked', 'hidden'] as const)('a layer that is %s is not in the way of one that is open', (shut) => {
+    for (const [objects, painted] of [['props', 'cobbles'], ['objects', 'base']]) {
+      const upper = layered(), clip = house(false);
+      at(upper, objects)[shut] = true;
+      // Nothing is painted where it lands, so what is shut doesn't show there either.
+      if (painted === 'cobbles') at(upper, 'cobbles').ground = undefined;
+      at(upper, painted)[shut] = true;
+      const { says } = setDown(clip, step, floorsWith(upper));
+      expect(upper.objects.map((o) => o.layer)).toEqual([objects === 'props' ? 'objects' : 'props']);
+      expect(look(upper, 10)).toEqual(plainly(clip));
+      expect(says).toEqual([TOOK]);
+    }
+  });
+
+  test('with none open it is refused, by the name of the bottom one', () => {
+    const refused = (kind: Layer['kind']) => { const upper = layered(); layer(upper, kind, { locked: true }); return why(pasteOthers(house(false), step, floorsWith(upper), 'f0', newId)); };
+    expect([refused('objects'), refused('paint')]).toEqual([{ notice: 'Objects is locked on Upper floor' }, { notice: 'Base ground is locked on Upper floor' }]);
+  });
+
+  test('a gap that a locked or hidden layer would close is refused by its name, unless it is open there', () => {
+    const said = (id: string, shut: 'locked' | 'hidden', clip = house(), open = false) => {
+      const upper = layered();
+      upper.layers.splice(2, 0, { id: 'top', kind: 'paint', name: 'Top' });
+      if (open) paint(upper, id, [12, 2, 17, 5], '');
+      at(upper, id)[shut] = true;
+      return why(pasteOthers(clip, step, floorsWith(upper), 'f0', newId));
+    };
+    expect(said('base', 'locked')).toEqual({ notice: 'Base ground is locked on Upper floor' });
+    expect(said('base', 'hidden')).toEqual({ notice: 'Base ground is hidden on Upper floor' });
+    expect(said('cobbles', 'locked')).toEqual({ notice: 'Cobbles is locked on Upper floor' });
+    // A hidden layer in between shows nothing.
+    expect(said('cobbles', 'hidden')).toBeNull();
+    expect(said('base', 'locked', house(), true)).toBeNull();
+    expect(said('base', 'locked', house(false))).toBeNull();
+  });
+
+  test('on a floor that is not open a gap is rock, on the layer the floor goes on', () => {
+    const cellar = layered(), clip = house(), up: Clip = { ...clip, others: [{ ...clip.others![0], by: -1 }] };
+    cellar.floor = { building: 'b', level: -1 };
+    setDown(up, step, building({ 0: map(24).doc, [-1]: cellar }));
+    delete cellar.floor!.open;
+    const was = plainly(clip), now = look(cellar, 10);
+    expect(now['starter:solid-rock']).toEqual(was.gap);
+    expect(now['starter:wood-planks']).toEqual(was['starter:wood-planks']);
+    expect(getWeight(cellar, 0, 13 * 16, 3 * 16)).toBe(0);
+  });
+
+  test('paint over the layer of the furniture goes; locked, it stays and is said', () => {
+    const mist = () => {
+      const upper = layered();
+      upper.layers.splice(4, 0, { id: 'mist', kind: 'paint', name: 'Mist' });
+      paint(upper, 'mist', [0, 0, 12, 15], 'starter:snow', [100]);
+      return upper;
+    };
+    const upper = mist(), clip = house();
+    expect(setDown(clip, step, floorsWith(upper)).says).toEqual([TOOK]);
+    expect(look(upper, 10)).toEqual(plainly(clip));
+    const locked = mist();
+    at(locked, 'mist').locked = true;
+    expect(setDown(clip, step, floorsWith(locked)).says).toEqual([TOOK, 'Mist is locked on Upper floor, so its paint still lies over the house.']);
+    expect(at(locked, 'mist').ground).toEqual(at(mist(), 'mist').ground);
+    // One that is hidden as well doesn't show there.
+    at(locked, 'mist').hidden = true;
+    expect(ok(pasteOthers(clip, step, floorsWith(locked), 'f0', newId)).says).toEqual([TOOK]);
+    // Beside the house it is no matter.
+    const aside = mist();
+    at(aside, 'mist').locked = true;
+    expect(ok(pasteOthers(clip, { x: 11, y: 0 }, floorsWith(aside), 'f0', newId)).says).toEqual([TOOK]);
+  });
+
+  test('a paste on the open floor alone goes on its layer, and touches no other', () => {
+    const doc = layered(), clip = house(false).others![0].clip, cobbles = structuredClone(at(doc, 'cobbles').ground);
+    const { boards: _boards, ...room } = clip;
+    (ok(pasteBy(doc, room, step, { objects: 'objects', paint: 'base' }, newId)) as { command: Command }).command.do(doc);
+    expect(at(doc, 'cobbles').ground).toEqual(cobbles);
+    expect(floorAt(doc, { x: 13, y: 3 })).toBe('starter:flagstone');
   });
 });
 

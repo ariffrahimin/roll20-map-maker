@@ -110,8 +110,8 @@ const landedSquares = (clip: RoomShape, d: Vec2): Square[] => squaresOn(clip, cl
 export const squaresTaken = (rooms: RoomShape | undefined, boards: BoardClip | undefined, d: Vec2): Square[] =>
   [...(rooms ? landedSquares(rooms, d) : []), ...(boards ? squaresOn(boards, boards.on, d) : [])];
 
-/** Sets rooms, boards or both down with their floor on `paintLayer`; see `landShape`. */
-export function landRooms(doc: MapDoc, lifted: RoomClip | undefined, boards: BoardClip | undefined, d: Vec2, paintLayer: string, newId: () => string): Landed {
+/** Sets rooms, boards or both down with their floor on `paintLayer`; see `landShape`, and `pasteFloor` for `asCopied`. */
+export function landRooms(doc: MapDoc, lifted: RoomClip | undefined, boards: BoardClip | undefined, d: Vec2, paintLayer: string, newId: () => string, asCopied?: boolean): Landed {
   const paint = layerById(doc, paintLayer) ?? baseLayer(doc), clip = lifted ?? NO_ROOMS, onBoards = squaresTaken(undefined, boards, d);
   // Boards alone change walls only where they cut a room.
   const cuts = onBoards.some((s) => doc.rooms?.ids[s.y * doc.width + s.x]);
@@ -122,7 +122,7 @@ export function landRooms(doc: MapDoc, lifted: RoomClip | undefined, boards: Boa
   const floor = pasteFloor(doc, [
     ...(lifted ? [{ floor: lifted.floor, squares: landedSquares(lifted, d), at: landedAt(lifted, d) }] : []),
     ...(boards ? [{ floor: boards.floor, squares: onBoards, at: landedAt(boards, d) }] : []),
-  ], paint);
+  ], paint, asCopied);
   if ('notice' in floor) return floor;
   const mine = new Set(clip.walls.map((e) => edgeKey(landedEdge(e, d))));
   return {

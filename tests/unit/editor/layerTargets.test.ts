@@ -90,17 +90,42 @@ describe('resolveTarget', () => {
 });
 
 describe('targetsOf', () => {
-  test('the base ground, and the bottom object layer that players see, whatever the GM has below it', () => {
+  const at = (doc: MapDoc, id: string) => layerById(doc, id) as Layer & { gm?: boolean };
+
+  test('the topmost layer of each kind, but for one only the GM sees', () => {
     const doc = layered();
-    expect(targetsOf(doc)).toEqual({ objects: 'objects', paint: 'base' });
-    (layerById(doc, 'objects') as ObjectsLayer).gm = true;
-    expect(targetsOf(doc)).toEqual({ objects: 'props', paint: 'base' });
+    expect(targetsOf(doc)).toMatchObject({ objects: 'props', paint: 'floor' });
+    at(doc, 'props').gm = true;
+    expect(targetsOf(doc)).toMatchObject({ objects: 'objects', paint: 'floor' });
+  });
+
+  test.each(['locked', 'hidden'] as const)('one that is %s is passed over while another is open', (shut) => {
+    const doc = layered();
+    at(doc, 'props')[shut] = true;
+    at(doc, 'floor')[shut] = true;
+    expect(targetsOf(doc)).toMatchObject({ objects: 'objects', paint: 'base' });
+    at(doc, 'props')[shut] = false;
+    at(doc, 'objects')[shut] = true;
+    at(doc, 'floor')[shut] = false;
+    at(doc, 'base')[shut] = true;
+    expect(targetsOf(doc)).toMatchObject({ objects: 'props', paint: 'floor' });
+    // With none open it is the one that the refusal names.
+    for (const id of ['props', 'floor']) at(doc, id)[shut] = true;
+    expect(targetsOf(doc)).toMatchObject({ objects: 'objects', paint: 'base' });
+  });
+
+  test('a floor never goes over the layer its furniture goes on, as long as there is a paint layer beneath that', () => {
+    const doc = layered();
+    doc.layers.splice(4, 0, { id: 'mist', kind: 'paint', name: 'Mist' });
+    expect(targetsOf(doc)).toMatchObject({ objects: 'props', paint: 'floor' });
+    at(doc, 'floor').locked = at(doc, 'base').locked = true;
+    expect(targetsOf(doc)).toMatchObject({ objects: 'props', paint: 'mist' });
   });
 
   test('without one, the layer to add for it', () => {
     const doc = layered(), before = structuredClone(doc.layers);
     for (const id of ['objects', 'props']) (layerById(doc, id) as ObjectsLayer).gm = true;
-    expect(targetsOf(doc)).toEqual({ objects: 'objects-2', paint: 'base', create: { id: 'objects-2', kind: 'objects', name: 'Objects' } });
+    expect(targetsOf(doc)).toMatchObject({ objects: 'objects-2', paint: 'floor', create: { id: 'objects-2', kind: 'objects', name: 'Objects' } });
     expect(doc.layers).toHaveLength(before.length);
   });
 });

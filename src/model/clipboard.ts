@@ -30,6 +30,8 @@ export interface OtherFloor { by: number; shift: Vec2; clip: Clip }
 export interface Clip {
   /** The map it was copied from, to tell a paste on the same map. */
   from: MapDoc;
+  /** That map's layers from the bottom up, by id, as they were then. */
+  layers: string[];
   /** Objects, paths and scatter areas name the layer they were on. */
   objects: PlacedObject[];
   walls: Wall[];
@@ -58,8 +60,11 @@ export interface Clip {
   turned?: Placement;
 }
 
-/** The layers a paste may use: for things whose own layer is not there, for floors, and for what only the GM sees (else the topmost of the GM's). */
-export type Targets = { objects: string; paint: string; gm?: string };
+/**
+ * The layers a paste may use: for things whose own layer is not there, for floors, and for what only the GM sees (else the
+ * topmost of the GM's). `asCopied`: the floor is to look as it did, whatever other paint layers have there; else it goes on `paint` alone.
+ */
+export type Targets = { objects: string; paint: string; gm?: string; asCopied?: true };
 
 /**
  * A paste ready to apply, with the ids of the copies, or the reason there is none. `ground` is what
@@ -108,6 +113,7 @@ function lift(doc: MapDoc, picked: (id: string) => boolean, whole: WholeRooms | 
   const secret = new Set([...take(doc.objects), ...take(doc.paths ?? []), ...take(doc.scatter ?? [])].filter((x) => isGmItem(doc, x)).map((x) => x.id));
   return {
     from: doc,
+    layers: doc.layers.map((l) => l.id),
     objects: take(doc.objects).map((o) => ({ ...o, ...versionShown(o), pos: { ...o.pos }, layer: itemLayer(doc, o)?.id })),
     walls: [...take(doc.walls).filter((w) => !around.has(w.id)), ...(lifted?.rest ?? [])].map(({ room: _room, ...w }) => ({ ...w, points: copyPoints(w.points), kinds: [...w.kinds] })),
     paths: take(doc.paths ?? []).map((p) => ({ ...p, points: copyPoints(p.points), layer: itemLayer(doc, p)?.id })),
@@ -221,7 +227,7 @@ function stack(doc: MapDoc, added: PlacedObject[]): void {
 
 /** Things of the clip from the bottom up: layer over layer, and by `within` in one. */
 function inOrder<T extends { layer?: string }>(clip: Clip, things: T[], within: (a: T, b: T) => number = () => 0): T[] {
-  const height = new Map(clip.from.layers.map((l, i) => [l.id, i])), of = (x: T) => height.get(x.layer ?? '') ?? 0;
+  const height = new Map(clip.layers.map((id, i) => [id, i])), of = (x: T) => height.get(x.layer ?? '') ?? 0;
   return [...things].sort((a, b) => of(a) - of(b) || within(a, b));
 }
 
@@ -254,7 +260,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
     const why = l && refusal(l);
     if (why) return why;
   }
-  const rooms = (clip.rooms || clip.boards) && landRooms(doc, clip.rooms, clip.boards, d, to.paint, newId);
+  const rooms = (clip.rooms || clip.boards) && landRooms(doc, clip.rooms, clip.boards, d, to.paint, newId, to.asCopied);
   if (rooms && 'notice' in rooms) return rooms;
   const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), layer: layerFor(o) }));
   // Off their own map all go on one layer, in the order they were seen in there.
@@ -325,6 +331,7 @@ function putClip(p: Placement, clip: Clip): Clip {
   const put = (q: Vec2) => putPoint(p, q);
   return {
     from: clip.from,
+    layers: clip.layers,
     objects: clip.objects.map((o) => ({ ...o, ...putObject(p, o) })),
     walls: clip.walls.map((w) => ({ ...w, points: w.points.map(put), kinds: [...w.kinds] })),
     paths: clip.paths.map((x) => ({ ...x, points: x.points.map(put) })),
