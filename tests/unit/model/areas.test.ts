@@ -55,6 +55,15 @@ describe('an area that is moved keeps its trees', () => {
     expect([again.at, same(again.mask, there.mask)]).toEqual([there.at, true]);
   });
 
+  test('a copy and a copy of that go by the id of the first, a moved one by its own', () => {
+    const doc = map(), a = wood(doc, 'a', 19, 19, 8), d = { x: 1, y: 2 }, lifted = liftArea(doc, a), was = props(doc, a, lib, { x: -1, y: -2 });
+    const b = landArea(doc, lifted, moveBy(d), 'b')!, c = landArea(doc, liftArea(doc, b), moveBy({ x: 0, y: 0 }), 'c')!;
+    expect([b.look, c.look]).toEqual(['a', 'a']);
+    for (const x of [b, c]) expect(props(doc, x, lib)).toEqual(was);
+    expect('look' in land(doc, a, moveBy(d))).toBe(false);
+    expect(land(doc, b, moveBy(d)).look).toBe('a');
+  });
+
   test('its copy is its own', () => {
     const doc = map(), a = wood(doc, 'a', 19, 19), was = a.mask.slice(), lifted = liftArea(doc, a), b = landArea(doc, lifted, moveBy({ x: 0, y: 0 }), 'b')!;
     b.mask.fill(1);

@@ -29,7 +29,8 @@ export const putArea = (p: Placement, a: AreaClip): AreaClip => ({
 
 /**
  * The area set down where `p` puts it. `p` moves by half squares at least, as the spots lie half a square apart;
- * what comes to lie beyond the map is cut off. Null when nothing is left.
+ * what comes to lie beyond the map is cut off. Null when nothing is left. With another `id` than `a` has it is a
+ * copy, which shows the same drawings.
  */
 export function landArea(doc: MapDoc, a: AreaClip, p: Placement, id: string): ScatterArea | null {
   const { box, cells, at: from, ...rest } = putArea(p, a), o = originOf(doc), at = { x: from.x - o.x, y: from.y - o.y };
@@ -44,7 +45,7 @@ export function landArea(doc: MapDoc, a: AreaClip, p: Placement, id: string): Sc
   if (isEmpty(kept)) return null;
   const mask = emptyMask(doc);
   writeCells(doc, mask, { x, y, w, h }, kept);
-  return { ...rest, id, picks: copyPicks(a), ...((at.x || at.y) && { at }), mask };
+  return { ...rest, id, picks: copyPicks(a), ...((at.x || at.y) && { at }), ...(id !== a.id && { look: a.look ?? a.id }), mask };
 }
 
 const inSquares = (r: CellRect): Box => ({ x: r.x / CELLS, y: r.y / CELLS, w: r.w / CELLS, h: r.h / CELLS });

@@ -7,7 +7,7 @@ import { brushCells, emptyMask, isEmpty, maskAt, readCells, stamp, unionRect, wr
 import { drawZ, placeArea, type ScatterInstance } from '../../model/scatterPlace';
 import { DEFAULT_SETTINGS } from '../../model/scatterPresets';
 import type { AssetId, MapDoc, PlacedObject, ScatterArea, ScatterPick, ScatterPreset, Vec2 } from '../../model/types';
-import { versionOf } from '../../model/variants';
+import { versionInArea } from '../../model/variants';
 import { isOpen, itemLayer, openInOrder } from '../../model/layers';
 import { pruneSelection } from '../../model/selection';
 import { CLICK_SLOP, newId, stepped, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -40,7 +40,7 @@ export function breakApart(doc: MapDoc, area: ScatterArea, instances: ScatterIns
   const drawn = [...instances].sort((a, b) => drawZ(a.key) - drawZ(b.key));
   const objects: PlacedObject[] = drawn.map((i, k) => ({
     id: newId(), asset: i.asset, pos: { ...i.pos }, rotation: i.rotation, scale: i.scale, flipX: i.flipX, z: minZ - n + k,
-    variant: versionOf(i.asset, `${area.id}:${i.key}`),
+    variant: versionInArea(area, i.asset, i.key),
     ...(area.layer !== undefined ? { layer: area.layer } : {}),
   }));
   return batch('Break apart', [deleteArea(area.id), ...objects.map(addObject)]);
