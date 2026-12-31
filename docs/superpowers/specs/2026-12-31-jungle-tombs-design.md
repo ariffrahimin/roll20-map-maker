@@ -1,6 +1,6 @@
 # 0.14.0 "Swallowed Temples": design (planned as "Jungle Tombs")
 
-Date: 2026-12-31. Status: waiting for the owner's approval.
+Date: 2026-12-31. Status: approved by the owner on 2026-12-31, with the name Swallowed Temples.
 
 A GM's party hacks through the jungle, finds a temple the forest has swallowed, and goes down into the tomb beneath it. Map Maker
 can draw all of that except for the jungle: there is no palm, no idol and no stake pit in it. Swallowed Temples is the second art
