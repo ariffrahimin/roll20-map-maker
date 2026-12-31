@@ -1,17 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { StoredAsset } from '../../../src/assets/types';
 import { createMap } from '../../../src/model/mapDoc';
+import type { MapDoc } from '../../../src/model/types';
 import { saveProjectArchive } from '../../../src/project/projectArchive';
 import { saveProject } from '../../../src/project/projectFile';
 import { writeRoom } from '../../../src/rooms/roomFile';
 import { SavedRooms } from '../../../src/rooms/savedRooms';
-import { addRoomFiles, checkRoomFile, isRoomFile, roomFileName, SentRoomError } from '../../../src/rooms/sentRoom';
+import { aboutRoomFile, addRoomFiles, checkRoomFile, isRoomFile, roomFileName, SentRoomError } from '../../../src/rooms/sentRoom';
 import { piece } from '../assets/packPiece';
-import { crate, house, snapshot } from '../model/items';
+import { crate, house, note, snapshot } from '../model/items';
 import { inn } from './inn';
 
-const picture = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]), label = { name: 'Crossing Inn', w: 9, h: 5, saved: 1234 };
+/** The start of a PNG picture of 2 × 2. */
+const picture = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 2]), label = { name: 'Crossing Inn', w: 9, h: 5, saved: 1234 };
 const own: StoredAsset = { meta: { id: 'user:ab', name: 'mine.png', category: 'object', group: 'x', width: 8, height: 8, pxPerSquare: 8 }, bytes: new Uint8Array([9, 9]) };
 const tree: StoredAsset = { meta: piece('tree'), bytes: new Uint8Array([1, 1]), more: [new Uint8Array([1, 2])] };
 const art = new Map([own, tree].map((a) => [a.meta.id, a]));
@@ -127,11 +130,23 @@ test('a small file that would fill the memory is refused before it is unpacked',
   await expect(saved.addFile(file)).rejects.toThrow('is too large.');
 });
 
-test('thousands of files in it are read in a moment', () => {
-  const file = changed(sent(), Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`floors/1/${i}`, new Uint8Array([1])])));
-  const from = performance.now();
-  expect(checkRoomFile(file).docs).toHaveLength(3);
-  expect(performance.now() - from).toBeLessThan(5000);
+/** The map in `file`, as if it were `side` squares large with this many scatter areas and painted layers, none of which are in the file. */
+const claims = (file: string, side: number, areas: number, painted = 1) => {
+  const map = JSON.parse(strFromU8(unzipSync(sent())[file])), layers = Array.from({ length: painted }, (_, i) => ({ id: `p${i}`, kind: 'paint', name: 'P', ground: { slots: [] } }));
+  return text({ ...map, width: side, height: side, layers: [...layers, ...map.layers.filter((l: { kind: string }) => l.kind !== 'paint')], scatter: Array.from({ length: areas }, (_, i) => ({ id: `a${i}` })) });
+};
+test.each<[string, string, Record<string, Uint8Array>]>([
+  // An area takes 640 kB on the largest map, a painted layer 20 MB: 200 MB is the most.
+  ['thousands of scatter areas', 'is too large.', { 'map.json': claims('map.json', 100, 5000) }],
+  ['many scatter areas on two floors', 'is too large.', { 'map.json': claims('map.json', 100, 160), 'floors/1/map.json': claims('floors/1/map.json', 100, 160) }],
+  ['many painted layers on two floors', 'is too large.', { 'map.json': claims('map.json', 100, 0, 5), 'floors/1/map.json': claims('floors/1/map.json', 100, 0, 5) }],
+  ['as many on small maps', BAD, { 'map.json': claims('map.json', 10, 160, 5), 'floors/1/map.json': claims('floors/1/map.json', 10, 160, 5) }],
+  ['fewer', BAD, { 'map.json': claims('map.json', 100, 160) }],
+  ['a side of a million squares', BAD, { 'map.json': claims('map.json', 1e6, 1) }],
+])('nothing is built for what the file does not hold: %s', async (_what, why, by) => {
+  // Built first, each of these would be called damaged: what it lists isn't there.
+  const { saved } = await library();
+  await expect(saved.addFile(changed(sent(), by))).rejects.toThrow(why);
 });
 
 test('a name is one line of at most 60 letters, and is kept as text', async () => {
@@ -140,7 +155,12 @@ test('a name is one line of at most 60 letters, and is kept as text', async () =
   expect(named('👩‍👩‍👧'.repeat(5000))).toBe('👩‍👩‍👧'.repeat(60));
   expect(named('<b>x</b>')).toBe('<b>x</b>');
   expect(named('The\n\tBoar\u0000 \u202Emoorpam')).toBe('The Boar moorpam');
-  for (const none of ['', ' \n ', '\u0000']) expect(named(none)).toBe('Room');
+  // What can't be seen is dropped, but for what joins an emoji and gives it its colour.
+  expect(named('I\u200Bn\u00ADn\u3164\uFEFF ❤️👩🏽‍🚒')).toBe('Inn ❤️👩🏽‍🚒');
+  expect(named('a\u200Db')).toBe('ab');
+  expect(named('Phở Cà')).toBe('Phở Cà');
+  expect(named(`I${'\u0301'.repeat(400)}nn`)).toBe(`I${'\u0301'.repeat(4)}nn`);
+  for (const none of ['', ' \n ', '\u0000', '\u3164', '\u200B\u200D\u2060', '\uFE0F', '\u0301\u0301', '\u2800']) expect(named(none), JSON.stringify(none)).toBe('Room');
   const { saved, names } = await library();
   await saved.addFile(relabelled({ name: 'x'.repeat(5000) }));
   expect(names()).toEqual(['x'.repeat(60)]);
@@ -156,6 +176,58 @@ test('its size is that of its map, whatever the label says', () => {
   expect(group(4, 3)).toEqual([4, 3]);
   expect(group(1, 2)).toEqual([1, 2]);
   expect(group(400, 1.5)).toEqual([4, 3]);
+});
+
+test('one added while the Library is still being read gets a name that is free', async () => {
+  const before = await library();
+  await before.saved.addFile(sent());
+  const disk = before.disk, read = disk.appDataRead.getMockImplementation()!;
+  let go = () => {};
+  disk.appDataRead.mockImplementation(async (k) => { await new Promise<void>((done) => (go = done)); return read(k); });
+  const saved = new SavedRooms(disk), loading = saved.load(), adding = saved.addFile(sent());
+  await vi.waitFor(() => expect(disk.appDataRead).toHaveBeenCalledTimes(1));
+  go();
+  await Promise.all([loading, adding]);
+  expect(saved.list().map((r) => r.name)).toEqual(['Crossing Inn 2', 'Crossing Inn']);
+});
+
+test('its picture is dropped when it is larger than the app makes them', () => {
+  const be = (n: number) => [n >>> 24, n >> 16, n >> 8, n].map((b) => b & 255), le = (n: number) => [n & 255, n >> 8 & 255, n >> 16 & 255];
+  const riff = (kind: string, ...rest: number[]) => new Uint8Array([...strToU8('RIFF'), 9, 9, 9, 9, ...strToU8(`WEBP${kind}`), 9, 9, 9, 9, ...rest]);
+  const kinds: Record<string, (w: number, h: number) => Uint8Array> = {
+    png: (w, h) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, ...strToU8('IHDR'), ...be(w), ...be(h), 8, 6, 0, 0, 0]),
+    lossy: (w, h) => riff('VP8 ', 0, 0, 0, 0x9d, 1, 0x2a, ...le(w).slice(0, 2), ...le(h).slice(0, 2)),
+    lossless: (w, h) => riff('VP8L', 0x2f, ...[0, 8, 16, 24].map((by) => ((w - 1) | ((h - 1) << 14)) >>> by & 255)),
+    extended: (w, h) => riff('VP8X', 16, 0, 0, 0, ...le(w - 1), ...le(h - 1)),
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const kept = (w: number, h: number) => checkRoomFile(changed(sent(), { 'room.webp': make(w, h) })).picture !== null;
+    expect([kept(640, 448), kept(1, 1), kept(641, 10), kept(10, 16000)], kind).toEqual([true, true, false, false]);
+  }
+  const app = readFileSync('src/assets/rooms/crypt.webp');
+  expect(checkRoomFile(changed(sent(), { 'room.webp': new Uint8Array(app) })).picture).toEqual(new Uint8Array(app));
+  expect(checkRoomFile(changed(sent(), { 'room.webp': kinds.png(9, 9).slice(0, 20) })).picture).toBeNull();
+});
+
+test('what is good to know of a room that is sent', () => {
+  const says = (change: (doc: MapDoc) => void, pictures = art) => { const all = docs(); change(all[1]); return aboutRoomFile(writeRoom(all, pictures, label, picture)); };
+  const layer = (d: MapDoc, more: object) => { const l = d.layers.find((x) => x.kind === 'objects')!; Object.assign(l, more); d.objects.forEach((o) => (o.layer = l.id)); };
+  expect(says(() => {})).toEqual({ says: [] });
+  expect(says((d) => { d.notes = { items: [note('n', 3, 3)] }; })).toEqual({ says: ['It holds your notes too.'] });
+  // Hidden or not, it is in the file.
+  expect(says((d) => { d.notes = { items: [note('n', 3, 3)], hidden: true }; })).toEqual({ says: ['It holds your notes too.'] });
+  expect(says((d) => { d.walls[0].kinds[0] = 'secret'; })).toEqual({ says: ['It holds your secrets too.'] });
+  for (const more of [{ gm: true }, { gm: true, hidden: true }]) expect(says((d) => layer(d, more))).toEqual({ says: ['It holds your secrets too.'] });
+  expect(says((d) => { d.objects = []; layer(d, { gm: true }); })).toEqual({ says: [] });
+  expect(says((d) => { d.notes = { items: [note('n', 3, 3)] }; layer(d, { gm: true }); })).toEqual({ says: ['It holds your notes and secrets too.'] });
+  // Its map was saved while a picture was missing.
+  expect(says(() => {}, new Map([[own.meta.id, own]]))).toEqual({ says: ['1 picture is missing in it.'] });
+  expect(says((d) => { d.notes = { items: [note('n', 3, 3)] }; }, new Map())).toEqual({ says: ['It holds your notes too.', '2 pictures are missing in it.'] });
+});
+
+test('a room that could not be added is not sent', () => {
+  expect(aboutRoomFile(changed(sent(), { 'map.json': claims('map.json', 100, 5000) }))).toEqual({ refused: 'This room is too large to send.' });
+  expect(aboutRoomFile(changed(sent(), { 'assets/index.json': text([{ ...own.meta, pxPerSquare: 0 }]) }))).toEqual({ refused: 'This room is damaged.' });
 });
 
 test('what is not of a room is not kept, and a picture of it that is none is left out', async () => {

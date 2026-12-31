@@ -1,7 +1,7 @@
 import type { App } from '../app';
 import type { PackRoomTile } from '../packs/artPacks';
 import { roomName } from '../rooms/roomFile';
-import { addRoomFiles, ROOM_FILTER, roomFileName } from '../rooms/sentRoom';
+import { aboutRoomFile, addRoomFiles, ROOM_FILTER, roomFileName } from '../rooms/sentRoom';
 import { readyPicture } from '../rooms/readyPictures';
 import { READY_ROOMS } from '../rooms/readyRooms';
 import type { SavedRoom } from '../rooms/savedRooms';
@@ -52,7 +52,11 @@ export function buildSavedTab(app: App): SavedTab {
     (next ?? readyPart).querySelector('button')?.focus();
   }, 'The room is still in your Library.');
   const send = (r: SavedRoom) => guard('Could not save the file', async () => {
-    await app.platform.saveFile(roomFileName(r.name), await saved.bytes(r.key), ROOM_FILTER);
+    const file = await saved.bytes(r.key), about = aboutRoomFile(file);
+    if ('refused' in about) return messageDialog('Could not save the file', about.refused);
+    if (!(await app.platform.saveFile(roomFileName(r.name), file, ROOM_FILTER))) return;
+    const done = `${r.name} is saved as a file`;
+    app.notify(about.says.length ? [`${done}.`, ...about.says].join(' ') : done);
   }, 'The room is still in your Library.');
   const add = h('button', { type: 'button', dataset: { action: 'add-rooms' }, onclick: guard('Could not add the room', async () => {
     const { added, refused } = await addRoomFiles(saved, await app.platform.openFiles(ROOM_FILTER));

@@ -83,6 +83,7 @@ something to try at once.
 - **Add from file…**, at the bottom of the Saved tab, takes one or more of these files. Each room is then one of your own. Two with one name get numbers: "Crossing Inn 2".
 - The file has every picture the room needs, the GM's own and those of packs, as a project file has. The friend needs no pack.
 - A file that isn't a saved room, is damaged, or comes from a newer version is refused with the reason, and nothing is added. Of several files, the good ones are.
+- When the file holds things only the GM sees, the message after saving it says so: "It holds your notes and secrets too."
 - When someone picks a .maproom in "Open…" or "Import map…", the message says where it belongs.
 
 ## 6. Scatter areas

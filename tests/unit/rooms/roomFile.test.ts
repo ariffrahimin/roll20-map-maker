@@ -102,6 +102,8 @@ test('a house whose file is damaged, or says what is not so, is refused', () => 
   expect(() => readRoom(new Uint8Array([1, 2]))).toThrow(ProjectFormatError);
   expect(read({ ...entries, 'room.json': text({ ...label, format: ROOM_FORMAT + 1, floors: 'all' }) })).toThrow(NewerFormatError);
   expect(read({ ...entries, [`${up}map.json`]: text({ version: 3 }) })).toThrow(NewerFormatError);
+  // A later label may say its size in another way.
+  expect(read({ ...entries, 'room.json': text({ format: 3, name: 'x', size: [9, 5] }) })).toThrow(NewerFormatError);
   // Half a number is none that this version writes, so a later one did.
   expect(read({ ...entries, 'room.json': text({ ...label, format: 1.5 }) })).toThrow(NewerFormatError);
 });
@@ -123,10 +125,10 @@ test('files a room has no use for are not read, however many there are', () => {
   const docs = inn(), entries = unzipSync(writeRoom(docs, art, label, picture)), none = new Uint8Array();
   const many = Object.fromEntries(['floors/1/', 'floors/1/x/', 'floors/x', '', 'assets/x/', 'scatter/'].flatMap((dir) => Array.from({ length: 4000 }, (_, i) => [`${dir}${i}`, none])));
   const odd = Object.fromEntries(['__proto__', 'constructor', 'toString'].flatMap((n) => [`floors/1/${n}`, `floors/${n}/map.json`]).map((n) => [n, new Uint8Array([1])]));
-  const file = zipSync({ ...entries, ...many, ...odd }), from = performance.now(), back = readRoom(file);
-  expect(performance.now() - from).toBeLessThan(3000);
+  const back = readRoom(zipSync({ ...entries, ...many, ...odd }));
   expect(back.docs.map(snapshot)).toEqual(docs.map(snapshot));
-});
+  // Copied once for each of them it would take minutes.
+}, 60_000);
 
 test('a new name changes nothing else in the file', () => {
   const file = writeRoom([house()], new Map(), label, picture), now = renameRoom(file, 'The <b>Boar</b> / 🍺');

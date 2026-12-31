@@ -31,9 +31,10 @@ async function withRooms(page: Page, ...rooms: string[]) {
   await tab(page, 'saved').click();
 }
 /** Changes a file of the last saved room, as a damaged disk or a newer version would. */
-async function spoil(page: Page, how: 'cut' | 'newer'): Promise<string> {
+async function spoil(page: Page, how: 'cut' | 'newer' | 'large'): Promise<string> {
   const [key, was] = await page.evaluate(async () => { const app = (window as any).__app, { key } = app.saved.list()[0]; return [key as string, [...(await app.platform.appDataRead(key))] as number[]]; });
-  const file = new Uint8Array(was), now = how === 'cut' ? file.slice(0, 200) : zipSync({ ...unzipSync(file), 'map.json': strToU8('{"version":3}') });
+  const file = new Uint8Array(was), map = how === 'newer' ? { version: 3 } : { version: 2, width: 100, height: 100, scatter: Array(5000).fill({}) };
+  const now = how === 'cut' ? file.slice(0, 200) : zipSync({ ...unzipSync(file), 'map.json': strToU8(JSON.stringify(map)) });
   await page.evaluate(([key, now]) => (window as any).__app.platform.appDataWrite(key, new Uint8Array(now as number[])), [key, [...now]] as const);
   return key;
 }
@@ -180,6 +181,7 @@ test('a room is sent as a file and added from it, also where there is no room ye
   await more(page, 'The <b>Boar</b>: bar').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('div.menu [data-item="Save as file…"]').click()]);
   expect(download.suggestedFilename()).toBe('The b Boar b bar.maproom');
+  await expect(page.locator('.map-notice .notice-text')).toContainText('The <b>Boar</b>: bar is saved as a file');
   const buffer = readFileSync(await download.path()), dialog = page.locator('dialog[open]');
   await more(page, 'The <b>Boar</b>: bar').click();
   await page.locator('div.menu [data-item="Delete"]').click();
@@ -203,6 +205,28 @@ test('a room is sent as a file and added from it, also where there is no room ye
   expect(await objects(page)).toBe(1);
   await reopen(page);
   await expect(tiles(page)).toHaveCount(3);
+});
+
+test('saving a room as a file says what only the GM knows in it, and that one is too large', async ({ page }) => {
+  await withRooms(page, 'Plain');
+  await page.evaluate(async () => {
+    const w = window as any, app = w.__app, map = w.__mapDoc.createMap({ name: 'x', width: 6, height: 5 });
+    map.objects.push({ id: 't', asset: 'user:gone', pos: { x: 3, y: 2 }, rotation: 0, scale: 1, flipX: false, z: 0, layer: 'objects' });
+    map.notes = { items: [{ id: 'n', pos: { x: 2, y: 2 }, number: 1, title: 'Trap', text: '' }] };
+    await app.saved.add([map], new Map(), { name: 'Trapped', w: 4, h: 3 }, null);
+  });
+  const notice = page.locator('.map-notice .notice-text'), files: string[] = [];
+  page.on('download', (d) => files.push(d.suggestedFilename()));
+  const save = async (name: string) => { await more(page, name).click(); await page.locator('div.menu [data-item="Save as file…"]').click(); };
+  await save('Plain');
+  await expect(notice).toHaveText('Plain is saved as a file');
+  await save('Trapped');
+  await expect(notice).toHaveText('Trapped is saved as a file. It holds your notes too. 1 picture is missing in it.');
+  expect(files).toEqual(['Plain.maproom', 'Trapped.maproom']);
+  await spoil(page, 'large');
+  await save('Trapped');
+  await expect(page.locator('dialog[open] p')).toHaveText('This room is too large to send.');
+  expect(files).toHaveLength(2);
 });
 
 test('only sound rooms of the GM can be sent, and adding is in the Saved tab only', async ({ page }) => {

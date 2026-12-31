@@ -3,8 +3,10 @@ import { encodeImage, renderMapImage } from '../export/imageExport';
 import type { MapDoc } from '../model/types';
 import type { MapRenderer } from '../render/mapRenderer';
 
-/** Pixels a square, and the longest side a picture may have. */
-const SQUARE_PX = 64, MAX_PX = 640;
+/** Pixels a square. */
+const SQUARE_PX = 64;
+/** The longest side a room's picture may have, in pixels. */
+export const MAX_PX = 640;
 
 /** The picture of a saved room's small map: without its ground and roofs, and see-through beside the room. Notes are left out, as their numbers change when it is set down. */
 export async function drawRoom(r: MapRenderer, doc: MapDoc, lib: AssetLibrary): Promise<Uint8Array> {

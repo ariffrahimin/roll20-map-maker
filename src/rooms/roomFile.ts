@@ -62,7 +62,7 @@ export function writeRoom(docs: MapDoc[], art: Map<AssetId, StoredAsset>, { name
 }
 
 /** This version writes whole numbers only. */
-const isNewer = (format: number) => format > ROOM_FORMAT || (format > 1 && !Number.isInteger(format));
+const isNewer = (format: unknown) => typeof format === 'number' && (format > ROOM_FORMAT || (format > 1 && !Number.isInteger(format)));
 
 const damaged = () => new ProjectFormatError('This saved room is damaged.');
 
@@ -83,8 +83,8 @@ function otherFloors(files: Record<string, Uint8Array>): Map<number, Record<stri
 /** The maps and pictures of a saved room. Throws ProjectFormatError when it is damaged or its label says what is not so, NewerFormatError when a later version made it. */
 export function readRoom(file: Uint8Array): RoomMaps {
   // First the label by itself: what a later version changed may not be readable here.
-  const info = labelOf(file);
-  if (info && isNewer(info.format)) throw new NewerFormatError(`This room was made by a newer version of the app (format ${info.format}).`);
+  const raw = rawLabel(file), info = readLabel(raw);
+  if (isNewer(raw?.format)) throw new NewerFormatError(`This room was made by a newer version of the app (format ${raw.format}).`);
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(file, { filter: (f) => USED.test(f.name) });
@@ -108,18 +108,16 @@ export function readRoom(file: Uint8Array): RoomMaps {
   return { docs, userAssets };
 }
 
-function readLabel(bytes: Uint8Array | undefined): RoomInfo | null {
-  if (!bytes) return null;
-  const raw = JSON.parse(strFromU8(bytes));
+function readLabel(raw: any): RoomInfo | null {
   const side = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
   if (typeof raw?.name !== 'string' || typeof raw.format !== 'number' || raw.format < 1 || !side(raw.w) || !side(raw.h)) return null;
   return { format: raw.format, name: raw.name, w: raw.w, h: raw.h, saved: typeof raw.saved === 'number' ? raw.saved : 0, ...(Number.isInteger(raw.floors) && { floors: raw.floors }) };
 }
 
-/** The room's label and nothing else. Null when it can't be read. */
-function labelOf(file: Uint8Array): RoomInfo | null {
+/** What the room's label holds, whatever it is; nothing else is read. Null when it can't be. */
+function rawLabel(file: Uint8Array): any {
   try {
-    return readLabel(unzipSync(file, { filter: (f) => f.name === ROOM_LABEL })[ROOM_LABEL]);
+    return JSON.parse(strFromU8(unzipSync(file, { filter: (f) => f.name === ROOM_LABEL })[ROOM_LABEL]));
   } catch {
     return null;
   }
@@ -128,7 +126,7 @@ function labelOf(file: Uint8Array): RoomInfo | null {
 /** The room's label and picture only: its map isn't read. Null when there is no label that can be read. */
 export function readRoomInfo(file: Uint8Array): { info: RoomInfo; picture: Uint8Array | null } | null {
   try {
-    const files = unzipSync(file, { filter: (f) => f.name === ROOM_LABEL || f.name === PICTURE }), info = readLabel(files[ROOM_LABEL]);
+    const files = unzipSync(file, { filter: (f) => f.name === ROOM_LABEL || f.name === PICTURE }), info = readLabel(JSON.parse(strFromU8(files[ROOM_LABEL])));
     return info && { info, picture: files[PICTURE] ?? null };
   } catch {
     return null;

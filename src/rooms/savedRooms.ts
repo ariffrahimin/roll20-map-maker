@@ -37,12 +37,18 @@ export class SavedRooms {
   private rooms: SavedRoom[] = [];
   /** Deleted while the others were still being read. */
   private gone = new Set<string>();
+  /** The last reading of them, until it ends. */
+  private loading: Promise<void> | null = null;
   private listeners = new Set<() => void>();
 
   constructor(private readonly platform: Pick<Platform, 'appDataList' | 'appDataRead' | 'appDataWrite' | 'appDataDelete'>, private readonly wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))) {}
 
   /** Reads what is on the computer. Never rejects: what is wrong with a room is in its `state`. */
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    return (this.loading = this.readRooms());
+  }
+
+  private async readRooms(): Promise<void> {
     let keys: string[] | null = null, held: string[] = [];
     for (const ms of [0, ...WAITS]) {
       if (ms) await this.wait(ms);
@@ -91,6 +97,8 @@ export class SavedRooms {
   /** Keeps a room that somebody sent, under a name that is free. Rejects with SentRoomError when it can't be read here. */
   async addFile(data: Uint8Array): Promise<SavedRoom> {
     const { docs, userAssets, info, picture } = checkRoomFile(data);
+    // Which names are free is only known then.
+    await this.loading;
     return this.add(docs, userAssets, { ...info, name: this.freeName(info.name) }, picture);
   }
 

@@ -39,6 +39,12 @@ export function hasSecrets(doc: MapDoc): boolean {
   return doors > 0 || notes > 0 || layers.some((l) => l.things > 0);
 }
 
+/** What only the GM knows on this map, shown now or hidden. */
+export function gmKnows(doc: MapDoc): { notes: boolean; secrets: boolean } {
+  const things = objectLayers(doc).filter((l) => l.gm).some((l) => { const c = layerContents(doc, l.id); return c.objects.length + c.areas.length + c.paths.length > 0; });
+  return { notes: notesOf(doc).length > 0, secrets: things || doc.walls.some((w) => w.kinds.includes('secret')) };
+}
+
 /** A copy without the notes, the GM's layers and what is on them. It shares pictures, ground and things with `doc`. */
 function withoutGm(doc: MapDoc): MapDoc {
   const { notes: _notes, ...out }: MapDoc = doc;
