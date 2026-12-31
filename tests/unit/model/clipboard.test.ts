@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { describeArt } from '../../../src/assets/artRules';
 import { piece } from '../assets/packPiece';
-import { clipIds, copyItems, duplicateItems, needsObjectLayer, pasteAt, pasteBy, turnClip, withoutArt, type Clip, type Paste } from '../../../src/model/clipboard';
+import { liftArea } from '../../../src/model/areas';
+import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, pasteAt, pasteBy, turnClip, withoutArt, type Clip, type Paste } from '../../../src/model/clipboard';
+import { deleteItems } from '../../../src/model/deleteItems';
 import { History } from '../../../src/model/history';
 import { createMap } from '../../../src/model/mapDoc';
 import { putPoint } from '../../../src/model/placement';
@@ -13,6 +15,7 @@ import { versionOf } from '../../../src/model/variants';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { MapBuilder } from '../../../src/templates/builder';
 import { crate, light, name, note, path, wall, snapshot } from './items';
+import { props, starterLibrary, wood } from './woods';
 
 let n = 0;
 const nextId = () => `new-${n++}`;
@@ -94,7 +97,7 @@ describe('copying', () => {
     expect(doc.objects.filter((o) => ids.includes(o.id)).map((o) => o.z)).toEqual([41, 43, 42]);
   });
 
-  test('scatter areas, roofs and things on closed layers are left out', () => {
+  test('roofs and things on closed layers are left out', () => {
     const doc = new MapBuilder('R', 20, 16, 'grass').room(2, 2, 4, 4, { roof: 'slate' }).obj('table', 3, 3).light(3, 3, 4).doc;
     const mask = emptyMask(doc); mask.fill(1, 0, CELLS_PER_SQUARE);
     doc.scatter = [{ id: 'area', preset: 'forest', picks: PRESETS.forest, density: 1, sizeMin: 1, sizeMax: 1, seed: 1, mask }];
@@ -102,12 +105,14 @@ describe('copying', () => {
     expect(copyItems(doc, [o]).leftOut).toBe(false);
     const mixed = copyItems(doc, [o, 'area', roof, 'gone']);
     expect(mixed.leftOut).toBe(true);
-    expect(clipIds(mixed.clip!)).toEqual([o]);
+    expect(clipIds(mixed.clip!)).toEqual([o, 'area']);
     expect(copyItems(doc, [roof])).toEqual({ clip: null, leftOut: true });
-    expect(copyItems(doc, ['area'])).toEqual({ clip: null, leftOut: true });
+    expect(copyItems(doc, ['area'])).toMatchObject({ clip: { areas: [{ id: 'area' }] }, leftOut: false });
     expect(copyItems(doc, [])).toEqual({ clip: null, leftOut: false });
     doc.layers.find((x) => x.kind === 'lights')!.locked = true;
     expect(clipIds(copyItems(doc, [o, l]).clip!)).toEqual([o]);
+    doc.layers.find((x) => x.kind === 'objects')!.locked = true;
+    expect(copyItems(doc, [o, 'area']).clip).toBeNull();
   });
 });
 
@@ -465,5 +470,137 @@ describe('names and notes', () => {
     }
     const gone = withoutArt({ ...clip, objects: [crate('x', 1, 1, { asset: 'user:lost' })] }, new Set(['user:lost' as const]))!;
     expect(clipIds(gone)).toEqual(['inn', 'n1']);
+  });
+});
+
+describe('scatter areas', () => {
+  /** A wood of 5 squares across around 10, 10, and a crate in it. */
+  const wooded = (): MapDoc => {
+    const doc = map(30, 30);
+    doc.objects.push(crate('crate', 10, 10));
+    doc.scatter = [wood(doc, 'wood', 10, 10, 2)];
+    return doc;
+  };
+  const boxOf = (doc: MapDoc, i: number) => liftArea(doc, doc.scatter![i]).box;
+
+  test('one is pasted with its trees, on this map and on another', async () => {
+    const lib = await starterLibrary(), doc = wooded(), clip = clipOf(doc, ['crate', 'wood']), to = map(34, 28);
+    to.origin = { x: 2, y: 1 };
+    to.scatter = [wood(to, 'there', 25, 20)];
+    const was = props(doc, doc.scatter![0], lib);
+    expect(was.length).toBeGreaterThan(5);
+    for (const d of [doc, to]) {
+      const before = d.scatter!.length, ids = run(d, pasteBy(d, clip, { x: 4, y: 3.5 }, { objects: layerId(d), paint: 'base' }, nextId));
+      expect(d.scatter!.slice(before).map((a) => ids.includes(a.id))).toEqual([true]);
+      expect(props(d, d.scatter![before], lib, { x: 4, y: 3.5 })).toEqual(was);
+    }
+    // What happens to the original doesn't reach the copy.
+    doc.scatter![0].mask.fill(0);
+    run(to, pasteBy(to, clip, { x: 4, y: 3.5 }, { objects: layerId(to), paint: 'base' }, nextId));
+    expect(props(to, to.scatter![2], lib, { x: 4, y: 3.5 })).toEqual(was);
+  });
+
+  test('alone it goes under the pointer by half squares, and stays on the map', () => {
+    const doc = wooded(), clip = clipOf(doc, ['wood']), { x, y, w, h } = clip.areas[0].box;
+    const at = { x: (x + w / 2) / 8 + 5.6, y: (y + h / 2) / 8 - 1.1 };
+    run(doc, paste(doc, clip, at));
+    expect(boxOf(doc, 1)).toEqual({ x: x + 44, y: y - 8, w, h });
+    run(doc, paste(doc, clip, { x: 0, y: 99 }));
+    expect(boxOf(doc, 2)).toMatchObject({ w, h });
+    expect(boxOf(doc, 2).x).toBeLessThan(4);
+    expect(boxOf(doc, 2).y + h).toBeGreaterThan(240 - 4);
+    expect(notice(paste(map(3, 3), clip, { x: 1, y: 1 }))).toBe('The copy is bigger than this map');
+  });
+
+  test('with other things it is cut at the edge, and gone beyond it', () => {
+    const doc = wooded(), clip = clipOf(doc, ['crate', 'wood']);
+    run(doc, paste(doc, clip, { x: 0, y: 10 }));
+    expect([doc.objects[1].pos, boxOf(doc, 1).x]).toEqual([{ x: 0, y: 10 }, 0]);
+    expect(boxOf(doc, 1).w).toBeLessThan(clip.areas[0].box.w);
+    const h = new History(doc), ids = run(doc, pasteBy(doc, clip, { x: 15, y: -20 }, { objects: layerId(doc), paint: 'base' }, nextId), h);
+    expect([ids.length, doc.scatter!.length]).toEqual([1, 2]);
+    h.undo();
+    expect(doc.scatter!.map((a) => a.id)[0]).toBe('wood');
+  });
+
+  test('one too tight for half squares still has its spots on them', () => {
+    const doc = map(20, 20), to = map(5, 5);
+    // 4.75 squares across, at 1.375: no step by halves brings all of it onto 5 squares.
+    const mask = emptyMask(doc);
+    for (let y = 11; y < 49; y++) mask.fill(1, y * 160 + 11, y * 160 + 49);
+    doc.scatter = [wood(doc, 'w', 5, 5, 1, { mask })];
+    run(to, paste(to, clipOf(doc, ['w']), { x: 2, y: 2 }));
+    const { at, mask: now } = to.scatter![0];
+    expect([at!.x % 0.5 + 0, at!.y % 0.5 + 0]).toEqual([0, 0]);
+    expect(now.reduce((k, v) => k + v, 0)).toBeGreaterThanOrEqual(37 * 37);
+  });
+
+  test('it lands on its own layer, and one that only the GM saw on such a layer', () => {
+    const doc = wooded(), to = map(30, 30);
+    doc.layers.splice(2, 0, { id: 'over', kind: 'objects', name: 'Over' }, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    doc.scatter = [wood(doc, 'top', 10, 10, 1, { layer: 'over', seed: 2 }), wood(doc, 'low', 10, 10, 1, { seed: 1 }), wood(doc, 'moss', 10, 10, 1, { layer: 'gm', seed: 3 })];
+    const clip = clipOf(doc, ['top', 'low', 'moss']);
+    expect([...clip.secret!]).toEqual(['moss']);
+    expect(needsObjectLayer(doc, clip)).toBe(false);
+    expect(needsObjectLayer(to, clip)).toBe(true);
+    expect(needsObjectLayer(to, clipOf(doc, ['moss']))).toBe(false);
+    run(doc, paste(doc, clip, { x: 15, y: 15 }));
+    expect(doc.scatter.slice(3).map((a) => a.layer)).toEqual(['over', layerId(doc), 'gm']);
+    const h = new History(to), before = snapshot(to);
+    run(to, paste(to, clip, { x: 15, y: 15 }), h);
+    // On one layer they keep the order they were seen in, and the secret one gets a layer of the GM's.
+    const gm = to.layers.find((l) => l.kind === 'objects' && l.gm)!.id;
+    expect(to.scatter!.map((a) => [a.seed, a.layer])).toEqual([[1, layerId(to)], [2, layerId(to)], [3, gm]]);
+    h.undo();
+    expect(snapshot(to)).toEqual(before);
+    to.layers.find((l) => l.kind === 'objects')!.locked = true;
+    expect(notice(paste(to, clip, { x: 15, y: 15 }))).toBe('Objects is locked');
+  });
+
+  test('a turned one has the turned shape, and four turns change nothing', () => {
+    const doc = wooded(), clip = clipOf(doc, ['wood']), once = turnClip(clip, 'right'), again = (['right', 'right', 'right'] as const).reduce((c, way) => turnClip(c, way), once);
+    expect([once.areas[0].box.w, once.areas[0].box.h]).toEqual([clip.areas[0].box.h, clip.areas[0].box.w]);
+    expect(once.areas[0].cells).not.toEqual(clip.areas[0].cells);
+    expect(again.areas).toEqual(clip.areas);
+    // With a house it goes round with it.
+    const b = new MapBuilder('H', 24, 20, 'grass').room(3, 3, 9, 6).doc;
+    b.scatter = [wood(b, 'rubble', 8, 5)];
+    const all = clipOfMap(b)!, right = turnClip(all, 'right'), p = right.turned!;
+    const middle = (c: Clip) => ({ x: (c.areas[0].box.x + c.areas[0].box.w / 2) / 8, y: (c.areas[0].box.y + c.areas[0].box.h / 2) / 8 });
+    expect(middle(right)).toEqual(putPoint(p, middle(all)));
+  });
+
+  test('duplicated it lies one square away, or beside itself another way at the edge', () => {
+    const doc = wooded(), { x, y } = boxOf(doc, 0);
+    run(doc, duplicateItems(doc, clipOf(doc, ['wood']), nextId));
+    expect(boxOf(doc, 1)).toMatchObject({ x: x + 8, y: y + 8 });
+    doc.scatter = [wood(doc, 'corner', 27.5, 27.5, 1.5)];
+    const was = boxOf(doc, 0);
+    run(doc, duplicateItems(doc, clipOf(doc, ['corner']), nextId));
+    expect(boxOf(doc, 1)).toMatchObject({ x: was.x - 8, y: was.y - 8, w: was.w });
+    doc.scatter = [wood(doc, 'all', 5, 5, 1, { mask: emptyMask(doc).fill(1) })];
+    expect(notice(duplicateItems(doc, clipOf(doc, ['all']), nextId))).toBe('There is no room for a copy on this map');
+  });
+
+  test('without art that is gone it has its other pictures, and goes with its last', () => {
+    const doc = wooded(), picks = [{ asset: 'user:x', more: true }, { asset: 'starter:rock', more: false }];
+    doc.scatter = [wood(doc, 'mixed', 10, 10, 1, { picks }), wood(doc, 'lost', 10, 10, 1, { picks: picks.slice(0, 1) })];
+    const clip = clipOf(doc, ['mixed', 'lost']), left = withoutArt(clip, new Set(['user:x']))!;
+    expect(left.areas.map((a) => [a.id, a.picks])).toEqual([['mixed', picks.slice(1)]]);
+    expect(clip.areas.map((a) => a.picks.length)).toEqual([2, 1]);
+    expect(withoutArt(clipOf(doc, ['lost']), new Set(['user:x']))).toBeNull();
+  });
+
+  test('Cut takes it off the map, and a map with nothing else on it can be copied', () => {
+    const doc = wooded(), h = new History(doc), del = deleteItems(doc, clipIds(clipOf(doc, ['wood'])), nextId)!;
+    if ('notice' in del) throw new Error(del.notice);
+    h.apply(del);
+    expect('scatter' in doc).toBe(false);
+    h.undo();
+    doc.objects = [];
+    expect(clipIds(clipOfMap(doc)!)).toEqual(['wood']);
+    // Of an empty one there is nothing to copy.
+    doc.scatter![0].mask.fill(0);
+    expect(clipOfMap(doc)).toBeNull();
   });
 });

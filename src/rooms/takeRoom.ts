@@ -20,7 +20,7 @@ export interface RoomInHand {
 export async function readyRoom(id: string, room: Pick<LoadedProject, 'doc' | 'userAssets'>, picture: string | null, library: AssetLibrary): Promise<RoomInHand | null> {
   const whole = clipOfMap(room.doc);
   if (!whole) return null;
-  const used = new Set([...whole.objects.map((o) => o.asset), ...whole.paths.map((p) => p.texture), ...(whole.rooms?.floor.textures ?? [])]);
+  const used = new Set([...whole.objects.map((o) => o.asset), ...whole.paths.map((p) => p.texture), ...whole.areas.flatMap((a) => a.picks.map((p) => p.asset)), ...(whole.rooms?.floor.textures ?? [])]);
   const art: RoomInHand['art'] = [], gone = new Set<AssetId>();
   for (const asset of used) {
     if (library.get(asset)) continue;

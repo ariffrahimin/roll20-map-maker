@@ -360,3 +360,15 @@ test('the fallback is chosen before paths and only hidden by them', () => {
   doc.paths = [];
   expect(placeArea(doc, area, lib)).toEqual([lone]);
 });
+
+test('spots counted from elsewhere are those of a map whose first corner is there', () => {
+  const doc = map20(), corner = map20(), mask = rectMask(doc, 4, 4, 16, 16);
+  corner.origin = { x: 3, y: -2 };
+  const there = placeArea(corner, makeArea(corner, { mask }), lib);
+  expect(placeArea(doc, makeArea(doc, { mask, at: { x: 3, y: -2 } }), lib)).toEqual(there);
+  expect(placeArea(corner, makeArea(corner, { mask, at: { x: -3, y: 2 } }), lib)).toEqual(placeArea(doc, makeArea(doc, { mask }), lib));
+  // Also between squares.
+  const half = placeArea(doc, makeArea(doc, { mask, at: { x: 0.5, y: 0 } }), lib);
+  expect(half.length).toBeGreaterThan(5);
+  expect(half).not.toEqual(placeArea(doc, makeArea(doc, { mask }), lib));
+});

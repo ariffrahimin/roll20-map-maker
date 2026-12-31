@@ -414,6 +414,24 @@ export function deleteArea(id: string): Command {
   return c;
 }
 
+/** Puts `after` where `before` is in the list of areas, or takes `before` away when it is null. */
+export function replaceArea(before: ScatterArea, after: ScatterArea | null, label = 'Change scatter area'): Command {
+  let index = -1;
+  return {
+    label,
+    bytes: before.mask.length,
+    do: (d) => {
+      index = d.scatter?.findIndex((a) => a.id === before.id) ?? -1;
+      if (index < 0) throw new Error(`No scatter area ${before.id}`);
+      d.scatter!.splice(index, 1, ...(after ? [after] : []));
+      if (d.scatter!.length === 0) delete d.scatter;
+    },
+    undo: (d) => {
+      (d.scatter ??= []).splice(index, after ? 1 : 0, before);
+    },
+  };
+}
+
 export function updateArea(
   id: string,
   patch: Partial<Pick<ScatterArea, 'preset' | 'picks' | 'density' | 'sizeMin' | 'sizeMax' | 'seed'>>,

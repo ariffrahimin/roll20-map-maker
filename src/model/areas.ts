@@ -1,0 +1,63 @@
+import type { Box } from './boxSelect';
+import { originOf } from './origin';
+import { putBox, putGrid, putPoint, type Placement } from './placement';
+import { CELLS_PER_SQUARE as CELLS, emptyMask, isEmpty, maskBounds, readCells, writeCells, type CellRect } from './scatterMask';
+import type { MapDoc, ScatterArea, Vec2 } from './types';
+
+/** A scatter area lifted off its map: `cells` is its mask inside `box`; `at` is where its spots count from, on that map. */
+export interface AreaClip extends Omit<ScatterArea, 'mask' | 'at'> {
+  box: CellRect;
+  cells: Uint8Array;
+  at: Vec2;
+}
+
+const copyPicks = (a: Pick<ScatterArea, 'picks'>) => a.picks.map((p) => ({ ...p }));
+
+/** A copy of its own; an empty area has an empty box. */
+export function liftArea(doc: MapDoc, a: ScatterArea): AreaClip {
+  const { mask, at, ...rest } = a, o = originOf(doc), box = maskBounds(doc, mask) ?? { x: 0, y: 0, w: 0, h: 0 };
+  return { ...rest, picks: copyPicks(a), box, cells: readCells(doc, mask, box), at: { x: o.x + (at?.x ?? 0), y: o.y + (at?.y ?? 0) } };
+}
+
+/** The area where `p` puts it. Moved, it keeps its trees; turned or mirrored, its shape turns and the trees in it are spread anew. */
+export const putArea = (p: Placement, a: AreaClip): AreaClip => ({
+  ...a,
+  box: putBox({ ...p, d: { x: p.d.x * CELLS, y: p.d.y * CELLS } }, a.box),
+  cells: putGrid(p, a.cells, a.box.w, a.box.h),
+  at: putPoint(p, a.at),
+});
+
+/**
+ * The area set down where `p` puts it. `p` moves by half squares at least, as the spots lie half a square apart;
+ * what comes to lie beyond the map is cut off. Null when nothing is left.
+ */
+export function landArea(doc: MapDoc, a: AreaClip, p: Placement, id: string): ScatterArea | null {
+  const { box, cells, at: from, ...rest } = putArea(p, a), o = originOf(doc), at = { x: from.x - o.x, y: from.y - o.y };
+  const x = Math.max(0, box.x), y = Math.max(0, box.y);
+  const w = Math.min(doc.width * CELLS, box.x + box.w) - x, h = Math.min(doc.height * CELLS, box.y + box.h) - y;
+  if (w <= 0 || h <= 0) return null;
+  const kept = new Uint8Array(w * h);
+  for (let row = 0; row < h; row++) {
+    const s = (y - box.y + row) * box.w + x - box.x;
+    kept.set(cells.subarray(s, s + w), row * w);
+  }
+  if (isEmpty(kept)) return null;
+  const mask = emptyMask(doc);
+  writeCells(doc, mask, { x, y, w, h }, kept);
+  return { ...rest, id, picks: copyPicks(a), ...((at.x || at.y) && { at }), mask };
+}
+
+const inSquares = (r: CellRect): Box => ({ x: r.x / CELLS, y: r.y / CELLS, w: r.w / CELLS, h: r.h / CELLS });
+
+/** In squares. */
+export const areaBox = (a: AreaClip): Box => inSquares(a.box);
+
+/** The box around each scatter area of the map by its id, in squares; none for an empty one. It reads every mask whole. */
+export function areaBoxes(doc: MapDoc): Map<string, Box> {
+  const boxes = new Map<string, Box>();
+  for (const a of doc.scatter ?? []) {
+    const box = maskBounds(doc, a.mask);
+    if (box) boxes.set(a.id, inSquares(box));
+  }
+  return boxes;
+}

@@ -6,6 +6,7 @@ import { objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import type { TurnWay } from '../../../src/model/placement';
 import { pickRooms } from '../../../src/model/roomPick';
+import { emptyMask } from '../../../src/model/scatterMask';
 import type { MapDoc } from '../../../src/model/types';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
@@ -13,6 +14,7 @@ import { MapBuilder } from '../../../src/templates/builder';
 import { TEMPLATES } from '../../../src/templates/templates';
 import { crate, house, light, name, note, path, wall } from '../model/items';
 import { pasteAt } from '../../../src/model/clipboard';
+import { wood } from '../model/woods';
 import { sameClip } from './sameClip';
 
 const one: SizeOf = () => ({ w: 1, h: 1 });
@@ -101,6 +103,29 @@ describe('a room that was kept is still what it was', () => {
     // The road over the river was drawn first.
     doc.paths = [{ ...path('road', [2, 2], [8, 8]), layer: 'over', width: 1 }, { ...path('river', [2, 8], [8, 2]), layer: under, width: 3 }];
     expect(mapOfClip(clipOf(doc), 'x', one).paths!.map((p) => p.width)).toEqual([3, 1]);
+  });
+});
+
+describe('scatter areas in a kept room', () => {
+  test('a house with rubble in it, and a wood beside it that is on its way out of the map', () => {
+    const doc = house();
+    doc.scatter = [wood(doc, 'rubble', 8, 4, 1.5, { preset: 'rubble', at: { x: 0.5, y: -3 } }), wood(doc, 'wood', 21, 10, 5)];
+    const clip = clipOf(doc, [...everything(doc), 'rubble', 'wood']), back = kept(clip);
+    expect(back.areas).toHaveLength(2);
+    sameClip(back, clip);
+    for (const way of ['right', 'left', 'mirror'] as TurnWay[]) sameClip(turnClip(back, way), turnClip(clip, way), way);
+  });
+
+  test('a wood alone, and one as large as the largest map', () => {
+    const doc = createMap({ width: 30, height: 30 });
+    doc.scatter = [wood(doc, 'wood', 14, 15, 2)];
+    const clip = clipOf(doc, ['wood']), size = mapOfClip(clip, 'Wood', one);
+    sameClip(kept(clip), clip);
+    expect(clipSize(clip, one)).toEqual({ w: 5, h: 5 });
+    expect([size.width, size.height]).toEqual([7, 7]);
+    const big = createMap({ width: 100, height: 100 });
+    big.scatter = [wood(big, 'all', 50, 50, 1, { mask: emptyMask(big).fill(1) })];
+    sameClip(kept(clipOf(big, ['all'])), clipOf(big, ['all']));
   });
 });
 
