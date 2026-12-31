@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { planRun, type Job } from '../../../tools/art/plan';
+import { callsUsed, planRun, type Job } from '../../../tools/art/plan';
 import { PIECES, aspectFor, buildPrompt, resolutionFor, stemFor } from '../../../tools/art/pieces';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
@@ -8,6 +8,11 @@ import { OUTDOORS } from './outdoorSet';
 
 const stems = (jobs: Job[]): string[] => jobs.map((j) => stemFor(j.piece, j.version));
 const stem = (j: Job): string => stemFor(j.piece, j.version);
+
+test('requests are counted by the longest log there is, so that a new computer starts where the last one stopped', () => {
+  const log = '2026\tpalm-1\tm\n'.repeat(303);
+  expect([callsUsed([log, '']), callsUsed(['', log]), callsUsed([log, `${log}2026\tpalm-2\tm\n`]), callsUsed(['', '\n']), callsUsed([])]).toEqual([303, 303, 304, 0, 0]);
+});
 
 test('a default run generates everything that is missing', () => {
   const plan = planRun(null, { cleaned: () => false, raw: () => false });

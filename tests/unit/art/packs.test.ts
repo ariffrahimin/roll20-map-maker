@@ -3,17 +3,21 @@ import { PACKS } from '../../../tools/art/packs';
 import { HAUNTED_VALLEY_GROUPS } from '../../../tools/art/packs/hauntedValley';
 import { PIECES, buildPrompt } from '../../../tools/art/pieces';
 import { allJobs } from '../../../tools/art/plan';
+import { PRIVATE_PIECES } from '../../../tools/packs/sources';
 import { ADVENTURE_NAMES } from './adventureNames';
 
-describe.each(Object.entries(PACKS))('art pack %s', (id, pieces) => {
+const ALL = { ...PACKS, ...PRIVATE_PIECES };
+
+describe.each(Object.entries(ALL))('art pack %s', (id, pieces) => {
   it('has an id that is safe in a file name and an address', () => {
     expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
-  it('names every piece once, and none like a starter piece', () => {
+  it('names every piece once, and none like a starter piece or one of another pack', () => {
     const names = pieces.map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((n) => PIECES.some((p) => p.name === n))).toEqual([]);
+    const others = [PIECES, ...Object.entries(ALL).filter(([other]) => other !== id).map(([, p]) => p)].flat();
+    expect(names.filter((n) => others.some((p) => p.name === n))).toEqual([]);
   });
 
   it('names nothing from published adventures', () => {

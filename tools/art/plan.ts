@@ -1,6 +1,9 @@
 // Which images a run generates and which it only re-cleans. Pure, so it is unit-tested without network.
 import { PIECES, type Piece } from './pieces';
 
+/** How many requests were made, by the logs that are kept of them: the longest one is right. */
+export const callsUsed = (logs: string[]): number => Math.max(0, ...logs.map((l) => l.split('\n').filter((line) => line.trim()).length));
+
 export type Job = { piece: Piece; version: number };
 
 export const allJobs = (pieces: Piece[] = PIECES): Job[] =>

@@ -21,7 +21,7 @@ import {
 import { PRIVATE } from '../packs/folder';
 import { PACKS } from './packs';
 import { MODEL, PIECES, aspectFor, buildPrompt, resolutionFor, stemFor, type Piece } from './pieces';
-import { allJobs, planRun, selectJobs, type Job } from './plan';
+import { allJobs, callsUsed, planRun, selectJobs, type Job } from './plan';
 import { buildSheet, type SheetItem } from './sheet';
 
 const ART_DIR = dirname(fileURLToPath(import.meta.url));
@@ -54,9 +54,10 @@ async function usePack(id: string): Promise<void> {
   SHEET = join(mine, 'sheet.png');
 }
 
-const CALLS_LOG = join(ART_DIR, '.calls.log');
-/** The 132 used up to 0.9.0, and the 300 more the owner agreed to on 2026-12-27 for the Haunted Valley pack. */
-const CALL_LIMIT = 432;
+/** On this computer, and where it is checked out in the private repository, which outlives this computer. */
+const CALLS_LOGS = [join(ART_DIR, '.calls.log'), join(ART_DIR, '../..', PRIVATE, 'requests.log')];
+/** The 303 used up to 0.13.0, and the 110 more the owner agreed to on 2026-12-31 for the Swallowed Temples pack. */
+const CALL_LIMIT = 413;
 const TEXTURE_PX = 1536;
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 const MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
@@ -115,8 +116,7 @@ function headers(): Record<string, string> {
   return h;
 }
 
-const callsMade = (): number =>
-  existsSync(CALLS_LOG) ? readFileSync(CALLS_LOG, 'utf8').split('\n').filter((l) => l.trim()).length : 0;
+const callsMade = (): number => callsUsed(CALLS_LOGS.filter((f) => existsSync(f)).map((f) => readFileSync(f, 'utf8')));
 
 type GeminiResponse = {
   candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; inlineData?: { mimeType?: string; data?: string } }> } }>;
@@ -132,7 +132,7 @@ async function generate(job: Job): Promise<{ bytes: Buffer; ext: string }> {
     generationConfig: { responseModalities: ['IMAGE'], imageConfig },
   };
   // Logged before the request: a call that reached Gemini may be billed even if the reply is lost.
-  appendFileSync(CALLS_LOG, `${new Date().toISOString()}\t${stem(job)}\t${MODEL}\n`);
+  for (const log of CALLS_LOGS) if (existsSync(dirname(log))) appendFileSync(log, `${new Date().toISOString()}\t${stem(job)}\t${MODEL}\n`);
   const res = await fetch(ENDPOINT, { method: 'POST', headers: headers(), body: JSON.stringify(body), dispatcher });
   const text = await res.text();
   if (!res.ok) throw new Error(`Gemini returned HTTP ${res.status}: ${text.slice(0, 500)}`);
