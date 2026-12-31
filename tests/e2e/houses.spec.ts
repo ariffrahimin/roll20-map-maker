@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { frames, openApp, settingsSaved } from './helpers';
+import { frames, openApp, pixelsAtGrid, settingsSaved } from './helpers';
 
 /** Opens a building in place of the blank map. `make` gives its floors, highest first, from the builder and the templates. */
 async function building(page: Page, make: string, ground: number): Promise<void> {
@@ -302,4 +302,116 @@ test('a temple: its terrace of boards moves with it, and the dungeon that runs o
   await drag(page, [13.5, 13], [11.5, 13]);
   expect(await terrace()).toBe(9);
   expect(await boxes(page)).toEqual([null, [7, 7, 17, 13], [9, 7, 19, 13], [19, 7, 24, 13]]);
+});
+
+/** An upper floor of one room beside a painted terrace with a crate on it, over a ground floor. */
+const TERRACE = `const up = new MapBuilder('T, upper floor', 24, 16, 'solid-rock').room(9, 7, 12, 12).paint(13, 7, 18, 12, 'wood-planks').obj('crate', 16.5, 9.5).doc;
+  return [up, new MapBuilder('T', 24, 16, 'grass').room(8, 6, 19, 13).doc];`;
+/** How many squares have boards on them upstairs, and how many things and walls lie there. */
+const upstairs = (page: Page) => page.evaluate(() => {
+  const d = (window as any).__shell.actions.session.floorDocs()[0], [w] = d.layers[0].ground.weights, n = d.width * 16;
+  let boards = 0;
+  for (let y = 0; y < d.height; y++) for (let x = 0; x < d.width; x++) if (w[((y * 16 + 8) * n + x * 16 + 8) * 4] < 128) boards++;
+  return [boards, d.objects.length, d.walls.length];
+});
+
+const SPOTS: [number, number][] = [[14.5, 8.5], [15.5, 11.5], [18.3, 9.7]];
+
+test('"Delete them too" leaves the same of a house, whichever floor it was deleted on', async ({ page }) => {
+  await building(page, TERRACE, 1);
+  const before = await contents(page), start = await upstairs(page);
+  expect(start[0]).toBeGreaterThan(30);
+  for (const name of ['Ground floor', 'Upper floor']) {
+    await go(page, name);
+    const boards = await pixelsAtGrid(page, SPOTS);
+    await page.locator('[data-tool="select"]').click();
+    await drag(page, [7.4, 5.4], [20.6, 14.6]);
+    await page.keyboard.press('Delete');
+    await offer(page).click();
+    expect(await upstairs(page), name).toEqual([0, 0, 0]);
+    expect(await boxes(page), name).toEqual([null, null]);
+    if (name === 'Upper floor') {
+      // The boards are gone from the screen too: drawing all ground anew changes nothing.
+      const seen = await pixelsAtGrid(page, SPOTS);
+      expect(seen).not.toEqual(boards);
+      await page.evaluate(() => (window as any).__app.renderer.markGroundDirty());
+      expect(await pixelsAtGrid(page, SPOTS)).toEqual(seen);
+    }
+    await page.keyboard.press('Control+z');
+    expect([await contents(page), await upstairs(page)], name).toEqual([before, start]);
+    expect(await page.evaluate(() => (window as any).__app.history.canUndo())).toBe(false);
+  }
+});
+
+test('a house whose other floors all stay: the panel says so, without a tick box', async ({ page }) => {
+  await building(page, "return [new MapBuilder('H', 24, 16, 'grass').room(9, 7, 12, 10).doc, new MapBuilder('H, cellar', 24, 16, 'cave-rock').room(12, 7, 22, 14).doc];", 0);
+  await pickHouse(page);
+  await expect(hint(page)).toHaveText('Cellar stays: most of it lies elsewhere.');
+  await expect(tick(page)).toHaveCount(0);
+});
+
+test('Undo, Page Up and Delete in the middle of a drag leave all floors as one', async ({ page }) => {
+  await inn(page);
+  const before = await contents(page), hold = async () => {
+    await pickHouse(page);
+    await hover(page, 16, 13); await page.mouse.down();
+    await hover(page, 18, 14);
+  };
+  await hold();
+  await page.keyboard.press('Delete');
+  expect(await contents(page)).toEqual(before);
+  await page.mouse.up();
+  expect(await boxes(page)).toEqual(moved(START, 2, 1));
+  await page.keyboard.press('Control+z');
+
+  await hold();
+  await page.keyboard.press('Control+z');
+  expect(await contents(page)).toEqual(before);
+  await page.mouse.up();
+  expect(await contents(page)).toEqual(before);
+
+  await hold();
+  await page.keyboard.press('PageUp');
+  await expect(openFloor(page)).toHaveText('Upper floor');
+  await page.mouse.up();
+  expect(await boxes(page)).toEqual(moved(START, 2, 1));
+  await page.keyboard.press('Control+z');
+  expect(await contents(page)).toEqual(before);
+});
+
+test('a message that offers something goes when that is gone: the floor to go to, or the whole project', async ({ page }) => {
+  await inn(page);
+  await pickHouse(page);
+  await drag(page, [16, 13], [18, 13]);
+  await go(page, 'Upper floor');
+  await drag(page, [18.5, 8.5], [17.5, 9.5]);
+  await go(page, 'Ground floor');
+  await page.keyboard.press('Control+z');
+  await expect(offer(page)).toHaveText('Go there');
+  await page.evaluate(() => { const { session } = (window as any).__shell.actions; session.deleteMap(session.building()[0].id); });
+  await expect(offer(page)).toBeHidden();
+
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.evaluate(() => { const app = (window as any).__app, { session } = (window as any).__shell.actions; app.selectAll(); session.markSaved(null); });
+  await page.keyboard.press('Delete');
+  await expect(offer(page)).toHaveText('Delete them too');
+  await page.evaluate(() => { const { session } = (window as any).__shell.actions; session.markSaved(null); return (window as any).__shell.actions.closeProject(); });
+  await expect(page.locator('.start-screen')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('what goes along is worked out once more for a whole drag, when the house has landed', async ({ page }) => {
+  await inn(page);
+  await pickHouse(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    let now = w.__app.found;
+    w.__found = 0;
+    Object.defineProperty(w.__app, 'found', { get: () => now, set: (f) => { now = f; w.__found++; } });
+  });
+  await drag(page, [16, 13], [18, 13]);
+  expect(await boxes(page)).toEqual(moved(START, 2, 0));
+  await expect(tick(page)).toBeChecked();
+  expect(await page.evaluate(() => (window as any).__found)).toBe(1);
 });

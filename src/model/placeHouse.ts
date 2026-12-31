@@ -62,21 +62,39 @@ export function cornersOf(h: House): Corner[] {
 }
 
 /**
- * The steps that take the house off its other floors, with what to say of things that stay on hidden and locked layers, or
- * why one of them can't. Open floors are open there again; others keep their paint, as when a room is deleted.
+ * The step that takes a piece's rooms, and those of its things that are among `ids`, off its floor, or why there is none;
+ * null when there is nothing. An open floor is open there again; others keep their paint, as when a room is deleted.
  */
+export function takeOff({ floor: { doc }, rooms, squares }: Piece, ids: string[], newId: () => string): Command | Refusal | null {
+  const why = rooms.length ? refusal(wallsLayer(doc)) : null, gone = why ?? deleteItems(doc, ids, newId, rooms);
+  if (gone && 'notice' in gone) return gone;
+  const cleared = doc.floor?.open ? clearFloor(doc, squares) : [];
+  if ('notice' in cleared) return cleared;
+  return gone || cleared.length ? batch('Delete', [...(gone ? [gone] : []), ...cleared]) : null;
+}
+
+/** What is said of a piece's things and paint that `takeOff` leaves, on hidden and locked layers. */
+const leftOn = (piece: Piece): string[] => stayedOn(piece, leftBehind(piece.floor.doc, piece.squares, piece.floor.doc.floor?.open ? undefined : []));
+
+/** The steps that take the house off its other floors, with what to say of things that stay there, or why one of them can't. */
 export function deleteOthers(h: House, newId: () => string): { steps: FloorStep[]; says: string[] } | Refusal {
   const steps: FloorStep[] = [], says: string[] = [];
   for (const piece of h.others) {
-    const { floor: { id, name, doc }, rooms, ids, squares } = piece, commands: Command[] = [];
-    const why = rooms.length ? refusal(wallsLayer(doc)) : null, gone = why ?? deleteItems(doc, ids, newId, rooms);
-    if (gone && 'notice' in gone) return refusedOn(name, gone);
-    if (gone) commands.push(gone);
-    const cleared = doc.floor?.open ? clearFloor(doc, squares) : [];
-    if ('notice' in cleared) return refusedOn(name, cleared);
-    commands.push(...cleared);
-    if (commands.length) steps.push({ id, command: batch('Delete', commands) });
-    says.push(...stayedOn(piece, leftBehind(doc, squares, doc.floor?.open ? undefined : [])));
+    const { id, name } = piece.floor, command = takeOff(piece, piece.ids, newId);
+    if (command && 'notice' in command) return refusedOn(name, command);
+    if (command) steps.push({ id, command });
+    says.push(...leftOn(piece));
   }
   return { steps, says };
+}
+
+/**
+ * The same once what was picked of the house on the open floor is deleted, with the step for what is left there: its
+ * boards and what lies on them. So the same goes, whichever floor the house was picked on.
+ */
+export function deleteRest(h: House, newId: () => string): { open: Command | null; steps: FloorStep[]; says: string[] } | Refusal {
+  const open = takeOff({ ...h.open, rooms: [] }, h.open.along, newId);
+  if (open && 'notice' in open) return open;
+  const others = deleteOthers(h, newId);
+  return 'notice' in others ? others : { open, steps: others.steps, says: [...leftOn(h.open), ...others.says] };
 }

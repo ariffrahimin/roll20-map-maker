@@ -385,6 +385,7 @@ export function createProjectActions(app: App, ui: {
       const done = session!.step(way), other = done && 'first' in done && session!.maps.find((m) => m.id === done.first.id);
       return other && other.floor ? { first: { id: other.id, name: floorName(other) } } : done;
     },
+    has: (id) => !!session?.maps.some((m) => m.id === id && m.openable),
     goTo: (id) => void actions.openFloor(id),
   };
 

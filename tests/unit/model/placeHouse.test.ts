@@ -3,7 +3,7 @@ import { landArea, liftArea } from '../../../src/model/areas';
 import { ensureGround, paintLayers, type Refusal } from '../../../src/model/layers';
 import { deleteItems } from '../../../src/model/deleteItems';
 import { floorSquares, houseOf, type Floor, type House } from '../../../src/model/house';
-import { alongWith, cornersOf, deleteOthers } from '../../../src/model/placeHouse';
+import { alongWith, cornersOf, deleteOthers, deleteRest, takeOff } from '../../../src/model/placeHouse';
 import { placeItems, type Placed } from '../../../src/model/placeItems';
 import { moveBy, placementOn, putEdge, putObject, putPoint, putSquare, type Placement, type TurnWay } from '../../../src/model/placement';
 import { playersMap } from '../../../src/model/secrets';
@@ -492,6 +492,62 @@ describe('deleting the other floors', () => {
     const todo = steps(h).find((s) => s.id === 'f-1')!;
     todo.command.do(cellar);
     expect(cellar.rooms!.ids.some((id) => id)).toBe(false);
+  });
+});
+
+describe('the open floor when all of a house goes', () => {
+  /** A step that is there. */
+  const step = (c: ReturnType<typeof takeOff>) => { if (!c || 'notice' in c) throw new Error(`refused: ${JSON.stringify(c)}`); return c; };
+  const paint = (doc: MapDoc) => Buffer.from(ensureGround(doc, paintLayers(doc)[0]).weights[0]).toString('base64');
+
+  test('its rooms, things and boards go in one step, and an open floor is open there again', () => {
+    const floors = manor(), h = pick(floors, 1)!, doc = openOf(h), before = saved(doc), c = step(takeOff(h.open, h.open.ids, newId));
+    c.do(doc);
+    expect(floorSquares(doc).some((x) => x)).toBe(false);
+    expect([doc.walls, doc.objects, doc.lights, doc.scatter ?? [], doc.paths ?? [], doc.names?.items ?? [], doc.notes?.items ?? []].flat()).toEqual([]);
+    c.undo(doc);
+    expect(saved(doc)).toEqual(before);
+  });
+
+  test('a ground floor keeps its paint, and what is not named stays', () => {
+    const h = pick(manor(), 0)!, doc = openOf(h), bed = doc.objects.find((o) => o.asset === 'starter:bed')!.id, was = paint(doc);
+    step(takeOff(h.open, h.open.ids.filter((id) => id !== bed), newId)).do(doc);
+    expect(doc.objects.map((o) => o.id)).toEqual([bed]);
+    expect(paint(doc)).toBe(was);
+  });
+
+  /** A room beside a terrace with a crate on it, over a ground floor. */
+  const terrace = () => {
+    const up = map(24).room(3, 3, 7, 8).paint(8, 3, 14, 8, 'wood-planks').doc;
+    up.objects.push(crate('pot', 12.5, 5.5));
+    return building({ 1: up, 0: roomsAt([2, 2, 15, 9]) });
+  };
+  const deleteAll = (floors: Floor[], level: number) => {
+    const h = pick(floors, level)!;
+    (deleteItems(openOf(h), h.open.ids.filter((id) => !h.open.along.includes(id)), newId) as Done['command']).do(openOf(h));
+    return { h, rest: deleteRest(h, newId) };
+  };
+
+  test('whichever floor it is deleted from, the same is left of it', () => {
+    const left = [0, 1].map((level) => {
+      const floors = terrace(), { h, rest } = deleteAll(floors, level);
+      if ('notice' in rest) throw new Error(rest.notice);
+      rest.open?.do(openOf(h));
+      for (const s of rest.steps) s.command.do(floors.find((f) => f.id === s.id)!.doc!);
+      expect(rest.says).toEqual([]);
+      return floors.map((f) => [floorSquares(f.doc!).filter((x) => x).length, f.doc!.walls.length, f.doc!.objects.length, paint(f.doc!)]);
+    });
+    expect(left[1]).toEqual(left[0]);
+    expect(left[1].map((f) => f.slice(0, 3))).toEqual([[0, 0, 0], [0, 0, 0]]);
+  });
+
+  test('a locked layer under the boards of the open floor stops all of it, and what a hidden one keeps is named', () => {
+    const locked = terrace();
+    layer(docOn(locked, 1), 'paint', { locked: true });
+    expect(deleteAll(locked, 1).rest).toEqual({ notice: 'Base ground is locked', blocked: paintLayers(docOn(locked, 1))[0].id });
+    const hidden = terrace();
+    layer(docOn(hidden, 1), 'objects', { hidden: true });
+    expect(deleteAll(hidden, 1).rest).toMatchObject({ says: ['What is on Objects stayed where it was on Upper floor.'] });
   });
 });
 

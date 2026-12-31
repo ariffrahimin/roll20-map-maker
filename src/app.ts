@@ -31,7 +31,7 @@ import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
 import { History, type Command, type FloorStep, type NewFloor } from './model/history';
 import { houseOf, type Floor, type House } from './model/house';
-import { deleteOthers } from './model/placeHouse';
+import { deleteRest } from './model/placeHouse';
 import { wholeRooms } from './model/wholeRooms';
 import { wheelFactor } from './editor/wheel';
 import { createMap, type GroundRect } from './model/mapDoc';
@@ -96,6 +96,8 @@ export interface Building {
   /** Does the steps as one. What is being typed or half drawn has to end before they are worked out. */
   apply(steps: FloorStep[], added?: NewFloor[]): void;
   step(way: 'undo' | 'redo'): StepDone;
+  /** Whether the project has this map and it can be opened. */
+  has(id: string): boolean;
   /** Opens another map at the place that is in view. */
   goTo(id: string): void;
 }
@@ -661,7 +663,7 @@ export class App implements ToolContext {
     if (!done) return;
     if ('first' in done) {
       const { id, name } = done.first;
-      return this.notify(`First ${way} what you did since on ${name}`, { button: 'Go there', run: () => building.goTo(id) });
+      return this.notify(`First ${way} what you did since on ${name}`, { button: 'Go there', run: () => building.goTo(id), holds: () => building.has(id) });
     }
     if (this.doc !== doc) {
       // The floor that was open is gone, and another one shows, with nothing picked.
@@ -885,11 +887,12 @@ export class App implements ToolContext {
   house(): House | null {
     const { building, selection: ids } = this;
     if (!building) return null;
-    const { revision } = building;
-    if (this.found?.ids !== ids || this.found.revision !== revision) {
+    const { revision } = building, { found } = this;
+    // Taking hold of what is picked picks it again.
+    if (found?.revision !== revision || found.ids.length !== ids.length || ids.some((id, i) => id !== found.ids[i])) {
       this.found = { ids, revision, house: ids.length && this.doc.floor && wholeRooms(this.doc, ids) ? houseOf(building.floors(), building.openId, ids) : null };
     }
-    return this.found.house;
+    return this.found!.house;
   }
 
   along(): House | null {
@@ -905,13 +908,13 @@ export class App implements ToolContext {
   /** Says that the other floors of the house deleted by `c` are still there, and offers to delete them, as one step together with `c`. `before` was picked. */
   private offerOthers(c: Command, h: House, before: string[]): void {
     const building = this.building!, { history } = this, { revision } = building;
-    const holds = () => building.revision === revision && history.top === c;
+    const holds = () => this.building === building && building.revision === revision && history.top === c;
     const run = () => {
       this.writing.land();
       if (!holds()) return;
-      const gone = deleteOthers(h, newId);
-      if ('notice' in gone) return this.notify(gone.notice);
-      const both = batch(c.label, [c]);
+      const gone = deleteRest(h, newId);
+      if ('notice' in gone) return this.notify(gone.notice, gone.blocked);
+      const both = batch(c.label, [c, ...(gone.open ? [gone.open] : [])]);
       // Together, so that nobody sees the open floor come back for a moment.
       History.together([history], () => {
         building.step('undo');
@@ -919,6 +922,7 @@ export class App implements ToolContext {
       });
       this.picks.note(both, before, []);
       this.renderer.refresh();
+      if (gone.open) this.markGroundDirty();
       this.followFloors(true);
       if (gone.says.length) this.notify(gone.says.join(' '));
     };
@@ -931,11 +935,14 @@ export class App implements ToolContext {
       return false;
     }
     const before = this.selection, { others } = p;
-    if (others) this.building!.apply([{ id: this.building!.openId, command: p.command }, ...others]);
-    else this.history.apply(p.command);
-    for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
-    // What was there already stays picked, whatever layer was clicked since.
-    this.setSelection(pruneSelection(this.doc, p.ids));
+    // Together, so that who follows the map hears of the step when its things are picked: what goes along is worked out once.
+    History.together([this.history], () => {
+      if (others) this.building!.apply([{ id: this.building!.openId, command: p.command }, ...others]);
+      else this.history.apply(p.command);
+      for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
+      // What was there already stays picked, whatever layer was clicked since.
+      this.setSelection(pruneSelection(this.doc, p.ids));
+    });
     this.picks.note(p.command, before, this.selection);
     this.refresh();
     if (others) this.followFloors(true);
