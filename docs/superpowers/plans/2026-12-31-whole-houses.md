@@ -14,7 +14,7 @@
 
 - Words on screen: **All its floors**, "Upper floor and Cellar go along.", "Cellar stays: most of it lies elsewhere.", "Walls is locked on Upper floor", "On Cellar it took the place of other rooms.", "Its other floors are still there" with **Delete them too**, "Added Upper floor and Cellar.", **Which floors: All 3 floors / Only this one**, "12 × 6, 3 floors", **Save as file…**, **Add from file…**, `.maproom`.
 - All or nothing: a refusal on any floor changes no floor. No order of Undo and Redo leaves half a shared step.
-- A piece goes along when at least half of its squares lie over or under what goes already.
+- A piece goes along when at least half of its squares lie over or under what goes already; towards the ground floor also when at least half of what goes already lies over or under it.
 - With "All its floors" off, with only some rooms of a house picked, or on a map without floors, everything is as in 0.14.0.
 - Nothing secret of a floor becomes visible to players on any floor.
 - A saved room with one floor stays format 1 and the same file as today; several floors are format 2.
