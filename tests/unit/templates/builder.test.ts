@@ -5,6 +5,8 @@ import { baseGround } from '../../../src/model/layers';
 import { getWeight } from '../../../src/model/mapDoc';
 import { segmentsOf } from '../../../src/model/geometry';
 import { maskAt } from '../../../src/model/scatterMask';
+import { playersMap } from '../../../src/model/secrets';
+import { NEW_NAME, namesOf, notesOf } from '../../../src/model/texts';
 import { MASK_PX_PER_SQUARE } from '../../../src/model/types';
 
 const centre = (s: number) => s * MASK_PX_PER_SQUARE + MASK_PX_PER_SQUARE / 2;
@@ -107,5 +109,30 @@ describe('MapBuilder', () => {
     const { doc } = new MapBuilder('T', 4, 4, 'pack:some-pack:moor').obj('pack:some-pack:owl', 1, 1);
     expect(baseGround(doc).slots[0]).toBe('pack:some-pack:moor');
     expect(doc.objects[0].asset).toBe('pack:some-pack:owl');
+  });
+
+  describe('what the GM knows', () => {
+    const trap = () => new MapBuilder('T', 12, 10, 'grass')
+      .gmOnly((b) => b.obj('pit', 3, 3).obj('chest', 4, 4)).obj('crate', 5, 5)
+      .gmOnly((b) => b.scatter([['rock', true]], (x) => x > 9).path('trail', [[1, 8], [5, 8]]))
+      .note(3, 3, 'The pit', 'It is deep.').note(4, 4, 'The chest', 'It is empty.')
+      .label(6, 2, 'The Old Yard').label(6, 8, 'Gate', { size: 0.6, letters: 'carved' });
+
+    it('lies on one layer that players never get', () => {
+      const { doc } = trap(), secret = doc.layers.filter((l) => l.kind === 'objects' && l.gm);
+      expect(secret.map((l) => l.name)).toEqual(['GM only']);
+      const on = (x: { layer?: string }) => x.layer === secret[0].id;
+      expect([doc.objects.map(on), doc.scatter!.map(on), doc.paths!.map(on)]).toEqual([[true, true, false], [true], [true]]);
+      const seen = playersMap(doc);
+      expect([seen.objects.map((o) => o.asset), seen.scatter?.length ?? 0, seen.paths?.length ?? 0, notesOf(seen)]).toEqual([['starter:crate'], 0, 0, []]);
+    });
+
+    it('notes are numbered as they come, and names are for everyone', () => {
+      const { doc } = trap();
+      expect(notesOf(doc).map((n) => [n.number, n.title, n.text, n.pos.x])).toEqual([[1, 'The pit', 'It is deep.', 3], [2, 'The chest', 'It is empty.', 4]]);
+      expect(namesOf(playersMap(doc))).toMatchObject([{ ...NEW_NAME, text: 'The Old Yard', pos: { x: 6, y: 2 } }, { ...NEW_NAME, text: 'Gate', size: 0.6, letters: 'carved' }]);
+    });
+
+    it('is the same every time', () => expect(trap().doc).toEqual(trap().doc));
   });
 });

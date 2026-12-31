@@ -3,6 +3,7 @@ import { caveShape } from '../model/caveShape';
 import { caveWithout, stampCave } from '../model/caves';
 import { placeOpening, setCave, setGroundSlot, setRooms, setSegmentKind } from '../model/commands';
 import { distToSegment, openingSpan, segmentsOf } from '../model/geometry';
+import { hideFromPlayers } from '../model/gmLayer';
 import { ensureGround, roofsLayer } from '../model/layers';
 import { createMap, getWeight, maskSize, setWeights, writeGroundRect } from '../model/mapDoc';
 import { PATH_STYLES } from '../model/pathStyles';
@@ -11,7 +12,9 @@ import { planRoomChange } from '../model/rooms';
 import { applyEdgeChanges } from '../model/roomWalls';
 import { CELLS_PER_SQUARE, emptyMask } from '../model/scatterMask';
 import { fillSquares, rectSquares, type Square } from '../model/squares';
-import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type PaintLayer, type PathStyle, type ScatterPreset, type WallKind, type WallStyle, type WallThickness } from '../model/types';
+import { addTexts } from '../model/textCommands';
+import { NEW_NAME, nextNumbers } from '../model/texts';
+import { GROUND_SLOTS, MASK_PX_PER_SQUARE, type MapDoc, type NameLook, type PaintLayer, type PathStyle, type ScatterPreset, type WallKind, type WallStyle, type WallThickness } from '../model/types';
 import { floorSlotFor } from '../model/floorSlot';
 import { SEGMENT_HIT } from '../editor/tools/wallTool';
 
@@ -184,6 +187,28 @@ export class MapBuilder {
 
   light(x: number, y: number, radius: number, color = '#ffd9a0'): this {
     this.doc.lights.push({ id: this.id('l'), pos: { x, y }, radius, color, intensity: 1 });
+    return this;
+  }
+
+  /** What `lay` puts down is for the GM only, on one layer called "GM only". */
+  gmOnly(lay: (b: this) => unknown): this {
+    const ids = () => [...this.doc.objects, ...(this.doc.scatter ?? []), ...(this.doc.paths ?? [])].map((x) => x.id), before = new Set(ids());
+    lay(this);
+    const hide = hideFromPlayers(this.doc, ids().filter((id) => !before.has(id)), () => this.id('g'));
+    if ('notice' in hide) throw new Error(hide.notice);
+    hide.do(this.doc);
+    return this;
+  }
+
+  /** A note for the GM, with the next number. */
+  note(x: number, y: number, title: string, text: string): this {
+    addTexts([], [{ id: this.id('n'), pos: { x, y }, number: nextNumbers(this.doc, 1)[0], title, text }]).do(this.doc);
+    return this;
+  }
+
+  /** A name for everyone to read; it looks as the Text tool's first one does, but for what `look` says. */
+  label(x: number, y: number, text: string, look: Partial<NameLook> = {}): this {
+    addTexts([{ id: this.id('n'), pos: { x, y }, text, ...NEW_NAME, ...look }], []).do(this.doc);
     return this;
   }
 
