@@ -100,7 +100,7 @@ describe('how much of a piece lies over or under the house', () => {
     expect(pick(building({ 0: roomsAt([2, 2, 5, 5]), 1: away() }), 0)).toBeNull();
     const h = pick(building({ 0: roomsAt([2, 2, 5, 5]), 1: away(), 2: roomsAt([2, 2, 5, 5]) }), 0)!;
     expect(h.others).toEqual([]);
-    expect(h.stays).toEqual([{ name: 'Attic', why: 'beyond' }]);
+    expect(h.stays).toEqual([{ name: 'Attic', why: 'beyond', apart: true }]);
   });
 
   test('a part of a floor goes while another stays, and both are said', () => {
@@ -146,6 +146,66 @@ describe('on the way to the ground floor, half of what goes already is enough', 
     const floors = building({ 1: roomsAt([2, 2, 5, 5], [15, 3, 16, 4]), 0: roomsAt([1, 1, 10, 10], [13, 1, 20, 10]) });
     expect(goes(pick(floors, 1, [15, 3]))).toEqual([['Ground floor', 80]]);
     expect(goes(pick(floors, 1))).toEqual([['Ground floor', 180]]);
+  });
+});
+
+/** Which squares of which floors go, the open one's own among them. */
+const taken = (h: House | null) => h && Object.fromEntries([h.open, ...h.others].map((p) => [p.floor.name, p.squares]));
+
+describe('several parts on one floor go from whichever floor the house is picked', () => {
+  const unpicked = (name: string) => ({ name, why: 'unpicked' });
+
+  test('a keep with two towers', () => {
+    const west: Box = [2, 2, 4, 4], east: Box = [12, 2, 14, 4], keep: Box = [2, 2, 15, 9];
+    const floors = building({ 1: roomsAt(west, east), 0: roomsAt(keep) }), whole = { 'Ground floor': box(...keep), 'Upper floor': [2, 3, 4].flatMap((y) => [...box(2, y, 4, y), ...box(12, y, 14, y)]) };
+    for (const h of [pick(floors, 0), pick(floors, 1)]) {
+      expect(taken(h)).toEqual(whole);
+      expect(h!.stays).toEqual([]);
+    }
+    // From one tower the keep goes, and the other tower would hang in the air.
+    const one = pick(floors, 1, [3, 3])!;
+    expect(taken(one)).toEqual({ ...whole, 'Upper floor': box(...west) });
+    expect(one.stays).toEqual([unpicked('Upper floor')]);
+    expect(goesAlong(one)).toBe('Ground floor goes along. The rest of this floor stays: pick it too to take it along.');
+  });
+
+  test('a house with two cellars', () => {
+    const west: Box = [3, 3, 5, 5], east: Box = [9, 3, 11, 5], over: Box = [2, 2, 13, 7];
+    const floors = building({ 0: roomsAt(over), [-1]: roomsAt(west, east) }), whole = taken(pick(floors, 0))!;
+    expect(whole.Cellar).toHaveLength(18);
+    expect(taken(pick(floors, -1))).toEqual(whole);
+    const one = pick(floors, -1, [10, 4])!;
+    expect(taken(one)).toEqual({ ...whole, Cellar: box(...east) });
+    expect(one.stays).toEqual([unpicked('Cellar')]);
+  });
+
+  test('an attic over a tower, with a hall beside the tower', () => {
+    const tower: Box = [3, 3, 5, 5], hall: Box = [8, 3, 12, 6];
+    const floors = building({ 2: roomsAt(tower), 1: roomsAt(tower, hall), 0: roomsAt([2, 2, 13, 7]) }), whole = taken(pick(floors, 0))!;
+    expect(goes(pick(floors, 0))).toEqual([['Upper floor', 29], ['Attic', 9]]);
+    for (const level of [2, 1]) {
+      expect(taken(pick(floors, level))).toEqual(whole);
+      expect(pick(floors, level)!.stays).toEqual([]);
+    }
+    // The attic lies over the house, whatever is picked between them.
+    const one = pick(floors, 1, [9, 4])!;
+    expect(taken(one)).toEqual({ ...whole, 'Upper floor': box(...hall) });
+    expect(one.stays).toEqual([unpicked('Upper floor')]);
+  });
+
+  test('a small room between a wide house and a roof terrace as wide', () => {
+    const floors = building({ 2: map(24).paint(2, 2, 12, 10, 'wood-planks').doc, 1: roomsAt([4, 4, 7, 7]), 0: roomsAt([2, 2, 12, 9]) });
+    expect(goes(pick(floors, 1))).toEqual([['Attic', 80], ['Ground floor', 88]]);
+    expect(taken(pick(floors, 1))).toEqual(taken(pick(floors, 0)));
+    expect([pick(floors, 1)!.stays, pick(floors, 0)!.stays]).toEqual([[], []]);
+  });
+
+  test('a house joined on by an upper floor that goes comes too, or is named on the open floor', () => {
+    const floors = building({ 1: roomsAt([2, 2, 9, 5]), 0: roomsAt([2, 2, 5, 5], [7, 2, 9, 5]), [-1]: roomsAt([2, 2, 5, 5]) });
+    const below = pick(floors, -1)!, from = pick(floors, 0, [3, 3])!;
+    expect(goes(below)).toEqual([['Ground floor', 28], ['Upper floor', 32]]);
+    expect(goes(from)).toEqual([['Upper floor', 32], ['Cellar', 16]]);
+    expect([below.stays, from.stays]).toEqual([[], [unpicked('Ground floor')]]);
   });
 });
 
@@ -339,7 +399,10 @@ describe('what the panel says', () => {
     expect(says([at(1)], [elsewhere, beyond])).toBe('Upper floor goes along. Cellar stays: most of it lies elsewhere. Lower cellar stays too.');
     expect(says([], [{ ...closed, name: 'Upper floor' }, closed])).toBe("Upper floor and Attic can't be opened, so they stay.");
     expect(says([], [{ ...elsewhere, name: 'Upper floor' }, elsewhere])).toBe('Upper floor and Cellar stay: most of each lies elsewhere.');
-    expect(says([], [beyond])).toBe('Lower cellar stays: a floor between has nothing of this house.');
+    expect(says([], [{ ...beyond, apart: true }])).toBe('Lower cellar stays: a floor between has nothing of this house.');
+    // Each way has its own reason.
+    expect(says([], [{ ...closed, why: 'beyond', apart: true }, elsewhere, beyond])).toBe('Cellar stays: most of it lies elsewhere. Lower cellar stays too. Attic stays: a floor between has nothing of this house.');
+    expect(says([at(1)], [{ name: 'Ground floor', why: 'unpicked' }, elsewhere])).toBe('Upper floor goes along. The rest of this floor stays: pick it too to take it along. Cellar stays: most of it lies elsewhere.');
     expect(says([at(-1)], [{ ...elsewhere, part: true }])).toBe('Cellar goes along. Part of Cellar stays: most of it lies elsewhere.');
   });
 

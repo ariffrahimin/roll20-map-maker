@@ -50,6 +50,9 @@ function middles(a: Vec2, b: Vec2): Vec2[] {
   return cuts.flatMap((t, i) => (i && (t - cuts[i - 1]) * len > 4 * EPS ? [at((t + cuts[i - 1]) / 2)] : []));
 }
 
+/** Whether a line lies in what `inside` finds from end to end, not at its points alone. */
+const whole = (inside: (p: Vec2) => boolean) => (line: Vec2[]): boolean => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
+
 /** The rooms that can't be reached from the edge of the map, going from square to square, without a step on `rooms`. */
 export function enclosedBy(doc: MapDoc, rooms: Set<number>): number[] {
   if (!doc.rooms) return [];
@@ -80,7 +83,7 @@ export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
   const of = new Set(rooms);
   for (const id of enclosedBy(doc, of)) of.add(id);
   const inside = (p: Vec2) => [...touching(doc, p)].some((id) => of.has(id));
-  const holds = (line: Vec2[]) => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
+  const holds = whole(inside);
   const onOutline = (w: Wall) => segmentsOf(w).some(({ a, b }) => middles(a, b).some((m) => inside(m) && touching(doc, m).size > 1));
   const ids = itemsWithin(doc, inside, holds, (w) => (w.room ? onOutline(w) : holds(w.points)), (a) => areaLiesOn(doc, a, (s) => of.has(roomOf(doc, s))));
   // So does a neighbour that has no other walls left than these: it counts as whole with them, and would leave its things behind.
@@ -93,6 +96,6 @@ export function thingsOn(doc: MapDoc, squares: Square[]): string[] {
   const on = new Uint8Array(doc.width * doc.height);
   for (const s of squares) on[s.y * doc.width + s.x] = 1;
   const inside = (p: Vec2) => squaresAt(p).some((s) => inMap(doc, s) && on[s.y * doc.width + s.x]);
-  const holds = (line: Vec2[]) => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
+  const holds = whole(inside);
   return itemsWithin(doc, inside, holds, (w) => !w.room && holds(w.points));
 }
