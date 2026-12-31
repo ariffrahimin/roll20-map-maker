@@ -5,7 +5,8 @@
 //   npx vite preview --mode test &
 //   npx tsx tools/packs/pictures.mjs haunted-valley castle-nightfall 17,3,24 [--full <dir>]
 // The cover is a part of the map named second: its left and upper edge and its width, in squares.
-// --full <dir> also saves every map and room, on grass, at 70 px per square as <dir>/<id>.png, for looking at closely.
+// --full <dir> also saves every map and room, on grass, at 70 px per square as <dir>/<id>.png, for looking at closely, and
+// a map's other floors, over what lies beneath them, as <dir>/<id>-<floor>.png.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
@@ -50,7 +51,26 @@ const [maps, rooms] = await page.evaluate(() => { const { packs } = window.__app
 const nameOf = (id) => id.split(':')[2];
 for (const id of maps) await save(`maps/${nameOf(id)}.webp`, sharp(await draw(id, 20)).resize({ width: 360 }).webp({ quality: 80 }));
 for (const id of rooms) await save(`rooms/${nameOf(id)}.webp`, sharp(await draw(id, 0)).webp({ quality: 80 }));
-if (full) for (const id of [...maps, ...rooms]) writeFileSync(`${full}/${nameOf(id)}.png`, await draw(id, 70));
+if (full) {
+  for (const id of [...maps, ...rooms]) writeFileSync(`${full}/${nameOf(id)}.png`, await draw(id, 70));
+  for (const id of maps) {
+    const floors = await page.evaluate((id) => {
+      const one = window.__app.packs.maps().find((m) => m.id === id), { above = [], below = [] } = one.others?.() ?? {}, { session } = window.__shell.actions;
+      if (!above.length && !below.length) return [];
+      session.addBuilding([...above, one.build(), ...below], above.length);
+      return session.building().filter((m) => m.floor.level).map((m) => ({ id: m.id, name: m.name.split(', ').pop().toLowerCase().replaceAll(' ', '-') }));
+    }, id);
+    for (const f of floors) writeFileSync(`${full}/${nameOf(id)}-${f.name}.png`, Buffer.from(await page.evaluate(async (id) => {
+      const app = window.__app;
+      window.__shell.actions.session.switchTo(id);
+      await app.renderer.settled();
+      const { data } = await window.__export.prepareExport(app, { kind: 'image', ppg: 70, format: 'png' });
+      let s = '';
+      for (let i = 0; i < data.length; i += 0x8000) s += String.fromCharCode(...data.subarray(i, i + 0x8000));
+      return btoa(s);
+    }, f.id), 'base64'));
+  }
+}
 
 const PX = 60, [x, y, w] = part.split(',').map(Number), h = w / 1.6;
 await save('cover.webp', sharp(await draw(maps.find((m) => nameOf(m) === coverMap), PX)).extract({ left: Math.round(x * PX), top: Math.round(y * PX), width: Math.round(w * PX), height: Math.round(h * PX) }).resize(720, 450).webp({ quality: 82 }));

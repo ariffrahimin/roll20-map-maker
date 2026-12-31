@@ -37,6 +37,8 @@ computer without the pack.
    ```
 
    The last part is the cover: which part of which map, as left edge, upper edge and width in squares.
+   Haunted Valley's is the one above; Swallowed Temples' is `drowned-sun 9.1,4.7,22`. With `--full <dir>` it also saves
+   every map, floor and room at 70 pixels a square, for looking at closely.
 3. `npm run pack -- <id>` again. `packs/out/` now has `<id>-<version>.zip`, `<id>-<version>.webp` (the cover) and
    `packs.json` with its size and checksum.
 
