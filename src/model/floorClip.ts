@@ -104,6 +104,9 @@ export function swapTextures(f: FloorClip, gone: ReadonlySet<AssetId>, to: Asset
   return { ...f, textures, weights };
 }
 
+/** The floor with rock for its gaps: what it is on a map that isn't open. */
+export const gapsToRock = (f: FloorClip): FloorClip => swapTextures(f, new Set([GAP]), ROCK);
+
 /** The floor without its gaps: on a layer over the ground of an open floor there is nothing where they are. */
 export function withoutGaps(f: FloorClip): FloorClip {
   const kept = f.textures.map((_t, i) => i).filter((i) => f.textures[i] !== GAP);
@@ -122,7 +125,7 @@ export function pasteFloor(doc: MapDoc, floors: FloorToPaint[], layer: PaintLaye
   const slots = (layer.ground && paintSlots(doc, layer.ground).slice()) ?? new Array<AssetId | null>(GROUND_SLOTS).fill(null);
   const gaps = slots[0] === GAP, through = asCopied && !gaps && !!doc.floor?.open, commands: Command[] = [], painted: (FloorToPaint & { places: number[] })[] = [];
   for (const f of floors) {
-    const floor = gaps ? f.floor : through ? withoutGaps(f.floor) : swapTextures(f.floor, new Set([GAP]), ROCK), places: number[] = [];
+    const floor = gaps ? f.floor : through ? withoutGaps(f.floor) : gapsToRock(f.floor), places: number[] = [];
     for (const asset of floor.textures) {
       const to = floorSlotFor(doc, asset, { slots });
       if (!to) return { notice: `There is no room on ${layer.name} for the textures of this floor` };

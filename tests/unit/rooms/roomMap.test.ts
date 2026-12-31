@@ -352,24 +352,40 @@ describe('a house that was kept with all its floors', () => {
       return d;
     };
     const putSlot = (d: MapDoc, i: number, t: string, g = baseGround(d)) => { const k = g === baseGround(d) ? g.slots.indexOf(null) : i; g.slots[k] = `starter:${t}`; return k; };
-    const saved = (level: number, n: number, all = true) => () => roomOf(clipFrom(building({ 0: level ? roomsAt([2, 2, 11, 6]) : patchy(n), [-1]: roomsAt([2, 2, 11, 6]), 1: level === 1 ? patchy(n) : roomsAt([2, 2, 11, 6]) }), 0), 0, all, 'x', one);
+    const floors = (level: number, n: number) => building({ 0: level ? roomsAt([2, 2, 11, 6]) : patchy(n), [-1]: roomsAt([2, 2, 11, 6]), 1: level === 1 ? patchy(n) : roomsAt([2, 2, 11, 6]) });
+    const saved = (level: number, n: number) => () => roomOf(clipFrom(floors(level, n), 0), 0, 'x', one);
     for (const level of [0, 1]) expect(saved(level, 8)().docs).toHaveLength(3);
-    expect(saved(1, 9)).toThrow('Upper floor has 9 kinds of ground, but a saved room can have only 8 on one floor.');
-    expect(saved(0, 10)).toThrow('Ground floor has 10 kinds of ground, but a saved room can have only 8 on one floor.');
-    // The floor above is no matter when it isn't kept.
-    expect(saved(1, 9, false)().docs).toHaveLength(1);
-    expect(saved(0, 9, false)).toThrow('This room has 9 kinds of ground, but a saved room can have only 8 on one floor.');
+    expect(saved(1, 9)).toThrow('The rooms on Upper floor have 9 kinds of ground, but in the Library they can have only 8.');
+    expect(saved(0, 10)).toThrow('The rooms on Ground floor have 10 kinds of ground, but in the Library they can have only 8.');
+    expect(() => roomOf(clipOf(patchy(9)), 0, 'x', one)).toThrow('This room has 9 kinds of ground, but in the Library it can have only 8.');
+    // Boards lie on a layer of their own, so they are counted apart from the rooms.
+    const { rooms, ...rest } = clipOf(patchy(9)), { floor, x, y, w, h, ids } = rooms!, boards = { floor, x, y, w, h, on: Uint8Array.from(ids) };
+    const terrace = (clip: Clip): Clip => ({ ...clip, others: [{ by: 1, shift: { x: 0, y: 0 }, clip: { ...rest, boards } }] });
+    expect(() => roomOf(terrace(clipOf(patchy(8))), 0, 'x', one)).toThrow('The painted floor without a room on Upper floor has 9 kinds of ground, but in the Library it can have only 8.');
   });
 
-  test('what is kept of it: all floors, as large as the ground floor, or only the one in the hand', () => {
-    const clip = clipFrom(manor(), -1), all = roomOf(clip, -1, true, 'x', one), alone = roomOf(clip, -1, false, 'x', one);
-    expect(all).toEqual({ docs: mapsOfClip(clip, -1, 'x', one), w: 9, h: 5 });
+  test('one floor alone has rock where it was open, and both count as one kind of ground', () => {
+    const { rooms, ...rest } = clipOf(roomsAt([2, 2, 11, 6])), { floor } = rooms!, n = floor.w * floor.h * 256;
+    const patchy = (textures: string[]): Clip => ({
+      ...rest,
+      rooms: { ...rooms!, floor: { ...floor, textures, weights: textures.map((_t, k) => new Uint8ClampedArray(n).map((_w, i) => (Math.floor((i % (floor.w * 16)) / 16) % textures.length === k ? 255 : 0))) } },
+    });
+    const seven = ['dirt', 'mud', 'sand', 'flagstone', 'cobblestone', 'snow', 'gravel'].map((t) => `starter:${t}`), rock = 'starter:solid-rock';
+    const back = clipOfMaps(roomOf(patchy([GAP, rock, ...seven]), 1, 'x', one).docs)!;
+    expect([...back.rooms!.floor.textures].sort()).toEqual([rock, ...seven].sort());
+    expect(() => roomOf(patchy([GAP, ...seven, 'starter:moss']), 1, 'x', one)).toThrow('This room has 9 kinds of ground');
+  });
+
+  test('what is kept of it: all floors, as large as the ground floor, or one floor alone', () => {
+    const clip = clipFrom(manor(), -1);
+    expect(roomOf(clip, -1, 'x', one)).toEqual({ docs: mapsOfClip(clip, -1, 'x', one), w: 9, h: 5 });
     const { others: _others, ...cellar } = clip;
-    expect(alone).toEqual({ docs: [mapOfClip(cellar, 'x', one)], w: 5, h: 3 });
-    // As without a house, boards that have no room stay behind.
-    const top = empty(24).room(2, 2, 6, 6).paint(8, 2, 9, 6, 'wood-planks').doc, upper = clipFrom(building({ 0: roomsAt([2, 2, 9, 6]), 1: top }), 1);
-    expect(upper.boards).toBeDefined();
-    expect(roomOf(upper, 1, false, 'x', one).docs).toEqual(roomOf(clipOf(top, pickRooms(top, [1])), 1, true, 'x', one).docs);
+    expect(roomOf(cellar, -1, 'x', one)).toEqual({ docs: [mapOfClip(cellar, 'x', one)], w: 5, h: 3 });
+    // The plain copy of a room beside a terrace has nothing of what stands on that; the house has.
+    const upper = empty(24).room(2, 2, 6, 6).obj('chest', 4.5, 4.5).paint(7, 2, 10, 7, 'wood-planks').obj('crate', 8.5, 4.5).light(9, 3, 4).doc;
+    const house = pick(building({ 0: roomsAt([2, 2, 9, 6]), 1: upper }), 1)!, of = ({ docs: [d] }: { docs: MapDoc[] }) => [d.width, d.objects.length, d.lights.length];
+    expect(of(roomOf(copyItems(upper, pickRooms(upper, [1])).clip!, 1, 'x', one))).toEqual([7, 1, 0]);
+    expect(of({ docs: roomOf(copyHouse(house).clip, 1, 'x', one).docs.filter((d) => d.floor!.level === 1) })).toEqual([10, 2, 1]);
   });
 
   test('one floor is the map of today, and no floor of anything', () => {
