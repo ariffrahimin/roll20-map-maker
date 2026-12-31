@@ -8,6 +8,9 @@ export interface Command {
   bytes?: number;
 }
 
+/** What a step does on one map of the project, for a step on several floors. */
+export interface FloorStep { id: string; command: Command }
+
 /** Undo memory budget: big paint strokes on large maps can hold tens of MB each. */
 export const HISTORY_MAX_BYTES = 256 * 1024 * 1024;
 

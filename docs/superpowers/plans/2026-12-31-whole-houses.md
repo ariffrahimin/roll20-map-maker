@@ -141,7 +141,7 @@ export function goesAlong(h: House): string;
 - Modify: `src/model/placeItems.ts`, `src/model/turnItems.ts`, `src/model/placement.ts`
 
 **Interfaces:**
-- Consumes: `House`, `Piece` (Task 3).
+- Consumes: `House`, `Piece` (Task 3); `FloorStep` from `src/model/history.ts`.
 - Produces:
 
 ```ts
@@ -150,7 +150,6 @@ export const placementOn: (p: Placement, shift: Vec2) => Placement;
 // placeItems.ts
 export function placeItems(doc, ids, p, newId, boards?: Square[]): Placed | null;   // boards: floor without rooms that goes as well; rooms give way where it lands
 // Placed gets: others?: FloorStep[]; says?: string[]
-export interface FloorStep { id: string; command: Command }
 // turnItems.ts: Turned gets `by: Placement` when it turned walls or areas; turnItems and turnOnMap take `corners?: Vec2[]`, further points to keep on the map
 // placeHouse.ts
 /** `placed`, the step on the open floor, with those on the others; the first refusal of any floor instead. */
@@ -181,7 +180,7 @@ export function deleteOthers(h: House, newId: () => string): FloorStep[] | Refus
 - Test: `tests/unit/model/history.test.ts`, `tests/unit/project/session.test.ts`
 
 **Interfaces:**
-- Consumes: `FloorStep` (Task 4).
+- Consumes: `FloorStep` from `src/model/history.ts`.
 - Produces:
 
 ```ts
