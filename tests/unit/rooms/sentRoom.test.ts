@@ -3,7 +3,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { StoredAsset } from '../../../src/assets/types';
 import { createMap } from '../../../src/model/mapDoc';
-import type { MapDoc } from '../../../src/model/types';
+import { ensureGround } from '../../../src/model/layers';
+import type { MapDoc, PaintLayer } from '../../../src/model/types';
 import { saveProjectArchive } from '../../../src/project/projectArchive';
 import { saveProject } from '../../../src/project/projectFile';
 import { writeRoom } from '../../../src/rooms/roomFile';
@@ -11,6 +12,8 @@ import { SavedRooms } from '../../../src/rooms/savedRooms';
 import { aboutRoomFile, addRoomFiles, checkRoomFile, isRoomFile, roomFileName, SentRoomError } from '../../../src/rooms/sentRoom';
 import { piece } from '../assets/packPiece';
 import { crate, house, note, snapshot } from '../model/items';
+import { wood } from '../model/woods';
+import { MapBuilder } from '../../../src/templates/builder';
 import { inn } from './inn';
 
 /** The start of a PNG picture of 2 × 2. */
@@ -135,19 +138,57 @@ const claims = (file: string, side: number, areas: number, painted = 1) => {
   const map = JSON.parse(strFromU8(unzipSync(sent())[file])), layers = Array.from({ length: painted }, (_, i) => ({ id: `p${i}`, kind: 'paint', name: 'P', ground: { slots: [] } }));
   return text({ ...map, width: side, height: side, layers: [...layers, ...map.layers.filter((l: { kind: string }) => l.kind !== 'paint')], scatter: Array.from({ length: areas }, (_, i) => ({ id: `a${i}` })) });
 };
-test.each<[string, string, Record<string, Uint8Array>]>([
-  // An area takes 640 kB on the largest map, a painted layer 20 MB: 200 MB is the most.
+test.each<[string, string, Record<string, Uint8Array | undefined>]>([
+  // An area takes 640 kB on the largest map: 200 MB is the most.
   ['thousands of scatter areas', 'is too large.', { 'map.json': claims('map.json', 100, 5000) }],
   ['many scatter areas on two floors', 'is too large.', { 'map.json': claims('map.json', 100, 160), 'floors/1/map.json': claims('floors/1/map.json', 100, 160) }],
-  ['many painted layers on two floors', 'is too large.', { 'map.json': claims('map.json', 100, 0, 5), 'floors/1/map.json': claims('floors/1/map.json', 100, 0, 5) }],
-  ['as many on small maps', BAD, { 'map.json': claims('map.json', 10, 160, 5), 'floors/1/map.json': claims('floors/1/map.json', 10, 160, 5) }],
-  ['fewer', BAD, { 'map.json': claims('map.json', 100, 160) }],
+  ['one scatter area too many', 'is too large.', { 'map.json': claims('map.json', 100, 313) }],
+  ['as many as there may be', BAD, { 'map.json': claims('map.json', 100, 312) }],
+  ['as many on small maps', BAD, { 'map.json': claims('map.json', 10, 160), 'floors/1/map.json': claims('floors/1/map.json', 10, 160) }],
+  // A painted layer isn't built without its files, and those count as what is unpacked.
+  ['many painted layers', BAD, { 'map.json': claims('map.json', 100, 0, 8), 'floors/1/map.json': claims('floors/1/map.json', 100, 0, 8) }],
+  ['the ground of a map of the first version', BAD, { 'map.json': text({ version: 1, name: 'x', width: 100, height: 100, ground: { slots: [] }, walls: [], objects: [], lights: [] }), 'ground/weights-0.bin': undefined }],
   ['a side of a million squares', BAD, { 'map.json': claims('map.json', 1e6, 1) }],
 ])('nothing is built for what the file does not hold: %s', async (_what, why, by) => {
   // Built first, each of these would be called damaged: what it lists isn't there.
   const { saved } = await library();
   await expect(saved.addFile(changed(sent(), by))).rejects.toThrow(why);
 });
+
+test('lists that would take minutes to read are too large, on one floor or on several', () => {
+  const lights = (file: string, n: number) => { const map = JSON.parse(strFromU8(unzipSync(sent())[file])); return text({ ...map, lights: Array.from({ length: n }, (_, i) => ({ id: `l${i}`, pos: { x: 1, y: 1 } })) }); };
+  // About 40 bytes each, and 5 MB are the most.
+  const read = (by: Record<string, Uint8Array>) => () => checkRoomFile(changed(sent(), by));
+  expect(read({ 'map.json': lights('map.json', 200_000) })).toThrow('is too large.');
+  expect(read({ 'map.json': lights('map.json', 80_000), 'floors/1/map.json': lights('floors/1/map.json', 80_000) })).toThrow('is too large.');
+  expect(read({ 'assets/index.json': text(Array.from({ length: 60_000 }, () => own.meta)) })).toThrow('is too large.');
+  expect(read({ 'map.json': lights('map.json', 20_000) })).not.toThrow();
+});
+
+test.each<[string, Uint8Array]>([
+  ['a map 150 squares wide', claims('map.json', 150, 0)],
+  ['a map without sides', text({ version: 2, name: 'x', size: [9, 5] })],
+  ['a map that is no JSON', strToU8('later')],
+  ['5,000 scatter areas', claims('map.json', 100, 5000)],
+  ['long lists', text({ version: 2, more: 'x'.repeat(6_000_000) })],
+])('a room from a newer version is called that, whatever is in it: %s', (_what, map) => {
+  expect(() => checkRoomFile(changed(relabelled({ format: 3 }), { 'map.json': map }))).toThrow(NEWER);
+});
+
+test('a house of five floors on the largest maps, with boards and woods on each, can be sent and added', async () => {
+  const floors = [0, 1, -1, 2, 3].map((level): MapDoc => {
+    const map = new MapBuilder('H', 100, 100, 'grass').room(2, 2, 90, 90, { floor: 'wood-planks' }).doc;
+    // A saved room has its floor on a layer of its own.
+    const boards: PaintLayer = { id: 'floor', kind: 'paint', name: 'Floor' };
+    ensureGround(map, boards);
+    map.layers.splice(1, 0, boards);
+    map.scatter = [0, 1, 2, 3].map((i) => wood(map, `w${i}`, 20 + 15 * i, 30, 5));
+    return { ...map, floor: { building: 'b', level } };
+  });
+  const file = writeRoom(floors, new Map(), label, picture), { saved } = await library();
+  expect(aboutRoomFile(file)).toEqual({ says: [] });
+  expect(await saved.addFile(file)).toMatchObject({ floors: 5, state: 'ok' });
+}, 120_000);
 
 test('a name is one line of at most 60 letters, and is kept as text', async () => {
   const named = (name: string) => checkRoomFile(relabelled({ name })).info.name;
@@ -158,6 +199,9 @@ test('a name is one line of at most 60 letters, and is kept as text', async () =
   // What can't be seen is dropped, but for what joins an emoji and gives it its colour.
   expect(named('I\u200Bn\u00ADn\u3164\uFEFF ❤️👩🏽‍🚒')).toBe('Inn ❤️👩🏽‍🚒');
   expect(named('a\u200Db')).toBe('ab');
+  // Persian parts a word with it.
+  expect(named('خانه\u200Cها')).toBe('خانه\u200Cها');
+  expect(named('\u200CInn \u200C2\u200C')).toBe('Inn 2');
   expect(named('Phở Cà')).toBe('Phở Cà');
   expect(named(`I${'\u0301'.repeat(400)}nn`)).toBe(`I${'\u0301'.repeat(4)}nn`);
   for (const none of ['', ' \n ', '\u0000', '\u3164', '\u200B\u200D\u2060', '\uFE0F', '\u0301\u0301', '\u2800']) expect(named(none), JSON.stringify(none)).toBe('Room');

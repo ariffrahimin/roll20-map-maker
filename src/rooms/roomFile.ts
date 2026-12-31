@@ -108,6 +108,9 @@ export function readRoom(file: Uint8Array): RoomMaps {
   return { docs, userAssets };
 }
 
+/** Whether a later version made it, as its label says. Nothing else is read. */
+export const isNewerRoom = (file: Uint8Array): boolean => isNewer(rawLabel(file)?.format);
+
 function readLabel(raw: any): RoomInfo | null {
   const side = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
   if (typeof raw?.name !== 'string' || typeof raw.format !== 'number' || raw.format < 1 || !side(raw.w) || !side(raw.h)) return null;

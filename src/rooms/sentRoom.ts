@@ -1,12 +1,11 @@
 import { strFromU8, unzipSync } from 'fflate';
 import type { AssetMeta } from '../assets/types';
 import { clipOfMap } from '../model/clipboard';
-import { maskSize } from '../model/mapDoc';
 import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { gmKnows } from '../model/secrets';
 import { MAX_MAP_SIDE, MIN_MAP_SIDE, type MapDoc } from '../model/types';
 import { carriedArt, NewerFormatError } from '../project/projectFile';
-import { readRoom, readRoomInfo, roomName, ROOM_LABEL, type RoomInfo, type RoomMaps } from './roomFile';
+import { isNewerRoom, readRoom, readRoomInfo, roomName, ROOM_LABEL, type RoomInfo, type RoomMaps } from './roomFile';
 import { MAX_PX } from './roomPicture';
 import type { SavedRoom } from './savedRooms';
 
@@ -15,20 +14,20 @@ export const ROOM_FILTER = { name: 'Saved room', extensions: ['maproom'] };
 
 /** Why a file can't be added, in words that follow its name: "is damaged." */
 export class SentRoomError extends Error {}
-const TOO_LARGE = 'is too large.';
+const TOO_LARGE = 'is too large.', NEWER = 'was made by a newer version of Map Maker. Update the app, then add it again.';
 
-/** How much a room's file may hold once it is unpacked, in bytes: more than rooms need, and what a computer can still hold. */
+/** How much a room's file may hold once it is unpacked, in bytes, pictures and painted layers together: more than rooms need, and what a computer can still hold. */
 const MAX_UNPACKED = 500_000_000;
 /** The same for its lists alone, which take many times that when they are read. */
-const MAX_LISTS = 50_000_000;
-/** How much the scatter areas and painted layers of its maps may take when they are read, in bytes. */
+const MAX_LISTS = 5_000_000;
+/** How much the scatter areas of its maps may take when they are read, in bytes: each has a mask of the whole map. */
 const MAX_MASKS = 200_000_000;
 /** How much of a name is looked at, in characters: more than 60 letters need. */
 const MAX_NAME = 1000;
 /** Characters that break a line or stand for nothing. */
 const BREAKS = /[\p{Cc}\p{Cs}\s]+/gu;
-/** Characters that aren't seen, or turn the words around them the other way. What joins two emoji, or gives one its colour, stays. */
-const UNSEEN = /(?!(?<=[\p{Extended_Pictographic}\p{EMod}\ufe0f])\u200d(?=\p{Extended_Pictographic})|(?<=\p{Emoji})\ufe0f)[\p{Cf}\p{DI}]/gu;
+/** Characters that aren't seen, or turn the words around them the other way. What joins two emoji or gives one its colour stays, and what parts two letters, as Persian does. */
+const UNSEEN = /(?!(?<=[\p{Extended_Pictographic}\p{EMod}\ufe0f])\u200d(?=\p{Extended_Pictographic})|(?<=\p{Emoji})\ufe0f|(?<=\p{L}\p{M}*)\u200c(?=\p{L}))[\p{Cf}\p{DI}]/gu;
 /** Marks on a letter beyond those that a language needs. */
 const MANY_MARKS = /(\p{M}{4})\p{M}+/gu;
 
@@ -39,19 +38,20 @@ function plainText(text: string): string {
 }
 
 /** The names of the files in a zip file, and how large they are together. Nothing is unpacked. */
-function listed(data: Uint8Array): { names: Set<string>; size: number; lists: number } {
+function listed(data: Uint8Array): { names: Set<string>; size: number; lists: number; label: number } {
   const names = new Set<string>();
-  let size = 0, lists = 0;
+  let size = 0, lists = 0, label = 0;
   unzipSync(data, { filter: (f) => {
     names.add(f.name);
     size += f.originalSize;
     if (f.name.endsWith('.json')) lists += f.originalSize;
+    if (f.name === ROOM_LABEL) label += f.originalSize;
     return false;
   } });
-  return { names, size, lists };
+  return { names, size, lists, label };
 }
 
-/** How much the masks of all its maps take once they are read, in bytes, as the maps themselves say. Only their lists are read. */
+/** How much the masks of the scatter areas on all its maps take once they are read, in bytes, as the maps themselves say. Only their lists are read. */
 function masksOf(data: Uint8Array): number {
   const files = unzipSync(data, { filter: (f) => /^(floors\/-?\d+\/)?map\.json$/.test(f.name) });
   let bytes = 0;
@@ -60,10 +60,7 @@ function masksOf(data: Uint8Array): number {
     // One of a later version is refused before anything is built.
     if (map?.version > 2) continue;
     if (!isSide(map?.width, MAX_MAP_SIDE) || !isSide(map.height, MAX_MAP_SIDE)) throw new SentRoomError('is damaged.');
-    const count = (list: unknown) => (Array.isArray(list) ? list.length : 0), { w, h } = maskSize(map);
-    const painted = Array.isArray(map.layers) ? map.layers.filter((l: any) => l?.ground).length : 1;
-    // A painted layer has two masks with four numbers for each place.
-    bytes += count(map.scatter) * map.width * map.height * CELLS_PER_SQUARE ** 2 + painted * w * h * 8;
+    if (Array.isArray(map.scatter)) bytes += map.scatter.length * map.width * map.height * CELLS_PER_SQUARE ** 2;
   }
   return bytes;
 }
@@ -114,8 +111,10 @@ function sizeOf(doc: MapDoc, { w, h }: RoomInfo): { w: number; h: number } {
 export function checkRoomFile(data: Uint8Array): { info: RoomInfo; picture: Uint8Array | null } & RoomMaps {
   if (!isZip(data)) throw new SentRoomError("isn't a saved room.");
   try {
-    const { names, size, lists } = listed(data);
+    const { names, size, lists, label } = listed(data);
     if (!names.has(ROOM_LABEL)) throw new SentRoomError("isn't a saved room.");
+    // Before anything else: what a later version changed may not be readable here.
+    if (label <= MAX_LISTS && isNewerRoom(data)) throw new SentRoomError(NEWER);
     if (size > MAX_UNPACKED || lists > MAX_LISTS || masksOf(data) > MAX_MASKS) throw new SentRoomError(TOO_LARGE);
     const maps = readRoom(data), { info, picture } = readRoomInfo(data)!;
     if (![...maps.userAssets.values()].every((a) => isMeta(a.meta))) throw new SentRoomError('is damaged.');
@@ -123,7 +122,7 @@ export function checkRoomFile(data: Uint8Array): { info: RoomInfo; picture: Uint
     return { ...maps, info: { ...info, ...sizeOf(maps.docs[0], info), name }, picture: picture && isRoomPicture(picture) ? picture : null };
   } catch (e) {
     if (e instanceof SentRoomError) throw e;
-    throw new SentRoomError(e instanceof NewerFormatError ? 'was made by a newer version of Map Maker. Update the app, then add it again.' : 'is damaged.');
+    throw new SentRoomError(e instanceof NewerFormatError ? NEWER : 'is damaged.');
   }
 }
 
