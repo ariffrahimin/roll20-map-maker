@@ -6,6 +6,7 @@ import { floorSquares, houseOf, type Floor, type House } from '../../../src/mode
 import { alongWith, cornersOf, deleteOthers } from '../../../src/model/placeHouse';
 import { placeItems, type Placed } from '../../../src/model/placeItems';
 import { moveBy, placementOn, putEdge, putObject, putPoint, putSquare, type Placement, type TurnWay } from '../../../src/model/placement';
+import { playersMap } from '../../../src/model/secrets';
 import { dominantSlot, fillSquares, type Square } from '../../../src/model/squares';
 import { matching, waysOf } from '../../../src/model/stairs';
 import { turnItems, type Turned } from '../../../src/model/turnItems';
@@ -280,6 +281,21 @@ describe('floor without rooms, and what lies where the house goes', () => {
     }
   });
 
+  test('what goes along on the boards of the open floor is not selected after it, unless it was before', () => {
+    const upper = map(24).room(3, 3, 5, 5).paint(6, 3, 9, 6, 'wood-planks').doc;
+    upper.objects.push(crate('bed', 4.5, 4.5), crate('chair', 7.5, 4.5), crate('table', 8.5, 4.5));
+    upper.walls.push(wall('rail', [7, 7], [10, 7]));
+    upper.scatter = [grove(upper, 'ivy', 6, 3, 8, 5)];
+    const floors = building({ 0: roomsAt([2, 2, 9, 6]), 1: upper }), h = houseOf(floors, 'f1', [...all(upper), 'table'])!, walls = upper.walls.filter((w) => w.room).map((w) => w.id);
+    for (const make of [() => plan(h, moveBy({ x: 6, y: 5 })), () => planTurn(h, 'mirror')]) {
+      const step = done(make()), undo = run(floors, h, step), now = upper.walls.filter((w) => w.room).map((w) => w.id);
+      expect(now).toHaveLength(walls.length);
+      expect([...step.ids].sort()).toEqual([...now, 'bed', 'table'].sort());
+      expect(upper.objects.find((o) => o.id === 'chair')!.pos).not.toEqual({ x: 7.5, y: 4.5 });
+      undo();
+    }
+  });
+
   test('it turns with them on the open floor, and stays on the map with them', () => {
     for (const way of WAYS) {
       const upper = map(24).room(2, 10, 4, 12).paint(5, 10, 15, 13, 'wood-planks').doc, floors = building({ 0: roomsAt([2, 10, 8, 12]), 1: upper }), h = pick(floors, 1)!;
@@ -317,6 +333,34 @@ describe('floor without rooms, and what lies where the house goes', () => {
   });
 });
 
+describe('secrets on another floor', () => {
+  const secret = () => {
+    const b = map(24).room(2, 2, 6, 6).room(7, 2, 9, 6).opening('secret', 7, 4.5).opening('door', 2, 4.5).obj('bed', 8.5, 3.5).label(4, 4, 'hall');
+    b.gmOnly((x) => x.obj('spiked-pit', 4.5, 5.5).scatter([['bush', false]], (x, y) => x > 3 && x < 5 && y > 3 && y < 5).path('dirt-road', [[3, 3], [6, 3]]));
+    b.doc.notes = { items: [note('trap', 5, 5)] };
+    const floors = building({ 0: roomsAt([2, 2, 9, 6]), 1: b.doc });
+    return { floors, upper: b.doc, h: pick(floors, 0)! };
+  };
+
+  test.each([['moved', null], ['turned right', 'right'], ['turned left', 'left'], ['mirrored', 'mirror']] as const)('%s, they go along and the players still see none', (_how, way) => {
+    const { floors, upper, h } = secret(), pit = upper.objects.find((o) => o.asset === 'starter:spiked-pit')!, was = { ...pit.pos }, gm = pit.layer!;
+    run(floors, h, done(way ? planTurn(h, way) : plan(h, moveBy({ x: 5, y: 4 }))));
+    // The GM still has all of it, where the house is now.
+    const { squares } = pick(floors, 0)!.others[0], on = ({ x, y }: Vec2) => squares.some((s) => s.x === Math.floor(x) && s.y === Math.floor(y));
+    expect(upper.walls.flatMap((w) => w.kinds).filter((k) => k === 'secret')).toHaveLength(1);
+    expect(pit.pos).not.toEqual(was);
+    expect(on(pit.pos)).toBe(true);
+    expect([pit, upper.scatter![0], upper.paths![0]].map((x) => x.layer)).toEqual([gm, gm, gm]);
+    const seen = playersMap(upper);
+    expect(seen.walls.flatMap((w) => w.kinds).filter((k) => k !== 'wall')).toEqual(['door']);
+    expect(seen.layers.some((l) => l.id === gm)).toBe(false);
+    expect(seen.objects.map((o) => o.asset)).toEqual(['starter:bed']);
+    expect([seen.scatter, seen.paths, seen.notes]).toEqual([[], [], undefined]);
+    // As it would be if there had never been a secret door.
+    expect(roomEdges(seen).map(edgeText).sort()).toEqual(roomEdges(upper).map((e) => edgeText(e.kind === 'secret' ? { ...e, kind: 'wall' } : e)).sort());
+  });
+});
+
 describe('all floors or none', () => {
   const two = (level = 1): Floor[] => building({ 0: roomsAt([2, 2, 6, 6]), [level]: map(24).room(2, 2, 6, 6, { roof: 'thatch' }).doc });
   /** The refusal of a move by 8 squares; no floor is any different after it. */
@@ -350,6 +394,11 @@ describe('all floors or none', () => {
     run(fits, h, done(planTurn(h, 'right')));
     expect(pick(fits, 0)!.others[0].squares).toEqual(box(3, 0, 6, 5));
     expect(pick(fits, 0)!.open.squares).toEqual(box(3, 0, 6, 5));
+  });
+
+  test('a floor that a placement changes nothing on is a fault, not left out', () => {
+    const floors = two(), h = pick(floors, 0)!, placed = done(placeItems(openOf(h), h.open.ids, moveBy({ x: 8, y: 0 }), newId, h.open));
+    expect(() => alongWith(placed, h, moveBy({ x: 0, y: 0 }), newId)).toThrow('Upper floor');
   });
 
   test('what is refused on the open floor is so here, too', () => {
@@ -408,7 +457,8 @@ test('the corners of the other floors keep a drag and a turn on each map', () =>
 });
 
 describe('deleting the other floors', () => {
-  const steps = (h: House) => { const s = deleteOthers(h, newId); if ('notice' in s) throw new Error(s.notice); return s; };
+  const removal = (h: House) => { const s = deleteOthers(h, newId); if ('notice' in s) throw new Error(s.notice); return s; };
+  const steps = (h: House) => removal(h).steps;
 
   test('takes their rooms, walls and things, opens open floors again, and leaves the open floor alone', () => {
     const floors = manor(), h = pick(floors, 0)!, start = floors.map((f) => snapshot(f.doc!)), todo = steps(h);
@@ -435,6 +485,33 @@ describe('deleting the other floors', () => {
     steps(h)[0].command.do(upper);
     expect([...floorSquares(upper)].flatMap((v, i) => (v ? [i] : []))).toEqual(box(12, 2, 15, 5).map((s) => s.y * upper.width + s.x));
     checkRooms(upper);
+  });
+
+  test('says what stays on hidden and locked layers, by floor', () => {
+    const floors = manor(), upper = docOn(floors, 1), attic = docOn(floors, 2), cellar = docOn(floors, -1);
+    expect(removal(pick(floors, 0)!).says).toEqual([]);
+    layer(upper, 'lights', { locked: true });
+    layer(upper, 'objects', { hidden: true });
+    upper.names!.locked = true;
+    layer(attic, 'objects', { locked: true });
+    const { steps: todo, says } = removal(pick(floors, 0)!);
+    expect(says).toEqual(['What is on Objects, Lights and Names stayed where it was on Upper floor.', 'What is on Objects stayed where it was on Attic.']);
+    for (const s of todo) s.command.do(floors.find((f) => f.id === s.id)!.doc!);
+    expect([upper.objects.length, upper.lights.length, attic.objects.length, cellar.objects.length]).toEqual([2, 1, 2, 0]);
+  });
+
+  test('paint on a hidden layer is said where paint is taken away, on open floors only', () => {
+    const painted = (level: number) => {
+      const doc = map(24).room(2, 2, 6, 6).doc, over: PaintLayer = { id: 'over', kind: 'paint', name: 'Carpets' };
+      doc.layers.splice(1, 0, over);
+      const ground = ensureGround(doc, over);
+      ground.slots[1] = 'starter:wood-planks';
+      fillSquares(doc, box(3, 3, 5, 5), 1, ground);
+      over.hidden = true;
+      return removal(pick(building({ 0: roomsAt([2, 2, 6, 6]), [level]: doc }), 0)!).says;
+    };
+    expect(painted(1)).toEqual(['What is on Carpets stayed where it was on Upper floor.']);
+    expect(painted(-1)).toEqual([]);
   });
 
   test('a room without walls goes too; a locked layer on one floor stops all of it', () => {

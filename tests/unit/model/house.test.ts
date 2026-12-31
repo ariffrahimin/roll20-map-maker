@@ -338,7 +338,9 @@ describe('what is taken on a floor', () => {
     expect(open.boards).toEqual(box(7, 3, 9, 6));
     expect(open.rooms).toEqual([1]);
     expect(open.ids).toEqual([...ids, ...open.ids.slice(ids.length)]);
-    expect(open.ids.slice(ids.length).sort()).toEqual(['across', 'lantern', 'loose', 'moss', 'on boards', 'rail', 'terrace']);
+    expect(open.along).toEqual(open.ids.slice(ids.length));
+    expect(houseOf(floors, 'f1', [...ids, 'on boards'])!.open.along).not.toContain('on boards');
+    expect([...open.along].sort()).toEqual(['across', 'lantern', 'loose', 'moss', 'on boards', 'rail', 'terrace']);
   });
 
   test('a room that another floor has in its courtyard comes along, as it does when the house is picked', () => {

@@ -25,8 +25,8 @@ import { roomsWhole, wholeRooms, type WholeRooms } from './wholeRooms';
  * For a house with floors `others` are the steps on its other floors, and `says` whole sentences about those.
  */
 export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[]; others?: FloorStep[]; says?: string[] } | Refusal;
-/** What goes of a floor: whole rooms by their ids, whatever walls they have left, and squares with floor but no room. */
-export interface FloorPart { rooms: number[]; boards: Square[] }
+/** What goes of a floor: whole rooms by their ids, whatever walls they have left, and squares with floor but no room. `along` names things that go too but aren't to be selected after it. */
+export interface FloorPart { rooms: number[]; boards: Square[]; along?: string[] }
 /** The same for whole rooms, before the things in them are added to the command. */
 type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Command }>, 'command'> | Refusal;
 
@@ -44,17 +44,17 @@ export function placeItems(doc: MapDoc, ids: string[], p: Placement, newId: () =
   const picked = pruneSelection(doc, ids), has = new Set(picked), whole = part ? roomsWhole(doc, part.rooms) : wholeRooms(doc, ids);
   const areas = (doc.scatter ?? []).filter((a) => has.has(a.id)).map((a) => ({ a, to: landArea(doc, liftArea(doc, a), p, a.id) }));
   const loose = [...placeLoose(doc, has, (q) => putPoint(p, q), (o) => putObject(p, o)), ...areas.map(({ a, to }) => replaceArea(a, to, 'Move'))];
-  const gone = new Set(areas.filter(({ to }) => !to).map(({ a }) => a.id)), left = (all: string[]) => all.filter((id) => !gone.has(id));
+  const not = new Set([...areas.filter(({ to }) => !to).map(({ a }) => a.id), ...(part?.along ?? [])]), toSelect = (all: string[]) => all.filter((id) => !not.has(id));
   if (whole) {
     const rooms = moveRooms(doc, whole, part?.boards ?? [], picked, p, newId);
     if ('notice' in rooms) return rooms;
-    return { ...rooms, ids: left(rooms.ids), command: batch('Move', [...rooms.commands, ...loose]) };
+    return { ...rooms, ids: toSelect(rooms.ids), command: batch('Move', [...rooms.commands, ...loose]) };
   }
   const walls = doc.walls.filter((w) => has.has(w.id)).map((w) => replaceWall(movedWall(w, p), 'Move wall'));
   const commands = [...loose, ...walls];
   if (!commands.length) return null;
   const onlyObjects = commands.length === doc.objects.filter((o) => has.has(o.id)).length;
-  return { command: batch(onlyObjects ? 'Move objects' : 'Move', commands), ids: left(picked), ground: [] };
+  return { command: batch(onlyObjects ? 'Move objects' : 'Move', commands), ids: toSelect(picked), ground: [] };
 }
 
 /** Changes the picked objects as `object` says, and puts the picked lights, names and notes and the points of picked paths where `to` says. Letters stay upright, or as the GM turned them. */
@@ -130,12 +130,12 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, boards: Square[], picked: str
   };
 }
 
-/** Names of the hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. */
-function leftBehind(doc: MapDoc, squares: Square[]): string[] {
+/** Names of the hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. Without `floor` the paint is meant to stay, and isn't named. */
+export function leftBehind(doc: MapDoc, squares: Square[], floor = true): string[] {
   const inside = new Set(squares.map((s) => s.y * doc.width + s.x));
   const within = ({ pos }: { pos: Vec2 }) => pos.x >= 0 && pos.x < doc.width && inside.has(Math.floor(pos.y) * doc.width + Math.floor(pos.x));
   const texts: TextRow[] = (['names', 'notes'] as const).filter((k) => doc[k]?.items.some(within)).map((k) => textRow(doc, k));
-  const holds = new Set<Layer | undefined>([...doc.objects.filter(within).map((o) => itemLayer(doc, o)), ...hiddenFloors(doc, squares)]);
+  const holds = new Set<Layer | undefined>([...doc.objects.filter(within).map((o) => itemLayer(doc, o)), ...(floor ? hiddenFloors(doc, squares) : [])]);
   if (doc.lights.some(within)) holds.add(lightsLayer(doc));
   // Rooms don't move when Walls is closed, but floor without rooms does.
   const touches = (q: Vec2) => squaresAt(q).some((s) => inMap(doc, s) && inside.has(s.y * doc.width + s.x));

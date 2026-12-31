@@ -26,8 +26,10 @@ export interface Piece {
   boards: Square[];
   /** Its rooms, each whole, also when their walls can't be picked because the layer is hidden or locked. */
   rooms: number[];
-  /** What to select for it. */
+  /** What goes with it. */
   ids: string[];
+  /** Those of `ids` that weren't picked on the open floor and only go because they lie on its boards: they aren't selected after it. */
+  along: string[];
   /** Whether a dug cave touches it, which stays. The panel says so of other floors only: rooms leave caves behind without floors too, and on the open floor the GM sees it. */
   cave: boolean;
 }
@@ -177,16 +179,17 @@ function pieceOf(floor: ReadFloor, shift: Vec2, parts: Part[], picked?: string[]
   const { doc } = floor, squares = parts.flatMap((p) => p.squares).sort((a, b) => a.y - b.y || a.x - b.x);
   const rooms = parts.flatMap((p) => p.rooms).sort((a, b) => a - b), boards = squares.filter((s) => !roomAt(doc, s));
   const inRooms = pickRooms(doc, rooms), more = boards.length ? thingsOn(doc, squares) : [];
-  let ids: string[];
+  let ids: string[], along: string[] = [];
   if (picked) {
     // What lies on boards can't be picked with the rooms, and would be left in the air. What was unpicked in a room stays.
-    const known = new Set(inRooms);
-    ids = [...picked, ...more.filter((id) => !known.has(id))];
+    const known = new Set([...inRooms, ...picked]);
+    along = more.filter((id) => !known.has(id));
+    ids = [...picked, ...along];
   } else {
     const of = new Set(rooms), roofs = isOpen(roofsLayer(doc)) ? roofGroups(doc).filter((g) => of.has(doc.rooms!.ids[g.squares[0]])) : [];
     ids = [...inRooms, ...more, ...roofs.map((g) => g.id)];
   }
-  return { floor, shift, squares, boards, rooms, ids: [...new Set(ids)], cave: touchesCave(doc, squares) };
+  return { floor, shift, squares, boards, rooms, ids: [...new Set(ids)], along, cave: touchesCave(doc, squares) };
 }
 
 /** The other floors by how far they are from `here`, the one above before the one below. */
