@@ -456,6 +456,116 @@ describe('on a floor with several layers', () => {
     expect(ok(pasteOthers(clip, { x: 11, y: 0 }, floorsWith(aside), 'f0', newId)).says).toEqual([TOOK]);
   });
 
+  /** What of paint that shows lies over the things and walls on these squares, by the names of the layers. */
+  const covered = (doc: MapDoc, squares: Square[]): string[] => {
+    const on = new Set(squares.map((s) => `${s.x},${s.y}`)), used = doc.objects.filter((o) => on.has(`${Math.floor(o.pos.x)},${Math.floor(o.pos.y)}`)).map((o) => o.layer);
+    const lowest = Math.min(...doc.layers.flatMap((l, i) => (!l.hidden && (l.kind === 'walls' || used.includes(l.id)) ? [i] : [])));
+    return doc.layers.slice(lowest).filter((l): l is PaintLayer => l.kind === 'paint' && !l.hidden && !!l.ground)
+      .filter((l) => squares.some((s) => [0, 5, 10, 15].some((m) => l.ground!.slots.some((_x, k) => getWeight(doc, k, s.x * 16 + m, s.y * 16 + m, l.ground) > 0)))).map((l) => l.name);
+  };
+  const LANDED = LOOK.map((s) => ({ x: s.x + 10, y: s.y }));
+  /** An upper floor that holds the house itself, its things on the lower of two layers with paint between them, and optionally the bed on one for the GM. */
+  const stacked = (gm = false) => {
+    const upper = map(24).room(2, 2, 7, 5).obj('bed', 3.5, 4.5).doc, floors = building({ 0: roomsAt([2, 2, 7, 5]), 1: upper });
+    const [base, objects, ...rest] = upper.layers;
+    upper.layers = [base, ...(gm ? [{ id: 'mine', kind: 'objects' as const, name: 'Traps', gm: true as const }] : []), objects, { id: 'two', kind: 'paint', name: 'Paint layer 2' }, { id: 'more', kind: 'objects', name: 'Object layer 2' }, ...rest];
+    if (gm) upper.objects.push(crate('trap', 5.5, 3.5, { layer: 'mine', asset: 'starter:spiked-pit' }));
+    for (const o of upper.objects) o.layer ??= 'objects';
+    paint(upper, 'two', [12, 2, 17, 5], 'starter:cobblestone');
+    return { upper, floors };
+  };
+
+  test('things that go back to their own layer have the floor beneath them, also cut and set down where they were', () => {
+    for (const cut of [false, true]) {
+      const { upper, floors } = stacked(), h = pick(floors, 0)!, was = look(upper, 0), { clip } = copyHouse(h);
+      if (cut) for (const s of ok(deleteOthers(h, newId)).steps) s.command.do(upper);
+      const x = cut ? 0 : 10, { says } = setDown(cut ? { ...clip, cut: true } : clip, { x, y: 0 }, floors);
+      expect(upper.objects.map((o) => o.layer)).toEqual(cut ? ['objects'] : ['objects', 'objects']);
+      expect(covered(upper, cut ? LOOK : LANDED)).toEqual([]);
+      expect(look(upper, x)).toEqual(was);
+      expect(says).toEqual(cut ? [] : [TOOK]);
+    }
+  });
+
+  test('what only the GM sees has the floor beneath it, on its own layer, the topmost or a new one', () => {
+    const { upper, floors } = stacked(true), { clip } = copyHouse(pick(floors, 0)!);
+    setDown(clip, step, floors);
+    expect(upper.objects.map((o) => o.layer)).toEqual(['objects', 'mine', 'objects', 'mine']);
+    expect(covered(upper, LANDED)).toEqual([]);
+    for (const own of [true, false]) {
+      const other = layered();
+      // Under the paint, as the layer for objects that is added goes above it.
+      other.layers = [other.layers[0], ...(own ? [{ id: 'g', kind: 'objects' as const, name: 'Traps', gm: true as const }] : [{ ...at(other, 'objects') as unknown as ObjectsLayer }]), at(other, 'cobbles'), ...other.layers.slice(own ? 2 : 4)];
+      if (!own) other.layers = other.layers.filter((l) => l.id !== 'props');
+      const { says } = setDown(clip, step, floorsWith(other));
+      expect(says).toEqual([TOOK]);
+      expect(covered(other, LANDED)).toEqual([]);
+    }
+  });
+
+  test('a new layer for the GM, and roofs that lie low, have the floor beneath them too', () => {
+    const { upper, floors } = stacked(true);
+    upper.objects = upper.objects.filter((o) => o.layer === 'mine');
+    const { clip } = copyHouse(pick(floors, 0)!), low = () => { const doc = layered(), [base, cobbles, objects, , ...rest] = doc.layers; doc.layers = [base, objects, cobbles, ...rest]; return doc; };
+    const there = low();
+    setDown(clip, step, floorsWith(there));
+    expect(there.layers.map((l) => l.kind).slice(0, 4)).toEqual(['paint', 'objects', 'objects', 'paint']);
+    expect([layerById(there, there.objects[0].layer!)!.name, covered(there, LANDED)]).toEqual(['GM only', []]);
+
+    const roofed = map(24).room(2, 2, 7, 5, { roof: 'slate' }).doc, under = low(), roofs = under.layers.pop()!;
+    under.layers.splice(1, 0, roofs);
+    setDown(copyHouse(pick(building({ 0: roomsAt([2, 2, 7, 5]), 1: roofed }), 0)!).clip, step, floorsWith(under));
+    expect([at(under, 'cobbles').ground!.slots.includes('starter:flagstone'), getWeight(under, 1, 13 * 16, 3 * 16, at(under, 'cobbles').ground)]).toEqual([false, 0]);
+  });
+
+  test('with every open paint layer over the things, the floor goes on the lowest and it is said', () => {
+    const { upper, floors } = stacked();
+    upper.layers.splice(4, 0, { id: 'three', kind: 'paint', name: 'Paint layer 3' });
+    const { clip } = copyHouse(pick(floors, 0)!), base = structuredClone(at(upper, 'base').ground);
+    at(upper, 'base').locked = true;
+    const p = pasteOthers(clip, step, floors, 'f0', newId);
+    expect(ok(p).says).toEqual([TOOK, 'Every open paint layer on Upper floor lies over the things, so its floor covers them.']);
+    setDown(clip, step, floors);
+    expect(at(upper, 'two').ground!.slots).toContain('starter:flagstone');
+    expect([at(upper, 'three').ground, at(upper, 'base').ground]).toEqual([undefined, base]);
+  });
+
+  test('whatever the layers, the house looks as it was copied with its things on its floor, or something is said', { timeout: 60_000 }, () => {
+    let seed = 7, looked = 0, said = 0, refused = 0;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646, maybe = (p: number) => random() < p, any = <T,>(list: T[]): T => list[Math.floor(random() * list.length)];
+    /** An upper floor with the house, and layers of any order, paint and state. */
+    const stack = (): MapDoc => {
+      const doc = map(19, 8).room(2, 2, 4, 5).paint(5, 2, 8, 6, 'wood-planks').obj('bed', 3.5, 4.5).obj('chest', 6.5, 3.5).obj('crate', 2.5, 2.5).doc, [base, ...rest] = doc.layers;
+      doc.floor = { building: 'b', level: 1, open: true };
+      for (let i = 1 + Math.floor(random() * 3); i; i--) rest.push({ id: `p${i}`, kind: 'paint', name: `Paint ${i}` });
+      for (let i = Math.floor(random() * 3); i; i--) rest.push({ id: `o${i}`, kind: 'objects', name: `Things ${i}`, ...(maybe(0.4) && { gm: true as const }) });
+      doc.layers = [base, ...rest.map((l) => ({ l, by: random() })).sort((a, b) => a.by - b.by).map((x) => x.l)];
+      for (const o of doc.objects) o.layer = any(objectLayers(doc)).id;
+      if (maybe(0.4)) paint(doc, 'base', [6, 4, 6, 4], '');
+      for (const l of paintLayers(doc)) {
+        if (l.id !== 'base' && maybe(0.3)) paint(doc, l.id, [2, 2, 1 + Math.ceil(random() * 6), 5], 'starter:sand', any([[255], [100], [0, 200]]));
+        if (maybe(0.5)) paint(doc, l.id, [12, 2, 17, 5], any(['starter:cobblestone', 'starter:snow']), any([[255], [90, 255]]));
+      }
+      for (const l of doc.layers) if (maybe(0.15)) l[any(['locked', 'hidden'] as const)] = true;
+      return doc;
+    };
+    for (let i = 0; i < 200; i++) {
+      const from = stack(), house = pick(building({ 0: roomsAt([2, 2, 7, 5]), 1: from }), 0);
+      if (house?.others.length !== 1) continue;
+      const { clip } = copyHouse(house), { squares } = house.others[0], to = maybe(0.6) ? from : stack(), floors = floorsWith(to);
+      const lookAt = (doc: MapDoc, x: number) => { const f = copyFloor(doc, squares.map((s) => ({ x: s.x + x, y: s.y })), { x: 2 + x, y: 2 }, { w: 6, h: 4 }); return Object.fromEntries(f.textures.map((t, k) => [t, [...f.weights[k]].join()]).sort()); };
+      const was = lookAt(from, 0), layers = JSON.stringify(to.layers.map(({ ground: _g, ...l }: Layer & { ground?: unknown }) => [l.name, l.locked, l.hidden])), p = pasteOthers(clip, step, floors, 'f0', newId);
+      if ('notice' in p) { refused++; continue; }
+      const before = new Set(to.objects), { says } = setDown(clip, step, floors);
+      if (says.some((s) => /still lies over|covers them/.test(s))) { said++; continue; }
+      looked++;
+      expect(lookAt(to, 10), layers).toEqual(was);
+      expect(covered({ ...to, objects: to.objects.filter((o) => !before.has(o)) }, squares.map((s) => ({ x: s.x + 10, y: s.y }))), layers).toEqual([]);
+    }
+    // None of the three is there for show.
+    expect([looked > 50, said > 10, refused > 10], `${looked} ${said} ${refused}`).toEqual([true, true, true]);
+  });
+
   test('a paste on the open floor alone goes on its layer, and touches no other', () => {
     const doc = layered(), clip = house(false).others![0].clip, cobbles = structuredClone(at(doc, 'cobbles').ground);
     const { boards: _boards, ...room } = clip;

@@ -50,7 +50,7 @@ describe('things only the GM sees', () => {
     done(doc, hideFromPlayers(doc, ['crate', 'low-trap'], nextId));
     expect(['crate', 'low-trap'].map((id) => layerOf(doc, id))).toEqual([GM_LAYER, 'Low']);
     first.locked = true;
-    expect(gmLayerFor(doc, nextId)).toEqual({ id: 'low' });
+    expect(gmLayerFor(doc, nextId)).toEqual({ id: 'low', index: 1 });
   });
 
   test('a locked or hidden layer is named, and nothing moves', () => {

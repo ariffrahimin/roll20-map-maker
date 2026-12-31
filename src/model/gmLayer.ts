@@ -16,13 +16,13 @@ const freeName = (doc: MapDoc, name: string): string => {
   return out;
 };
 
-/** The topmost open layer only the GM sees; without any, a new one directly above the topmost object layer; or why the one there is can't be used. */
-export function gmLayerFor(doc: MapDoc, newId: () => string): { id: string; add?: Command } | Refusal {
+/** The topmost open layer only the GM sees; without any, a new one directly above the topmost object layer; or why the one there is can't be used. `index` is where it lies, or will. */
+export function gmLayerFor(doc: MapDoc, newId: () => string): { id: string; index: number; add?: Command } | Refusal {
   const top = objectLayers(doc).reverse(), secret = top.filter((l) => l.gm), open = secret.find(isOpen);
-  if (open) return { id: open.id };
+  if (open) return { id: open.id, index: layerIndex(doc, open.id) };
   if (secret.length) return refusal(secret[0])!;
-  const id = newId();
-  return { id, add: addLayer({ id, kind: 'objects', name: freeName(doc, GM_LAYER), gm: true }, top.length ? layerIndex(doc, top[0].id) + 1 : 1) };
+  const id = newId(), index = top.length ? layerIndex(doc, top[0].id) + 1 : 1;
+  return { id, index, add: addLayer({ id, kind: 'objects', name: freeName(doc, GM_LAYER), gm: true }, index) };
 }
 
 const named = (doc: MapDoc, ids: string[]): { id: string; layer?: string }[] =>

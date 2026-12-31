@@ -1,6 +1,6 @@
 import type { Targets } from './clipboard';
 import { baseLayer, isOpen, layerById, layerIndex, objectLayers, paintLayers } from './layers';
-import type { Layer, LayerKind, MapDoc, ObjectsLayer } from './types';
+import type { Layer, LayerKind, MapDoc, ObjectsLayer, PaintLayer } from './types';
 
 /** The selected layer, and the paint and object layers used last. */
 export interface LayerMemory {
@@ -46,13 +46,21 @@ export function resolveTarget(doc: MapDoc, mem: LayerMemory, kind: LayerKind): {
 
 /**
  * Where a paste goes on a map that isn't open: the topmost layer of each kind that is neither hidden nor locked, and with
- * none the bottom one, which then says why nothing can be done. The floor stays under the layer its furniture goes on, and
- * is to look as it was copied. Without an object layer that players see, `objects` is the one in `create`, to be added first.
+ * none the bottom one, which then says why nothing can be done. The floor is to look as it was copied, beneath its things
+ * (see `paintUnder`). Without an object layer that players see, `objects` is the one in `create`, to be added first.
  */
 export function targetsOf(doc: MapDoc): Targets & { create?: ObjectsLayer } {
   const top = objectLayers(doc).filter((l) => !l.gm && isOpen(l)).pop(), { layer, create } = top ? { layer: top } : resolveTarget(doc, initialMemory(doc), 'objects');
-  const paints = paintLayers(doc).filter(isOpen), under = top ? paints.filter((l) => layerIndex(doc, l.id) < layerIndex(doc, top.id)) : paints;
-  return { objects: (layer ?? create)!.id, paint: (under.pop() ?? paints.pop() ?? baseLayer(doc)).id, asCopied: true, ...(create && { create }) };
+  return { objects: (layer ?? create)!.id, paint: paintUnder(doc, doc.layers.length).layer.id, asCopied: true, ...(create && { create }) };
+}
+
+/**
+ * The paint layer for a floor whose things are on layers from index `lowest` up: the topmost open one beneath them. Without
+ * any it is the lowest open one, which `covers` them; with none open at all the base, which then says why nothing can be done.
+ */
+export function paintUnder(doc: MapDoc, lowest: number): { layer: PaintLayer; covers?: true } {
+  const open = paintLayers(doc).filter(isOpen), under = open.filter((l) => layerIndex(doc, l.id) < lowest).pop();
+  return under ? { layer: under } : open.length ? { layer: open[0], covers: true } : { layer: baseLayer(doc) };
 }
 
 /** Just above the topmost paint layer: where an object layer that is made goes. */

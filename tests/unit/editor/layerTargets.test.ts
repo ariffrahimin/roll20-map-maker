@@ -114,14 +114,6 @@ describe('targetsOf', () => {
     expect(targetsOf(doc)).toMatchObject({ objects: 'objects', paint: 'base' });
   });
 
-  test('a floor never goes over the layer its furniture goes on, as long as there is a paint layer beneath that', () => {
-    const doc = layered();
-    doc.layers.splice(4, 0, { id: 'mist', kind: 'paint', name: 'Mist' });
-    expect(targetsOf(doc)).toMatchObject({ objects: 'props', paint: 'floor' });
-    at(doc, 'floor').locked = at(doc, 'base').locked = true;
-    expect(targetsOf(doc)).toMatchObject({ objects: 'props', paint: 'mist' });
-  });
-
   test('without one, the layer to add for it', () => {
     const doc = layered(), before = structuredClone(doc.layers);
     for (const id of ['objects', 'props']) (layerById(doc, id) as ObjectsLayer).gm = true;

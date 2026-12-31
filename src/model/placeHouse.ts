@@ -16,6 +16,8 @@ export const tookRooms = (floors: string[]): string[] => (floors.length ? [`On $
 export const roofsHiddenOn = (floor: string, doc: MapDoc): string => `${roofsLayer(doc).name} is hidden on ${floor}.`;
 /** What is said of a locked paint layer that a floor set down lies under. */
 export const lockedOverOn = (floor: string, layers: string[]): string[] => layers.map((l) => `${l} is locked on ${floor}, so its paint still lies over the house.`);
+/** What is said of a floor set down over its own things. */
+export const coversOn = (floor: string): string => `Every open paint layer on ${floor} lies over the things, so its floor covers them.`;
 
 /** What is said of layers whose things a floor keeps. */
 const stayedOn = ({ floor }: Piece, layers: string[]): string[] => (layers.length ? [`What is on ${list(layers)} stayed where it was on ${floor.name}.`] : []);

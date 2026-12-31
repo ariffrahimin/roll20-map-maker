@@ -6,7 +6,7 @@ import { movedBy } from './geometry';
 import { gmLayerFor, isGmItem } from './gmLayer';
 import type { Command } from './history';
 import { floorSquares } from './house';
-import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
+import { itemLayer, layerById, layerIndex, lightsLayer, refusal, type Refusal, roofsLayer, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
 import { andThen, moveBy, placementOn, putObject, putPoint, squaresAround, turnBox, type Placement, type TurnWay } from './placement';
@@ -17,6 +17,7 @@ import { unitEdges } from './roomWalls';
 import { rugZ, topZ } from './rugs';
 import { pruneSelection } from './selection';
 import type { Square } from './squares';
+import { paintUnder } from './targets';
 import { addTexts } from './textCommands';
 import { namesOf, nextNumbers, notesOf, textRow, type TextRow } from './texts';
 import type { AssetId, Layer, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from './types';
@@ -62,15 +63,16 @@ export interface Clip {
 
 /**
  * The layers a paste may use: for things whose own layer is not there, for floors, and for what only the GM sees (else the
- * topmost of the GM's). `asCopied`: the floor is to look as it did, whatever other paint layers have there; else it goes on `paint` alone.
+ * topmost of the GM's). `asCopied`: the floor is to look as it did, whatever other paint layers have there, and to lie beneath
+ * its things; else it goes on `paint`, and no other layer changes.
  */
 export type Targets = { objects: string; paint: string; gm?: string; asCopied?: true };
 
 /**
  * A paste ready to apply, with the ids of the copies, or the reason there is none. `ground` is what
- * it paints; `roofsHidden` says that it changes roofs on a hidden layer.
+ * it paints; `roofsHidden` says that it changes roofs on a hidden layer, `covers` that the floor lies over its things.
  */
-export type Paste = { command: Command; ids: string[]; ground?: { rect: GroundRect; layer: string }; roofsHidden?: true } | Refusal;
+export type Paste = { command: Command; ids: string[]; ground?: { rect: GroundRect; layer: string }; roofsHidden?: true; covers?: true } | Refusal;
 
 const copyPoints = (pts: Vec2[]): Vec2[] => pts.map((p) => ({ ...p }));
 
@@ -249,7 +251,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
   });
   const things = [...clip.objects, ...clip.paths, ...landed.map((x) => x.a)], chosen = layerById(doc, to.gm ?? '');
   const stray = things.some((x) => clip.secret?.has(x.id) && !ownLayer(doc, clip, x));
-  const gm = !stray ? null : chosen?.kind === 'objects' && chosen.gm ? { id: chosen.id } : gmLayerFor(doc, newId);
+  const gm = !stray ? null : chosen?.kind === 'objects' && chosen.gm ? { id: chosen.id, index: layerIndex(doc, chosen.id) } : gmLayerFor(doc, newId);
   if (gm && 'notice' in gm) return gm;
   const layerFor = (x: { id: string; layer?: string }) => ownLayer(doc, clip, x)?.id ?? (clip.secret?.has(x.id) ? gm!.id : to.objects);
   const needed = new Set<Layer | TextRow | undefined>(things.map((x) => layerById(doc, layerFor(x))));
@@ -260,7 +262,12 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
     const why = l && refusal(l);
     if (why) return why;
   }
-  const rooms = (clip.rooms || clip.boards) && landRooms(doc, clip.rooms, clip.boards, d, to.paint, newId, to.asCopied);
+  // A new layer for the GM isn't there yet, but where it goes is known.
+  if (clip.rooms?.walls.length) needed.add(wallsLayer(doc));
+  if (clip.rooms?.roofs.some((r) => r)) needed.add(roofsLayer(doc));
+  const lowest = Math.min(gm ? gm.index : Infinity, ...doc.layers.flatMap((l, i) => (needed.has(l) ? [i] : [])));
+  const under = to.asCopied && paintUnder(doc, lowest);
+  const rooms = (clip.rooms || clip.boards) && landRooms(doc, clip.rooms, clip.boards, d, under ? under.layer.id : to.paint, newId, to.asCopied);
   if (rooms && 'notice' in rooms) return rooms;
   const objects = clip.objects.map((o): PlacedObject => ({ ...o, id: newId(), pos: movedBy(o.pos, d), layer: layerFor(o) }));
   // Off their own map all go on one layer, in the order they were seen in there.
@@ -277,6 +284,7 @@ function place(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: () => strin
     ids: [...[...objects, ...paths, ...areas, ...walls, ...lights, ...names, ...notes].map((x) => x.id), ...(rooms?.ids ?? [])],
     ...(rooms && { ground: rooms.ground }),
     ...(rooms?.roofsHidden && { roofsHidden: true }),
+    ...(rooms && under && under.covers && { covers: true }),
   };
 }
 

@@ -8,7 +8,7 @@ import { addLayer } from './layerCommands';
 import { baseLayer, layerById, type Refusal } from './layers';
 import { emptyFloor } from './newFloor';
 import { hiddenFloors } from './placeFloor';
-import { lockedOverOn, noRoomOn, refusedOn, roofsHiddenOn, tookRooms } from './placeHouse';
+import { coversOn, lockedOverOn, noRoomOn, refusedOn, roofsHiddenOn, tookRooms } from './placeHouse';
 import { leftBehind } from './placeItems';
 import { squaresTaken } from './roomClip';
 import { inMap } from './squares';
@@ -70,6 +70,7 @@ export function pasteOthers(clip: Clip, d: Vec2, floors: readonly Floor[], open:
         if ('notice' in p) return refusedOn(name, p);
         if (squares.some((s) => on[s.y * doc.width + s.x])) took.push(name);
         if (p.ground) says.push(...lockedOverOn(name, lockedOver(as, squares, layerById(as, p.ground.layer) as PaintLayer).map((l) => l.name)));
+        if (p.covers) says.push(coversOn(name));
         if (p.roofsHidden) says.push(roofsHiddenOn(name, doc));
         command = p.command;
       }
