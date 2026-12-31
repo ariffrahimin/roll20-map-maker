@@ -1,14 +1,16 @@
 import { Sprite, Texture } from 'pixi.js';
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { AssetLibrary } from '../../../src/assets/library';
 import { createMap } from '../../../src/model/mapDoc';
 import { putOrigin } from '../../../src/model/origin';
 import { CELLS_PER_SQUARE, emptyMask } from '../../../src/model/scatterMask';
 import { drawZ, fieldBuilds } from '../../../src/model/scatterPlace';
 import { PRESETS } from '../../../src/model/scatterPresets';
-import type { ScatterArea } from '../../../src/model/types';
+import type { MapDoc, ScatterArea } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
 import { ScatterLayer, stripOf } from '../../../src/render/scatterLayer';
+import { path } from '../model/items';
+import { grove } from '../model/woods';
 
 let lib: AssetLibrary;
 beforeAll(async () => {
@@ -84,4 +86,60 @@ test('a copied area is drawn with the drawings of the one it was copied from', (
   expect(drawn(a).length).toBeGreaterThan(20);
   expect(drawn({ ...a, id: 'copy', look: 'a' })).toEqual(drawn(a));
   expect(drawn({ ...a, id: 'copy' })).not.toEqual(drawn(a));
+});
+
+describe('shifting what is drawn', () => {
+  const field = (doc: MapDoc, id: string, x0: number, x1: number) => grove(doc, id, x0, 2, x1, 8);
+  function drawn() {
+    const doc = createMap({ width: 20, height: 10 }), layer = new ScatterLayer(lib, textures);
+    doc.scatter = [field(doc, 'a', 1, 5), field(doc, 'b', 8, 12)];
+    layer.sync(doc);
+    const places = () => layer.children.map(({ position: { x, y } }) => [x, y]);
+    return { doc, layer, places, counts: () => [layer.placements(), fieldBuilds()] };
+  }
+
+  test('moves the areas it names and places nothing anew', () => {
+    const { doc, layer, places, counts } = drawn(), was = counts();
+    layer.shift(new Set(['b', 'elsewhere']), { x: 2.5, y: -1 });
+    layer.sync(doc);
+    expect([places(), counts()]).toEqual([[[0, 0], [2.5, -1]], was]);
+    layer.shift(new Set(['b']), { x: 3, y: 0 });
+    expect(places()).toEqual([[0, 0], [3, 0]]);
+    layer.shift(new Set(['b']), null);
+    layer.sync(doc);
+    expect([places(), counts()]).toEqual([[[0, 0], [0, 0]], was]);
+    layer.destroy();
+  });
+
+  test('set down as another area it is placed once', () => {
+    const { doc, layer, places, counts } = drawn(), [placed] = counts();
+    layer.shift(new Set(['b']), { x: 2, y: 0 });
+    layer.sync(doc);
+    layer.shift(new Set(['b']), null);
+    doc.scatter = [doc.scatter![0], field(doc, 'b', 10, 14)];
+    layer.sync(doc);
+    layer.sync(doc);
+    expect([places(), counts()[0]]).toEqual([[[0, 0], [0, 0]], placed + 1]);
+    layer.destroy();
+  });
+
+  test('walls and roads that move along leave it alone meanwhile; back in its place it keeps off them', () => {
+    const { doc, layer, counts } = drawn(), [placed] = counts(), all = layer.instancesOf('b').length;
+    layer.shift(new Set(['a', 'b']), { x: 2, y: 0 });
+    for (const y of [3, 4, 5]) {
+      doc.walls = [{ id: 'w', points: [{ x: 7, y }, { x: 13, y }], kinds: ['wall'] }];
+      doc.paths = [path('road', [10, 0], [10, y + 4])];
+      layer.sync(doc);
+    }
+    expect(counts()[0]).toBe(placed);
+    layer.shift(new Set(['a', 'b']), null);
+    layer.sync(doc);
+    expect(counts()[0]).toBe(placed + 2);
+    expect(layer.instancesOf('b').length).toBeLessThan(all);
+    const fresh = new ScatterLayer(lib, textures);
+    fresh.sync(doc);
+    expect(layer.instancesOf('b')).toEqual(fresh.instancesOf('b'));
+    fresh.destroy();
+    layer.destroy();
+  });
 });

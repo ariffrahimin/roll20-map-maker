@@ -1,4 +1,5 @@
 import { type Refusal } from './layers';
+import { areaCorners } from './areas';
 import type { Box } from './boxSelect';
 import { batch, updateObject } from './commands';
 import type { Command } from './history';
@@ -32,8 +33,8 @@ export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
 
 /**
  * Turns or mirrors everything among `ids` as one block, except on hidden or locked layers. With walls it turns
- * a quarter, about the box of the rooms and walls, and stays on whole squares; several things without walls turn
- * 15 degrees about the mean of their points. What would leave the map is pushed back onto it, or a notice says
+ * a quarter, about the box of the rooms and walls, and stays on whole squares; with scatter areas and no walls the same
+ * about the box of the areas. Several other things turn 15 degrees about the mean of their points. What would leave the map is pushed back onto it, or a notice says
  * that it can't be. One object alone turns or flips where it is, and one name turns. Letters are never mirrored, and
  * with other things a name keeps its angle: only its place turns. Null for anything else alone.
  */
@@ -50,8 +51,9 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   };
   const turned = (commands: Command[], pushed: Vec2): Turned => ({ command: batch(label, commands), ids: picked, ground: [], pushed });
 
-  if (walls.length) {
-    const box = blockBox(doc, ids, walls), p = turnOnMap(doc, box, middles, way), { d } = turnBox(box, way);
+  const corners = walls.length ? [] : areaCorners({ ...doc, scatter: of(doc.scatter ?? []) });
+  if (walls.length || corners.length) {
+    const box = walls.length ? blockBox(doc, ids, walls) : squaresAround(corners), p = turnOnMap(doc, box, middles, way), { d } = turnBox(box, way);
     return p ? place(p, { x: p.d.x - d.x, y: p.d.y - d.y }) : NO_ROOM;
   }
 

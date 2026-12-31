@@ -5,6 +5,7 @@ import type { Layer, MapDoc } from '../../../src/model/types';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { MapBuilder } from '../../../src/templates/builder';
 import { crate, house, light, path, wall } from './items';
+import { grove } from './woods';
 
 const plain = (width = 24, height = 20) => new MapBuilder('R', width, height, 'grass');
 const layer = (doc: MapDoc, kind: Layer['kind'], patch: Partial<Layer>) => { for (const l of doc.layers) if (l.kind === kind) Object.assign(l, patch); };
@@ -142,4 +143,29 @@ test('what is on hidden or locked layers stays unpicked', () => {
   expect(pickRooms(doc, [1])).toEqual(['lamp']);
   layer(doc, 'lights', { locked: true });
   expect(pickRooms(doc, [1])).toEqual([]);
+});
+
+test('a scatter area is picked with the rooms when all of it lies on their squares', () => {
+  const doc = house();
+  // The rooms are on 2..6 and 7..10, both on 2..6; the door to the south is at 4.5.
+  doc.scatter = [
+    grove(doc, 'rubble', 3, 3, 5, 5), grove(doc, 'to the walls', 2, 2, 7, 7), grove(doc, 'both', 5, 3, 9, 5),
+    grove(doc, 'out of the door', 4, 5, 5, 7.125), grove(doc, 'outside', 14, 3, 16, 5),
+  ];
+  const areas = (rooms: number[]) => pickRooms(doc, rooms).filter((id) => doc.scatter!.some((a) => a.id === id));
+  expect(areas([1])).toEqual(['rubble', 'to the walls']);
+  expect(areas([2])).toEqual([]);
+  expect(areas([1, 2])).toEqual(['rubble', 'to the walls', 'both']);
+  // It is no reason to call the room whole or not.
+  expect(wholeRooms(doc, pickRooms(doc, [1]))!.rooms).toEqual([1]);
+  layer(doc, 'objects', { locked: true });
+  expect(areas([1, 2])).toEqual([]);
+});
+
+test('an area with a hole over a room next door is judged by its cells, not by the box around it', () => {
+  const doc = plain().room(2, 2, 4, 9).room(5, 2, 12, 4).room(5, 5, 12, 9).doc, l = grove(doc, 'l', 3, 3, 4, 9), top = grove(doc, 'top', 3, 3, 12, 4);
+  const mask = l.mask.map((v, i) => v | top.mask[i]);
+  doc.scatter = [{ ...l, mask }];
+  expect(pickRooms(doc, [roomOf(doc, 2, 2), roomOf(doc, 5, 2)])).toContain('l');
+  expect(pickRooms(doc, [roomOf(doc, 2, 2), roomOf(doc, 5, 5)])).not.toContain('l');
 });

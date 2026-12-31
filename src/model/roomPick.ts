@@ -1,3 +1,4 @@
+import { areaLiesOn } from './areas';
 import { itemsWithin } from './boxSelect';
 import { segmentsOf } from './geometry';
 import { isOpen, roofsLayer } from './layers';
@@ -69,7 +70,7 @@ function enclosedBy(doc: MapDoc, rooms: Set<number>): number[] {
 
 /**
  * What stands for `rooms` when they are picked whole, on visible, unlocked layers: the room walls on their outlines, the
- * objects and lights whose middle is on their squares, and the paths and hand-drawn walls that lie on them whole. A line
+ * objects and lights whose middle is on their squares, and the paths, scatter areas and hand-drawn walls that lie on them whole. A line
  * between two squares belongs to both. The rooms they enclose come along: a house isn't dragged off its own middle.
  */
 export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
@@ -78,7 +79,7 @@ export function pickRooms(doc: MapDoc, rooms: number[]): string[] {
   const inside = (p: Vec2) => [...touching(doc, p)].some((id) => of.has(id));
   const holds = (line: Vec2[]) => line.every((b, i) => inside(b) && (!i || middles(line[i - 1], b).every(inside)));
   const onOutline = (w: Wall) => segmentsOf(w).some(({ a, b }) => middles(a, b).some((m) => inside(m) && touching(doc, m).size > 1));
-  const ids = itemsWithin(doc, inside, holds, (w) => (w.room ? onOutline(w) : holds(w.points)));
+  const ids = itemsWithin(doc, inside, holds, (w) => (w.room ? onOutline(w) : holds(w.points)), (a) => areaLiesOn(doc, a, (s) => of.has(roomOf(doc, s))));
   // So does a neighbour that has no other walls left than these: it counts as whole with them, and would leave its things behind.
   const more = (wholeRooms(doc, ids)?.rooms ?? []).filter((id) => !of.has(id));
   return more.length ? pickRooms(doc, [...of, ...more]) : ids;

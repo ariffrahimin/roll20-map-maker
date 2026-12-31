@@ -1,4 +1,5 @@
-import { batch, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
+import { landArea, liftArea } from './areas';
+import { batch, replaceArea, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
 import type { Command } from './history';
 import { isOpen, itemLayer, lightsLayer, refusal, type Refusal, roofsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
@@ -28,22 +29,25 @@ type PlacedRooms = { commands: Command[] } & Omit<Extract<Placed, { command: Com
 /**
  * Moves everything among `ids` as `p` says, except on hidden or locked layers. Rooms that `ids` hold whole go
  * with their floor and roof (then `p` keeps them on whole squares, and on the map); where they land,
- * rooms and caves give way. Everything keeps its id, layer and draw order. Null when nothing would change.
+ * rooms and caves give way. Everything keeps its id, layer and draw order. With a scatter area `p` moves by half
+ * squares at least; what of it comes to lie beyond the map is cut off. Null when nothing would change.
  */
 export function placeItems(doc: MapDoc, ids: string[], p: Placement, newId: () => string): Placed | null {
   if (!p.mirror && !p.quarters && !p.d.x && !p.d.y) return null;
   const picked = pruneSelection(doc, ids), has = new Set(picked), whole = wholeRooms(doc, ids);
-  const loose = placeLoose(doc, has, (q) => putPoint(p, q), (o) => putObject(p, o));
+  const areas = (doc.scatter ?? []).filter((a) => has.has(a.id)).map((a) => ({ a, to: landArea(doc, liftArea(doc, a), p, a.id) }));
+  const loose = [...placeLoose(doc, has, (q) => putPoint(p, q), (o) => putObject(p, o)), ...areas.map(({ a, to }) => replaceArea(a, to, 'Move'))];
+  const gone = new Set(areas.filter(({ to }) => !to).map(({ a }) => a.id)), left = (all: string[]) => all.filter((id) => !gone.has(id));
   if (whole) {
     const rooms = moveRooms(doc, whole, picked, p, newId);
     if ('notice' in rooms) return rooms;
-    return { ...rooms, command: batch('Move', [...rooms.commands, ...loose]) };
+    return { ...rooms, ids: left(rooms.ids), command: batch('Move', [...rooms.commands, ...loose]) };
   }
   const walls = doc.walls.filter((w) => has.has(w.id)).map((w) => replaceWall(movedWall(w, p), 'Move wall'));
   const commands = [...loose, ...walls];
   if (!commands.length) return null;
   const onlyObjects = commands.length === doc.objects.filter((o) => has.has(o.id)).length;
-  return { command: batch(onlyObjects ? 'Move objects' : 'Move', commands), ids: picked, ground: [] };
+  return { command: batch(onlyObjects ? 'Move objects' : 'Move', commands), ids: left(picked), ground: [] };
 }
 
 /** Changes the picked objects as `object` says, and puts the picked lights, names and notes and the points of picked paths where `to` says. Letters stay upright, or as the GM turned them. */

@@ -77,6 +77,8 @@ export class MapRenderer {
   /** Zoom the marks and outlines were last drawn at; they are sized in screen pixels. */
   private marksZoom = 0;
   private selectedIds: string[] = [];
+  /** Scatter areas drawn elsewhere than they lie, while they are dragged. */
+  private shifted: { ids: ReadonlySet<string>; by: Vec2 } | null = null;
   /** What a click would take. */
   private hoverId: string | null = null;
   private preview: { points: Vec2[]; kind: WallKind; width?: number } | null = null;
@@ -279,6 +281,13 @@ export class MapRenderer {
   setSelection(ids: string[]): void {
     this.selectedIds = ids;
     this.drawSelection();
+    this.wake();
+  }
+
+  /** Draws these scatter areas moved by `by` squares, or back where they lie. Their outlines follow with the next `refresh`. */
+  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void {
+    this.shifted = by && { ids, by };
+    this.stack.shiftAreas(ids, by);
     this.wake();
   }
 
@@ -546,11 +555,10 @@ export class MapRenderer {
       const eaves = roofEaves(roofEdges(roof.squares, doc.width), ROOF_OVERHANG);
       out.push((g) => { for (const { p, q } of eaves) g.moveTo(p.x, p.y).lineTo(q.x, q.y); });
     }
-    // Scatter areas stay where they are while the marks move.
-    for (const area of this.marks ? [] : doc.scatter ?? []) {
+    for (const area of doc.scatter ?? []) {
       if (!picked.has(area.id)) continue;
-      const runs = outlineRuns(doc, area);
-      if (runs.length) out.push((g) => { for (let i = 0; i < runs.length; i += 4) g.moveTo(runs[i], runs[i + 1]).lineTo(runs[i + 2], runs[i + 3]); });
+      const runs = outlineRuns(doc, area), { x, y } = this.shifted?.ids.has(area.id) ? this.shifted.by : { x: 0, y: 0 };
+      if (runs.length) out.push((g) => { for (let i = 0; i < runs.length; i += 4) g.moveTo(runs[i] + x, runs[i + 1] + y).lineTo(runs[i + 2] + x, runs[i + 3] + y); });
     }
     for (const o of doc.objects) {
       if (!picked.has(o.id)) continue;

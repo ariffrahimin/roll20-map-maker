@@ -4,7 +4,7 @@ import { originOf } from '../model/origin';
 import { drawZ, placeAreaUnpathed, type FieldHold, type ScatterInstance } from '../model/scatterPlace';
 import { pathBounds, pathIndexFor, type PathBounds } from '../model/pathGeometry';
 import { CELLS_PER_SQUARE, maskBounds } from '../model/scatterMask';
-import type { MapDoc, MapPath, ScatterArea } from '../model/types';
+import type { MapDoc, MapPath, ScatterArea, Vec2 } from '../model/types';
 import { shouldCache } from './cacheLimit';
 import { dressSprite, objectFootprint } from './objectLayer';
 import { dressShadow } from './propShadows';
@@ -50,6 +50,10 @@ type Placed = {
   sprites: Sprite[];
   /** Bounds of the area's mask in squares (null when empty), worked out once per area object. */
   maskBox?: { area: ScatterArea; box: { x0: number; y0: number; x1: number; y1: number } | null };
+  /** Drawn elsewhere than it lies, see `shift`. */
+  shifted?: boolean;
+  /** Walls or paths changed while it was: it has to be placed again. */
+  stale?: boolean;
   /** Size of the props' bounding box, in squares. */
   extentW: number;
   extentH: number;
@@ -129,8 +133,11 @@ export class ScatterLayer extends Container {
         p = { area, instances: [], unpathed: [], hidden: new Uint8Array(0), hold: {}, container: new Container({ sortableChildren: true }), strips: new Map(), sprites: [], extentW: 0, extentH: 0 };
         this.placed.set(area.id, p);
         this.place(doc, p, true);
-      } else if (wallsChanged || p.area !== area) {
+      } else if (p.shifted && p.area === area && !libChanged) {
+        p.stale ||= wallsChanged || near.length > 0;
+      } else if (wallsChanged || p.area !== area || p.stale) {
         p.area = area;
+        p.stale = false;
         // A library change may change a prop's texture or size: dress every sprite again.
         this.place(doc, p, libChanged);
       } else if (near.length && this.touches(p, doc, area, near)) {
@@ -147,6 +154,19 @@ export class ScatterLayer extends Container {
     order.forEach((c, i) => {
       if (this.children[i] !== c) this.addChildAt(c, i);
     });
+  }
+
+  /**
+   * Draws what is placed of these areas moved by `by` squares, or back where they lie. Until then they aren't placed
+   * anew, whatever changes around them: what is dragged along would clear their trees in the wrong place.
+   */
+  shift(ids: ReadonlySet<string>, by: Vec2 | null): void {
+    for (const id of ids) {
+      const p = this.placed.get(id);
+      if (!p) continue;
+      p.shifted = !!by;
+      p.container.position.set(by?.x ?? 0, by?.y ?? 0);
+    }
   }
 
   /** Paths added, replaced or removed since the last sync (by object identity). */

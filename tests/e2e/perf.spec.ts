@@ -1101,3 +1101,36 @@ test('the guide of 2,000 walls costs next to nothing', async ({ page }) => {
   console.log(`guide of 2,000 walls: ${Math.min(...off).toFixed(1)} -> ${Math.min(...on).toFixed(1)} ms`);
   expectDrawAdds('guide of 2,000 walls', added);
 });
+
+test('dragging six scatter areas on a 100x100 map is as smooth as dragging six rivers', async ({ page }) => {
+  await openApp(page);
+  const fresh = () => page.evaluate(() => { const app = (window as any).__app; app.setDoc((window as any).__mapDoc.createMap({ width: 100, height: 100 })); });
+  const six = [0, 1, 2, 3, 4, 5];
+  await fresh();
+  // 90 squares long each, one every 15 squares down the map.
+  for (const k of six) await pushPath(page, { id: `r${k}`, points: Array.from({ length: 30 }, (_, i) => ({ x: 2 + i * 3, y: 5 + k * 15 + Math.sin(i) * 2 })), style: 'river', texture: 'starter:water', width: 3, edges: 0.5, bank: true });
+  const rivers = await measure(page, "app.setTool('select'); app.select(['r0', 'r1', 'r2', 'r3', 'r4', 'r5']); return [2, 5];", 80);
+
+  await fresh();
+  for (const k of six) await pushForest(page, `f${k}`, 2, 2 + k * 15, 80, 14 + k * 15);
+  const areas = await measure(page, "app.setTool('select'); app.select(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']); const p = app.renderer.scatter.instancesOf('f0')[0].pos; return [p.x, p.y];", 80);
+  const props: number = await page.evaluate(() => { const app = (window as any).__app; return app.doc.scatter.reduce((n: number, a: any) => n + app.renderer.scatter.instancesOf(a.id).length, 0); });
+  const land = await page.evaluate(() => {
+    const app = (window as any).__app, t = app.tools.select;
+    app.undo();
+    const { x, y } = app.renderer.scatter.instancesOf('f0')[0].pos, e = (dx: number) => ({ grid: { x: x + dx, y }, screen: { x: dx * 70, y: 0 }, button: 0 });
+    const start = performance.now();
+    t.onPointerDown(e(0)); t.onPointerMove(e(3));
+    const from = performance.now();
+    t.onPointerUp(e(3));
+    app.renderer.tick();
+    if (app.doc.scatter[0].at?.x !== 3) throw new Error('the areas did not land');
+    return { start: from - start, land: performance.now() - from };
+  });
+  const added = (r: typeof areas) => r.median - r.idle;
+  console.log(`six areas of ${props} props on 100x100: move ${areas.median.toFixed(1)} ms, idle frame ${areas.idle.toFixed(1)} ms, p95 ${areas.p95.toFixed(1)} ms; six rivers: move ${rivers.median.toFixed(1)} ms, idle frame ${rivers.idle.toFixed(1)} ms; the drag starts in ${land.start.toFixed(1)} ms and lands in ${land.land.toFixed(1)} ms`);
+  test.info().annotations.push({ type: 'six areas landing', description: `${land.land.toFixed(1)} ms` });
+  expectMoveAdds(areas);
+  if (TIMING_CHECKED) expect(added(areas), 'time a move of six areas adds, against six rivers').toBeLessThan(added(rivers) + 4);
+  expect(areas.median).toBeLessThan(BUDGET_MS);
+});

@@ -114,7 +114,7 @@ export function turnRow(p: Panel, turn = (way: TurnWay): void => void p.app.tool
   const { app } = p, { setDown, placeAsset } = app.tools.select;
   const ids = new Set(app.selected()), among = (list: { id: string }[]) => list.filter((x) => ids.has(x.id)).length, { doc } = app;
   const loose = among(doc.lights) + among(doc.paths ?? []) + among(namesOf(doc)) + among(notesOf(doc));
-  const block = !!setDown || !!placeAsset || among(doc.objects) + among(doc.walls) > 0 || loose > 1;
+  const block = !!setDown || !!placeAsset || among(doc.objects) + among(doc.walls) + among(doc.scatter ?? []) > 0 || loose > 1;
   // One name alone turns too; letters have no mirror.
   if (!block && !among(namesOf(doc))) return null;
   const ways: [TurnWay, string, ActionId][] = [['left', 'Turn left', 'rotate-back'], ['right', 'Turn right', 'rotate'], ...(block ? [['mirror', 'Mirror', 'flip'] as [TurnWay, string, ActionId]] : [])];

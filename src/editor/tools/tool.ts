@@ -54,6 +54,8 @@ export interface ToolContext {
   setPreviewPath(p: MapPath | null): void;
   /** Round handles at these points, in grid squares (or null to clear them). */
   setPathHandles(points: Vec2[] | null): void;
+  /** Draws these scatter areas, with their outlines, moved by `by` squares from where they lie (or null for where they lie), without placing their trees anew; shown whole with the next `refresh`. */
+  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void;
   /** A thin outline round what a click would take (or null to clear it). */
   setHover(id: string | null): void;
   /** Screen pixels per square at the current zoom. */

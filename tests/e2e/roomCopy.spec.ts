@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { actionsIdle, addSolidGrounds, decodePng, frames, menuAction, openApp } from './helpers';
+import { actionsIdle, addSolidGrounds, decodePng, frames, menuAction, openApp, pushForest } from './helpers';
 
 const SQUARE = 35;
 async function screen(page: Page, gx: number, gy: number) {
@@ -247,4 +247,42 @@ test('one room of two is cut: the wall it shared stays, and is not left picked f
   expect(await page.evaluate(() => (window as any).__app.selected())).toEqual([]);
   await page.keyboard.press('Delete');
   expect(await facts(page)).toMatchObject({ squares: 20, walls: 18 });
+});
+
+test('a house takes the rubble in it along: copied, duplicated and dragged', async ({ page }) => {
+  await village(page);
+  // Over most of the right-hand room, without a road or wall in it.
+  await pushForest(page, 'rubble', 7, 2, 11, 7);
+  await pushForest(page, 'woods', 14, 2, 18, 6);
+  const areas = () => page.evaluate(() => {
+    const app = (window as any).__app, cols = app.doc.width * 8;
+    return app.doc.scatter.map((a: { id: string; mask: Uint8Array }) => {
+      const first = a.mask.indexOf(1), x = [...a.mask.keys()].filter((k) => a.mask[k]).reduce((m, k) => Math.min(m, k % cols), cols) / 8, y = Math.floor(first / cols) / 8;
+      return { at: [x, y], trees: app.renderer.scatter.instancesOf(a.id).map((i: any) => `${i.asset} ${(i.pos.x - x).toFixed(4)} ${(i.pos.y - y).toFixed(4)}`).sort() };
+    });
+  });
+  const [own, woods] = await areas();
+  expect(own.trees.length).toBeGreaterThan(5);
+  await copyHouse(page);
+  await page.keyboard.press('Control+v');
+  await click(page, 7, 14);
+  let all = await areas();
+  const from = (await facts(page)).corner!;
+  expect(all).toHaveLength(3);
+  expect(from).toEqual([2, 2]);
+  expect(all[2].at[1]).toBeGreaterThan(7);
+  expect(all[2].trees).toEqual(own.trees);
+  expect(all.slice(0, 2)).toEqual([own, woods]);
+  // Nothing about scatter areas.
+  expect(await notice(page)).toBe('Roofs is hidden');
+  await page.keyboard.press('Control+z');
+  expect(await areas()).toEqual([own, woods]);
+
+  // The house itself, dragged by its floor.
+  await box(page, ...HOUSE);
+  await box(page, [3.5, 5.5], [5.5, 12.5]);
+  all = await areas();
+  expect(all).toEqual([{ at: [9, 9], trees: own.trees }, woods]);
+  await page.keyboard.press('Control+z');
+  expect(await areas()).toEqual([own, woods]);
 });

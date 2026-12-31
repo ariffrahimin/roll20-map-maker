@@ -341,7 +341,7 @@ test('Save to Library… stands under the size of a room, above Layer, and with 
   await expect(saveButton(page)).toBeVisible();
   await page.evaluate(() => { const app = (window as any).__app; app.doc.lights.push({ id: 'lamp', pos: { x: 5, y: 5 }, radius: 4, color: '#ffcc88', intensity: 1 }); app.doc.walls.push({ id: 'loose', points: [{ x: 1, y: 1 }, { x: 1, y: 2 }], kinds: ['wall'] }); });
   const menuItem = page.locator('div.menu [data-action="save-room"]');
-  for (const [ids, can] of [[['table'], true], [['loose'], true], [['lamp'], true], [['forest'], false], [[], false]] as const) {
+  for (const [ids, can] of [[['table'], true], [['loose'], true], [['lamp'], true], [['forest'], true], [[], false]] as const) {
     await pickOnly(page, [...ids]);
     await expect(saveButton(page), ids.join()).toHaveCount(0);
     await page.locator('[data-menu="edit"]').click();
@@ -349,7 +349,7 @@ test('Save to Library… stands under the size of a room, above Layer, and with 
     else await expect(menuItem, ids.join()).toBeDisabled();
     await page.keyboard.press('Escape');
   }
-  await pickOnly(page, ['table', 'lamp', 'forest']);
+  await pickOnly(page, ['lamp', 'forest']);
   await expect(saveButton(page)).toBeVisible();
 });
 
@@ -390,6 +390,36 @@ test('a room is saved under its name, and Show goes there', async ({ page }) => 
   await expect(page.locator('.map-notice [data-open-layer]')).toBeVisible();
 });
 
+for (const alone of [false, true]) test(`${alone ? 'a scatter area saved by itself' : 'a saved room with rubble in it and a wood beside it'} comes to another map with the same trees`, async ({ page }) => {
+  await furnished(page);
+  await page.evaluate(() => { (window as any).__app.doc.scatter = []; });
+  await pushForest(page, 'wood', 12, 2, 18, 8);
+  await pushForest(page, 'rubble', 5, 3, 9, 7);
+  /** The areas, their places against the first one's upper left corner, and their trees against their own. */
+  const areas = () => page.evaluate(async () => {
+    const app = (window as any).__app, cols = app.doc.width * 8;
+    await app.renderer.settled();
+    const all = app.doc.scatter.map((a: { id: string; mask: Uint8Array }) => {
+      const set = [...a.mask.keys()].filter((k) => a.mask[k]), x = Math.min(...set.map((k) => k % cols)) / 8, y = Math.floor(set[0] / cols) / 8;
+      return { x, y, trees: app.renderer.scatter.instancesOf(a.id).map((i: any) => `${i.asset} ${(i.pos.x - x).toFixed(4)} ${(i.pos.y - y).toFixed(4)}`).sort() };
+    });
+    return all.map((a: any) => ({ ...a, x: a.x - all[0].x, y: a.y - all[0].y }));
+  });
+  const was = await areas();
+  expect(was.map((a: any) => a.trees.length > 3)).toEqual([true, true]);
+  if (alone) await pickOnly(page, ['wood']);
+  else await pickRoom(page, 'rubble', 'wood');
+  await menuAction(page, 'save-room');
+  await expect(nameBox(page)).toHaveValue(alone ? 'Group' : 'Room');
+  await page.keyboard.press('Enter');
+  await expect(noticeText(page)).toHaveText(`${alone ? 'Group' : 'Room'} is saved in the Library`);
+  await useTake(page);
+  await newMap(page, 40, 30);
+  expect(await take(page, await page.evaluate(() => (window as any).__app.saved.list()[0].key))).toBe(true);
+  await click(page, 12, 9);
+  expect(await areas()).toEqual(alone ? was.slice(0, 1) : was);
+});
+
 test('saving changes nothing on the map', async ({ page }) => {
   await furnished(page);
   await pickOnly(page, ['chair']);
@@ -426,11 +456,17 @@ test('a drag still going on is part of it; pressed twice there is one window and
 
 test("what can't be saved is told", async ({ page }) => {
   await furnished(page);
-  await pickRoom(page, 'forest');
+  const roof = await page.evaluate(() => {
+    const w = window as any, t = w.__app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+    t.roof = 'thatch';
+    t.onPointerDown(e(13.5, 9.5)); t.onPointerMove(e(15.5, 11.5)); t.onPointerUp(e(15.5, 11.5));
+    return w.__roofs.roofGroups(w.__app.doc).at(-1).id;
+  });
+  await page.evaluate((roof) => { const app = (window as any).__app; app.select([...app.doc.walls.filter((x: any) => x.points.every((p: any) => p.y < 8)).map((x: any) => x.id), 'table', 'chair', roof]); }, roof);
   await saveButton(page).click();
   await nameBox(page).fill('Tavern bar');
   await page.keyboard.press('Enter');
-  await expect(noticeText(page)).toHaveText("Tavern bar is saved in the Library. Scatter areas and other roofs can't be saved.");
+  await expect(noticeText(page)).toHaveText("Tavern bar is saved in the Library. Roofs without their house can't be saved.");
   await expect(page.locator('.map-notice [data-notice-button]')).toHaveText('Show');
   await page.evaluate(() => { (window as any).__app.platform.appDataWrite = async () => { throw new Error('The disk is full.'); }; });
   await saveButton(page).click();

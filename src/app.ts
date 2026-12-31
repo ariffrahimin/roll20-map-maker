@@ -267,6 +267,9 @@ export class App implements ToolContext {
   setPathHandles(points: Vec2[] | null): void {
     this.renderer.setPathHandles(points);
   }
+  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void {
+    this.renderer.shiftAreas(ids, by);
+  }
   setHover(id: string | null): void {
     this.renderer.setHover(id);
   }
@@ -673,7 +676,7 @@ export class App implements ToolContext {
     if (!this.selection.length) return null;
     const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
     if (clip) return { clip, leftOut };
-    this.notify(cantTake(null, 'saved'));
+    this.notify(cantTake('saved'));
     return null;
   }
 
@@ -684,7 +687,7 @@ export class App implements ToolContext {
     if (!this.selection.length) return null;
     const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
     if (clip) this.clip = clip;
-    if (leftOut) this.notify(!clip ? this.cantCopyAny() : `${done}. ${cantCopy(clip)}${done === 'Cut' ? ', so they stay' : ''}.`);
+    if (leftOut) this.notify(!clip ? this.cantCopyAny() : `${done}. ${cantTake('copied')}${done === 'Cut' ? ', so they stay' : ''}.`);
     return clip;
   }
 
@@ -699,7 +702,7 @@ export class App implements ToolContext {
   /** Why nothing that is selected can be copied. */
   private cantCopyAny(): string {
     const o = openingById(this.doc, this.selection[0]);
-    return o ? `${o.kind === 'opening' ? 'An' : 'A'} ${KIND_NAME[o.kind]} can't be copied without its wall` : cantCopy(null);
+    return o ? `${o.kind === 'opening' ? 'An' : 'A'} ${KIND_NAME[o.kind]} can't be copied without its wall` : cantTake('copied');
   }
 
   /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */
@@ -822,8 +825,8 @@ export class App implements ToolContext {
     this.finishPending();
     if (clip.rooms) {
       this.setRoomsDown(clip);
-      if (leftOut) this.notify(cantCopy(clip));
-    } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantCopy(clip)}.`);
+      if (leftOut) this.notify(cantTake('copied'));
+    } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantTake('copied')}.`);
   }
 
   private finishPaste(p: Paste, inHand = false): boolean {
@@ -1100,8 +1103,7 @@ export class App implements ToolContext {
 }
 
 /** What Copy and Save to Library leave behind: only the roofs of rooms that are taken whole come along. */
-export const cantTake = (clip: Clip | null, how: 'copied' | 'saved'): string => `Scatter areas and ${clip?.rooms ? 'other ' : ''}roofs can't be ${how}`;
-const cantCopy = (clip: Clip | null): string => cantTake(clip, 'copied');
+export const cantTake = (how: 'copied' | 'saved'): string => `Roofs without their house can't be ${how}`;
 
 const layerStateOf = (doc: MapDoc): string => doc.layers.map((l) => `${l.id}:${l.hidden ? 1 : 0}${l.locked ? 1 : 0}`).join('|') + [doc.names, doc.notes].map((l) => `|${l?.hidden ? 1 : 0}${l?.locked ? 1 : 0}`).join('');
 

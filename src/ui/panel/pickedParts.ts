@@ -58,7 +58,7 @@ export const summaryOf = (kinds: [number, string][]) => h('p', { dataset: { sele
 export const trapNoteFor = (p: Panel, ids: string[], inRoom = false) => trapNote(p, p.app.doc.objects.filter((o) => ids.includes(o.id)), inRoom);
 /** "Save to Library…", for rooms and for several things that can be copied; a single thing has it in the Edit menu. */
 export function saveButton(p: Panel, ids: string[]): HTMLElement | null {
-  const { app } = p, can = ids.filter((id) => !roofGroupById(app.doc, id) && !app.doc.scatter?.some((a) => a.id === id));
+  const { app } = p, can = ids.filter((id) => !roofGroupById(app.doc, id));
   if (ids.length < 2 || !can.length) return null;
   return h('button', { type: 'button', title: 'Keep it for every map', dataset: { action: 'save-room' }, onclick: () => app.saveToLibrary() }, 'Save to Library…');
 }

@@ -18,6 +18,28 @@ const select = (page: Page, ids: string[]) => page.evaluate((ids) => (window as 
 const undo = (page: Page) => page.evaluate(() => (window as any).__app.undo());
 const notice = (page: Page): Promise<string | null> => page.evaluate(() => (window as any).__app.notice);
 
+/** The scatter areas, each with the box around it. */
+const areas = (page: Page): Promise<{ id: string; x: number; y: number; w: number; h: number }[]> => page.evaluate(() => {
+  const { width, scatter = [] } = (window as any).__app.doc, cols = width * 8;
+  return scatter.map((a: { id: string; mask: Uint8Array }) => {
+    const i = [...a.mask.keys()].filter((k) => a.mask[k]), xs = new Set(i.map((k) => k % cols)), ys = new Set(i.map((k) => Math.floor(k / cols)));
+    return { id: a.id, x: Math.min(...xs) / 8, y: Math.min(...ys) / 8, w: xs.size / 8, h: ys.size / 8 };
+  });
+});
+/** Its trees, seen from its upper left corner. */
+const trees = async (page: Page, id: string) => {
+  const { x, y } = (await areas(page)).find((a) => a.id === id)!;
+  await page.evaluate(() => (window as any).__app.renderer.settled());
+  return page.evaluate(([id, x, y]) => (window as any).__app.renderer.scatter.instancesOf(id).map((i: any) => `${i.asset} ${(i.pos.x - (x as number)).toFixed(4)} ${(i.pos.y - (y as number)).toFixed(4)} ${i.rotation.toFixed(2)}`).sort(), [id, x, y] as const);
+};
+/** Builds a hut with a roof at 1, 10 and returns the roof's id. */
+const roofed = (page: Page): Promise<string> => page.evaluate(() => {
+  const app = (window as any).__app, t = app.tools.room, e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: 0, y: 0 }, button: 0 });
+  t.roof = 'thatch';
+  t.onPointerDown(e(1.5, 10.5)); t.onPointerMove(e(3.5, 12.5)); t.onPointerUp(e(3.5, 12.5));
+  return (window as any).__roofs.roofGroups(app.doc)[0].id;
+});
+
 /** A blank project with a table and two chairs on the map, all three selected. */
 async function dining(page: Page) {
   await openApp(page);
@@ -176,17 +198,19 @@ test('a locked layer stops a paste and says why; what can\'t be copied is named 
   expect(await notice(page)).toBe('Objects is locked');
   await page.evaluate(() => { const app = (window as any).__app; app.doc.layers.find((l: any) => l.kind === 'objects').locked = false; });
   await pushForest(page, 'woods', 12, 2, 16, 6);
-  await select(page, ['table', 'woods']);
+  const roof = await roofed(page);
+  await select(page, ['table', 'woods', roof]);
   await page.keyboard.press('Control+x');
   expect(await objects(page)).toHaveLength(2);
-  expect(await page.evaluate(() => (window as any).__app.doc.scatter.length)).toBe(1);
-  expect(await notice(page)).toBe("Cut. Scatter areas and roofs can't be copied, so they stay.");
-  expect(await selected(page)).toEqual(['woods']);
+  expect(await areas(page)).toEqual([]);
+  expect(await notice(page)).toBe("Cut. Roofs without their house can't be copied, so they stay.");
+  expect(await selected(page)).toEqual([roof]);
   await page.keyboard.press('Control+c');
-  expect(await notice(page)).toBe("Scatter areas and roofs can't be copied");
+  expect(await notice(page)).toBe("Roofs without their house can't be copied");
   await hover(page, 8, 12);
   await page.keyboard.press('Control+v');
   expect((await objects(page))[2].asset).toBe('starter:table');
+  expect((await areas(page)).map((a) => [a.w, a.h])).toEqual([[4, 4]]);
 });
 
 test('the Edit menu greys out what has nothing to act on; closing the project forgets the copy', async ({ page }) => {
@@ -347,4 +371,43 @@ test('a name without a letter yet is not copied; one that is being typed is, as 
   await page.evaluate(() => (window as any).__app.duplicateSelection());
   expect(await texts()).toEqual(['Inn', 'Inn']);
   expect(await page.evaluate(() => (window as any).__app.history.done.map((c: any) => c.label))).toEqual(['Add name', 'Duplicate']);
+});
+
+test('a scatter area alone is copied, duplicated and cut, with the same trees, each in one step', async ({ page }) => {
+  await openApp(page);
+  await pushForest(page, 'woods', 3, 3, 7, 6);
+  await select(page, ['woods']);
+  const own = await trees(page, 'woods');
+  expect(own.length).toBeGreaterThan(5);
+  await page.keyboard.press('Control+c');
+  expect(await notice(page)).toBeNull();
+  await hover(page, 14, 9);
+  await page.keyboard.press('Control+v');
+  let all = await areas(page);
+  expect(all.map(({ x, y, w, h }) => [x, y, w, h])).toEqual([[3, 3, 4, 3], [12, 7.5, 4, 3]]);
+  expect(await selected(page)).toEqual([all[1].id]);
+  expect(await trees(page, all[1].id)).toEqual(own);
+  await undo(page);
+  expect(await areas(page)).toHaveLength(1);
+
+  await select(page, ['woods']);
+  await menuAction(page, 'duplicate');
+  all = await areas(page);
+  expect(all.map(({ x, y }) => [x, y])).toEqual([[3, 3], [4, 4]]);
+  expect(await trees(page, all[1].id)).toEqual(own);
+  await page.keyboard.press('Control+x');
+  expect((await areas(page)).map((a) => a.id)).toEqual(['woods']);
+  await undo(page);
+  expect((await areas(page)).map((a) => a.id)).toEqual(all.map((a) => a.id));
+});
+
+test('Select all picks scatter areas too, and Delete after it clears them', async ({ page }) => {
+  await dining(page);
+  await pushForest(page, 'woods', 12, 2, 16, 6);
+  await menuAction(page, 'select-all');
+  expect((await selected(page)).sort()).toEqual(['chair-1', 'chair-2', 'table', 'woods']);
+  await page.keyboard.press('Delete');
+  expect([await objects(page), await areas(page)]).toEqual([[], []]);
+  await undo(page);
+  expect([(await objects(page)).length, (await areas(page)).length]).toEqual([3, 1]);
 });

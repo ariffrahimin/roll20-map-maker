@@ -13,6 +13,8 @@ import { turnItems } from '../../../src/model/turnItems';
 import type { MapDoc, PaintLayer, Vec2 } from '../../../src/model/types';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { MapBuilder } from '../../../src/templates/builder';
+import { areaBoxes } from '../../../src/model/areas';
+import { grove, wood } from './woods';
 import { bytes, checkRooms, crate, edgeName, light, path, roomEdges, snapshot, wall } from './items';
 
 let n = 0;
@@ -367,8 +369,7 @@ describe('without walls', () => {
     turnAll(doc, ['tree'], ['left', 'left', 'mirror']);
     // The angle stays: only the picture is flipped.
     expect(doc.objects.at(-1)).toEqual(crate('tree', 20, 3, { rotation: 335, flipX: true }));
-    doc.scatter = [{ id: 'wood', preset: 'forest', picks: [], density: 1, sizeMin: 1, sizeMax: 1, seed: 1, mask: new Uint8Array(24 * 20 * 64).fill(1) }];
-    for (const ids of [['lamp'], ['trail'], ['trail', 'wood'], ['wood', roofGroups(doc)[0].id], ['gone'], []]) {
+    for (const ids of [['lamp'], ['trail'], ['trail', roofGroups(doc)[0].id], ['gone'], []]) {
       for (const way of ['right', 'left', 'mirror'] as const) expect(turnItems(doc, ids, way, nextId)).toBeNull();
     }
     // Of two things, one on a locked layer: the other turns alone.
@@ -438,5 +439,74 @@ describe('names and notes', () => {
     go(doc, ['inn', 'n1'], 'right');
     expect(doc.names!.items[0].rotation).toBe(45);
     expect(places(doc)[0].y).toBeGreaterThan(7.1);
+  });
+});
+
+describe('scatter areas', () => {
+  const boxOf = (doc: MapDoc, id: string) => areaBoxes(doc).get(id);
+
+  test('one alone turns by quarters about its middle, and mirrors, and four turns bring it back', () => {
+    const doc = house();
+    doc.scatter = [grove(doc, 'wood', 14, 4, 20, 6)];
+    const start = snapshot(doc);
+    expect(turn(doc, ['wood'], 'right')).toMatchObject({ ids: ['wood'], ground: [], pushed: { x: 0, y: 0 } });
+    expect(boxOf(doc, 'wood')).toEqual({ x: 16, y: 2, w: 2, h: 6 });
+    turnAll(doc, ['wood'], ['right', 'right', 'right']);
+    expect(snapshot(doc)).toEqual(start);
+
+    // Lopsided: a mirror and a turn show. The second disc lies on the right, a quarter below the middle.
+    doc.scatter = [wood(doc, 'wood', 17, 12, 2)];
+    const [was] = doc.scatter, { x, w } = boxOf(doc, 'wood')!;
+    turn(doc, ['wood'], 'mirror');
+    const cols = doc.width * 8, at = (q: number, r: number) => was.mask[r * cols + q], end = 2 * x + w;
+    expect(doc.scatter[0].mask).toEqual(was.mask.map((_, i) => at(Math.round(end * 8) - 1 - (i % cols), Math.floor(i / cols)) ?? 0));
+    expect(doc.scatter[0].mask).not.toEqual(was.mask);
+    turn(doc, ['wood'], 'mirror');
+    expect(doc.scatter[0].mask).toEqual(was.mask);
+  });
+
+  test('a group with one turns by quarters about the box around its areas, and stays on the map', () => {
+    const doc = house();
+    doc.scatter = [grove(doc, 'a', 14, 12, 18, 14), grove(doc, 'b', 18, 12, 20, 13)];
+    doc.objects.push(crate('chest', 13.5, 13, { rotation: 10 }));
+    doc.lights.push(light('fire', 21, 12.5));
+    // The box is 14..20, 12..14, its middle 17, 13.
+    const p = turn(doc, ['chest', 'fire', 'a', 'b'], 'right');
+    expect(p.ids).toEqual(['chest', 'fire', 'a', 'b']);
+    expect([boxOf(doc, 'a'), boxOf(doc, 'b')]).toEqual([{ x: 16, y: 10, w: 2, h: 4 }, { x: 17, y: 14, w: 1, h: 2 }]);
+    expect(doc.objects.at(-1)).toMatchObject({ pos: { x: 17, y: 9.5 }, rotation: 100 });
+    expect(doc.lights.at(-1)!.pos).toEqual({ x: 17.5, y: 17 });
+  });
+
+  test('with walls the group turns about their box, and what of the area goes over the edge is cut off', () => {
+    const doc = house();
+    doc.walls.push(wall('fence', [20, 10], [22, 10], [22, 12]));
+    doc.scatter = [grove(doc, 'wood', 14, 10, 20, 12)];
+    // The fence's box is 20..22, 10..12: the wood on its left ends up above it.
+    turn(doc, ['fence', 'wood'], 'right');
+    expect(doc.walls.at(-1)!.points).toEqual([{ x: 22, y: 10 }, { x: 22, y: 12 }, { x: 20, y: 12 }]);
+    expect(boxOf(doc, 'wood')).toEqual({ x: 20, y: 4, w: 2, h: 6 });
+    turn(doc, ['fence', 'wood'], 'mirror');
+    turn(doc, ['fence', 'wood'], 'right');
+    expect(boxOf(doc, 'wood')).toEqual({ x: 22, y: 10, w: 2, h: 2 });
+  });
+
+  test('a house turns with the rubble in it', () => {
+    const doc = house();
+    doc.scatter = [grove(doc, 'rubble', 8, 6, 10, 10)];
+    const p = turn(doc, [...inHouse(doc)], 'right');
+    expect(p.ids).toContain('rubble');
+    // The house's box is 8..13, 6..10.
+    const floor = [...doc.rooms!.ids.keys()].filter((i) => doc.rooms!.ids[i]), { x, y, w, h } = boxOf(doc, 'rubble')!;
+    expect([w, h]).toEqual([4, 2]);
+    for (const s of rectSquares({ x, y }, { x: x + w - 1, y: y + h - 1 })) expect(floor).toContain(at(doc, s));
+  });
+
+  test('at the edge it is pushed back, and one too long for the map stays', () => {
+    const doc = house();
+    doc.scatter = [grove(doc, 'edge', 10, 0, 16, 2), grove(doc, 'long', 0, 14, 22, 16)];
+    const p = turn(doc, ['edge'], 'right');
+    expect([boxOf(doc, 'edge'), p.pushed]).toEqual([{ x: 12, y: 0, w: 2, h: 6 }, { x: 0, y: 2 }]);
+    expect(turnItems(doc, ['long'], 'left', nextId)).toEqual(NO_ROOM);
   });
 });

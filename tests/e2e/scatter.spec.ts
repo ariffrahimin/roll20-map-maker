@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addSolidAsset, openApp, pixelAtGrid, pushForest, resetView, type RGB } from './helpers';
+import { addSolidAsset, openApp, pixelAtGrid, pushForest, pushPath, resetView, type RGB } from './helpers';
 
 type Inst = { key: string; asset: string; pos: { x: number; y: number } };
 const instances = (page: Page, id: string): Promise<Inst[]> =>
@@ -320,4 +320,98 @@ test('New scatter area shows whenever no area is selected', async ({ page }) => 
   await expect(heading).toBeVisible();
   await page.evaluate(() => (window as any).__app.select([]));
   await expect(heading).toBeVisible();
+});
+
+/** How often areas were placed, and how far from where they lie they are drawn. */
+const drawn = (page: Page) => page.evaluate(() => {
+  const views = [...(window as any).__app.renderer.stack.views.values()].filter((v: any) => v.scatter);
+  return { placed: views.reduce((n: number, v: any) => n + v.scatter.placements(), 0), away: views.flatMap((v: any) => v.scatter.children.map((c: any) => [c.position.x, c.position.y])) };
+});
+const undoable = (page: Page): Promise<boolean> => page.evaluate(() => (window as any).__app.history.canUndo());
+
+test('a picked area is dragged with its trees, and placed anew only where it is let go', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.walls.push({ id: 'wall', points: [{ x: 7, y: 4 }, { x: 7, y: 9 }], kinds: ['wall'] });
+    app.setTool('select');
+  });
+  await pushForest(page, 'a1', 1, 1, 4, 5);
+  const before = await instances(page, 'a1'), tree = before.find((i) => i.asset === 'starter:tree')!.pos;
+  const from: [number, number] = [tree.x, tree.y], there: [number, number] = [tree.x + 4.6, tree.y + 3.1];
+  // Not picked yet: the same drag draws a box.
+  await drag(page, from, there);
+  expect([await page.evaluate(() => (window as any).__app.selected()), await undoable(page)]).toEqual([[], false]);
+
+  const a = await at(page, ...from), b = await at(page, ...there), green = await pixelAtGrid(page, ...from);
+  await page.mouse.click(a.x, a.y);
+  expect(await page.evaluate(() => (window as any).__app.selected())).toEqual(['a1']);
+  const { placed } = await drawn(page);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 10 });
+  expect(await drawn(page)).toEqual({ placed, away: [[4.5, 3]] });
+  const moved = await pixelAtGrid(page, tree.x + 4.5, tree.y + 3);
+  expect(close(moved, green, 8), `${JSON.stringify(moved)} vs ${JSON.stringify(green)}`).toBe(true);
+  // Its outline goes along: its upper left corner lies at 5.5, 4 now.
+  const line = await pixelAtGrid(page, 6.5, 4.0);
+  expect(Math.max(Math.abs(line.r - 0x9c), Math.abs(line.g - 0x2e), Math.abs(line.b - 0x1b)), JSON.stringify(line)).toBeLessThanOrEqual(60);
+  await page.mouse.up();
+  expect(await drawn(page)).toEqual({ placed: placed + 1, away: [[0, 0]] });
+
+  // The same trees, but for those that would stand in the wall there.
+  const spot = ({ x, y }: { x: number; y: number }) => `${x.toFixed(4)},${y.toFixed(4)}`;
+  const after = await instances(page, 'a1'), was = new Set(before.map((i) => `${i.asset} ${spot({ x: i.pos.x + 4.5, y: i.pos.y + 3 })}`));
+  expect(after.length).toBeGreaterThan(3);
+  expect(after.length).toBeLessThan(before.length);
+  expect(after.filter((i) => !was.has(`${i.asset} ${spot(i.pos)}`)).length).toBeLessThan(after.length / 3);
+  for (const i of after) expect(Math.abs(i.pos.x - 7), spot(i.pos)).toBeGreaterThan(0.1);
+
+  await page.keyboard.press('Control+z');
+  expect([await instances(page, 'a1'), await undoable(page)]).toEqual([before, false]);
+});
+
+test('a dragged area keeps off a road where it lands, stops at the edge, and Escape puts it back', async ({ page }) => {
+  await setup(page);
+  await pushPath(page, { id: 'road', points: [{ x: 0, y: 8 }, { x: 10, y: 8 }], style: 'dirt-road', texture: 'starter:dirt', width: 1, edges: 0.5, bank: false });
+  await pushForest(page, 'a1', 1, 1, 5, 5);
+  await page.evaluate(() => { const app = (window as any).__app; app.setTool('select'); app.select(['a1']); });
+  const before = await instances(page, 'a1'), { x, y } = before[0].pos, a = await at(page, x, y), b = await at(page, x + 2, y + 4);
+  const { placed } = await drawn(page);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  expect((await drawn(page)).away).toEqual([[2, 4]]);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await drawn(page)).toEqual({ placed, away: [[0, 0]] });
+  expect([await instances(page, 'a1'), await undoable(page)]).toEqual([before, false]);
+
+  // Further than the map goes: to the left by 1 at most, down by 5.
+  await drag(page, [x, y], [x - 1.9, y + 5.6 > 9.9 ? 9.9 : y + 5.6]);
+  const box = await page.evaluate(() => {
+    const m: Uint8Array = (window as any).__app.doc.scatter[0].mask, i = [...m.keys()].filter((k) => m[k]);
+    return [Math.min(...i.map((k) => k % 80)), Math.min(...i.map((k) => Math.floor(k / 80))), Math.max(...i.map((k) => k % 80)), Math.max(...i.map((k) => Math.floor(k / 80)))].map((v) => v / 8);
+  });
+  expect(box).toEqual([0, 6, 3.875, 9.875]);
+  const after = await instances(page, 'a1');
+  expect(after.length).toBeGreaterThan(3);
+  for (const i of after) expect(Math.abs(i.pos.y - 8)).toBeGreaterThan(0.4);
+});
+
+test('a picked area has the turn buttons, and a quarter turn or a mirror is one step', async ({ page }) => {
+  await setup(page);
+  await pushForest(page, 'a1', 1, 2, 7, 4);
+  await page.evaluate(() => (window as any).__app.select(['a1']));
+  const buttons = page.locator('aside.properties [data-turn]'), size = () => page.evaluate(() => {
+    const m: Uint8Array = (window as any).__app.doc.scatter[0].mask, i = [...m.keys()].filter((k) => m[k]);
+    return [new Set(i.map((k) => k % 80)).size / 8, new Set(i.map((k) => Math.floor(k / 80))).size / 8];
+  });
+  await expect(buttons).toHaveText(['Turn left', 'Turn right', 'Mirror']);
+  await buttons.nth(1).click();
+  expect(await size()).toEqual([2, 6]);
+  await buttons.nth(2).click();
+  expect(await size()).toEqual([2, 6]);
+  for (let i = 0; i < 2; i++) await page.evaluate(() => (window as any).__app.undo());
+  expect([await size(), await undoable(page)]).toEqual([[6, 2], false]);
 });

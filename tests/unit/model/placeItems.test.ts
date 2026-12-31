@@ -12,6 +12,7 @@ import { dominantSlot, fillSquares, rectSquares } from '../../../src/model/squar
 import type { Layer, MapDoc, PaintLayer, Vec2, WallKind } from '../../../src/model/types';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { MapBuilder } from '../../../src/templates/builder';
+import { grove, props, starterLibrary, wood } from './woods';
 import { bytes, checkRooms, crate, edgeName as key, house as bare, light, path, roomEdges, snapshot, wall } from './items';
 
 let n = 0;
@@ -412,6 +413,9 @@ test('without whole rooms: walls, objects, lights and paths move as they are pic
   expect(doc.rooms).toEqual(rooms);
   expect(p.ground).toEqual([]);
   expect(p.ids).toEqual([one.id, 'table', 'lamp', 'trail', 'bench', 'wood']);
+  // Three columns and one row are free of it now; what went over the edge is gone.
+  expect(doc.scatter[0].mask.reduce((a, b) => a + b)).toBe(21 * 19 * 64);
+  expect(doc.scatter[0].at).toEqual({ x: 3, y: 1 });
   // Half squares are fine without rooms.
   expect(move(doc, ['table'], { x: 0.5, y: 0 }).command.label).toBe('Move objects');
   expect(doc.objects[0].pos).toEqual({ x: 7.5, y: 5 });
@@ -432,4 +436,52 @@ test('a change to a moved wall can be undone past the move', () => {
   for (const w of doc.walls) h.apply(setSegmentKind(w.id, 0, 'window'));
   while (h.undo());
   expect(snapshot(doc)).toEqual(before);
+});
+
+describe('scatter areas', () => {
+  test('move by half squares with their trees, and keep their id, layer and place in the order', async () => {
+    const doc = house(), lib = await starterLibrary();
+    doc.scatter = [wood(doc, 'under', 16, 10), wood(doc, 'wood', 16, 12, 2, { layer: 'objects' }), wood(doc, 'over', 16, 14)];
+    const [under, , over] = doc.scatter, trees = props(doc, doc.scatter[1], lib);
+    const p = move(doc, ['wood'], { x: -1.5, y: 2 });
+    expect([p.ids, p.ground, p.command.label]).toEqual([['wood'], [], 'Move']);
+    expect(doc.scatter.map((a) => a.id)).toEqual(['under', 'wood', 'over']);
+    expect([doc.scatter[0], doc.scatter[2]]).toEqual([under, over]);
+    expect(doc.scatter[1].layer).toBe('objects');
+    expect(trees.length).toBeGreaterThan(5);
+    expect(props(doc, doc.scatter[1], lib, { x: -1.5, y: 2 })).toEqual(trees);
+  });
+
+  test('go with a whole house, those on it and those picked beside it', async () => {
+    const doc = house(), lib = await starterLibrary();
+    doc.scatter = [grove(doc, 'rubble', 7, 2, 11, 7), grove(doc, 'garden', 12, 3, 14, 6), grove(doc, 'stays', 18, 3, 20, 6)];
+    const before = doc.scatter.slice(), rubble = props(doc, before[0], lib);
+    const p = move(doc, [...inHouse(doc), 'garden'], { x: 3, y: 8 });
+    expect(p.ids).toEqual(expect.arrayContaining(['rubble', 'garden']));
+    expect(doc.scatter[0].mask).toEqual(grove(doc, '', 10, 10, 14, 15).mask);
+    expect(doc.scatter[1].mask).toEqual(grove(doc, '', 15, 11, 17, 14).mask);
+    expect(doc.scatter[2]).toBe(before[2]);
+    expect(rubble.length).toBeGreaterThan(3);
+    // The house's walls came along too, so none of the trees has to go.
+    expect(props(doc, doc.scatter[0], lib, { x: 3, y: 8 })).toEqual(rubble);
+  });
+
+  test('what comes to lie beyond the map is cut off, and one of which nothing is left is gone', () => {
+    const doc = house();
+    doc.scatter = [grove(doc, 'edge', 20, 4, 23, 6), grove(doc, 'corner', 22, 4, 24, 6)];
+    const p = move(doc, ['table', 'edge', 'corner'], { x: 2, y: 0 });
+    expect(p.ids).toEqual(['table', 'edge']);
+    expect(doc.scatter.map((a) => a.id)).toEqual(['edge']);
+    expect(doc.scatter[0].mask).toEqual(grove(doc, '', 22, 4, 24, 6).mask);
+  });
+
+  test('stay on a hidden or locked layer', () => {
+    const doc = house();
+    doc.layers.push({ id: 'l', kind: 'objects', name: 'L', locked: true });
+    doc.scatter = [grove(doc, 'rubble', 3, 3, 6, 6, { layer: 'l' })];
+    const [a] = doc.scatter;
+    expect(placeItems(doc, ['rubble'], moveBy({ x: 1, y: 0 }), nextId)).toBeNull();
+    expect(move(doc, [...inHouse(doc), 'rubble'], { x: 3, y: 8 }).ids).not.toContain('rubble');
+    expect(doc.scatter[0]).toBe(a);
+  });
 });

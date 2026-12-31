@@ -189,7 +189,7 @@ describe('what a click will take', () => {
 describe('the pointer in Select', () => {
   test('a hand over what can be picked, arrows over what is picked and can move', async () => {
     const { go, click } = await open();
-    const picked: Record<string, string> = { roof: 'pointer', area: 'pointer' };
+    const picked: Record<string, string> = { roof: 'pointer' };
     for (const [kind, at] of Object.entries(PLACES)) {
       expect(go(at).cursor, kind).toBe('pointer');
       click(at);

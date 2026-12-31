@@ -5,6 +5,7 @@ import { createMap } from '../../../src/model/mapDoc';
 import type { Layer } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
 import { crate, light, name, note, path, wall } from './items';
+import { wood } from './woods';
 
 const BOX = { x: 1, y: 1, w: 5, h: 5 };
 
@@ -53,4 +54,24 @@ test('names and notes by their middle, unless hidden or locked', () => {
   expect(itemsInBox(doc, BOX)).toEqual(['n1']);
   doc.notes.hidden = true;
   expect(itemsInBox(doc, BOX)).toEqual([]);
+});
+
+test('a scatter area only when the box holds all of it, on a visible, unlocked layer', () => {
+  const doc = createMap({ width: 20, height: 20 });
+  // From 1 left of its middle to 1.5 right of it.
+  doc.scatter = [wood(doc, 'in', 3, 3.5), wood(doc, 'half', 5, 3.5), wood(doc, 'far', 12, 12), wood(doc, 'locked', 3, 3.5, 1, { layer: 'l' })];
+  doc.layers.push({ id: 'l', kind: 'objects', name: 'L', locked: true });
+  expect(itemsInBox(doc, BOX)).toEqual(['in']);
+  // Nearly all of it is not enough.
+  expect(itemsInBox(doc, { ...BOX, x: 2.1, w: 4 })).toEqual([]);
+  expect(itemsInBox(doc, { x: 0, y: 0, w: 20, h: 20 })).toEqual(['in', 'half', 'far']);
+  doc.layers.at(-1)!.locked = false;
+  doc.layers.at(-1)!.hidden = true;
+  expect(itemsInBox(doc, BOX)).toEqual(['in']);
+});
+
+test('an area without a cell is never picked', () => {
+  const doc = createMap({ width: 20, height: 20 });
+  doc.scatter = [{ ...wood(doc, 'none', 3, 3.5), mask: new Uint8Array(20 * 20 * 64) }];
+  expect(itemsInBox(doc, { x: 0, y: 0, w: 20, h: 20 })).toEqual([]);
 });

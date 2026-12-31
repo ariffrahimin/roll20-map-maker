@@ -6,7 +6,7 @@ import { h } from '../dom';
 import { matches, shownName } from '../libraryFilter';
 import { thumbnailUrl } from '../thumbnails';
 import { deleteButton } from './pickedParts';
-import { brushKeys, pickKeys, slider, squares, type Panel } from './fields';
+import { brushKeys, pickKeys, slider, squares, turnRow, type Panel } from './fields';
 
 /** Where scatter controls read from and write to: a selected area (with history) or the tool's settings for the next one. */
 interface ScatterTarget {
@@ -144,11 +144,12 @@ function scatterControls(p: Panel, t: ScatterTarget): HTMLElement[] {
 export function scatterSection(p: Panel, area: ScatterArea): HTMLElement {
   const { app } = p;
   return h('section', {}, h('h2', {}, 'Scatter area'), ...scatterControls(p, areaTarget(p, area)),
+    turnRow(p),
     h('div.row', {},
       h('button', { type: 'button', dataset: { scatterReshuffle: '' }, onclick: () => p.apply(updateArea(area.id, { seed: crypto.getRandomValues(new Uint32Array(1))[0] })) }, 'Reshuffle'),
       h('button', { type: 'button', dataset: { scatterBreak: '' }, onclick: () => { const now = app.doc.scatter?.find((a) => a.id === area.id) ?? area; p.apply(breakApart(app.doc, now, propsApart(app.doc, now, app.library))); app.select([]); } }, 'Break apart'),
       deleteButton(p, [area.id])),
-    pickKeys(p, { turns: false, sized: false, many: false }));
+    pickKeys(p, { turns: true, sized: false, many: false }));
 }
 
 /** The next scatter area, with the Scatter tool: shown with no area selected (an object, wall or light may be). */

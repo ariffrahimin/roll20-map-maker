@@ -5,7 +5,7 @@ import { isBase, itemLayer, layerContents } from '../model/layers';
 import type { GroundRect } from '../model/mapDoc';
 import { gridKey } from '../model/origin';
 import type { ScatterInstance } from '../model/scatterPlace';
-import type { Layer, MapDoc, MapPath, PaintLayer } from '../model/types';
+import type { Layer, MapDoc, MapPath, PaintLayer, Vec2 } from '../model/types';
 import { CaveLayer } from './caveLayer';
 import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
@@ -135,6 +135,11 @@ export class LayerStack extends Container {
 
   cacheFor(pxPerSquare: number, screenPixels: number, resolution: number, maxTextureSize?: number): void {
     for (const v of this.views.values()) if (v.kind === 'objects') v.scatter.cacheFor(pxPerSquare, screenPixels, resolution, maxTextureSize);
+  }
+
+  /** See `ScatterLayer.shift`. */
+  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void {
+    for (const v of this.views.values()) if (v.kind === 'objects') v.scatter.shift(ids, by);
   }
 
   instancesOf(areaId: string): ScatterInstance[] {

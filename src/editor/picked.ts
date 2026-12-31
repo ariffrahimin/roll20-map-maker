@@ -11,10 +11,10 @@ import { TOOL_ACTIONS, type ActionId } from './keymap';
 import { TURNS } from './tools/placing';
 import { newId, type Tool, type ToolContext } from './tools/tool';
 
-/** Whether a turn of what is picked is a big step: a mirror, or a quarter, as for everything with a wall. */
+/** Whether a turn of what is picked is a big step: a mirror, or a quarter, as for everything with a wall or a scatter area. */
 export function turnsOnce(ctx: ToolContext, way: TurnWay): boolean {
   const picked = new Set(pruneSelection(ctx.doc, ctx.selected()));
-  return way === 'mirror' || ctx.doc.walls.some((w) => picked.has(w.id));
+  return way === 'mirror' || [...ctx.doc.walls, ...(ctx.doc.scatter ?? [])].some((x) => picked.has(x.id));
 }
 
 /**

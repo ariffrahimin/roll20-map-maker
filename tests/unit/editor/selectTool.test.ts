@@ -9,6 +9,8 @@ import { LightTool } from '../../../src/editor/tools/lightTool';
 import { placedNotice } from '../../../src/editor/tools/tool';
 import { loadProject, saveProject } from '../../../src/project/projectFile';
 import { fakeCtx, key, ptr } from './fakeCtx';
+import { grove } from '../model/woods';
+import { areaBoxes } from '../../../src/model/areas';
 import { crate as crateAt, house, light, name, note, path, snapshot, wall } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
@@ -182,9 +184,6 @@ test('clicking an area prop selects the area', async () => {
   const t = new SelectTool(ctx);
   t.onPointerDown(ptr(p.x, p.y)); t.onPointerUp(ptr(p.x, p.y));
   expect(ctx.calls.selected).toEqual(['area']);
-  // Areas don't move, rotate or flip.
-  expect(t.onKey(key('r'))).toBe(false);
-  expect(t.onKey(key('f'))).toBe(false);
   expect(ctx.doc.scatter![0]).toBe(area);
   expect(ctx.history.canUndo()).toBe(false);
   t.onPointerDown(ptr(9.5, 9.5)); t.onPointerUp(ptr(9.5, 9.5));
@@ -1858,24 +1857,22 @@ describe('a river or a scatter area is no obstacle to a box', () => {
     expect(ctx.calls.selected).toEqual([]);
   });
 
-  test('a scatter area starts a box, also when it is picked', async () => {
+  test('a scatter area that is not picked starts a box; with Shift a click adds it or takes it away', async () => {
     const ctx = await fakeCtx(), t = new SelectTool(ctx), area = forestArea(ctx.doc);
     ctx.doc.scatter = [area];
     ctx.doc.objects.push(crate('a', 9.5, 9.5));
     const { x, y } = ctx.instancesOf('area')[0].pos;
-    for (const from of [[], ['area']]) {
-      ctx.select(from);
-      drag(t, [x, y], [9.9, 9.9]);
+    for (const mods of [{}, { shift: true }]) {
+      drag(t, [x, y], [9.9, 9.9], mods);
       expect(ctx.calls.selected).toEqual(['a']);
     }
-    drag(t, [x, y], [9.9, 9.9], { shift: true });
+    click(t, x, y, { shift: true });
+    expect(ctx.calls.selected).toEqual(['a', 'area']);
+    click(t, x, y, { shift: true });
     expect(ctx.calls.selected).toEqual(['a']);
-    ctx.select(['area']);
     click(t, x, y);
     expect(ctx.calls.selected).toEqual(['area']);
-    click(t, x, y, { shift: true });
-    expect(ctx.calls.selected).toEqual([]);
-    expect([ctx.doc.scatter[0], ctx.history.canUndo()]).toEqual([area, false]);
+    expect([ctx.doc.scatter[0], ctx.history.canUndo(), ctx.calls.shifted]).toEqual([area, false, null]);
   });
 
   test('a click on a road in a picked house picks the road; a drag from there moves the house', async () => {
@@ -2142,5 +2139,166 @@ describe('names and notes', () => {
     t.onPointerUp(ptr(6.1, 6.2));
     expect(ctx.selected()).toEqual([]);
     expect(ctx.calls.notices).toEqual(['Notes is locked']);
+  });
+});
+
+describe('dragging scatter areas', () => {
+  /** A wood on 4..8, 4..8 of a map of 20 × 20, picked, with whatever else `more` puts there; `at` is where one of its trees is. */
+  async function woods(more: (doc: MapDoc) => void = () => {}, ...also: string[]) {
+    const doc = createMap({ width: 20, height: 20 });
+    doc.scatter = [grove(doc, 'wood', 4, 4, 8, 8), grove(doc, 'other', 12, 12, 15, 15)];
+    more(doc);
+    const ctx = await fakeCtx(doc), t = new SelectTool(ctx), { x, y } = ctx.instancesOf('wood')[0].pos;
+    ctx.select(['wood', ...also]);
+    const to = (dx: number, dy: number): [number, number] => [x + dx, y + dy], lists = doc.scatter!, [area, other] = lists;
+    return { ctx, t, doc, at: to(0, 0), to, area, other, before: snapshot(doc), box: (id = 'wood') => areaBoxes(doc).get(id) };
+  }
+  const press = (t: SelectTool, at: [number, number], mods = {}) => t.onPointerDown(ptr(...at, mods));
+  const go = (t: SelectTool, at: [number, number], mods = {}) => t.onPointerMove(ptr(...at, mods));
+  const up = (t: SelectTool, at: [number, number], mods = {}) => t.onPointerUp(ptr(...at, mods));
+
+  test.each([[{}], [{ alt: true }]])('one follows the pointer in half squares, and only its drawing does until it is let go (%j)', async (mods) => {
+    const { ctx, t, doc, at, to, area, other, before, box } = await woods();
+    press(t, at, mods);
+    go(t, to(2.3, 1.1), mods);
+    expect(ctx.calls.shifted).toEqual({ ids: ['wood'], by: { x: 2.5, y: 1 } });
+    go(t, to(3.2, -0.8), mods);
+    expect(ctx.calls.shifted).toEqual({ ids: ['wood'], by: { x: 3, y: -1 } });
+    expect([doc.scatter![0] === area, ctx.history.canUndo()]).toEqual([true, false]);
+    up(t, to(3.2, -0.8), mods);
+    expect([ctx.calls.shifted, box(), doc.scatter![0].at]).toEqual([null, { x: 7, y: 3, w: 4, h: 4 }, { x: 3, y: -1 }]);
+    expect(doc.scatter![1]).toBe(other);
+    expect(ctx.calls.selected).toEqual(['wood']);
+    ctx.undo();
+    expect([snapshot(doc), ctx.history.canUndo(), ctx.calls.selected]).toEqual([before, false, ['wood']]);
+  });
+
+  test('back where it began it records nothing, and Escape puts it back', async () => {
+    const { ctx, t, doc, at, to, area } = await woods();
+    press(t, at);
+    go(t, to(2, 2));
+    go(t, to(0.1, 0.1));
+    expect(ctx.calls.shifted).toBeNull();
+    up(t, to(0.1, 0.1));
+    expect([doc.scatter![0] === area, ctx.history.canUndo()]).toEqual([true, false]);
+    press(t, at);
+    go(t, to(2, 2));
+    expect(ctx.calls.shifted).not.toBeNull();
+    t.onKey(key('Escape'));
+    up(t, to(2, 2));
+    expect([ctx.calls.shifted, doc.scatter![0] === area, ctx.history.canUndo(), ctx.calls.selected]).toEqual([null, true, false, ['wood']]);
+  });
+
+  test('areas alone stop at the edge of the map; with other things they run off it as roads do', async () => {
+    const alone = await woods();
+    drag(alone.t, alone.at, alone.to(-9, 15));
+    expect(alone.box()).toEqual({ x: 0, y: 16, w: 4, h: 4 });
+
+    const two = await woods(() => {}, 'other');
+    drag(two.t, two.at, two.to(9, 0));
+    expect([two.box(), two.box('other')]).toEqual([{ x: 9, y: 4, w: 4, h: 4 }, { x: 17, y: 12, w: 3, h: 3 }]);
+
+    const more = await woods((doc) => doc.objects.push(crate('a', 10, 6)), 'a');
+    drag(more.t, more.at, more.to(-6, 0));
+    expect([more.doc.objects[0].pos, more.box()]).toEqual([{ x: 4, y: 6 }, { x: 0, y: 4, w: 2, h: 4 }]);
+    more.ctx.undo();
+    expect(snapshot(more.doc)).toEqual(more.before);
+    // All of it over the edge: it is gone, and one step brings it back.
+    drag(more.t, more.at, more.to(-9, 0));
+    expect([more.doc.scatter!.map((a) => a.id), more.ctx.calls.selected]).toEqual([['other'], ['a']]);
+    more.ctx.undo();
+    expect(snapshot(more.doc)).toEqual(more.before);
+  });
+
+  test('it takes along what is picked with it, by the same step: half squares, whole ones with a wall', async () => {
+    const things = (doc: MapDoc) => { doc.objects.push(crate('a', 10.2, 6)); doc.lights.push(lamp('l', 3, 3)); doc.paths = [path('road', [1, 10], [9, 10])]; };
+    const g = await woods(things, 'a', 'l', 'road');
+    drag(g.t, g.at, g.to(1.4, 0), { alt: true });
+    expect([g.doc.objects[0].pos.x, g.doc.lights[0].pos.x, g.doc.paths![0].points[0].x, g.box()!.x]).toEqual([11.7, 4.5, 2.5, 5.5]);
+    g.ctx.undo();
+    expect([snapshot(g.doc), g.ctx.history.canUndo()]).toEqual([g.before, false]);
+
+    const w = await woods((doc) => doc.walls.push(wall('fence', [10, 2], [10, 6])), 'fence');
+    drag(w.t, w.at, w.to(1.4, 0));
+    expect([w.doc.walls[0].points[0].x, w.box()!.x]).toEqual([11, 5]);
+    // The wall holds the group on the map.
+    drag(w.t, w.to(1, 0), w.to(15, 0), { alt: true });
+    expect([w.doc.walls[0].points[0].x, w.box()!.x]).toEqual([20, 14]);
+  });
+
+  test('grabbing something else that is picked takes the areas along', async () => {
+    const { ctx, t, doc, box } = await woods((d) => d.objects.push(crate('a', 10.5, 6.5)), 'a');
+    press(t, [10.5, 6.5]);
+    go(t, [12.5, 6.5]);
+    expect(ctx.calls.shifted).toEqual({ ids: ['wood'], by: { x: 2, y: 0 } });
+    up(t, [12.5, 6.5]);
+    expect([doc.objects[0].pos.x, box()!.x]).toEqual([12.5, 6]);
+  });
+
+  test.each([['r'], ['f']])('turned while it is dragged it is one step, and goes on from there (%s)', async (k) => {
+    const { ctx, t, doc, at, to, before, box } = await woods((d) => { d.objects.push(crate('a', 10, 6)); }, 'a');
+    press(t, at);
+    go(t, to(2, 1));
+    t.onKey(key(k));
+    // What it was turned into lies in its place now, so nothing is shifted.
+    expect([ctx.calls.shifted, box(), ctx.history.canUndo()]).toEqual([null, { x: 6, y: 5, w: 4, h: 4 }, false]);
+    expect(doc.objects[0].pos).toEqual(k === 'r' ? { x: 8, y: 11 } : { x: 4, y: 7 });
+    go(t, to(3, 1));
+    expect(ctx.calls.shifted).toEqual({ ids: ['wood'], by: { x: 1, y: 0 } });
+    up(t, to(3, 1));
+    expect([box(), ctx.calls.shifted]).toEqual([{ x: 7, y: 5, w: 4, h: 4 }, null]);
+    ctx.undo();
+    expect([snapshot(doc), ctx.history.canUndo()]).toEqual([before, false]);
+    ctx.redo();
+    expect(box()).toEqual({ x: 7, y: 5, w: 4, h: 4 });
+  });
+
+  test('turned while it is dragged and then dropped with Escape, it is as it was', async () => {
+    const { ctx, t, doc, at, to, area, before } = await woods();
+    press(t, at);
+    go(t, to(2, 1));
+    t.onKey(key('r'));
+    go(t, to(3, 1));
+    t.onKey(key('Escape'));
+    expect([snapshot(doc), doc.scatter![0] === area, ctx.calls.shifted, ctx.history.canUndo()]).toEqual([before, true, null, false]);
+  });
+
+  test('turned back and put back it records nothing', async () => {
+    const { ctx, t, doc, at, to, before } = await woods();
+    press(t, at);
+    go(t, to(2, 1));
+    t.onKey(key('f'));
+    t.onKey(key('f'));
+    go(t, to(0, 0));
+    up(t, to(0, 0));
+    expect([snapshot(doc), ctx.history.canUndo()]).toEqual([before, false]);
+  });
+
+  test('a held key turns it once', async () => {
+    const { ctx, t, at, to, box } = await woods((d) => { d.scatter![0] = grove(d, 'wood', 4, 4, 10, 6); });
+    t.onKey(key('r'));
+    t.onKey(key('r', { repeat: true }));
+    expect([box(), ctx.history.canUndo()]).toEqual([{ x: 6, y: 2, w: 2, h: 6 }, true]);
+    ctx.undo();
+    press(t, at);
+    go(t, to(1, 1));
+    t.onKey(key('r'));
+    t.onKey(key('r', { repeat: true }));
+    up(t, to(1, 1));
+    expect(box()).toEqual({ x: 7, y: 3, w: 2, h: 6 });
+  });
+
+  test('a house takes the rubble in it and the garden picked with it along, by its outline', async () => {
+    const { ctx, t, doc, ids } = await picked((d) => { d.scatter = [grove(d, 'rubble', 3, 3, 6, 6), grove(d, 'garden', 13, 8, 16, 12)]; });
+    expect(ids).toContain('rubble');
+    ctx.select([...ids, 'garden']);
+    const before = snapshot(doc), { x, y } = ctx.instancesOf('garden')[0].pos;
+    press(t, [x, y]);
+    go(t, [x + 4, y + 3]);
+    expect([ctx.calls.shifted, ctx.calls.marksMove, snapshot(doc)]).toEqual([null, true, before]);
+    up(t, [x + 4, y + 3]);
+    const boxes = areaBoxes(doc);
+    expect([boxes.get('rubble'), boxes.get('garden')]).toEqual([{ x: 7, y: 6, w: 3, h: 3 }, { x: 17, y: 11, w: 3, h: 4 }]);
+    expect(ctx.calls.selected).toEqual(expect.arrayContaining(['rubble', 'garden']));
   });
 });
