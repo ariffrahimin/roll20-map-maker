@@ -39,7 +39,7 @@ export function remove(p: Panel, ids: string[]): void {
   if (app.writing.dropEmpty()) return;
   const c = deleteItems(app.doc, ids, newId);
   if (c && 'notice' in c) return app.notify(c.notice, c.blocked);
-  if (c) app.applyPlaced({ command: c, ids: [], ground: [] });
+  if (c) app.applyDelete(c);
   else app.select([]);
 }
 

@@ -39,8 +39,8 @@ export interface ProjectSavePoint {
   readonly maps: ReadonlyMap<History, SavePoint>;
 }
 
-/** What Undo or Redo did on the map that is open now, or the floor where something else has to be undone or redone first; null when there was nothing. */
-export type StepDone = { did: Command } | { first: { id: string; name: string } } | null;
+/** What Undo or Redo did on the map that is open now, and whether on others too, or the floor where something else has to be undone or redone first; null when there was nothing. */
+export type StepDone = { did: Command; shared?: true } | { first: { id: string; name: string } } | null;
 
 /** A map the session holds. The open map's doc, history and view live in the host instead. */
 interface Entry {
@@ -464,7 +464,7 @@ export class ProjectSession {
       if (way === 'undo') this.takeAway(step);
     });
     this.touch();
-    return { did: step.parts.get(this.active) ?? c };
+    return { did: step.parts.get(this.active) ?? c, shared: true };
   }
 
   /** The map itself; of a floor that isn't there now, a map whose Redo leads to bringing it back. */

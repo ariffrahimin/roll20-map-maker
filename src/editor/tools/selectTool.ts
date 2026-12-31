@@ -11,8 +11,10 @@ import { namesOf, notesOf } from '../../model/texts';
 import type { AssetId, Light, MapDoc, MapName, MapNote, MapPath, PlacedObject, ScatterArea, Vec2, Wall } from '../../model/types';
 import { clampDelta } from '../../model/wallEdit';
 import { isOpen, refusal, type Refusal, roofsLayer, wallsLayer } from '../../model/layers';
-import { movedWall, placeItems } from '../../model/placeItems';
-import { andThen, moveBy, putBox, putOutline, putPoint, turnBox, type Placement, type TurnWay } from '../../model/placement';
+import type { House } from '../../model/house';
+import { alongWith, cornersOf } from '../../model/placeHouse';
+import { movedWall, placeItems, type Placed } from '../../model/placeItems';
+import { andThen, moveBy, putBox, putOutline, putPoint, turnBox, type Corner, type Placement, type TurnWay } from '../../model/placement';
 import { ROOF_OVERHANG } from '../../model/roofs';
 import { emptyMask } from '../../model/scatterMask';
 import { roomOutline, roomShape, type RoomOutline } from '../../model/roomClip';
@@ -23,7 +25,7 @@ import { pruneSelection } from '../../model/selection';
 import { blockBox, NO_ROOM, onMap, turnItems, turnOnMap, type Turned } from '../../model/turnItems';
 import { wholeRooms, type WholeRooms } from '../../model/wholeRooms';
 import { hitAt, hitsAt, lockedAt, type Hit } from '../hit';
-import { actOnPicked, turnsOnce } from '../picked';
+import { actOnPicked, houseToMove, turnPicked, turnsOnce } from '../picked';
 import { Placing, TURNS } from './placing';
 import { SideDrag } from './sideDrag';
 import { newId, type HandPicture, type Tool, type ToolContext, type ToolPointer } from './tool';
@@ -85,6 +87,8 @@ function beneath(hits: Iterable<Hit>, picked: string[]): string | null {
   return ids.length ? ids[(Math.max(0, ids.findIndex((id) => picked.includes(id))) + 1) % ids.length] : null;
 }
 
+const putCorners = (p: Placement, corners: Corner[]): Corner[] => corners.map((c) => ({ ...c, ...putPoint(p, c) }));
+
 /** The pointer over a room's side that runs that way. */
 const ACROSS = { v: 'ew-resize', h: 'ns-resize' };
 
@@ -109,6 +113,9 @@ export class SelectTool implements Tool {
     box: Box;
     /** What a turn goes by, not turned: the squares it turns about, and the middles of the picked objects, lights, names and notes. */
     block: { box: Box; middles: Vec2[] };
+    /** The house's other floors, which stay out of sight until it lands, and their corners, not turned: each keeps to its own map. */
+    house: House | null;
+    corners: Corner[];
     /** Where the pointer is, and where it went down. */
     at: Vec2;
     start: Vec2;
@@ -379,15 +386,16 @@ export class SelectTool implements Tool {
 
   /** The drag turns out to hold rooms whole: from here on their outline moves, and the map is left alone. */
   private startCarry(whole: WholeRooms, start: Vec2, at: Vec2): void {
-    const { doc } = this.ctx, ids = this.ctx.selected(), { clip } = roomShape(doc, whole), has = new Set(pruneSelection(doc, ids));
+    const { doc } = this.ctx, ids = this.ctx.selected(), house = this.ctx.along(), goes = house?.open.ids ?? ids, boards = house?.open.boards ?? [];
+    const { clip } = roomShape(doc, whole), has = new Set(pruneSelection(doc, goes));
     const walls = doc.walls.filter((w) => has.has(w.id)), segments = walls.flatMap(segmentsOf);
     this.drag = null;
     const middles = [...doc.objects, ...doc.lights, ...namesOf(doc), ...notesOf(doc)].filter((x) => has.has(x.id)).map((x) => x.pos);
     // What lies off the map already must not push the rooms around.
-    const box = boxAround(clip, [...segments.flatMap(({ a, b }) => partOnMap(a, b, doc) ?? []), ...onMap(doc, middles)]);
+    const box = boxAround(clip, [...segments.flatMap(({ a, b }) => partOnMap(a, b, doc) ?? []), ...onMap(doc, middles), ...boards.flatMap((s) => [s, { x: s.x + 1, y: s.y + 1 }])]);
     this.carry = {
       ids, rooms: whole.rooms, turn: moveBy({ x: 0, y: 0 }), d: { x: 0, y: 0 }, outline: roomOutline(clip), box,
-      block: { box: blockBox(doc, ids, walls), middles }, at: start, start,
+      block: { box: blockBox(doc, goes, walls, boards), middles }, house, corners: house ? cornersOf(house) : [], at: start, start,
     };
     this.ctx.setPreviewCopy(this.carry.outline, this.carry.turn);
     this.moveCarry(at);
@@ -401,7 +409,7 @@ export class SelectTool implements Tool {
     c.at = at;
     // A hand that shakes doesn't undo the push that a turn at the edge gave.
     if (want.x === last.x && want.y === last.y) return;
-    const corners = [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }];
+    const corners: Corner[] = [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, ...putCorners(c.turn, c.corners)];
     const d = clampDelta(corners, want, doc.width, doc.height);
     if (d.x === c.d.x && d.y === c.d.y) return;
     c.d = d;
@@ -411,8 +419,12 @@ export class SelectTool implements Tool {
   /** Turns the outline where it is, as letting go here and then turning would. */
   private turnCarry(way: TurnWay): void {
     const c = this.carry!, { block } = c, now = andThen(c.turn, moveBy(c.d));
-    const p = turnOnMap(this.ctx.doc, putBox(now, block.box), block.middles.map((q) => putPoint(now, q)), way);
-    if (!p) return this.ctx.notify(NO_ROOM.notice);
+    const turned = (corners: Corner[]) => turnOnMap(this.ctx.doc, putBox(now, block.box), block.middles.map((q) => putPoint(now, q)), way, putCorners(now, corners));
+    const p = turned(c.corners);
+    if (!p) {
+      const { house } = c, tight = turned([]) && house?.others.find((o) => !turned(cornersOf({ ...house, others: [o] })));
+      return this.ctx.notify(tight ? `There is no room for this on ${tight.floor.name}` : NO_ROOM.notice);
+    }
     const to = andThen(now, p), here = turnBox(putBox(c.turn, block.box), way);
     c.turn = andThen(c.turn, here);
     c.outline = putOutline(here, c.outline);
@@ -433,8 +445,8 @@ export class SelectTool implements Tool {
       this.ctx.notify(why?.notice ?? 'The rooms changed while you dragged them, so nothing moved', why?.blocked);
       return false;
     }
-    const placed = placeItems(doc, ids, p, newId);
-    return !placed || this.ctx.applyPlaced(placed);
+    const h = houseToMove(this.ctx), placed = placeItems(doc, h?.open.ids ?? ids, p, newId, h?.open);
+    return !placed || this.ctx.applyPlaced(h && !('notice' in placed) ? alongWith(placed, h, p, newId) : placed);
   }
 
   /** Takes the outline away; what it stood for, or null when nothing was being carried. */
@@ -793,19 +805,21 @@ export class SelectTool implements Tool {
     if (this.setDown) this.turnSetDown(way);
     else if (this.carry) this.turnCarry(way);
     else {
-      const plan = (on: MapDoc) => turnItems(on, this.ctx.selected(), way, newId), shown = this.shown(), { drag, box } = this;
-      let turned = plan(shown);
+      const { drag, box } = this;
+      if (drag?.moved) {
+        // Never a whole house: that is carried.
+        const turned = turnItems(this.shown(), this.ctx.selected(), way, newId);
+        if (!turned) return false;
+        if ('notice' in turned) this.ctx.applyPlaced(turned);
+        else this.turnDrag(turned);
+        return true;
+      }
+      let turned: Placed | null = turnPicked(this.ctx, way);
       if (!turned) return false;
-      if (!('notice' in turned)) {
-        if (drag?.moved) {
-          this.turnDrag(turned);
-          return true;
-        }
-        // A corner being moved ends here, as its own step.
-        if (this.edit) {
-          this.commitPending();
-          turned = plan(this.ctx.doc) ?? turned;
-        }
+      // A corner being moved ends here, as its own step.
+      if (this.edit && !('notice' in turned)) {
+        this.commitPending();
+        turned = turnPicked(this.ctx, way) ?? turned;
       }
       if (!this.ctx.applyPlaced(turned)) return true;
       const ids = this.ctx.selected();

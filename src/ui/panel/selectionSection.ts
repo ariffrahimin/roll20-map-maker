@@ -16,7 +16,7 @@ import { choice, numberInput, pickKeys, segmented, shared, turnRow, wallLookRows
 import { lightSection } from './lightSection';
 import { pathSection } from './pathSection';
 import { deleteButton, gmButton, kindsAmong, saveButton, summaryOf, trapNote, trapNoteFor } from './pickedParts';
-import { roofSection, roomSection } from './roomSection';
+import { floorsPart, roofSection, roomSection } from './roomSection';
 import { scatterSection } from './scatterSection';
 import { stairsPart } from './stairsPart';
 import { nameSection, noteSection } from './textSection';
@@ -151,6 +151,6 @@ export function selectionSection(p: Panel): HTMLElement | null {
   // Below the heading, or for a room below what it says of it: with its floor and roof.
   const before = section.querySelector('[data-room-floor-now]')?.parentElement ?? section.children[1] ?? null;
   const ids = p.app.selected(), stairs = ids.length === 1 ? p.app.doc.objects.find((o) => o.id === ids[0]) : undefined;
-  for (const el of [stairs ? stairsPart(p, stairs) : null, saveButton(p, p.app.selected()), layerField(p), note, gmButton(p)]) if (el) section.insertBefore(el, before);
+  for (const el of [stairs ? stairsPart(p, stairs) : null, ...floorsPart(p), saveButton(p, p.app.selected()), layerField(p), note, gmButton(p)]) if (el) section.insertBefore(el, before);
   return section;
 }

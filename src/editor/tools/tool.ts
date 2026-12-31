@@ -1,7 +1,8 @@
 import type { AssetLibrary } from '../../assets/library';
 import type { ActionId } from '../keymap';
 import type { Writing } from '../writing';
-import type { History } from '../../model/history';
+import type { Command, History } from '../../model/history';
+import type { House } from '../../model/house';
 import { type Refusal, roofsLayer } from '../../model/layers';
 import type { GroundRect } from '../../model/mapDoc';
 import type { Placed } from '../../model/placeItems';
@@ -67,6 +68,10 @@ export interface ToolContext {
   selected(): string[];
   /** Applies a placement and selects what was placed; false, after a notice, when it can't be done. */
   applyPlaced(p: Placed): boolean;
+  /** Applies `c`, which deletes what is picked. Of a house with floors that is only the open one; a button then does the same to the others. */
+  applyDelete(c: Command): void;
+  /** What goes along when what is picked is moved or turned: a house's other floors. Null when it is no whole house, when it has none, and when the GM wants the open floor alone. */
+  along(): House | null;
   /**
    * The layer new things of this kind go on: selected unless `select` is false; an "Objects" layer is
    * added (its own undo step) when there is none. Null, after a notice, when it is hidden or locked.
@@ -162,11 +167,12 @@ export function showBox(ctx: ToolContext, box: { from: Square; to: Square } | nu
   ctx.setPreviewLabel(r && at ? { text: `${r.w} × ${r.h}`, at } : null);
 }
 
-/** What to say once `p` is applied, or null: a hidden roof that changed, and layers whose things didn't come along. */
+/** What to say once `p` is applied, or null: a hidden roof that changed, layers whose things didn't come along, and what happened on other floors. */
 export function placedNotice(doc: MapDoc, p: Exclude<Placed, Refusal>): string | null {
-  const says: string[] = p.roofsHidden ? [`${roofsLayer(doc).name} is hidden`] : [], stayed = p.stayed ?? [];
-  if (stayed.length) says.push(`What is on ${[stayed.slice(0, -1).join(', '), ...stayed.slice(-1)].filter(Boolean).join(' and ')} stayed where it was`);
-  return says.length > 1 ? `${says.join('. ')}.` : says[0] ?? null;
+  const here: string[] = p.roofsHidden ? [`${roofsLayer(doc).name} is hidden`] : [], { stayed = [], says = [] } = p;
+  if (stayed.length) here.push(`What is on ${[stayed.slice(0, -1).join(', '), ...stayed.slice(-1)].filter(Boolean).join(' and ')} stayed where it was`);
+  if (here.length + says.length < 2) return here[0] ?? says[0] ?? null;
+  return [...here.map((s) => `${s}.`), ...says].join(' ');
 }
 
 export const newId = (): string => crypto.randomUUID();

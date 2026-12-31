@@ -80,7 +80,11 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
 
   app.usedArt = () => actions.session?.usedArt() ?? new Set();
   app.floors = () => actions.session?.floorDocs() ?? [];
-  actions.onSessionChange(() => app.followFloors());
+  actions.onSessionChange(() => {
+    app.building = actions.building;
+    app.followFloors();
+    app.checkOffer();
+  });
   const exportMap = actions.guard('Export failed', async () => {
     if (!actions.session) return;
     app.finishPending();

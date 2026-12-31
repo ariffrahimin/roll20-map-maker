@@ -39,7 +39,7 @@ describe('a step on several floors', () => {
     const { host, s, a, b, c } = tower(), onB = put('b1');
     s.applyShared([{ id: a, command: put('a1') }, { id: b, command: onB }]);
     expect(state(s)).toEqual(['A 1: a1', 'B 0: b1', 'C -1:']);
-    expect(s.step('undo')).toEqual({ did: onB });
+    expect(s.step('undo')).toEqual({ did: onB, shared: true });
     expect(state(s)).toEqual(['A 1:', 'B 0:', 'C -1:']);
     expect(host.history.canRedo()).toBe(true);
     s.switchTo(a);
@@ -115,11 +115,11 @@ describe('a step on several floors', () => {
     s.applyTo(c, put('c2'));
     for (let i = 0; i < 200; i++) s.applyTo(b, put(`b${i + 2}`));
     s.switchTo(a);
-    expect([s.step('undo'), s.step('undo')]).toEqual([{ did: expect.anything() }, null]);
+    expect([s.step('undo'), s.step('undo')]).toEqual([expect.objectContaining({ did: expect.anything() }), null]);
     expect(host.doc.objects.map((o) => o.id)).toEqual(['a0', 'a1', 'a2']);
     // The step before it, shared by A and C, went with it.
     s.switchTo(c);
-    expect([s.step('undo'), s.step('undo')]).toEqual([{ did: expect.anything() }, null]);
+    expect([s.step('undo'), s.step('undo')]).toEqual([expect.objectContaining({ did: expect.anything() }), null]);
     expect(host.doc.objects.map((o) => o.id)).toEqual(['c0', 'c1']);
   });
 

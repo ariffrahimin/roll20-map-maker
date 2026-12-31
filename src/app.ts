@@ -29,7 +29,10 @@ import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlin
 import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
-import { History } from './model/history';
+import { History, type Command, type FloorStep, type NewFloor } from './model/history';
+import { houseOf, type Floor, type House } from './model/house';
+import { deleteOthers } from './model/placeHouse';
+import { wholeRooms } from './model/wholeRooms';
 import { wheelFactor } from './editor/wheel';
 import { createMap, type GroundRect } from './model/mapDoc';
 import { keptAfterSize, resizeMap, type SizeChange } from './model/mapSize';
@@ -46,7 +49,7 @@ import type { Placed } from './model/placeItems';
 import { namesOf, notesOf } from './model/texts';
 import { roofGroupById, roofGroups } from './model/roofs';
 import { planRoomChange } from './model/rooms';
-import { setCave, setRooms } from './model/commands';
+import { batch, setCave, setRooms } from './model/commands';
 import { stampCave } from './model/caves';
 import { caveShape, distanceAt } from './model/caveShape';
 import type { AssetId, Layer, LayerKind, MapDoc, MapName, MapPath, Vec2, Wall, WallKind } from './model/types';
@@ -54,6 +57,7 @@ import { ArtPacks } from './packs/artPacks';
 import { PackStore } from './packs/packStore';
 import type { Platform } from './platform/types';
 import { carriedArt } from './project/projectFile';
+import type { StepDone } from './project/session';
 import { nameBox } from './render/letters';
 import { MapRenderer } from './render/mapRenderer';
 import { mapOfClip } from './rooms/roomMap';
@@ -81,6 +85,24 @@ export interface StairsWays {
   add(id: string, way: FloorWay): void;
 }
 
+/** The floors of the open map's building, and steps on several of them. */
+export interface Building {
+  /** The open map. */
+  readonly openId: string;
+  /** Moves on with every change to any map of the project. */
+  readonly revision: number;
+  /** With their names as the Floors list shows them; none for a map without floors. */
+  floors(): Floor[];
+  /** Does the steps as one. What is being typed or half drawn has to end before they are worked out. */
+  apply(steps: FloorStep[], added?: NewFloor[]): void;
+  step(way: 'undo' | 'redo'): StepDone;
+  /** Opens another map at the place that is in view. */
+  goTo(id: string): void;
+}
+
+/** Something a message offers to do. `holds`: whether that still makes sense, asked after every change; without it, it always does. */
+interface Offer { button: string; run: () => void; holds?: () => boolean }
+
 export class App implements ToolContext {
   ready = false;
   history: History;
@@ -104,7 +126,7 @@ export class App implements ToolContext {
   /** The locked or hidden layer the message is about. */
   blockedLayer: string | null = null;
   /** What else the message offers to do. */
-  offer: { button: string; run: () => void } | null = null;
+  offer: Offer | null = null;
   /** "Save to Library…", set by the UI. */
   saveToLibrary: () => void = () => {};
   /** Adds a floor above or below the open map and opens it, set by the UI. */
@@ -118,6 +140,10 @@ export class App implements ToolContext {
 
   /** The open map's building, highest floor first, set by the UI. */
   floors: () => readonly MapDoc[] = () => [];
+  /** The same as steps need it, set by the UI; null without a project, when there is nothing to undo either. */
+  building: Building | null = null;
+  /** What `house` found last, and for which selection and state of the project. */
+  private found: { ids: string[]; revision: number; house: House | null } | null = null;
 
   private selection: string[] = [];
   /** The selection before and after each placement and each size change, for Undo and Redo. */
@@ -319,7 +345,7 @@ export class App implements ToolContext {
     return this.keys.actionFor(e);
   }
   /** `about`: the locked or hidden layer it is about, or something to do about it. */
-  notify(text: string, about?: string | { button: string; run: () => void }): void {
+  notify(text: string, about?: string | Offer): void {
     clearTimeout(this.noticeTimer);
     this.notice = text;
     this.blockedLayer = typeof about === 'string' ? about : null;
@@ -332,6 +358,11 @@ export class App implements ToolContext {
     if (this.notice === null) return;
     this.notice = this.blockedLayer = this.offer = null;
     this.emit('notice');
+  }
+
+  /** Takes a message away when what it offers makes no sense any more, for something else was done. */
+  checkOffer(): void {
+    if (this.offer?.holds && !this.offer.holds()) this.endNotice();
   }
 
   needTexture(): void {
@@ -624,10 +655,22 @@ export class App implements ToolContext {
   }
 
   private takeStep(way: 'undo' | 'redo'): void {
-    const { top } = this.history, now = this.selection, { walls } = this.doc, still = watchOpenings(this.doc, now);
-    if (!this.history[way]()) return;
-    const kept = still(now);
-    this.afterHistory(this.picks.back(way === 'undo' ? top : this.history.top, way, now) ?? (kept.length < now.length ? kept : null), walls);
+    const { building, doc } = this;
+    if (!building) return;
+    const now = this.selection, { walls } = doc, still = watchOpenings(doc, now), done = building.step(way);
+    if (!done) return;
+    if ('first' in done) {
+      const { id, name } = done.first;
+      return this.notify(`First ${way} what you did since on ${name}`, { button: 'Go there', run: () => building.goTo(id) });
+    }
+    if (this.doc !== doc) {
+      // The floor that was open is gone, and another one shows, with nothing picked.
+      this.afterHistory();
+    } else {
+      const kept = still(now);
+      this.afterHistory(this.picks.back(done.did, way, now) ?? (kept.length < now.length ? kept : null), walls);
+    }
+    if (done.shared) this.followFloors(true);
   }
 
   /** Whether the selection holds anything that can be copied. */
@@ -838,18 +881,64 @@ export class App implements ToolContext {
     return true;
   }
 
+  /** What goes along with what is picked, and what of the house stays; null when that is nothing. Worked out once for each selection and change: it takes up to a tenth of a second. */
+  house(): House | null {
+    const { building, selection: ids } = this;
+    if (!building) return null;
+    const { revision } = building;
+    if (this.found?.ids !== ids || this.found.revision !== revision) {
+      this.found = { ids, revision, house: ids.length && this.doc.floor && wholeRooms(this.doc, ids) ? houseOf(building.floors(), building.openId, ids) : null };
+    }
+    return this.found.house;
+  }
+
+  along(): House | null {
+    return this.settings.get().allFloors ? this.house() : null;
+  }
+
+  applyDelete(c: Command): void {
+    const h = this.along(), before = this.selection;
+    this.applyPlaced({ command: c, ids: [], ground: [] });
+    if (h?.others.length) this.offerOthers(c, h, before);
+  }
+
+  /** Says that the other floors of the house deleted by `c` are still there, and offers to delete them, as one step together with `c`. `before` was picked. */
+  private offerOthers(c: Command, h: House, before: string[]): void {
+    const building = this.building!, { history } = this, { revision } = building;
+    const holds = () => building.revision === revision && history.top === c;
+    const run = () => {
+      this.writing.land();
+      if (!holds()) return;
+      const gone = deleteOthers(h, newId);
+      if ('notice' in gone) return this.notify(gone.notice);
+      const both = batch(c.label, [c]);
+      // Together, so that nobody sees the open floor come back for a moment.
+      History.together([history], () => {
+        building.step('undo');
+        building.apply([{ id: building.openId, command: both }, ...gone.steps]);
+      });
+      this.picks.note(both, before, []);
+      this.renderer.refresh();
+      this.followFloors(true);
+      if (gone.says.length) this.notify(gone.says.join(' '));
+    };
+    this.notify('Its other floors are still there', { button: 'Delete them too', run, holds });
+  }
+
   applyPlaced(p: Placed): boolean {
     if ('notice' in p) {
       this.notify(p.notice, p.blocked);
       return false;
     }
-    const before = this.selection;
-    this.history.apply(p.command);
+    const before = this.selection, { others } = p;
+    if (others) this.building!.apply([{ id: this.building!.openId, command: p.command }, ...others]);
+    else this.history.apply(p.command);
     for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
     // What was there already stays picked, whatever layer was clicked since.
     this.setSelection(pruneSelection(this.doc, p.ids));
     this.picks.note(p.command, before, this.selection);
     this.refresh();
+    if (others) this.followFloors(true);
     const says = placedNotice(this.doc, p);
     if (says) this.notify(says, p.roofsHidden && roofsLayer(this.doc).id);
     return true;

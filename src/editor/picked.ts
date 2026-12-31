@@ -1,6 +1,8 @@
 import { batch, reorderObjects, updateObject } from '../model/commands';
 import { deleteItems } from '../model/deleteItems';
 import type { Command } from '../model/history';
+import type { House } from '../model/house';
+import { alongWith, cornersOf } from '../model/placeHouse';
 import type { Placed } from '../model/placeItems';
 import type { TurnWay } from '../model/placement';
 import { pruneSelection } from '../model/selection';
@@ -17,6 +19,22 @@ export function turnsOnce(ctx: ToolContext, way: TurnWay): boolean {
   return way === 'mirror' || [...ctx.doc.walls, ...(ctx.doc.scatter ?? [])].some((x) => picked.has(x.id));
 }
 
+/** The house to move or turn now, as `along` says. What is still being typed ends first, for the steps are worked out for the maps as they are then. */
+export function houseToMove(ctx: ToolContext): House | null {
+  if (!ctx.along()) return null;
+  ctx.writing.land();
+  return ctx.along();
+}
+
+/** The step that turns or mirrors what is picked, on all floors of a house, or why there is none; null when there is nothing to turn. */
+export function turnPicked(ctx: ToolContext, way: TurnWay): Placed | null {
+  const h = houseToMove(ctx);
+  if (!h) return turnItems(ctx.doc, ctx.selected(), way, newId);
+  const turned = turnItems(ctx.doc, h.open.ids, way, newId, cornersOf(h), h.open);
+  // A house has rooms, so it always turns by quarters about a box.
+  return !turned || 'notice' in turned ? turned : alongWith(turned, h, turned.by!, newId);
+}
+
 /**
  * What `action` would do to what is picked: a function that does it, false when there is nothing for it, and true when
  * there is but nothing would change. A notice says why where that isn't plain.
@@ -30,13 +48,14 @@ function planned(ctx: ToolContext, action: ActionId, repeat: boolean): (() => vo
   };
   if (way) {
     if (repeat && turnsOnce(ctx, way)) return true;
-    const turned = turnItems(doc, ctx.selected(), way, newId);
+    const turned = turnPicked(ctx, way);
     return !!turned && place(turned);
   }
   const ids = pruneSelection(doc, ctx.selected());
   if (action === 'delete') {
     const del = deleteItems(doc, ids, newId);
-    return !!del && place('notice' in del ? del : { command: del, ids: [], ground: [] });
+    if (!del || 'notice' in del) return !!del && place(del);
+    return () => ctx.applyDelete(del);
   }
   const picked = new Set(ids), objs = doc.objects.filter((o) => picked.has(o.id)), names = namesOf(doc).filter((n) => picked.has(n.id));
   let c: Command | null = null;

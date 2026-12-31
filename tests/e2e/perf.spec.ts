@@ -1134,3 +1134,54 @@ test('dragging six scatter areas on a 100x100 map is as smooth as dragging six r
   if (TIMING_CHECKED) expect(added(areas), 'time a move of six areas adds, against six rivers').toBeLessThan(added(rivers) + 4);
   expect(areas.median).toBeLessThan(BUDGET_MS);
 });
+
+test('moving a 60x60 house on four floors of 100x100 takes under half a second', async ({ page }) => {
+  await openApp(page);
+  // On each floor nine rooms with doors, furniture and lamps in them, and props all over the map.
+  await page.evaluate(async () => {
+    const w = window as any, { MapBuilder } = w.__templates, docs = [2, 1, 0, -1].map((level) => {
+      const b = new MapBuilder(`F${level}`, 100, 100, level > 0 ? 'solid-rock' : 'grass');
+      for (let r = 0; r < 9; r++) {
+        const x = 10 + (r % 3) * 20, y = 10 + Math.floor(r / 3) * 20;
+        b.room(x, y, x + 19, y + 19, { floor: ['wood-planks', 'flagstone', 'sand'][r % 3], roof: 'slate' }).light(x + 10, y + 10, 6);
+        if (r % 3) b.opening('door', x, y + 9.5);
+      }
+      for (let i = 0; i < 400; i++) b.obj(['crate', 'barrel', 'chair', 'table'][i % 4], 2 + (i % 20) * 4.8, 2 + Math.floor(i / 20) * 4.8);
+      return b.doc;
+    });
+    w.__shell.actions.session.addBuilding(docs, 2);
+    w.__shell.actions.session.switchTo(w.__shell.actions.session.building()[0].id);
+    await w.__app.renderer.settled();
+  });
+  const r = await page.evaluate(async () => {
+    const { __app: app, __shell: shell } = window as any, { renderer } = app, { gl } = renderer.pixi, px = new Uint8Array(4), t = app.tools.select, { session } = shell.actions;
+    const frame = () => new Promise((res) => requestAnimationFrame(res)), e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0 });
+    const draw = () => { renderer.tick(); renderer.app.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    const time = (into: number[], f: () => void) => { const from = performance.now(); f(); draw(); into.push(performance.now() - from); };
+    const pick: number[] = [], start: number[] = [], move: number[] = [], land: number[] = [], undo: number[] = [];
+    const first = (d: any) => d.rooms.ids.findIndex((n: number) => n);
+    t.onPointerDown(e(-0.5, -0.5)); t.onPointerMove(e(75, 75)); t.onPointerUp(e(75, 75));
+    const ids = app.selected();
+    for (let i = 0; i < 5; i++) {
+      app.select([]);
+      time(pick, () => app.select(ids));
+      if (!document.querySelector('[data-all-floors]')) throw new Error('nothing goes along');
+      time(start, () => { t.onPointerDown(e(10, 15.5)); t.onPointerMove(e(12, 15.5)); });
+      if (!t.carry) throw new Error('no outline');
+      for (let k = 0; k < 12; k++) { time(move, () => t.onPointerMove(e(13 + k, 16 + k))); await frame(); }
+      t.onPointerMove(e(20, 25.5));
+      time(land, () => t.onPointerUp(e(20, 25.5)));
+      if (session.floorDocs().some((d: any) => first(d) !== 2020)) throw new Error('not all floors landed');
+      await frame();
+      time(undo, () => app.undo());
+      if (session.floorDocs().some((d: any) => first(d) !== 1010)) throw new Error('not all floors are back');
+      await frame();
+    }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    return { pick: median(pick), start: median(start), move: median(move), land: median(land), undo: median(undo), all: land.map(Math.round) };
+  });
+  console.log(`60x60 house on four floors of 100x100: pick ${r.pick.toFixed(0)} ms, start ${r.start.toFixed(0)} ms, move ${r.move.toFixed(0)} ms, landing ${r.land.toFixed(0)} ms (${r.all.join(', ')}), Undo ${r.undo.toFixed(0)} ms`);
+  test.info().annotations.push({ type: 'house on four floors', description: `landing ${r.land.toFixed(0)} ms, Undo ${r.undo.toFixed(0)} ms` });
+  // Undo draws all of the open floor's ground anew, as after any step.
+  if (TIMING_CHECKED) expect(r.land, 'letting the house go').toBeLessThan(500);
+});

@@ -28,7 +28,7 @@ test('a missing, damaged or unreadable file gives the first settings', async () 
 
 test('the first settings are what the app did before it had settings, and a sharp map', () => {
   expect(FIRST_SETTINGS).toEqual({
-    theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true, gridAtStart: true, floorGuide: true, snap: true,
+    theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true, gridAtStart: true, floorGuide: true, snap: true, allFloors: true,
     wheelSpeed: 'normal', wheelReversed: false, exportKind: 'uvtt', exportPpg: 70, exportFormat: 'png', keys: {},
   });
 });
@@ -44,6 +44,14 @@ test('the sharp map is read, saved, and on unless it was turned off', async () =
   const d = disk(), s = await openSettings(d);
   await s.set({ sharpMap: false });
   expect(d.saved()).toEqual({ sharpMap: false });
+});
+
+test('whether a house goes with all its floors is remembered', async () => {
+  const d = disk(), s = await openSettings(d);
+  expect(s.get().allFloors).toBe(true);
+  await s.set({ allFloors: false });
+  expect(d.saved()).toEqual({ allFloors: false });
+  expect((await openSettings(d)).get().allFloors).toBe(false);
 });
 
 test('only what differs is written, and unknown keys stay', async () => {

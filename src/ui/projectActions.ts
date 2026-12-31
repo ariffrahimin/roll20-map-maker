@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import type { App, StairsWays } from '../app';
+import type { App, Building, StairsWays } from '../app';
 import { createMap } from '../model/mapDoc';
 import { isPackArt } from '../assets/artRules';
 import { floorsFromChoice } from '../templates/templates';
@@ -43,6 +43,8 @@ export interface ProjectActions {
   /** Adds a floor directly above or below a map, the open one if none is given, and opens it. */
   addFloor(way: FloorWay, id?: string): Promise<void>;
   readonly stairs: StairsWays;
+  /** The floors of the open map's building, and steps on them; null without a project. */
+  readonly building: Building | null;
   /** Opens another floor of the open building at the place that is in view. */
   openFloor(id: string): Promise<void>;
   /** Goes up (1) or down (-1) to the next floor that can be read; does nothing past the last one. */
@@ -370,9 +372,28 @@ export function createProjectActions(app: App, ui: {
   }
   const floorName = (m: SessionMap) => shortFloorName(m.name, m.floor!.level, session!.building(m.id).map((x) => x.name));
 
+  const building: Building = {
+    get openId() {
+      return session!.activeId;
+    },
+    get revision() {
+      return session!.revision;
+    },
+    floors: () => session!.building().map((m) => ({ id: m.id, level: m.floor!.level, name: floorName(m), doc: m.openable ? session!.mapDoc(m.id) : null })),
+    apply: (steps, added) => session!.applyShared(steps, added),
+    step(way) {
+      const done = session!.step(way), other = done && 'first' in done && session!.maps.find((m) => m.id === done.first.id);
+      return other && other.floor ? { first: { id: other.id, name: floorName(other) } } : done;
+    },
+    goTo: (id) => void actions.openFloor(id),
+  };
+
   const actions: ProjectActions = {
     get session() {
       return session;
+    },
+    get building() {
+      return session && building;
     },
     autosaver,
     guard,

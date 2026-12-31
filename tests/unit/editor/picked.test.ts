@@ -11,6 +11,7 @@ import { WallTool } from '../../../src/editor/tools/wallTool';
 import { baseGround } from '../../../src/model/layers';
 import { getWeight } from '../../../src/model/mapDoc';
 import { pickRooms, roomsAt } from '../../../src/model/roomPick';
+import { all, inn } from '../model/building';
 import { crate, house, light, path, snapshot, wall } from '../model/items';
 import { fakeCtx, key, ptr } from './fakeCtx';
 
@@ -349,4 +350,16 @@ test('a key that only says why nothing can change leaves the stroke going on', a
   expect([ctx.calls.notices, ctx.history.canUndo()]).toEqual([['Roofs is locked'], false]);
   t.onPointerMove(ptr(8, 15)); t.onPointerUp(ptr(8, 15));
   expect(steps(ctx)).toBe(1);
+});
+
+test.each(TOOLS)('%s: a house with floors is turned with all of them, and deleted on the open one', async (_name, make) => {
+  const floors = inn(), doc = floors.find((f) => f.level === 0)!.doc!, ctx = await fakeCtx(doc, floors), t = make(ctx);
+  ctx.select(all(doc));
+  expect(press(ctx, t, 'r')).toBe(true);
+  expect(ctx.calls.others.map((o) => o.length)).toEqual([2]);
+  const others = () => floors.filter((f) => f.doc !== doc).map((f) => snapshot(f.doc!)), was = others();
+  expect(press(ctx, t, 'Delete')).toBe(true);
+  expect(doc.rooms!.ids.some((id) => id)).toBe(false);
+  expect(others()).toEqual(was);
+  expect(ctx.calls.deleted).toBe(1);
 });

@@ -5,7 +5,8 @@ import { FIRST_KEYS, Keymap } from '../../../src/editor/keymap';
 import { Writing } from '../../../src/editor/writing';
 import { placedNotice, type HandPicture, type ObjectLook, type ToolContext } from '../../../src/editor/tools/tool';
 import { layerById } from '../../../src/model/layers';
-import { History } from '../../../src/model/history';
+import { History, type FloorStep } from '../../../src/model/history';
+import { houseOf, type Floor, type House } from '../../../src/model/house';
 import { createMap } from '../../../src/model/mapDoc';
 import { watchOpenings } from '../../../src/model/openings';
 import { pruneSelection } from '../../../src/model/selection';
@@ -17,10 +18,11 @@ import type { Platform } from '../../../src/platform/types';
 const noPlatform = {} as Platform;
 const keys = new Keymap(FIRST_KEYS, false);
 
-export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
+/** `floors`: the building that `doc` is in, for houses with floors. */
+export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 }), floors: Floor[] = []) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { snap: true, groundDirty: 0, needTexture: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, previewKind: null as WallKind | null, previewWidth: undefined as number | undefined, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewPicture: null as HandPicture | null, previewLabel: null as { text: string; at: Vec2 } | null, previewDot: null as Vec2 | null, previewObject: null as ObjectLook[] | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, shifted: null as { ids: string[]; by: Vec2; as?: ReadonlyMap<string, ScatterArea> } | null, hover: null as string | null, notices: [] as string[], blocked: null as string | null, editing: null as string | null };
+  const calls = { snap: true, groundDirty: 0, needTexture: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, previewKind: null as WallKind | null, previewWidth: undefined as number | undefined, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewPicture: null as HandPicture | null, previewLabel: null as { text: string; at: Vec2 } | null, previewDot: null as Vec2 | null, previewObject: null as ObjectLook[] | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, shifted: null as { ids: string[]; by: Vec2; as?: ReadonlyMap<string, ScatterArea> } | null, hover: null as string | null, notices: [] as string[], blocked: null as string | null, editing: null as string | null, allFloors: true, others: [] as FloorStep[][], deleted: 0 };
   const history = new History(doc);
   // The selected and last-used layers, kept as the App keeps them.
   let mem = initialMemory(doc);
@@ -82,6 +84,8 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
         ctx.notify(p.notice, p.blocked);
         return false;
       }
+      for (const { id, command } of p.others ?? []) command.do(floors.find((f) => f.id === id)!.doc!);
+      if (p.others) calls.others.push(p.others);
       history.apply(p.command);
       picks.note(p.command, calls.selected, p.ids);
       calls.groundDirty += p.ground.length;
@@ -90,6 +94,11 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
       const says = placedNotice(doc, p);
       if (says) calls.notices.push(says);
       return true;
+    },
+    applyDelete: (c) => { calls.deleted++; ctx.applyPlaced({ command: c, ids: [], ground: [] }); },
+    along: (): House | null => {
+      const here = floors.find((f) => f.doc === doc);
+      return here && calls.allFloors ? houseOf(floors, here.id, calls.selected) : null;
     },
     // No typefaces here: each letter is half as wide as high.
     nameBox: (n) => ({ w: Math.max(1, ...n.text.split('\n').map((l) => l.length)) * 0.5 * n.size, h: n.text.split('\n').length * n.size }),

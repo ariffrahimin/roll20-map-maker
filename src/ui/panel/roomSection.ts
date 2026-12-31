@@ -7,7 +7,8 @@ import { lookOf, type WallLook } from '../../model/wallLook';
 import { h } from '../dom';
 import { type Refusal, roofsLayer } from '../../model/layers';
 import type { Placed } from '../../model/placeItems';
-import { choice, groundOptions, pickKeys, roofOptions, turnRow, shared, wallLookRows, type Panel } from './fields';
+import { goesAlong } from '../../model/house';
+import { choice, groundOptions, pickKeys, roofOptions, turnRow, shared, tickBox, wallLookRows, type Panel } from './fields';
 import { deleteButton, kindsAmong, summaryOf, trapNoteFor } from './pickedParts';
 
 /** Rooms picked whole, with what else is picked: their floor, roof and the walls around them. */
@@ -41,6 +42,15 @@ export function roomSection(p: Panel, { rooms, squares, walls }: WholeRooms, ids
     turnRow(p),
     deleteButton(p, ids),
     pickKeys(p, { turns: true, sized: false, many: true }));
+}
+
+/** "All its floors", with which ones go along, for a house that has more than the open one; without a choice when all the others stay. */
+export function floorsPart({ app }: Panel): HTMLElement[] {
+  const house = app.house(), on = app.settings.get().allFloors;
+  if (!house) return [];
+  const said = h('p.hint', { dataset: { goesAlong: '' } }, goesAlong(house));
+  if (!house.others.length) return [said];
+  return [tickBox('allFloors', 'All its floors', on, (v) => void app.settings.set({ allFloors: v })), ...(on ? [said] : [])];
 }
 
 /** Picked roofs. */

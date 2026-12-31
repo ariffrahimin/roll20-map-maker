@@ -144,7 +144,7 @@ export function buildPropertiesPanel(app: App, watchMap?: (redraw: () => void) =
   app.library.onChange(() => (sliding ? (staleAfterSlide = true) : render()));
   // Undo and Redo can change map settings shown here (e.g. Borders). A save changes nothing here, and must not take away the box being typed in.
   app.on('history', () => { if (app.history.revision !== drawn) render(); });
-  app.settings.onChange((_s, changed) => { if (changed.has('snap')) render(); });
+  app.settings.onChange((_s, changed) => { if (changed.has('snap') || changed.has('allFloors')) render(); });
   app.on('layer', render);     // the Paint section's Erase and slot follow the target layer
   watchMap?.(render);
   return h('aside.panel.properties', {}, top, body);

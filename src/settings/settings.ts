@@ -23,6 +23,8 @@ export interface Settings {
   floorGuide: boolean;
   /** Things land on the grid when placed or moved; Alt does the opposite. */
   snap: boolean;
+  /** A house that is picked whole is moved and turned with its parts on the other floors. */
+  allFloors: boolean;
   wheelSpeed: 'slow' | 'normal' | 'fast';
   wheelReversed: boolean;
   exportKind: ExportOptions['kind'];
@@ -33,7 +35,7 @@ export interface Settings {
 
 export const FIRST_SETTINGS: Readonly<Settings> = {
   theme: 'system', textSize: 'normal', sharpMap: true, recoveryMinutes: 1, checkUpdates: true,
-  gridAtStart: true, floorGuide: true, snap: true, wheelSpeed: 'normal', wheelReversed: false,
+  gridAtStart: true, floorGuide: true, snap: true, allFloors: true, wheelSpeed: 'normal', wheelReversed: false,
   exportKind: 'uvtt', exportPpg: DEFAULT_PPG, exportFormat: 'png',
   keys: {},
 };
@@ -41,7 +43,7 @@ export const FIRST_SETTINGS: Readonly<Settings> = {
 /** The values each setting can have; `keys` is read by `parseOverrides`. */
 const ALLOWED: { [K in Exclude<keyof Settings, 'keys'>]: readonly Settings[K][] } = {
   theme: ['system', 'light', 'dark'], textSize: ['normal', 'large'], sharpMap: [true, false], recoveryMinutes: [1, 5, 10], checkUpdates: [true, false],
-  gridAtStart: [true, false], floorGuide: [true, false], snap: [true, false], wheelSpeed: ['slow', 'normal', 'fast'], wheelReversed: [true, false],
+  gridAtStart: [true, false], floorGuide: [true, false], snap: [true, false], allFloors: [true, false], wheelSpeed: ['slow', 'normal', 'fast'], wheelReversed: [true, false],
   exportKind: ['uvtt', 'image'], exportPpg: PPG_OPTIONS, exportFormat: ['png', 'webp'],
 };
 const NAMES = Object.keys(FIRST_SETTINGS) as (keyof Settings)[];

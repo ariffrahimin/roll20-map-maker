@@ -14,7 +14,7 @@ import { areaBoxes } from '../../../src/model/areas';
 import { crate as crateAt, house, light, name, note, path, snapshot, wall } from '../model/items';
 import { itemsInBox } from '../../../src/model/boxSelect';
 import { copyItems, landing, outlineOf, turnClip, type Clip } from '../../../src/model/clipboard';
-import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/placement';
+import { andThen, moveBy, putOutline, turnBox, type Placement, type TurnWay } from '../../../src/model/placement';
 import { objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { placeItems } from '../../../src/model/placeItems';
@@ -26,6 +26,9 @@ import { turnItems } from '../../../src/model/turnItems';
 import { roomOutline, roomShape } from '../../../src/model/roomClip';
 import type { MapDoc, Vec2 } from '../../../src/model/types';
 import { pickRooms } from '../../../src/model/roomPick';
+import { floorSquares, type Floor } from '../../../src/model/house';
+import { alongWith, cornersOf } from '../../../src/model/placeHouse';
+import { all, building, inn, map as plot, pick, roomsAt as floorWith } from '../model/building';
 import { wholeRooms } from '../../../src/model/wholeRooms';
 import { MapBuilder } from '../../../src/templates/builder';
 
@@ -2408,4 +2411,144 @@ describe('dragging scatter areas', () => {
     ctx.undo();
     expect([snapshot(doc), ctx.history.canUndo()]).toEqual([before, false]);
   });
+});
+
+describe('a house with floors', () => {
+  /** A Select tool on a floor of the building, with all its rooms picked. */
+  const housed = async (floors: Floor[], level = 0) => {
+    const doc = floors.find((f) => f.level === level)!.doc!, ctx = await fakeCtx(doc, floors);
+    ctx.select(all(doc));
+    return { ctx, doc, t: new SelectTool(ctx), before: now(floors) };
+  };
+  const now = (floors: Floor[]) => floors.map((f) => named(f.doc!));
+  const drag = (t: SelectTool, from: [number, number], to: [number, number], over: () => void = () => {}) => {
+    t.onPointerDown(ptr(...from)); t.onPointerMove(ptr(...to));
+    over();
+    t.onPointerUp(ptr(...to));
+  };
+  /** The same building after its house was turned on this floor, `ways` in turn, and put as `d` says. */
+  const twin = (floors: Floor[], level: number, ways: TurnWay[], d?: Placement) => {
+    const doc = floors.find((f) => f.level === level)!.doc!, id = () => crypto.randomUUID();
+    const run = (make: (h: NonNullable<ReturnType<typeof pick>>) => ReturnType<typeof alongWith>) => {
+      const p = make(pick(floors, level)!);
+      if ('notice' in p) throw new Error(p.notice);
+      for (const s of p.others!) s.command.do(floors.find((f) => f.id === s.id)!.doc!);
+      p.command.do(doc);
+    };
+    for (const way of ways) run((h) => { const t = turnItems(doc, h.open.ids, way, id, cornersOf(h), h.open)!; return 'notice' in t ? t : alongWith(t, h, t.by!, id); });
+    if (d) run((h) => { const p = placeItems(doc, h.open.ids, d, id, h.open)!; return 'notice' in p ? p : alongWith(p, h, d, id); });
+    return now(floors);
+  };
+
+  test.each([0, 1, -1])('dragged on floor %i, all of them go by the same squares, as one step', async (level) => {
+    const floors = inn(), { ctx, doc, t } = await housed(floors, level);
+    drag(t, level === 1 ? [9, 11.5] : [16, level ? 8 : 13], level === 1 ? [11.2, 12.4] : [18.2, level ? 8.9 : 13.9]);
+    expect(now(floors)).toEqual(twin(inn(), level, [], moveBy({ x: 2, y: 1 })));
+    expect(ctx.calls.others.map((o) => o.length)).toEqual([2]);
+    expect(wholeRooms(doc, ctx.calls.selected)).not.toBeNull();
+    ctx.history.undo();
+    expect(ctx.history.canUndo()).toBe(false);
+  });
+
+  test('R, Shift+R and F turn all of them about the same point', async () => {
+    for (const way of ['right', 'left', 'mirror'] as const) {
+      const floors = inn(), { ctx, t } = await housed(floors);
+      expect(t.onKey(TURN_KEYS[way])).toBe(true);
+      expect(now(floors), way).toEqual(twin(inn(), 0, [way]));
+      expect(ctx.calls.others, way).toHaveLength(1);
+    }
+  });
+
+  test('turned while it is dragged, it lands with all of them, each where the outline was', async () => {
+    const floors = inn(), { ctx, t } = await housed(floors);
+    let p = moveBy({ x: 0, y: 0 });
+    drag(t, [16, 13], [14, 13], () => {
+      t.onKey(TURN_KEYS.right); t.onKey(TURN_KEYS.mirror);
+      p = andThen(t.carry!.turn, moveBy(t.carry!.d));
+    });
+    expect(p).toMatchObject({ mirror: true, quarters: 3 });
+    expect(ctx.calls.others).toHaveLength(1);
+    expect(now(floors)).toEqual(twin(inn(), 0, [], p));
+  });
+
+  test('with the tick off, or only one room picked, the open floor goes alone', async () => {
+    for (const off of [true, false]) {
+      const floors = inn(), { ctx, doc, t, before } = await housed(floors), i = floors.findIndex((f) => f.doc === doc);
+      if (off) ctx.calls.allFloors = false;
+      else ctx.select(pickRooms(doc, [doc.rooms!.ids[9 * doc.width + 18]]));
+      drag(t, [21, 11], [22, 11]);
+      const after = now(floors);
+      expect(ctx.calls.others).toEqual([]);
+      expect(after[i]).not.toEqual(before[i]);
+      expect(after.filter((_, k) => k !== i)).toEqual(before.filter((_, k) => k !== i));
+    }
+  });
+
+  test('the outline stops where another floor would leave its map, and where the boards of the open one would', async () => {
+    const above = plot(12).room(3, 3, 6, 6).doc, floors = building({ 0: floorWith([3, 3, 6, 6]), 1: above }), { ctx, t } = await housed(floors);
+    drag(t, [3, 5.5], [20, 5.5], () => expect(ctx.calls.copyAt).toEqual({ x: 5, y: 0 }));
+    expect(corner(above)).toEqual([8, 3]);
+
+    const deck = plot(24).room(3, 3, 6, 6).paint(7, 3, 11, 7, 'wood-planks').doc, up = await housed(building({ 0: floorWith([3, 3, 10, 6]), 1: deck }), 1);
+    drag(up.t, [3, 5.5], [40, 5.5], () => expect(up.ctx.calls.copyAt).toEqual({ x: 13, y: 0 }));
+    expect([...floorSquares(deck)].filter((n) => n)).toHaveLength(32);
+    expect(corner(deck)).toEqual([16, 3]);
+  });
+
+  test('a turn while it is dragged keeps the others on their maps, or says which has no room', async () => {
+    const above = plot(9).room(3, 3, 6, 10).doc, { ctx, t } = await housed(building({ 0: floorWith([3, 3, 6, 10]), 1: above }));
+    drag(t, [3, 5.5], [4, 5.5], () => {
+      t.onKey(TURN_KEYS.right);
+      expect(ctx.calls.notices).toEqual([]);
+      t.onPointerMove(ptr(20, 5.5));
+    });
+    // Eight wide on a map of nine.
+    expect(corner(above)[0]).toBe(1);
+
+    const narrow = await housed(building({ 0: floorWith([3, 3, 6, 10]), 1: plot(7).room(3, 3, 6, 10).doc }));
+    narrow.t.onPointerDown(ptr(3, 5.5)); narrow.t.onPointerMove(ptr(3, 6.6));
+    const shown = narrow.ctx.calls.previewCopy;
+    narrow.t.onKey(TURN_KEYS.right);
+    expect(narrow.ctx.calls.notices).toEqual(['There is no room for this on Upper floor']);
+    expect(narrow.ctx.calls.previewCopy).toBe(shown);
+  });
+
+  test('a locked layer on another floor leaves all as it was and is named, however the house is moved', async () => {
+    for (const how of ['drag', 'turn'] as const) {
+      const floors = inn();
+      floors.find((f) => f.level === 1)!.doc!.layers.find((l) => l.kind === 'walls')!.locked = true;
+      const { ctx, t, before } = await housed(floors);
+      if (how === 'drag') drag(t, [16, 13], [18, 13]);
+      else t.onKey(TURN_KEYS.right);
+      expect(ctx.calls.notices).toEqual(['Walls is locked on Upper floor']);
+      expect([now(floors), ctx.history.canUndo(), t.carry]).toEqual([before, false, null]);
+    }
+  });
+
+  test('a note in it that is still being typed ends first, as a step of its own, and goes along', async () => {
+    for (const how of ['drag', 'turn'] as const) {
+      const floors = inn(), { ctx, doc, t } = await housed(floors);
+      doc.notes = { items: [note('n', 12.5, 12.5)] };
+      ctx.select([...ctx.calls.selected, 'n']);
+      ctx.writing.edit('n');
+      ctx.writing.show({ text: 'Rats' });
+      if (how === 'drag') drag(t, [16, 13], [18, 13]);
+      else t.onKey(TURN_KEYS.mirror);
+      const [n] = doc.notes!.items;
+      expect([n.text, n.pos.x === 12.5]).toEqual(['Rats', false]);
+      ctx.history.undo();
+      expect(doc.notes!.items[0]).toMatchObject({ text: 'Rats', pos: { x: 12.5, y: 12.5 } });
+      ctx.history.undo();
+      expect(doc.notes!.items[0].text).toBe(note('n', 0, 0).text);
+    }
+  });
+});
+
+test('what is said of other floors follows what is said of the open one, each with one full stop', () => {
+  const doc = createMap({}), p = { command: { label: 'x', do() {}, undo() {} }, ids: [], ground: [] };
+  const roofs = doc.layers.find((l) => l.kind === 'roofs')!.name;
+  expect(placedNotice(doc, p)).toBeNull();
+  expect(placedNotice(doc, { ...p, stayed: ['Lights'] })).toBe('What is on Lights stayed where it was');
+  expect(placedNotice(doc, { ...p, says: ['On Cellar it took the place of other rooms.'] })).toBe('On Cellar it took the place of other rooms.');
+  expect(placedNotice(doc, { ...p, roofsHidden: true, stayed: ['Lights'], says: ['One.', 'Two.'] })).toBe(`${roofs} is hidden. What is on Lights stayed where it was. One. Two.`);
 });
