@@ -175,6 +175,16 @@ describe('several parts on one floor go from whichever floor the house is picked
     expect([pick(floors, 1)!.stays, pick(floors, 0)!.stays]).toEqual([[], []]);
   });
 
+  test('a terrace apart from the picked room goes on the open floor too, for nobody can pick it', () => {
+    const floors = building({ 1: map(24).room(3, 3, 5, 5).paint(8, 3, 12, 7, 'wood-planks').doc, 0: roomsAt([2, 2, 13, 8]) }), doc = floors.find((f) => f.level === 1)!.doc!;
+    doc.objects.push(crate('pot', 9.5, 4.5));
+    const up = pick(floors, 1)!, down = pick(floors, 0)!;
+    expect(taken(up)).toEqual(taken(down));
+    expect(up.open.boards).toEqual(box(8, 3, 11, 6));
+    expect(up.open.ids).toContain('pot');
+    expect([up.stays, down.stays]).toEqual([[], []]);
+  });
+
   test('a house joined on by an upper floor that goes comes too, or is named on the open floor', () => {
     const floors = building({ 1: roomsAt([2, 2, 9, 5]), 0: roomsAt([2, 2, 5, 5], [7, 2, 9, 5]), [-1]: roomsAt([2, 2, 5, 5]) });
     const below = pick(floors, -1)!, from = pick(floors, 0, [3, 3])!;

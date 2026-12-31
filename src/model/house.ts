@@ -34,8 +34,8 @@ export interface Piece {
 
 /**
  * A floor, or `part` of one, that stays: because most of it lies elsewhere, because its map can't be read (closed), or
- * because a floor before it stays (beyond) or has nothing of the house (`apart`). On the open floor nothing goes that
- * isn't picked, so there it is what belongs to the house and is `unpicked`.
+ * because a floor before it stays (beyond) or has nothing of the house (`apart`). On the open floor no room goes that
+ * isn't picked, so there it is the rooms that belong to the house and are `unpicked`.
  */
 export type Stays = { name: string; why: 'elsewhere' | 'closed' | 'beyond' | 'unpicked'; part?: true; apart?: true };
 
@@ -205,7 +205,7 @@ const isRead = (f: Floor): f is ReadFloor => f.doc !== null;
  * The house picked whole by `ids` on `open`, with its other floors outwards from there. First the way home, floor by
  * floor to the ground floor, finds the house that the picked part belongs to. From there it is the same house whichever
  * floor it was picked on: outwards both ways, also over the floors passed before, go the parts that lie at least half
- * over or under what goes, until there are no more. On the open floor only what is picked goes. Null without a whole
+ * over or under what goes, until there are no more. On the open floor only those rooms go that are picked. Null without a whole
  * house, or when it is on this floor only and nothing of it stays elsewhere.
  */
 export function houseOf(floors: readonly Floor[], open: string, ids: string[]): House | null {
@@ -253,7 +253,10 @@ export function houseOf(floors: readonly Floor[], open: string, ids: string[]): 
       }
       const { go, left } = find(floor, false);
       if (floor === here) {
-        if (go.size > mine.length) stays.push({ name, why: 'unpicked' });
+        // Floor without rooms can't be picked, so that goes as on the other floors.
+        const rooms = [...go].filter((p) => p.rooms.length);
+        if (rooms.length > mine.length) stays.push({ name, why: 'unpicked' });
+        if (take(floor, [...go].filter((p) => !p.rooms.length))) more = true;
       } else if (end) {
         if (end.stays ? partsOn(floor).length : go.size || left) stays.push({ name, why: 'beyond', ...(!end.stays && { apart: true as const }) });
       } else {
@@ -266,7 +269,7 @@ export function houseOf(floors: readonly Floor[], open: string, ids: string[]): 
 
   const others = outwards(floors, here).flatMap(({ floor }) => (isRead(floor) && goes.has(floor) ? [pieceOf(floor, shiftTo(floor), [...goes.get(floor)!])] : []));
   if (!others.length && stays.every((s) => s.why === 'unpicked')) return null;
-  return { open: pieceOf(here, { x: 0, y: 0 }, mine, ids), others, stays };
+  return { open: pieceOf(here, { x: 0, y: 0 }, [...goes.get(here)!], ids), others, stays };
 }
 
 /** "Attic, Upper floor and Cellar". */
