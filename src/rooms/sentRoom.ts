@@ -22,6 +22,8 @@ const MAX_UNPACKED = 500_000_000;
 const MAX_LISTS = 5_000_000;
 /** How much the scatter areas of its maps may take when they are read, in bytes: each has a mask of the whole map. */
 const MAX_MASKS = 200_000_000;
+/** How many layers a map may have: every thing on it looks for its own among them. */
+const MAX_LAYERS = 1000;
 /** How much of a name is looked at, in characters: more than 60 letters need. */
 const MAX_NAME = 1000;
 /** Characters that break a line or stand for nothing. */
@@ -51,7 +53,7 @@ function listed(data: Uint8Array): { names: Set<string>; size: number; lists: nu
   return { names, size, lists, label };
 }
 
-/** How much the masks of the scatter areas on all its maps take once they are read, in bytes, as the maps themselves say. Only their lists are read. */
+/** How much the masks of the scatter areas on all its maps take once they are read, in bytes, as the maps themselves say. Only their lists are read; one with too many layers is refused. */
 function masksOf(data: Uint8Array): number {
   const files = unzipSync(data, { filter: (f) => /^(floors\/-?\d+\/)?map\.json$/.test(f.name) });
   let bytes = 0;
@@ -60,6 +62,7 @@ function masksOf(data: Uint8Array): number {
     // One of a later version is refused before anything is built.
     if (map?.version > 2) continue;
     if (!isSide(map?.width, MAX_MAP_SIDE) || !isSide(map.height, MAX_MAP_SIDE)) throw new SentRoomError('is damaged.');
+    if (Array.isArray(map.layers) && map.layers.length > MAX_LAYERS) throw new SentRoomError(TOO_LARGE);
     if (Array.isArray(map.scatter)) bytes += map.scatter.length * map.width * map.height * CELLS_PER_SQUARE ** 2;
   }
   return bytes;

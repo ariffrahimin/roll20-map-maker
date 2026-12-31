@@ -269,6 +269,14 @@ test('what is good to know of a room that is sent', () => {
   expect(says((d) => { d.notes = { items: [note('n', 3, 3)] }; }, new Map())).toEqual({ says: ['It holds your notes too.', '2 pictures are missing in it.'] });
 });
 
+test('a map has at most 1,000 layers, on each floor', () => {
+  // Each thing looks for its own among them.
+  const layered = (file: string, n: number) => { const map = JSON.parse(strFromU8(unzipSync(sent())[file])); return text({ ...map, layers: [...map.layers, ...Array.from({ length: n - map.layers.length }, (_, i) => ({ id: `more${i}`, kind: 'objects', name: 'L' }))] }); };
+  const read = (by: Record<string, Uint8Array>) => () => checkRoomFile(changed(sent(), by));
+  for (const file of ['map.json', 'floors/1/map.json']) expect(read({ [file]: layered(file, 1001) })).toThrow('is too large.');
+  expect(read({ 'map.json': layered('map.json', 1000), 'floors/1/map.json': layered('floors/1/map.json', 1000) })().docs.map((d) => d.layers.length)).toEqual([1000, 1000, 5]);
+});
+
 test('a room that could not be added is not sent', () => {
   expect(aboutRoomFile(changed(sent(), { 'map.json': claims('map.json', 100, 5000) }))).toEqual({ refused: 'This room is too large to send.' });
   expect(aboutRoomFile(changed(sent(), { 'assets/index.json': text([{ ...own.meta, pxPerSquare: 0 }]) }))).toEqual({ refused: 'This room is damaged.' });
