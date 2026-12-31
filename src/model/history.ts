@@ -1,3 +1,4 @@
+import type { FloorWay } from './floors';
 import type { MapDoc } from './types';
 
 export interface Command {
@@ -10,6 +11,8 @@ export interface Command {
 
 /** What a step does on one map of the project, for a step on several floors. */
 export interface FloorStep { id: string; command: Command }
+/** A floor that a step adds, with what is done on it first. */
+export interface NewFloor { doc: MapDoc; way: FloorWay; command: Command }
 
 /** Undo memory budget: big paint strokes on large maps can hold tens of MB each. */
 export const HISTORY_MAX_BYTES = 256 * 1024 * 1024;

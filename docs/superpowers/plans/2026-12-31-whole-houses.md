@@ -156,7 +156,7 @@ export function placeItems(doc, ids, p, newId, boards?: Square[]): Placed | null
 export function alongWith(placed: Exclude<Placed, Refusal>, h: House, p: Placement, newId: () => string): Placed;
 /** The corners of the other floors' pieces, in the open map's squares: a drag and a turn keep them on the map. */
 export function cornersOf(h: House): Vec2[];
-export function deleteOthers(h: House, newId: () => string): FloorStep[] | Refusal;
+export function deleteOthers(h: House, newId: () => string): { steps: FloorStep[]; says: string[] } | Refusal;
 ```
 
 - [ ] **Step 1: Write the failing tests**
