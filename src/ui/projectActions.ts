@@ -11,6 +11,7 @@ import { ProjectSession, type ProjectSavePoint, type SessionMap } from '../proje
 import { insertLevel, newFloorName, shortFloorName, type FloorWay } from '../model/floors';
 import { floorAbove, floorBelow } from '../model/newFloor';
 import { matching, putStairs } from '../model/stairs';
+import { isRoomFile } from '../rooms/sentRoom';
 import { newId } from '../editor/tools/tool';
 import { actionGuard, askSave, askStillSaving, confirmDialog, dialogOpen, messageDialog, showNewMapDialog, showNewProjectDialog, showRenameDialog, type ActionGuard, type SaveAnswer } from './dialogs';
 
@@ -101,6 +102,8 @@ function readArchive(data: Uint8Array): { loaded: LoadedArchive; project: boolea
   const project = names.includes('project.json');
   return { loaded: project ? loadProjectArchive(data) : archiveFromBattlemap(data), project };
 }
+
+const SAVED_ROOM = 'This is a saved room. Add it in the Library, under Saved.';
 
 /** The project name inside an autosave, for the start screen's restore offer. */
 export function restorableName(r: Restorable): string {
@@ -196,6 +199,10 @@ export function createProjectActions(app: App, ui: {
   const openBytes = async (data: Uint8Array, label: string, path: string | null, mayGo: () => Promise<boolean>): Promise<ProjectSession | null> => {
     let loaded: LoadedArchive, project: boolean, s: ProjectSession;
     const missing: string[] = [];
+    if (isRoomFile(label, data)) {
+      await messageDialog('Could not open project', SAVED_ROOM);
+      return null;
+    }
     try {
       ({ loaded, project } = readArchive(data));
       // An installed pack may have what the file lacks.
@@ -388,6 +395,7 @@ export function createProjectActions(app: App, ui: {
     importMap: withSession('Could not import the map', async (s) => {
       const f = await platform.openFile(MAP_FILTER);
       if (!f) return;
+      if (isRoomFile(f.name, f.data)) return messageDialog('Could not import map', SAVED_ROOM);
       let loaded;
       try {
         loaded = loadProject(f.data);

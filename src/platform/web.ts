@@ -2,11 +2,12 @@ import type { AvailableUpdate, FileFilter, FolderRef, ImageEntry, OutputFolder, 
 
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
-function pickFiles(opts: { directory: boolean; accept?: string }): Promise<File[]> {
+function pickFiles(opts: { directory: boolean; multiple?: boolean; accept?: string }): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     if (opts.directory) input.webkitdirectory = true;
+    if (opts.multiple) input.multiple = true;
     if (opts.accept) input.accept = opts.accept;
     input.style.display = 'none';
     input.addEventListener('change', () => {
@@ -30,6 +31,8 @@ function idb(): Promise<IDBDatabase> {
     req.onerror = () => reject(req.error);
   });
 }
+
+const acceptOf = (filter: FileFilter) => filter.extensions.map((e) => `.${e}`).join(',');
 
 /** Browser implementation, used by `npm run dev` and the automated tests. */
 export class WebPlatform implements Platform {
@@ -100,9 +103,14 @@ export class WebPlatform implements Platform {
   }
 
   async openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array; path: string | null } | null> {
-    const [file] = await pickFiles({ directory: false, accept: filter.extensions.map((e) => `.${e}`).join(',') });
+    const [file] = await pickFiles({ directory: false, accept: acceptOf(filter) });
     if (!file) return null;
     return { name: file.name, data: new Uint8Array(await file.arrayBuffer()), path: null };
+  }
+
+  async openFiles(filter: FileFilter): Promise<{ name: string; data: Uint8Array | null }[]> {
+    const files = await pickFiles({ directory: false, multiple: true, accept: acceptOf(filter) });
+    return Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer().then((b) => new Uint8Array(b), () => null) })));
   }
 
   async appDataWrite(key: string, data: Uint8Array): Promise<void> {

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { strToU8, unzipSync, zipSync } from 'fflate';
+import { readFileSync } from 'node:fs';
 import { openApp } from './helpers';
 
 const tab = (page: Page, t: string) => page.locator(`aside.library [data-tab-button="${t}"]`);
@@ -168,6 +169,60 @@ test('Rename and Delete', async ({ page }) => {
   await expect(list(page).locator('[data-part="ready"] .room-tile').first()).toBeFocused();
 });
 
+const addFrom = async (page: Page, ...files: { name: string; buffer: Buffer }[]) => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('aside.library [data-action="add-rooms"]').click()]);
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles(files.map((f) => ({ ...f, mimeType: '' })));
+};
+
+test('a room is sent as a file and added from it, also where there is no room yet', async ({ page }) => {
+  await withRooms(page, 'The <b>Boar</b>: bar');
+  await more(page, 'The <b>Boar</b>: bar').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('div.menu [data-item="Save as file…"]').click()]);
+  expect(download.suggestedFilename()).toBe('The b Boar b bar.maproom');
+  const buffer = readFileSync(await download.path()), dialog = page.locator('dialog[open]');
+  await more(page, 'The <b>Boar</b>: bar').click();
+  await page.locator('div.menu [data-item="Delete"]').click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(tiles(page)).toHaveCount(0);
+  await addFrom(page, { name: 'bar.maproom', buffer });
+  await expect(tile(page, 'The <b>Boar</b>: bar')).toHaveAttribute('title', 'The <b>Boar</b>: bar, 4 × 3 squares');
+  await expect(tile(page, 'The <b>Boar</b>: bar').locator('img')).toBeVisible();
+  // What was searched for gives way to the new ones; of three files the good ones are added, and one message names the other.
+  await search(page).fill('zzz');
+  await addFrom(page, { name: 'a.maproom', buffer }, { name: '<i>cut</i>.maproom', buffer: buffer.subarray(0, 300) }, { name: 'c.maproom', buffer });
+  await expect(dialog.locator('h2')).toHaveText('Could not add the room');
+  await expect(dialog.locator('p')).toHaveText(['<i>cut</i>.maproom is damaged.']);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  expect(await names(page)).toEqual(['The <b>Boar</b>: bar 3', 'The <b>Boar</b>: bar 2', 'The <b>Boar</b>: bar']);
+  await tile(page, 'The <b>Boar</b>: bar 3').click();
+  await taken(page);
+  const p = await mapPoint(page, 10, 8);
+  await page.mouse.click(p.x, p.y);
+  expect(await objects(page)).toBe(1);
+  await reopen(page);
+  await expect(tiles(page)).toHaveCount(3);
+});
+
+test('only sound rooms of the GM can be sent, and adding is in the Saved tab only', async ({ page }) => {
+  await openApp(page);
+  const add = page.locator('aside.library [data-action="add-rooms"]'), items = page.locator('div.menu [data-item]');
+  for (const t of ['object', 'ground']) { await tab(page, t).click(); await expect(add).toBeHidden(); }
+  await tab(page, 'saved').click();
+  await expect(add).toHaveText('Add from file…');
+  await expect(page.locator('aside.library [data-action="art-packs"]')).toBeVisible();
+  await expect(list(page).locator('[data-part="ready"] [data-room-menu]')).toHaveCount(0);
+  await withRooms(page, 'Kitchen');
+  await more(page, 'Kitchen').click();
+  await expect(items).toHaveText(['Rename…', 'Save as file…', 'Delete']);
+  await page.keyboard.press('Escape');
+  await spoil(page, 'cut');
+  await reopen(page);
+  await list(page).locator('.room-cell', { hasText: "Can't be read" }).locator('[data-room-menu]').click();
+  await expect(items).toHaveText(['Delete']);
+});
+
 test("what the disk refuses is said, and the list stays as it is", async ({ page }) => {
   await withRooms(page, 'Kitchen');
   await page.evaluate(() => { const p = (window as any).__app.platform; p.appDataWrite = p.appDataDelete = async () => { throw new Error('The disk is full.'); }; });
@@ -323,6 +378,7 @@ for (const theme of ['dark', 'light']) {
     const box = (await list(page).boundingBox())!;
     for (const t of await tiles(page).all()) { const b = (await t.boundingBox())!; expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width); }
     expect(await list(page).evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    for (const b of await page.locator('aside.library .foot-buttons button:visible').all()) expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= e.closest('aside')!.getBoundingClientRect().right)).toBe(true);
     // A long name is shortened on the tile and whole in its tip.
     await expect(tiles(page).first()).toHaveAttribute('title', `${'W'.repeat(60)}, 4 × 3 squares`);
   });

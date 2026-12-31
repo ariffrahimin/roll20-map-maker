@@ -3,6 +3,7 @@ import type { AssetId, MapDoc } from '../model/types';
 import type { Platform } from '../platform/types';
 import { NewerFormatError } from '../project/projectFile';
 import { readRoom, readRoomInfo, renameRoom, writeRoom, type RoomInfo, type RoomMaps } from './roomFile';
+import { checkRoomFile } from './sentRoom';
 
 /** How long to wait before a list or a room that couldn't be read is tried again, in ms: a virus scanner may have it for a moment. */
 const WAITS = [100, 400, 1500];
@@ -77,19 +78,25 @@ export class SavedRooms {
   }
 
   /** Keeps `docs`, the floors of a house or one map, as a room. Rejects when it couldn't be written. */
-  async add(docs: MapDoc[], art: Map<AssetId, StoredAsset>, label: Pick<RoomInfo, 'name' | 'w' | 'h'>, picture: Uint8Array): Promise<SavedRoom> {
+  async add(docs: MapDoc[], art: Map<AssetId, StoredAsset>, label: Pick<RoomInfo, 'name' | 'w' | 'h'>, picture: Uint8Array | null): Promise<SavedRoom> {
     // Two saved within a millisecond, or after the clock was set back, still keep their order.
     const saved = this.rooms.reduce((t, r) => Math.max(t, r.saved + 1), Date.now()), key = `${PREFIX}${crypto.randomUUID()}.battlemap`;
     await this.platform.appDataWrite(key, writeRoom(docs, art, { ...label, saved }, picture));
-    const room: SavedRoom = { key, name: label.name, w: label.w, h: label.h, floors: docs.length, saved, picture: urlOf(picture), state: 'ok' };
+    const room: SavedRoom = { key, name: label.name, w: label.w, h: label.h, floors: docs.length, saved, picture: picture && urlOf(picture), state: 'ok' };
     this.rooms.push(room);
     this.changed();
     return room;
   }
 
+  /** Keeps a room that somebody sent, under a name that is free. Rejects with SentRoomError when it can't be read here. */
+  async addFile(data: Uint8Array): Promise<SavedRoom> {
+    const { docs, userAssets, info, picture } = checkRoomFile(data);
+    return this.add(docs, userAssets, { ...info, name: this.freeName(info.name) }, picture);
+  }
+
   async rename(key: string, name: string): Promise<void> {
     if (this.get(key).state !== 'ok') throw new Error("This room can't be renamed.");
-    await this.platform.appDataWrite(key, renameRoom(await this.file(key), name));
+    await this.platform.appDataWrite(key, renameRoom(await this.bytes(key), name));
     this.rooms = this.rooms.map((r) => (r.key === key ? { ...r, name } : r));
     this.changed();
   }
@@ -107,7 +114,7 @@ export class SavedRooms {
 
   /** The room's maps, with their art. */
   async open(key: string): Promise<RoomMaps> {
-    return readRoom(await this.file(key));
+    return readRoom(await this.bytes(key));
   }
 
   /** `base`, or with the first number from 2 that makes it a name no room has. */
@@ -129,7 +136,8 @@ export class SavedRooms {
     return room;
   }
 
-  private async file(key: string): Promise<Uint8Array> {
+  /** The room's file as it is kept. */
+  async bytes(key: string): Promise<Uint8Array> {
     const file = await this.platform.appDataRead(key);
     if (!file) throw new Error('This room is no longer there.');
     return file;

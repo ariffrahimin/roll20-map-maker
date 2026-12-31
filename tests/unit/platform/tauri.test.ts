@@ -119,6 +119,17 @@ test('openFile reads the chosen file', async () => {
   expect(await new TauriPlatform().openFile({ name: 'Map', extensions: ['battlemap'] })).toEqual({ name: 'inn.battlemap', data: new Uint8Array([7]), path: '/maps/inn.battlemap' });
 });
 
+test('openFiles reads each chosen file; one that can’t be read doesn’t keep the others from being read', async () => {
+  const p = new TauriPlatform(), filter = { name: 'Saved room', extensions: ['maproom'] };
+  files.set('/rooms/Inn.maproom', new Uint8Array([1]));
+  files.set('C:\\rooms\\Mill.maproom', new Uint8Array([2]));
+  dialog.open.mockResolvedValueOnce(['/rooms/Inn.maproom', '/rooms/held.maproom', 'C:\\rooms\\Mill.maproom']);
+  expect(await p.openFiles(filter)).toEqual([{ name: 'Inn.maproom', data: new Uint8Array([1]) }, { name: 'held.maproom', data: null }, { name: 'Mill.maproom', data: new Uint8Array([2]) }]);
+  expect(dialog.open).toHaveBeenLastCalledWith({ directory: false, multiple: true, filters: [filter] });
+  dialog.open.mockResolvedValueOnce(null);
+  expect(await p.openFiles(filter)).toEqual([]);
+});
+
 test('app data round-trips and is null when absent', async () => {
   const p = new TauriPlatform();
   expect(await p.appDataRead('folders.json')).toBe(null);

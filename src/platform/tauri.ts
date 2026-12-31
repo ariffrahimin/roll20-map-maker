@@ -81,6 +81,11 @@ export class TauriPlatform implements Platform {
     return { name: basename(path), data: await readFile(path), path };
   }
 
+  async openFiles(filter: FileFilter): Promise<{ name: string; data: Uint8Array | null }[]> {
+    const paths = await open({ directory: false, multiple: true, filters: [filter] });
+    return Promise.all((paths ?? []).map(async (path) => ({ name: basename(path), data: await readFile(path).catch(() => null) })));
+  }
+
   writeFile(path: string, data: Uint8Array): Promise<void> {
     return this.write('save_file', 'path', path, data);
   }

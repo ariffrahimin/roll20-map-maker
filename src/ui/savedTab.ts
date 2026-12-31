@@ -1,11 +1,12 @@
 import type { App } from '../app';
 import type { PackRoomTile } from '../packs/artPacks';
 import { roomName } from '../rooms/roomFile';
+import { addRoomFiles, ROOM_FILTER, roomFileName } from '../rooms/sentRoom';
 import { readyPicture } from '../rooms/readyPictures';
 import { READY_ROOMS } from '../rooms/readyRooms';
 import type { SavedRoom } from '../rooms/savedRooms';
 import { readyRoom, type RoomInHand } from '../rooms/takeRoom';
-import { actionGuard, confirmDialog, showRenameDialog } from './dialogs';
+import { actionGuard, confirmDialog, messageDialog, showRenameDialog } from './dialogs';
 import { h } from './dom';
 import { icon } from './icons';
 import { bindLibraryDrag } from './libraryDrag';
@@ -14,6 +15,8 @@ import { showMenu, type MenuItem } from './menu';
 
 export interface SavedTab {
   el: HTMLElement;
+  /** The button that adds rooms from files, for the panel's foot. */
+  add: HTMLElement;
   /** Shows the rooms that match, and says how many there are. */
   render(query: string): number;
   count(query: string): number;
@@ -48,9 +51,20 @@ export function buildSavedTab(app: App): SavedTab {
     if (app.roomInHand === r.key) app.putRoomAway();
     (next ?? readyPart).querySelector('button')?.focus();
   }, 'The room is still in your Library.');
+  const send = (r: SavedRoom) => guard('Could not save the file', async () => {
+    await app.platform.saveFile(roomFileName(r.name), await saved.bytes(r.key), ROOM_FILTER);
+  }, 'The room is still in your Library.');
+  const add = h('button', { type: 'button', dataset: { action: 'add-rooms' }, onclick: guard('Could not add the room', async () => {
+    const { added, refused } = await addRoomFiles(saved, await app.platform.openFiles(ROOM_FILTER));
+    if (added.length) {
+      app.showSaved();
+      app.notify(added.length > 1 ? `${added.length} rooms are added to the Library` : `${added[0].name} is added to the Library`);
+    }
+    if (refused.length) await messageDialog(`Could not add the room${refused.length > 1 ? 's' : ''}`, h('div', {}, ...refused.map((why) => h('p', {}, why))));
+  }) }, 'Add from file…');
   const menu = (r: SavedRoom, at: { x: number; y: number }, from?: HTMLElement) => {
     const items: MenuItem[] = [{ label: 'Delete', action: () => void remove(r)() }];
-    if (r.state === 'ok') items.unshift({ label: 'Rename…', action: () => void rename(r)() });
+    if (r.state === 'ok') items.unshift({ label: 'Rename…', action: () => void rename(r)() }, { label: 'Save as file…', action: () => void send(r)() });
     showMenu(at, items, from);
   };
 
@@ -116,6 +130,7 @@ export function buildSavedTab(app: App): SavedTab {
 
   return {
     el,
+    add,
     count: (query) => matching(query).length + [...READY_ROOMS, ...app.packs.rooms().flatMap((p) => p.rooms)].filter((r) => matchesRoom(r, query)).length,
     render(query) {
       const rooms = matching(query), shown = rooms.map(cellOf), none = !saved.list().length;

@@ -45,6 +45,8 @@ export interface Platform {
   saveFile(suggestedName: string, data: Uint8Array, filter: FileFilter, onChosen?: () => void): Promise<string | null>;
   /** `path` is null where files have no path (the browser). */
   openFile(filter: FileFilter): Promise<{ name: string; data: Uint8Array; path: string | null } | null>;
+  /** Asks for one or more files; empty when cancelled. `data` is null for one that can't be read. */
+  openFiles(filter: FileFilter): Promise<{ name: string; data: Uint8Array | null }[]>;
   /** Writes to a known path without asking. The browser downloads it under the path's base name. */
   writeFile(path: string, data: Uint8Array): Promise<void>;
   fileExists(path: string): Promise<boolean>;

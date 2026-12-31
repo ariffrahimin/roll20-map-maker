@@ -15,7 +15,7 @@ const platform: Platform = {
   listImages: async () => [{ path: '/art/late.png', group: '', name: 'late.png' }],
   readFile: async () => new Uint8Array([1]),
   saveFile: async () => null,
-  openFile: async () => null,
+  openFile: async () => null, openFiles: async () => [],
   appDataWrite: async () => {},
   appDataRead: async () => null,
   appDataList: async () => [],

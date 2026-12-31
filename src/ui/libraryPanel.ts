@@ -226,6 +226,7 @@ export function buildLibraryPanel(app: App): HTMLElement {
     const textures = tab === 'ground';
     for (const { id } of TABS) lists[id].hidden = id !== tab;
     addFolder.hidden = tab === 'saved';
+    saved.add.hidden = tab !== 'saved';
     onMapLabel.hidden = slotsRow.hidden = !textures;
     swapHint.hidden = swapSlot === null;
     if (swapSlot !== null) {
@@ -320,6 +321,6 @@ export function buildLibraryPanel(app: App): HTMLElement {
     lists.ground,
     lists.object,
     lists.saved,
-    h('div.library-foot', {}, h('div.foot-buttons', {}, addFolder, h('button', { type: 'button', dataset: { action: 'art-packs' }, onclick: () => openPacksWindow(app) }, 'Art packs…')), footer),
+    h('div.library-foot', {}, h('div.foot-buttons', {}, addFolder, saved.add, h('button', { type: 'button', dataset: { action: 'art-packs' }, onclick: () => openPacksWindow(app) }, 'Art packs…')), footer),
   );
 }

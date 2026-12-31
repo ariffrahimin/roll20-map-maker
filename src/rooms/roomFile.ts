@@ -27,7 +27,10 @@ export interface RoomMaps {
 /** The newest format this version reads. */
 export const ROOM_FORMAT = 2;
 
-const LABEL = 'room.json', PICTURE = 'room.webp', MAX_LETTERS = 60;
+/** The file that only a room's file has. */
+export const ROOM_LABEL = 'room.json';
+
+const PICTURE = 'room.webp', MAX_LETTERS = 60;
 /** The other floors of a house are in a folder each, named by its level. */
 const FLOORS = 'floors/', FLOOR = /^floors\/(0|-?[1-9]\d?)\/(.+)$/;
 const MAP_FILE = String.raw`map\.json|ground/(?:layer-\d+-)?weights-[01]\.bin|scatter/area-\d+\.bin|rooms/(?:ids|h|v|roofs)\.bin`;
@@ -49,13 +52,13 @@ function floorsInOrder(docs: MapDoc[]): MapDoc[] | null {
  * A saved room's file: a .battlemap with a label and a picture in it, which the app's own map reader passes over. A house
  * with several floors has the others beside its first. Throws when they aren't floors of one house that follow each other.
  */
-export function writeRoom(docs: MapDoc[], art: Map<AssetId, StoredAsset>, { name, w, h, saved }: Omit<RoomInfo, 'format' | 'floors'>, picture: Uint8Array): Uint8Array {
+export function writeRoom(docs: MapDoc[], art: Map<AssetId, StoredAsset>, { name, w, h, saved }: Omit<RoomInfo, 'format' | 'floors'>, picture: Uint8Array | null): Uint8Array {
   const house = docs.length > 1, [first, ...others] = house ? floorsInOrder(docs) ?? [] : docs;
   if (!first) throw new Error('The floors of this house do not belong together.');
   const files = mapEntries(first);
   for (const doc of others) for (const [path, bytes] of Object.entries(mapEntries(doc))) files[`${FLOORS}${levelOf(doc)}/${path}`] = bytes;
   const label: RoomInfo = { format: house ? 2 : 1, name, w, h, saved, ...(house && { floors: docs.length }) };
-  return zipEntries({ ...files, ...assetEntries(new Set([first, ...others].flatMap(carriedArt)), art), [LABEL]: strToU8(JSON.stringify(label)), [PICTURE]: picture });
+  return zipEntries({ ...files, ...assetEntries(new Set([first, ...others].flatMap(carriedArt)), art), [ROOM_LABEL]: strToU8(JSON.stringify(label)), ...(picture && { [PICTURE]: picture }) });
 }
 
 /** This version writes whole numbers only. */
@@ -116,7 +119,7 @@ function readLabel(bytes: Uint8Array | undefined): RoomInfo | null {
 /** The room's label and nothing else. Null when it can't be read. */
 function labelOf(file: Uint8Array): RoomInfo | null {
   try {
-    return readLabel(unzipSync(file, { filter: (f) => f.name === LABEL })[LABEL]);
+    return readLabel(unzipSync(file, { filter: (f) => f.name === ROOM_LABEL })[ROOM_LABEL]);
   } catch {
     return null;
   }
@@ -125,7 +128,7 @@ function labelOf(file: Uint8Array): RoomInfo | null {
 /** The room's label and picture only: its map isn't read. Null when there is no label that can be read. */
 export function readRoomInfo(file: Uint8Array): { info: RoomInfo; picture: Uint8Array | null } | null {
   try {
-    const files = unzipSync(file, { filter: (f) => f.name === LABEL || f.name === PICTURE }), info = readLabel(files[LABEL]);
+    const files = unzipSync(file, { filter: (f) => f.name === ROOM_LABEL || f.name === PICTURE }), info = readLabel(files[ROOM_LABEL]);
     return info && { info, picture: files[PICTURE] ?? null };
   } catch {
     return null;
@@ -135,7 +138,7 @@ export function readRoomInfo(file: Uint8Array): { info: RoomInfo; picture: Uint8
 /** The same room under another name. */
 export function renameRoom(file: Uint8Array, name: string): Uint8Array {
   const files = unzipSync(file);
-  return zipEntries({ ...files, [LABEL]: strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[LABEL])), name })) });
+  return zipEntries({ ...files, [ROOM_LABEL]: strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[ROOM_LABEL])), name })) });
 }
 
 /** What was typed as a name is kept: on one line, at most 60 letters; '' when nothing is left. */

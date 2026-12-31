@@ -10,6 +10,7 @@ import type { MapView } from '../../../src/render/viewport';
 import { AUTOSAVE_KEY, Autosaver } from '../../../src/project/autosave';
 import { PROJECT_FILTER, loadProjectArchive, saveProjectArchive } from '../../../src/project/projectArchive';
 import { saveProject } from '../../../src/project/projectFile';
+import { writeRoom } from '../../../src/rooms/roomFile';
 import { listRecent } from '../../../src/project/recent';
 import type { EditorHost } from '../../../src/project/session';
 
@@ -81,6 +82,7 @@ function desktop() {
       return where;
     },
     openFile: async () => (picked ? { name: picked.split('/').pop()!, data: disk.get(picked)!, path: picked } : null),
+    openFiles: async () => [],
     writeFile: async (path, data) => {
       writes.push(path);
       disk.set(path, data);
@@ -313,6 +315,22 @@ test('Import map adds a .battlemap as a new map and switches to it; a bad file c
   expect(t.host.doc.name).toBe('Crypt');
   expect(s.dirty).toBe(true);
   expect(s.path).toBe(null);
+});
+
+test('a saved room picked in Open… or Import map… is no map: it is said where it belongs, and the project stays', async () => {
+  const t = setup(), file = writeRoom([named('Inn')], new Map(), { name: 'Inn', w: 2, h: 2, saved: 1 }, new Uint8Array([1])), where = 'This is a saved room. Add it in the Library, under Saved.';
+  t.actions.startBlank();
+  const s = t.actions.session!, doc = t.host.doc;
+  // Also one that is cut off.
+  for (const data of [file, file.slice(0, 100)]) {
+    t.disk.set('/Inn.maproom', data);
+    t.pick('/Inn.maproom');
+    await t.actions.importMap();
+    expect(dialogs.messageDialog).toHaveBeenLastCalledWith('Could not import map', where);
+    await t.actions.open();
+    expect(dialogs.messageDialog).toHaveBeenLastCalledWith('Could not open project', where);
+  }
+  expect([t.actions.session === s, t.host.doc === doc, s.maps.length, s.dirty]).toEqual([true, true, 1, false]);
 });
 
 test('Export as .battlemap writes any map in the old format and leaves the project unsaved', async () => {

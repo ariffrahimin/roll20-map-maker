@@ -18,7 +18,7 @@ function fakePlatform(files: Record<string, { group: string; bytes: Uint8Array }
     listImages: async () => Object.entries(files).map(([path, f]) => ({ path, group: f.group, name: path.split('/').pop()! })),
     readFile: async (p) => files[p].bytes,
     saveFile: async () => null,
-    openFile: async () => null,
+    openFile: async () => null, openFiles: async () => [],
     appDataWrite: async (k, d) => void store.set(k, d),
     appDataRead: async (k) => store.get(k) ?? null,
     appDataList: async (prefix) => [...store.keys()].filter((k) => k.startsWith(prefix)),
