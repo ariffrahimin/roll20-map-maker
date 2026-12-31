@@ -6,6 +6,7 @@ import type { MapDoc } from '../model/types';
 import { DEFAULT_PPG, PPG_OPTIONS, checkDimensions, exportPixelSize, largestAllowedPpg } from '../export/sizing';
 import { messageDialog, showDialog } from './dialogs';
 import { h } from './dom';
+import { two, whichFloors } from './panel/fields';
 import { roofsLayer } from '../model/layers';
 import { roofGroups } from '../model/roofs';
 import { hasSecrets, secretsOf } from '../model/secrets';
@@ -14,19 +15,6 @@ import { doneFloorsText, doneText, failedText, hiddenText, leftOutText, type Sav
 
 /** What the window asks. `gmPicture`: also save the picture of what a map file leaves out. */
 interface Choice extends ExportOptions { audience: 'players' | 'gm'; secretDoors: 'wall' | 'door'; gmPicture: boolean }
-
-/** A choice of two, side by side. */
-function two<T extends string>(name: string, label: string, options: readonly [T, string][], initial: T, onChange: () => void): { row: HTMLElement; value: () => T } {
-  let now = initial;
-  const mark = () => buttons.forEach((b, i) => {
-    b.classList.toggle('active', options[i][0] === now);
-    b.setAttribute('aria-pressed', String(options[i][0] === now));
-  });
-  const buttons = options.map(([value, text]) => h('button', { type: 'button', dataset: { value }, onclick: () => { now = value; mark(); onChange(); } }, text));
-  mark();
-  const row = h('div.field', { dataset: name === 'floors' ? { floors: '' } : { secrets: name } }, h('span', {}, label), h('div.segmented', { role: 'group', ariaLabel: label }, ...buttons));
-  return { row, value: () => now };
-}
 
 /** The floors of a building an export is about. `left`: the names of those that can't be opened. */
 interface Building { floors: readonly MapDoc[]; left: string[] }
@@ -38,7 +26,7 @@ const sameCorner = (docs: readonly MapDoc[]) => docs.every((d) => { const by = f
 function askOptions(app: App, initial: Choice, { floors, left }: Building): Promise<{ opts: Choice; docs: readonly MapDoc[] } | null> {
   return new Promise((resolve) => {
     const several = floors.length > 1;
-    const which = two('floors', 'Which floors', [['all', `All ${floors.length} floors`], ['one', 'Only this one']], several ? 'all' : 'one', () => update());
+    const which = whichFloors(floors.length, several, () => update());
     const chosen = (): readonly MapDoc[] => (which.value() === 'all' ? floors : [app.doc]);
     const leftOut = left.length ? h('p.hint', { dataset: { leftOut: '' } }, leftOutText(left, 'is')) : null;
     const radio = (value: ExportOptions['kind'], title: string, sub: string) => h('label.choice', {},
@@ -54,8 +42,8 @@ function askOptions(app: App, initial: Choice, { floors, left }: Building): Prom
     const roofed = new Set((several ? floors : [app.doc]).filter((d) => !roofsLayer(d).hidden && roofGroups(d).length > 0));
     // What the players don't get, and what the GM does. Nothing of it on a map without secrets.
     const secrets = new Map((several ? floors : [app.doc]).filter(hasSecrets).map((d) => [d, secretsOf(d)]));
-    const audience = two('audience', 'For', [['players', 'Players'], ['gm', 'GM']], initial.audience, () => update());
-    const doors = two('doors', 'Secret doors', [['wall', 'Solid wall'], ['door', 'Roll20 door']], initial.secretDoors, () => update());
+    const audience = two({ secrets: 'audience' }, 'For', [['players', 'Players'], ['gm', 'GM']], initial.audience, () => update());
+    const doors = two({ secrets: 'doors' }, 'Secret doors', [['wall', 'Solid wall'], ['door', 'Roll20 door']], initial.secretDoors, () => update());
     const gmPicture = h('input', { type: 'checkbox', name: 'gm-picture', checked: initial.gmPicture });
     const gmRow = h('label.field.check', { dataset: { secrets: 'gm-picture' } }, gmPicture, h('span', {}, "Also save the GM's picture"));
     const summary = h('p.hint', { dataset: { secrets: 'summary' }, role: 'status' });

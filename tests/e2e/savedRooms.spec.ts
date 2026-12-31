@@ -420,6 +420,54 @@ for (const alone of [false, true]) test(`${alone ? 'a scatter area saved by itse
   expect(await areas()).toEqual(alone ? was.slice(0, 1) : was);
 });
 
+/** Has the app save what is on the map with a floor above it, of 4 × 3 with a chest, and a cellar of 2 × 2. `all`: whether "All its floors" is ticked. */
+const asHouse = (page: Page, all?: boolean) => page.evaluate((all) => {
+  const w = window as any, app = w.__app, clip = w.__rooms.clipOfMap(app.doc), room = (b: any, ...at: number[]) => w.__rooms.clipOfMap(b.room(...at).doc), map = () => new w.__templates.MapBuilder('x', 20, 16, 'grass');
+  const others = [{ by: 1, shift: { x: 0, y: 0 }, clip: room(map().obj('chest', 5.5, 5.5), 4, 4, 7, 6) }, { by: -1, shift: { x: 0, y: 0 }, clip: room(map(), 4, 4, 5, 5) }];
+  app.clipToSave = () => ({ clip: { ...clip, others }, leftOut: false, all });
+}, all);
+const which = (page: Page) => page.locator('dialog[open] [data-floors]');
+const lit = (page: Page) => which(page).locator('button[aria-pressed="true"]').allTextContents();
+const savedFloors = (page: Page) => page.evaluate(() => (window as any).__app.saved.list().map((r: any) => [r.name, r.w, r.h, r.floors]));
+
+test('a house is saved with all its floors, or only the one that is open', async ({ page }) => {
+  await furnished(page);
+  await saveButton(page).click();
+  await expect(nameBox(page)).toHaveValue('Room');
+  await expect(which(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await asHouse(page);
+  await saveButton(page).click();
+  await expect(nameBox(page)).toHaveValue('House');
+  await expect(which(page).locator('> span')).toHaveText('Which floors');
+  await expect(which(page).getByRole('group', { name: 'Which floors' }).getByRole('button')).toHaveText(['All 3 floors', 'Only this one']);
+  expect(await lit(page)).toEqual(['All 3 floors']);
+  // The name is still what is typed at once.
+  await page.keyboard.type('Mill');
+  await page.keyboard.press('Enter');
+  await expect(noticeText(page)).toHaveText('Mill is saved in the Library');
+  expect(await savedFloors(page)).toEqual([['Mill', 6, 4, 3]]);
+  await saveButton(page).click();
+  await which(page).getByRole('button', { name: 'Only this one' }).click();
+  expect(await lit(page)).toEqual(['Only this one']);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => savedFloors(page)).toEqual([['House', 6, 4, 1], ['Mill', 6, 4, 3]]);
+  // With the tick box off it is the other way round.
+  await asHouse(page, false);
+  await saveButton(page).click();
+  await expect(nameBox(page)).toHaveValue('House 2');
+  expect(await lit(page)).toEqual(['Only this one']);
+  await page.keyboard.press('Escape');
+  await actionsIdle(page);
+  expect(await savedFloors(page)).toHaveLength(2);
+  // What was saved is whole: the chest is on the floor above.
+  const back = await page.evaluate(async () => {
+    const w = window as any, app = w.__app, { key } = app.saved.list().find((r: any) => r.floors === 3), room = await w.__rooms.readyRoom(key, await app.saved.open(key), null, app.library);
+    return [room.lost, room.clip.objects.length, room.clip.others.map((o: any) => [o.by, o.clip.objects.map((x: any) => x.asset)])];
+  });
+  expect(back).toEqual([0, 2, [[1, ['starter:chest']], [-1, []]]]);
+});
+
 test('saving changes nothing on the map', async ({ page }) => {
   await furnished(page);
   await pickOnly(page, ['chair']);

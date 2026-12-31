@@ -2,10 +2,10 @@ import { areaBox } from '../model/areas';
 import type { Box } from '../model/boxSelect';
 import { clipOfMap, pasteBy, type Clip } from '../model/clipboard';
 import { GAP, withoutGaps, type FloorClip } from '../model/floorClip';
-import { floorShift } from '../model/floors';
+import { floorCalled, floorShift } from '../model/floors';
 import { createMap } from '../model/mapDoc';
 import { putOrigin } from '../model/origin';
-import type { AssetId, FloorOf, MapDoc, Vec2 } from '../model/types';
+import { GROUND_SLOTS, type AssetId, type FloorOf, type MapDoc, type Vec2 } from '../model/types';
 
 /** How large a picture is on the map, in squares; undefined when it isn't known. */
 export type SizeOf = (asset: AssetId) => { w: number; h: number } | undefined;
@@ -57,7 +57,7 @@ function frameOf(clip: Clip, sizeOf: SizeOf): Box {
   return { x: across.from, y: down.from, w: across.side, h: down.side };
 }
 
-/** What `frame` takes in of the clip's map, as a map of its own; for a floor of a house with its first corner. */
+/** What `frame` takes in of the clip's map, as a map of its own; for a floor of a house with its first corner. Throws, in words for the GM, when a floor has more textures than a layer holds. */
 function smallMap(clip: Clip, name: string, frame: Box, as?: { floor: FloorOf; origin: Vec2 }): MapDoc {
   const doc = createMap({ name, width: frame.w, height: frame.h }), { boards, ...rest } = clip, { rooms } = rest;
   // Before anything lies on it: the trees of an area are counted from the first corner.
@@ -68,6 +68,10 @@ function smallMap(clip: Clip, name: string, frame: Box, as?: { floor: FloorOf; o
   // Beside the ground's own texture there may not be a place for all of the floor's, nor beside the rooms' for all of the boards'.
   doc.layers.splice(1, 0, ...(rooms ? [{ id: 'floor', kind: 'paint' as const, name: 'Floor' }] : []), ...(boards ? [{ id: 'boards', kind: 'paint' as const, name: 'Boards' }] : []));
   const laid = <T extends { floor: FloorClip }>(x: T): T => (as?.floor.open ? { ...x, floor: withoutGaps(x.floor) } : x);
+  for (const part of [rooms, boards]) {
+    const kinds = part ? laid(part).floor.textures.length : 0;
+    if (kinds > GROUND_SLOTS) throw new Error(`${as ? floorCalled(as.floor.level) : 'This room'} has ${kinds} kinds of ground, but a saved room can have only ${GROUND_SLOTS} on one floor.`);
+  }
   let n = 0;
   const put = (part: Clip, paint: string) => {
     const done = pasteBy(doc, part, { x: 0 - frame.x, y: 0 - frame.y }, { objects: 'objects', paint }, () => `r${n++}`);
@@ -107,6 +111,14 @@ export function mapsOfClip(clip: Clip, level: number, name: string, sizeOf: Size
     const { rooms, boards } = f.clip, open = f.level > 0 || !!boards || !!rooms?.floor.textures.includes(GAP);
     return smallMap(f.clip, name, f.frame, { floor: { building: HOUSE, level: f.level, ...(open && { open }) }, origin: { x: f.at.x - first.at.x, y: f.at.y - first.at.y } });
   });
+}
+
+/** What is kept of a clip as a room, and the squares it covers: all its floors, or only the one in the hand, which is on `level`. As in a room copied without its house, that one has no boards. */
+export function roomOf(clip: Clip, level: number, all: boolean, name: string, sizeOf: SizeOf): { docs: MapDoc[]; w: number; h: number } {
+  const { others, boards: _boards, ...one } = clip;
+  if (!all || !others?.length) return { docs: [mapOfClip(one, name, sizeOf)], ...clipSize(one, sizeOf) };
+  const docs = mapsOfClip(clip, level, name, sizeOf);
+  return { docs, ...clipSize(clipOfMaps(docs)!, sizeOf) };
 }
 
 /** Back again: the first is the clip, the rest its `others`. Null when there is nothing on the first. */

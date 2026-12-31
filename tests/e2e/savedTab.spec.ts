@@ -337,6 +337,26 @@ test('search finds rooms by name, and each tab says what the others have', async
   await expect(tab(page, 'object')).toHaveClass(/active/);
 });
 
+test('the tile of a house says how many floors it has', async ({ page }) => {
+  await withRooms(page, 'Kitchen');
+  await page.evaluate(async () => {
+    const w = window as any, app = w.__app, r = w.__rooms, map = r.mapOfClip(r.clipOfMap(w.__templates.TEMPLATES[0].build()), 'x', () => undefined);
+    const floors = [0, 1, -1].map((level) => ({ ...map, floor: { building: 'house', level } }));
+    await app.saved.add(floors, new Map(), { name: 'Mill', w: 12, h: 6 }, await r.drawRoom(app.renderer, map, app.library));
+  });
+  const check = async () => {
+    await expect(tile(page, 'Mill').locator('.room-size')).toHaveText('12 × 6, 3 floors');
+    await expect(tile(page, 'Mill')).toHaveAttribute('title', 'Mill, 12 × 6 squares, 3 floors');
+    await expect(page.getByRole('button', { name: 'Mill, 12 by 6 squares, 3 floors', exact: true })).toBeVisible();
+    await expect(tile(page, 'Kitchen').locator('.room-size')).toHaveText('4 × 3');
+  };
+  await check();
+  await page.evaluate(() => (window as any).__settings.set({ textSize: 'large' }));
+  expect(await tile(page, 'Mill').locator('.room-size').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await reopen(page);
+  await check();
+});
+
 test('ten ready-made rooms stand below, without a menu, and are found by other words too', async ({ page }) => {
   await withRooms(page, 'Kitchen');
   const ready = list(page).locator('[data-part="ready"]'), shown = () => ready.locator('.room-tile:visible .room-name').allTextContents();

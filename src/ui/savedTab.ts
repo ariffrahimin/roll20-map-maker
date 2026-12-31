@@ -73,8 +73,10 @@ export function buildSavedTab(app: App): SavedTab {
   };
 
   /** A tile that is a button: a click takes the room. */
-  const tileOf = (id: string, { name, w, h: high }: { name: string; w: number; h: number }) =>
-    h('button.room-tile', { type: 'button', title: `${name}, ${w} × ${high} squares`, 'aria-label': `${name}, ${w} by ${high} squares`, dataset: { room: id }, onclick: () => take(id) }, ...insideOf(pictureOf(id), name, `${w} × ${high}`));
+  const tileOf = (id: string, { name, w, h: high, floors = 1 }: { name: string; w: number; h: number; floors?: number }) => {
+    const more = floors > 1 ? `, ${floors} floors` : '';
+    return h('button.room-tile', { type: 'button', title: `${name}, ${w} × ${high} squares${more}`, 'aria-label': `${name}, ${w} by ${high} squares${more}`, dataset: { room: id }, onclick: () => take(id) }, ...insideOf(pictureOf(id), name, `${w} × ${high}${more}`));
+  };
   const insideOf = (picture: string | null, name: string, size: string) => [
     picture ? h('img', { src: picture, alt: '', draggable: false, decoding: 'async' }) : h('span.no-picture', {}),
     h('span.room-name', {}, name), h('span.room-size', {}, size),

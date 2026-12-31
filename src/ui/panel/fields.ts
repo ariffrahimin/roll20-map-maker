@@ -91,6 +91,22 @@ export function segmented<T extends string>(p: Panel, key: string, options: [T, 
   }, label)));
 }
 
+/** A choice of two in a window, side by side; `data` marks its row. */
+export function two<T extends string>(data: Record<string, string>, label: string, options: readonly [T, string][], initial: T, onChange?: () => void): { row: HTMLElement; value: () => T } {
+  let now = initial;
+  const mark = () => buttons.forEach((b, i) => {
+    b.classList.toggle('active', options[i][0] === now);
+    b.setAttribute('aria-pressed', String(options[i][0] === now));
+  });
+  const buttons = options.map(([value, text]) => h('button', { type: 'button', dataset: { value }, onclick: () => { now = value; mark(); onChange?.(); } }, text));
+  mark();
+  return { row: h('div.field', { dataset: data }, h('span', {}, label), h('div.segmented', { role: 'group', ariaLabel: label }, ...buttons)), value: () => now };
+}
+
+/** "Which floors": all of a house's, or only the one that is open. */
+export const whichFloors = (count: number, all: boolean, onChange?: () => void) =>
+  two({ floors: '' }, 'Which floors', [['all', `All ${count} floors`], ['one', 'Only this one']], all ? 'all' : 'one', onChange);
+
 /** Style and thickness rows for walls: a tool's look for new walls, or the selected walls'. What `current` leaves out has no button lit. */
 export function wallLookRows(p: Panel, current: Partial<WallLook>, pick: (patch: Partial<WallLook>) => void): HTMLElement[] {
   const styles = (['masonry', 'rough', 'wood', 'battlement', 'plain'] as WallStyle[]).map((v): [WallStyle, string] => [v, WALL_STYLE_LABELS[v]]);

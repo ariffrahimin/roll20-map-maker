@@ -1,7 +1,7 @@
 import { copyPart, needsObjectLayer, pasteBy, type Clip, type Paste } from './clipboard';
 import { batch } from './commands';
 import { lockedOver } from './floorClip';
-import { floorShift, newFloorName, shortFloorName, type FloorWay } from './floors';
+import { floorCalled, floorShift, type FloorWay } from './floors';
 import type { FloorStep, NewFloor } from './history';
 import { floorSquares, list, type Floor, type House, type Piece } from './house';
 import { addLayer } from './layerCommands';
@@ -33,9 +33,6 @@ export function copyHouse(h: House): { clip: Clip; leftOut: boolean; says: strin
   };
 }
 
-/** What a floor of this level is called in the Floors list as long as nobody renames it. */
-const calledAs = (level: number): string => shortFloorName(newFloorName('House', level, []), level, ['House']);
-
 /** Pastes on a map that isn't open. A layer that it lacks for what players see is part of the step. */
 function pasteOn(doc: MapDoc, clip: Clip, d: Vec2, newId: () => string): Paste {
   const { create, ...to } = targetsOf(doc);
@@ -59,7 +56,7 @@ export function pasteOthers(clip: Clip, d: Vec2, floors: readonly Floor[], open:
     for (let n = 1; n <= far; n++) {
       const level = here.level + n * up, there = floors.find((f) => f.level === level), other = others.find((o) => o.by === n * up);
       if (there && !other) continue;
-      const name = there?.name ?? calledAs(level);
+      const name = there?.name ?? floorCalled(level);
       if (there && !there.doc) return { notice: `${name} can't be opened` };
       const doc = there?.doc ?? emptyFloor(here.doc, way);
       let command = batch('Paste', []);

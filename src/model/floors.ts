@@ -78,6 +78,9 @@ export function shortFloorName(name: string, level: number, others: readonly str
   return level === 0 && others.some((o) => o.startsWith(`${name}, `)) ? 'Ground floor' : name;
 }
 
+/** What a floor of this level is called in the Floors list as long as nobody renames it. */
+export const floorCalled = (level: number): string => (level ? shortFloorName(newFloorName('House', level, []), level, ['House']) : 'Ground floor');
+
 /** From a place on `from` to the same place on `to`, in squares. */
 export function floorShift(from: Pick<MapDoc, 'origin'>, to: Pick<MapDoc, 'origin'>): Vec2 {
   const a = originOf(from), b = originOf(to);

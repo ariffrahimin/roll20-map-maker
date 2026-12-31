@@ -1,6 +1,7 @@
 import type { RememberedFolder } from '../assets/library';
 import { MAX_MAP_SIDE, MIN_MAP_SIDE } from '../model/types';
 import { h } from './dom';
+import { whichFloors } from './panel/fields';
 import type { PackMap } from '../packs/artPacks';
 import { TEMPLATES, floorsOf, templateById, type MapTemplate, type NewMapChoice } from '../templates/templates';
 import { templateThumb } from '../templates/thumbs';
@@ -188,10 +189,10 @@ export async function showNewMapDialog(packMaps: readonly PackMap[] = []): Promi
   return res === 'ok' ? read() : null;
 }
 
-/** Asks for one line of text. An empty answer keeps `value`. Resolves null if cancelled. */
-async function askText(title: string, label: string, value: string, ok: string): Promise<string | null> {
+/** Asks for one line of text, with `more` below it. An empty answer keeps `value`. Resolves null if cancelled. */
+async function askText(title: string, label: string, value: string, ok: string, more?: HTMLElement): Promise<string | null> {
   const input = h('input', { type: 'text', name: 'name', value });
-  const body = h('div.form', {}, h('label.field', {}, h('span', {}, label), input));
+  const body = h('div.form', {}, h('label.field', {}, h('span', {}, label), input), more);
   const res = await showDialog({ title, body, buttons: [{ label: 'Cancel', value: 'cancel' }, { label: ok, value: 'ok', primary: true }] });
   return res === 'ok' ? input.value.trim() || value : null;
 }
@@ -204,9 +205,10 @@ export function showRenameDialog(title: string, label: string, value: string): P
   return askText(title, label, value, 'Rename');
 }
 
-/** The name to keep a room under; null when it isn't to be kept. */
-export function showSaveRoomDialog(suggested: string): Promise<string | null> {
-  return askText('Save to Library', 'Name', suggested, 'Save');
+/** The name to keep a room under, and of a house with `floors` whether all of them are kept; null when it isn't to be kept. `floors.all` is what is chosen at first. */
+export async function showSaveRoomDialog(suggested: string, floors?: { count: number; all: boolean }): Promise<{ name: string; all: boolean } | null> {
+  const which = floors && whichFloors(floors.count, floors.all), name = await askText('Save to Library', 'Name', suggested, 'Save', which?.row);
+  return name === null ? null : { name, all: which?.value() === 'all' };
 }
 
 /** Asks which kind of art a folder holds and how big one square is in its images. `was` is what was said when it was added before. */

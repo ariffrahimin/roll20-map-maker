@@ -3,14 +3,14 @@ import { areaBox, liftArea } from '../../../src/model/areas';
 import { clipOfMap, copyItems, turnClip, type Clip } from '../../../src/model/clipboard';
 import { GAP } from '../../../src/model/floorClip';
 import { fillSquares } from '../../../src/model/squares';
-import { objectLayers } from '../../../src/model/layers';
+import { baseGround, ensureGround, objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import type { TurnWay } from '../../../src/model/placement';
 import { pickRooms } from '../../../src/model/roomPick';
 import { emptyMask } from '../../../src/model/scatterMask';
 import type { MapDoc } from '../../../src/model/types';
 import { loadProject, mapEntries, readMapEntries, saveProject } from '../../../src/project/projectFile';
-import { clipOfMaps, clipSize, mapOfClip, mapsOfClip, type SizeOf } from '../../../src/rooms/roomMap';
+import { clipOfMaps, clipSize, mapOfClip, mapsOfClip, roomOf, type SizeOf } from '../../../src/rooms/roomMap';
 import { MapBuilder } from '../../../src/templates/builder';
 import { TEMPLATES } from '../../../src/templates/templates';
 import { building, expectStairs, inn, manor, map as empty, pick, roomsAt, temple } from '../model/building';
@@ -340,6 +340,36 @@ describe('a house that was kept with all its floors', () => {
     const [first] = p.added;
     expect(first.doc.objects.map((o) => o.asset)).toContain('starter:spiked-pit');
     expect(playersMap(first.doc).objects.map((o) => o.asset)).not.toContain('starter:spiked-pit');
+  });
+
+  test('a floor with too many kinds of ground is named', () => {
+    const kinds = ['dirt', 'mud', 'sand', 'flagstone', 'cobblestone', 'snow', 'gravel', 'moss', 'grass'];
+    /** A room with so many of them, on two layers. */
+    const patchy = (n: number, d = empty(24).room(2, 2, 11, 6, { floor: 'wood-planks' }).doc) => {
+      const top = { id: 'top', kind: 'paint' as const, name: 'Top' };
+      d.layers.splice(1, 0, top);
+      kinds.slice(0, n - 1).forEach((t, i) => fillSquares(d, [{ x: 2 + i, y: 3 }], i < 4 ? putSlot(d, i, t) : putSlot(d, i - 4, t, ensureGround(d, top)), i < 4 ? undefined : ensureGround(d, top)));
+      return d;
+    };
+    const putSlot = (d: MapDoc, i: number, t: string, g = baseGround(d)) => { const k = g === baseGround(d) ? g.slots.indexOf(null) : i; g.slots[k] = `starter:${t}`; return k; };
+    const saved = (level: number, n: number, all = true) => () => roomOf(clipFrom(building({ 0: level ? roomsAt([2, 2, 11, 6]) : patchy(n), [-1]: roomsAt([2, 2, 11, 6]), 1: level === 1 ? patchy(n) : roomsAt([2, 2, 11, 6]) }), 0), 0, all, 'x', one);
+    for (const level of [0, 1]) expect(saved(level, 8)().docs).toHaveLength(3);
+    expect(saved(1, 9)).toThrow('Upper floor has 9 kinds of ground, but a saved room can have only 8 on one floor.');
+    expect(saved(0, 10)).toThrow('Ground floor has 10 kinds of ground, but a saved room can have only 8 on one floor.');
+    // The floor above is no matter when it isn't kept.
+    expect(saved(1, 9, false)().docs).toHaveLength(1);
+    expect(saved(0, 9, false)).toThrow('This room has 9 kinds of ground, but a saved room can have only 8 on one floor.');
+  });
+
+  test('what is kept of it: all floors, as large as the ground floor, or only the one in the hand', () => {
+    const clip = clipFrom(manor(), -1), all = roomOf(clip, -1, true, 'x', one), alone = roomOf(clip, -1, false, 'x', one);
+    expect(all).toEqual({ docs: mapsOfClip(clip, -1, 'x', one), w: 9, h: 5 });
+    const { others: _others, ...cellar } = clip;
+    expect(alone).toEqual({ docs: [mapOfClip(cellar, 'x', one)], w: 5, h: 3 });
+    // As without a house, boards that have no room stay behind.
+    const top = empty(24).room(2, 2, 6, 6).paint(8, 2, 9, 6, 'wood-planks').doc, upper = clipFrom(building({ 0: roomsAt([2, 2, 9, 6]), 1: top }), 1);
+    expect(upper.boards).toBeDefined();
+    expect(roomOf(upper, 1, false, 'x', one).docs).toEqual(roomOf(clipOf(top, pickRooms(top, [1])), 1, true, 'x', one).docs);
   });
 
   test('one floor is the map of today, and no floor of anything', () => {
