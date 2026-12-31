@@ -52,14 +52,14 @@ Every shortcut named here is the first one: you can change it, and see the whole
 | Paint | B | Paint the ground. Pick a texture on the left; a layer holds up to eight. **Squares** (the default) paints whole grid squares like RPG Maker: **Pencil** (size 1–3, Shift-click for a straight line), **Rectangle** (drag a box) or **Fill** (click an area of one texture). **Soft brush** paints with soft, blended edges. **Borders between textures** (on by default) gives a ragged edge with a soft shadow where squares of different textures meet; the texture lower in the list goes on top. It shows in the Roll20 export too. As in RPG Maker, squares that touch only at a corner don't join up: a one-square diagonal path of the texture underneath shows as a chain of blobs, so paint diagonal roads and rivers with a texture lower in the list |
 | Walls | W | Click to add points on the grid's corners (Alt places them freely), Enter, double-click or a click on the first point to finish, Undo or Delete to take back the last point, Esc to cancel. To make a door, window, opening (a plain gap, for archways) or [secret door](#secrets), pick it on the right, then click a wall: it shows where it will go. Click any of them with **Wall** picked to close it |
 | Rooms | O | Drag a box, or click the corners of a shape, to make a room: the floor is painted and walls go up around it. Rooms that touch share a wall: start beside another room or at its wall for that. A room started inside another one makes that one larger. Alt-drag erases room area. With a **Roof** chosen, a box drawn wholly inside finished rooms only roofs them. Room walls are normal walls: add doors with the Walls tool, and they export to Roll20. **Cave** digs natural caves instead: drag to dig, Alt-drag to fill rock back in, `[` and `]` change the brush. A stone edge is drawn around the cave, and it blocks sight in Roll20. **Rock around caves** covers the rest of the map with solid rock if you choose **Fill the map**. Caves stop at room walls: join them with a door or an opening. |
-| Scatter | T | Paint an area and it fills with objects (Forest, Pine woods, Dead wood, Rocky ground, Scrub, Rubble, Cave growth, or your own pick of objects, built-in or added). Click an area to select it, then change its density, sizes or objects, or Reshuffle. Drag to grow it; Alt-drag cuts clearings and roads. **Break apart** turns it into ordinary objects you can move one by one. They keep clear of walls and show in the Roll20 export. |
+| Scatter | T | Paint an area and it fills with objects (Forest, Pine woods, Dead wood, Rocky ground, Scrub, Rubble, Cave growth, or your own pick of objects, built-in or added). Click an area to select it, then change its density, sizes or objects, or Reshuffle. Drag to grow it; Alt-drag cuts clearings and roads. With Select an area is picked, dragged, turned and copied like anything else, and its trees stay the same ones. **Break apart** turns it into ordinary objects you can move one by one. They keep clear of walls and show in the Roll20 export. |
 | Paths | P | Click to add bend points, then Enter or double-click to finish: you get a smooth, textured road, trail, river or stream with natural edges. Pick a style (Dirt road, Cobblestone road, Trail, River, Stream) or set the texture, width, edges and darker banks yourself; any added ground texture works. Drag a point to move it, drag from the line to add one, Alt-click a point to remove it. With Select you can click a path and move it whole. Scattered objects keep off paths, and paths show in the Roll20 export. |
 | Lights | L | Click to add a Torch, Candle, Campfire or Moonlight, or set the radius, colour and strength yourself; drag to move it |
 | Text | N | Click the map and type a [name](#names-and-notes) for a room or a place, or choose **Note** and write down what only you should know. Click one to change it, drag it to move it |
 
 Other keys: G toggles the grid (the **Grid** button). Undo is Cmd+Z on Mac (Ctrl+Z on Windows); redo is
-Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths, lights, names and notes, also from one
-map of a project to another; Cmd+D duplicates them. Cmd+A picks what a box around the whole map would: everything but scatter areas. They are in the **Edit** menu too. Delete and the keys that turn, mirror and
+Cmd+Shift+Z or Cmd+Y. Cmd+C, Cmd+X and Cmd+V copy, cut and paste objects, walls, paths, lights, scatter areas, names and notes, also from one
+map of a project to another; Cmd+D duplicates them. Cmd+A picks what a box around the whole map would. They are in the **Edit** menu too. Delete and the keys that turn, mirror and
 resize act on what is picked in every tool, except that `[` and `]` change the brush in Paint, Scatter and Cave.
 Drag a box around a whole room or house and the copy brings its floor and roof as well: an outline shows where it
 will go, R or F turns or mirrors it, a click sets it down, and Esc cancels. Export is Cmd+E. Scroll to zoom, or use
@@ -193,7 +193,22 @@ A house can have floors: maps of the project that lie exactly over one another.
 the same on all of them, so a token copied to another page stands where it should. **Map size** changes all floors together unless
 **Only this floor** is ticked.
 
+**Moving a house with its floors.** Pick all its rooms, and the panel says which floors go along. With **All its floors** ticked they move, turn,
+copy and paste together, and one Undo brings all of them back. Where a floor is missing on the other map, it is added. What lies mostly
+elsewhere, such as a cellar under a whole village, stays, and the panel says so. **Delete** takes the open floor only, and offers the others.
+
 Versions before 0.13.0 open the floors as separate maps, with dark stone where the floor beneath would show, and keep them together.
+
+## Saved rooms
+
+**Save to Library** in the panel keeps the picked rooms, with floor, roof and furniture, in the Library's **Saved** tab on this computer. For
+a house with floors it asks whether to save all of them or only this one. The ready-made rooms stand below your own; The Crossing Inn has
+three floors.
+
+**Save as file…** in a saved room's **⋯** menu writes one `.maproom` file for a friend, with every picture the room needs. **Add from file…**
+at the bottom of the tab takes one or more of them. The file has the room's notes and secrets in it too.
+
+Versions before 0.15.0 show a saved house with several floors as "Made by a newer version" and leave it alone.
 
 ## Adding your own art
 
