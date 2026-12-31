@@ -58,8 +58,9 @@ hold them. Upload the three files from `packs/out/` there: the zip and its pictu
 the app offers a pack as soon as the list names it. `packs.json` lists the packs that were built together, so name them
 all: `npm run pack -- haunted-valley another-pack`. Then run `node tools/check-packs.mjs` in the site's repository.
 
-Do this **before** publishing an app release that needs the pack. Leave the previous version's zip there for a week:
-someone may be downloading it.
+A pack that needs a new version of the app goes up right **after** that version is published: before that, the app would
+tell people to get a version that isn't there yet. Leave the previous version's zip there for a week: someone may be
+downloading it.
 
 This repository is public. The pictures of a pack that isn't meant for everyone must never be put in it, not even on a
 branch.

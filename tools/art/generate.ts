@@ -22,7 +22,7 @@ import {
 import { PRIVATE } from '../packs/folder';
 import { PACKS } from './packs';
 import { MODEL, PIECES, aspectFor, buildPrompt, resolutionFor, stemFor, type Piece } from './pieces';
-import { allJobs, callsUsed, planRun, selectJobs, type Job } from './plan';
+import { allJobs, callsUsed, planRun, selectJobs, type Job, whyNotPaint } from './plan';
 import { buildSheet, type SheetItem } from './sheet';
 
 const ART_DIR = dirname(fileURLToPath(import.meta.url));
@@ -55,8 +55,9 @@ async function usePack(id: string): Promise<void> {
   SHEET = join(mine, 'sheet.png');
 }
 
-/** On this computer, and where it is checked out in the private repository, which outlives this computer. */
-const CALLS_LOGS = [join(ART_DIR, '.calls.log'), join(ART_DIR, '../..', PRIVATE, 'requests.log')];
+/** In the private repository, which outlives this computer. */
+const KEPT_LOG = join(ART_DIR, '../..', PRIVATE, 'requests.log');
+const CALLS_LOGS = [join(ART_DIR, '.calls.log'), KEPT_LOG];
 /** The 303 used up to 0.13.0, and the 110 more the owner agreed to on 2026-12-31 for the Swallowed Temples pack. */
 const CALL_LIMIT = 413;
 const TEXTURE_PX = 1536;
@@ -316,12 +317,8 @@ async function main(): Promise<void> {
     console.log(`${todo.length} image(s) to generate; ${used} of ${CALL_LIMIT} calls used so far`);
     for (const j of todo) console.log(`  ${stem(j)}  (${aspectFor(j.piece)}${resolutionFor(j.piece) === '2K' ? ', 2K' : ''})`);
     if (args.dryRun) return;
-    if (used + todo.length > CALL_LIMIT && !args.allowOver) {
-      throw new Error(
-        `${todo.length} more call(s) would take the total to ${used + todo.length}, over the limit of ${CALL_LIMIT}. ` +
-          'Ask the owner; pass --allow-over only once they approve.',
-      );
-    }
+    const why = whyNotPaint({ todo: todo.length, used, limit: CALL_LIMIT, counted: existsSync(KEPT_LOG), allowOver: args.allowOver });
+    if (why) throw new Error(why);
     let stopped = false;
     const paint = async (job: Job): Promise<void> => {
       // `generate` logs its call before it first waits, so jobs side by side can't pass the limit together.

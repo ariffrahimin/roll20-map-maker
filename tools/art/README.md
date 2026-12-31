@@ -4,7 +4,7 @@ Dev-only. Generates the painted starter set with Google Gemini (`gemini-3-pro-im
 
 ## Spending limit
 
-Every generation call costs money. At most **413** calls in total are allowed (the 303 used up to 0.13.0, and 110 more the owner agreed to on 2026-12-31, all for the Swallowed Temples pack), counted in `tools/art/.calls.log` (gitignored; one line per call, written before the request) and, where the private art repository is checked out, in `private-packs/requests.log` too; the longer one counts. The script refuses to start a run that would pass 413 and stops mid-run at 413. `--allow-over` lifts the limit; use it only with the owner's approval. Cleaning (`--clean-only`), `--dry-run` and `--check` make no generation calls.
+Every generation call costs money. At most **413** calls in total are allowed (the 303 used up to 0.13.0, and 110 more the owner agreed to on 2026-12-31, all for the Swallowed Temples pack), counted in `tools/art/.calls.log` (gitignored; one line per call, written before the request) and in `private-packs/requests.log` of the private art repository; the longer one counts. The script paints nothing when `private-packs/requests.log` isn't there (see "A private pack" in `docs/packs.md`), refuses to start a run that would pass 413 and stops mid-run at 413. Commit and push `private-packs` after each run: until then only this computer has the pictures and the count. `--allow-over` lifts the limit; use it only with the owner's approval. Cleaning (`--clean-only`), `--dry-run` and `--check` make no generation calls.
 
 ## Running
 

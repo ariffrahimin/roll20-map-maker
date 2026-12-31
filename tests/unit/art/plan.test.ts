@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { callsUsed, planRun, type Job } from '../../../tools/art/plan';
+import { callsUsed, planRun, whyNotPaint, type Job } from '../../../tools/art/plan';
 import { PIECES, aspectFor, buildPrompt, resolutionFor, stemFor } from '../../../tools/art/pieces';
 import { STARTER_PROPS } from '../../../src/assets/starterArt';
 import { DUNGEON, DUNGEON_TEXTURES } from './dungeonSet';
@@ -12,6 +12,20 @@ const stem = (j: Job): string => stemFor(j.piece, j.version);
 test('requests are counted by the longest log there is, so that a new computer starts where the last one stopped', () => {
   const log = '2026\tpalm-1\tm\n'.repeat(303);
   expect([callsUsed([log, '']), callsUsed(['', log]), callsUsed([log, `${log}2026\tpalm-2\tm\n`]), callsUsed(['', '\n']), callsUsed([])]).toEqual([303, 303, 304, 0, 0]);
+});
+
+test('nothing is painted where the lasting count of requests is missing: it would start at 0 again', () => {
+  const run = { todo: 5, used: 0, limit: 413, counted: false, allowOver: false };
+  expect(whyNotPaint(run)).toMatch(/private-packs\/requests\.log.*docs\/packs\.md/s);
+  expect(whyNotPaint({ ...run, allowOver: true })).toMatch(/requests\.log/);
+  expect(whyNotPaint({ ...run, todo: 0 })).toBeNull();
+  expect(whyNotPaint({ ...run, counted: true })).toBeNull();
+});
+
+test('a run that would pass the limit is refused unless the owner agreed', () => {
+  const run = { todo: 11, used: 403, limit: 413, counted: true, allowOver: false };
+  expect(whyNotPaint(run)).toMatch(/414.*413/s);
+  expect([whyNotPaint({ ...run, todo: 10 }), whyNotPaint({ ...run, allowOver: true })]).toEqual([null, null]);
 });
 
 test('a default run generates everything that is missing', () => {

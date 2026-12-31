@@ -4,6 +4,14 @@ import { PIECES, type Piece } from './pieces';
 /** How many requests were made, by the logs that are kept of them: the longest one is right. */
 export const callsUsed = (logs: string[]): number => Math.max(0, ...logs.map((l) => l.split('\n').filter((line) => line.trim()).length));
 
+/** Why this run must not paint, or null when it may. `counted`: the log that outlives this computer is here. */
+export function whyNotPaint({ todo, used, limit, counted, allowOver }: { todo: number; used: number; limit: number; counted: boolean; allowOver: boolean }): string | null {
+  if (!todo) return null;
+  if (!counted) return 'private-packs/requests.log is not here, so nobody knows how many requests were paid for. Check out the private repository first: see docs/packs.md, "A private pack".';
+  if (used + todo <= limit || allowOver) return null;
+  return `${todo} more call(s) would take the total to ${used + todo}, over the limit of ${limit}. Ask the owner; pass --allow-over only once they approve.`;
+}
+
 export type Job = { piece: Piece; version: number };
 
 export const allJobs = (pieces: Piece[] = PIECES): Job[] =>
