@@ -1,8 +1,8 @@
 import type { StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
 import type { Platform } from '../platform/types';
-import { loadProject, NewerFormatError, type LoadedProject } from '../project/projectFile';
-import { readRoomInfo, renameRoom, writeRoom, type RoomInfo } from './roomFile';
+import { NewerFormatError } from '../project/projectFile';
+import { readRoom, readRoomInfo, renameRoom, writeRoom, type RoomInfo, type RoomMaps } from './roomFile';
 
 /** How long to wait before a list or a room that couldn't be read is tried again, in ms: a virus scanner may have it for a moment. */
 const WAITS = [100, 400, 1500];
@@ -18,6 +18,7 @@ export interface SavedRoom {
   /** In squares; 0 when it can't be read. */
   w: number;
   h: number;
+  floors: number;
   saved: number;
   /** The URL of its picture; null without one. */
   picture: string | null;
@@ -52,7 +53,7 @@ export class SavedRooms {
       if (!held.length) return;
     }
     this.unread = !keys;
-    for (const key of held) this.rooms.push({ key, name: '', w: 0, h: 0, saved: 0, picture: null, state: 'held' });
+    for (const key of held) this.rooms.push({ key, name: '', w: 0, h: 0, floors: 1, saved: 0, picture: null, state: 'held' });
     this.loaded = true;
     this.changed();
   }
@@ -74,12 +75,12 @@ export class SavedRooms {
     return this.rooms;
   }
 
-  /** Keeps `doc` as a room. Rejects when it couldn't be written. */
-  async add(doc: MapDoc, art: Map<AssetId, StoredAsset>, label: Omit<RoomInfo, 'format' | 'saved'>, picture: Uint8Array): Promise<SavedRoom> {
+  /** Keeps `docs`, the floors of a house or one map, as a room. Rejects when it couldn't be written. */
+  async add(docs: MapDoc[], art: Map<AssetId, StoredAsset>, label: Pick<RoomInfo, 'name' | 'w' | 'h'>, picture: Uint8Array): Promise<SavedRoom> {
     // Two saved within a millisecond, or after the clock was set back, still keep their order.
     const saved = this.rooms.reduce((t, r) => Math.max(t, r.saved + 1), Date.now()), key = `${PREFIX}${crypto.randomUUID()}.battlemap`;
-    await this.platform.appDataWrite(key, writeRoom(doc, art, { format: 1, ...label, saved }, picture));
-    const room: SavedRoom = { key, name: label.name, w: label.w, h: label.h, saved, picture: urlOf(picture), state: 'ok' };
+    await this.platform.appDataWrite(key, writeRoom(docs, art, { ...label, saved }, picture));
+    const room: SavedRoom = { key, name: label.name, w: label.w, h: label.h, floors: docs.length, saved, picture: urlOf(picture), state: 'ok' };
     this.rooms.push(room);
     this.changed();
     return room;
@@ -103,9 +104,9 @@ export class SavedRooms {
     this.changed();
   }
 
-  /** The room's map, with its art. */
-  async open(key: string): Promise<LoadedProject> {
-    return loadProject(await this.file(key));
+  /** The room's maps, with their art. */
+  async open(key: string): Promise<RoomMaps> {
+    return readRoom(await this.file(key));
   }
 
   /** `base`, or with the first number from 2 that makes it a name no room has. */
@@ -141,14 +142,13 @@ export class SavedRooms {
 
 const urlOf = (picture: Uint8Array): string => URL.createObjectURL(new Blob([picture as BlobPart]));
 
-/** What to list for a room's file. Its map is read as well, so that one that can't be set down says so at once. */
+/** What to list for a room's file. Its maps are read as well, so that one that can't be set down says so at once. */
 function read(key: string, file: Uint8Array): SavedRoom {
   const label = readRoomInfo(file), info = label?.info;
-  const room = { key, name: info?.name ?? '', w: info?.w ?? 0, h: info?.h ?? 0, saved: info?.saved ?? 0, picture: label?.picture ? urlOf(label.picture) : null };
-  if (info && info.format > 1) return { ...room, state: 'newer' };
+  const room = { key, name: info?.name ?? '', w: info?.w ?? 0, h: info?.h ?? 0, floors: info?.floors ?? 1, saved: info?.saved ?? 0, picture: label?.picture ? urlOf(label.picture) : null };
   try {
-    loadProject(file);
-    return { ...room, state: info ? 'ok' : 'damaged' };
+    readRoom(file);
+    return { ...room, state: 'ok' };
   } catch (e) {
     return { ...room, state: e instanceof NewerFormatError ? 'newer' : 'damaged' };
   }

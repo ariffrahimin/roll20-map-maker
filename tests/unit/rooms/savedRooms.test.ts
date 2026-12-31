@@ -3,7 +3,8 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { clipOfMap } from '../../../src/model/clipboard';
 import { writeRoom } from '../../../src/rooms/roomFile';
 import { SavedRooms } from '../../../src/rooms/savedRooms';
-import { house } from '../model/items';
+import { house, snapshot } from '../model/items';
+import { inn } from './inn';
 import { sameClip } from './sameClip';
 
 const picture = new Uint8Array([1, 2, 3]), doc = house();
@@ -14,9 +15,9 @@ const disk = () => ({
   appDataWrite: vi.fn(async (k: string, d: Uint8Array) => void store.set(k, d)),
   appDataDelete: vi.fn(async (k: string) => void store.delete(k)),
 });
-const add = (r: SavedRooms, name: string) => r.add(doc, new Map(), { name, w: 9, h: 5 }, picture);
+const add = (r: SavedRooms, name: string) => r.add([doc], new Map(), { name, w: 9, h: 5 }, picture);
 const names = (r: SavedRooms) => r.list().map((x) => x.name);
-const file = (name: string, saved = 1) => writeRoom(doc, new Map(), { format: 1, name, w: 9, h: 5, saved }, picture);
+const file = (name: string, saved = 1) => writeRoom([doc], new Map(), { name, w: 9, h: 5, saved }, picture);
 /** `file` with one of the files in it changed. */
 const changed = (f: Uint8Array, entry: string, text: string) => zipSync({ ...unzipSync(f), [entry]: strToU8(text) });
 beforeEach(() => { store = new Map([['settings.json', new Uint8Array([1])]]); });
@@ -31,8 +32,8 @@ test('a room is there after the app was closed, the newest first', async () => {
   await after.load();
   expect(after.loaded).toBe(true);
   expect(names(after)).toEqual(['Three', 'Two', 'One']);
-  expect(after.list()[0]).toMatchObject({ w: 9, h: 5, state: 'ok', picture: expect.stringMatching(/^blob:/) });
-  sameClip(clipOfMap((await after.open(after.list()[0].key)).doc)!, clipOfMap(doc)!);
+  expect(after.list()[0]).toMatchObject({ w: 9, h: 5, state: 'ok', floors: 1, picture: expect.stringMatching(/^blob:/) });
+  sameClip(clipOfMap((await after.open(after.list()[0].key)).docs[0])!, clipOfMap(doc)!);
 });
 
 test('what could not be done on the disk is not shown as done', async () => {
@@ -85,7 +86,7 @@ test("a damaged file doesn't hide the others", async () => {
 
 test('one from a newer version is left alone', async () => {
   store.set('room-1.battlemap', changed(file('Later'), 'map.json', '{"version":3}'));
-  store.set('room-2.battlemap', changed(file('x'), 'room.json', JSON.stringify({ format: 2, name: 'Label', w: 3, h: 3, saved: 1 })));
+  store.set('room-2.battlemap', changed(file('x'), 'room.json', JSON.stringify({ format: 3, name: 'Label', w: 3, h: 3, saved: 1, floors: ['a', 'b'] })));
   const was = new Map(store), r = new SavedRooms(disk());
   await r.load();
   expect(r.list().map((x) => [x.name, x.state]).sort()).toEqual([['Label', 'newer'], ['Later', 'newer']]);
@@ -163,4 +164,25 @@ test('names: two rooms may have the same one, and the suggestion is one that is 
   expect(names(r)).toEqual(['Room', 'room 2', 'Room']);
   expect(r.freeName('Room')).toBe('Room 3');
   expect(r.freeName('Group')).toBe('Group');
+});
+
+test('a house keeps its floors when it is renamed and after the app was closed', async () => {
+  const p = disk(), r = new SavedRooms(p), docs = inn();
+  await r.load();
+  const { key, floors } = await r.add(docs, new Map(), { name: 'Inn', w: 9, h: 5 }, picture);
+  await r.rename(key, 'The Boar');
+  const again = new SavedRooms(p);
+  await again.load();
+  expect([floors, again.list()]).toEqual([3, [expect.objectContaining({ name: 'The Boar', state: 'ok', floors: 3 })]]);
+  expect((await again.open(key)).docs.map(snapshot)).toEqual(docs.map(snapshot));
+});
+
+test("a damaged house can't be taken, renamed or mistaken for its ground floor", async () => {
+  const whole = writeRoom(inn(), new Map(), { name: 'Inn', w: 9, h: 5, saved: 1 }, picture), { 'floors/-1/map.json': _map, ...rest } = unzipSync(whole);
+  store.set('room-1.battlemap', zipSync(rest));
+  const r = new SavedRooms(disk());
+  await r.load();
+  expect(r.list()).toMatchObject([{ name: 'Inn', state: 'damaged' }]);
+  await expect(r.open('room-1.battlemap')).rejects.toThrow();
+  await expect(r.rename('room-1.battlemap', 'x')).rejects.toThrow();
 });

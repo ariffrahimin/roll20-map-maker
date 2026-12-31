@@ -28,7 +28,7 @@ export function buildSavedTab(app: App): SavedTab {
   const pictureOf = (id: string) => (ready.has(id) ? readyPicture(ready.get(id)!.id) : (packRoom(id) ?? saved.list().find((r) => r.key === id))?.picture) ?? null;
   const open = async (id: string): Promise<RoomInHand | null> => {
     const whole = ready.get(id) ?? packRoom(id);
-    return readyRoom(id, whole ? { doc: whole.build(), userAssets: new Map() } : await saved.open(id), pictureOf(id), app.library);
+    return readyRoom(id, whole ? { docs: [whole.build()], userAssets: new Map() } : await saved.open(id), pictureOf(id), app.library);
   };
   const take = (id: string) => void app.takeRoom(id, () => open(id));
 

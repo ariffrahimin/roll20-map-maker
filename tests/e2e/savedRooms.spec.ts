@@ -108,7 +108,7 @@ test('the picture in the hand lies on its outline, turned as it is', async ({ pa
 /** Saves what is on the map as a room, as Save to Library does, and gives its key. */
 const keep = (page: Page, name: string) => page.evaluate(async (name) => {
   const w = window as any, app = w.__app, r = w.__rooms, map = r.mapOfClip(r.clipOfMap(app.doc), name, () => undefined);
-  return (await app.saved.add(map, app.library.userAssets(), { name, w: map.width - 2, h: map.height - 2 }, await r.drawRoom(app.renderer, map, app.library))).key as string;
+  return (await app.saved.add([map], app.library.userAssets(), { name, w: map.width - 2, h: map.height - 2 }, await r.drawRoom(app.renderer, map, app.library))).key as string;
 }, name);
 /** Takes a saved room in the hand, as a click in the tab does; true when it is there. */
 const take = (page: Page, key: string) => page.evaluate((key) => (window as any).__take(key), key);

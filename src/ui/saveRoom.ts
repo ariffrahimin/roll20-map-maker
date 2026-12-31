@@ -17,7 +17,7 @@ export async function saveSelection(app: App): Promise<void> {
     return m && { w: m.width / m.pxPerSquare, h: m.height / m.pxPerSquare };
   };
   const map = mapOfClip(clip, name, sizeOf);
-  await saved.add(map, library.userAssets(), { name, ...clipSize(clip, sizeOf) }, await drawRoom(app.renderer, map, library));
+  await saved.add([map], library.userAssets(), { name, ...clipSize(clip, sizeOf) }, await drawRoom(app.renderer, map, library));
   const done = `${name} is saved in the Library`;
   app.notify(leftOut ? `${done}. ${cantTake('saved')}.` : done, { button: 'Show', run: () => app.showSaved() });
 }

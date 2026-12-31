@@ -959,7 +959,7 @@ test('Saved opens at once with 100 rooms', async ({ page }) => {
     const w = window as any, app = w.__app, { READY_ROOMS, drawRoom } = w.__rooms;
     const made: any[] = [];
     for (const r of READY_ROOMS) { const doc = r.build(); made.push([r, doc, await drawRoom(app.renderer, doc, app.library)]); }
-    for (let i = 0; i < 100; i++) { const [r, doc, picture] = made[i % 10]; await app.saved.add(doc, new Map(), { name: `${r.name} ${i}`, w: r.w, h: r.h }, picture); }
+    for (let i = 0; i < 100; i++) { const [r, doc, picture] = made[i % 10]; await app.saved.add([doc], new Map(), { name: `${r.name} ${i}`, w: r.w, h: r.h }, picture); }
     // As after a start: read from the disk, never shown before.
     await app.saved.load();
     const button = (t: string) => document.querySelector<HTMLElement>(`aside.library [data-tab-button="${t}"]`)!;

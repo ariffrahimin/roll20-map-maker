@@ -24,7 +24,7 @@ async function withRooms(page: Page, ...rooms: string[]) {
     t.onPointerDown(e(2.5, 2.5)); t.onPointerMove(e(5.5, 4.5)); t.onPointerUp(e(5.5, 4.5));
     app.doc.objects.push({ id: 't', asset: 'starter:table', pos: { x: 4, y: 3.5 }, rotation: 0, scale: 1, flipX: false, z: 0, layer: 'objects' });
     const map = r.mapOfClip(r.clipOfMap(app.doc), 'x', () => undefined), picture = await r.drawRoom(app.renderer, map, app.library);
-    for (const name of rooms) await app.saved.add(map, new Map(), { name, w: 4, h: 3 }, picture);
+    for (const name of rooms) await app.saved.add([map], new Map(), { name, w: 4, h: 3 }, picture);
     app.setDoc(was);
   }, rooms);
   await tab(page, 'saved').click();

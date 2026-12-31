@@ -3,8 +3,7 @@ import { AssetLibrary } from '../../../src/assets/library';
 import { clipIds, copyItems } from '../../../src/model/clipboard';
 import type { MapDoc } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
-import { loadProject } from '../../../src/project/projectFile';
-import { writeRoom } from '../../../src/rooms/roomFile';
+import { readRoom, writeRoom } from '../../../src/rooms/roomFile';
 import { mapOfClip } from '../../../src/rooms/roomMap';
 import { readyRoom } from '../../../src/rooms/takeRoom';
 import { TEMPLATES } from '../../../src/templates/templates';
@@ -24,7 +23,7 @@ const everything = (d: MapDoc) => [...d.objects, ...d.walls, ...d.lights, ...(d.
 function saved(doc: MapDoc, art: Record<string, number>) {
   const small = mapOfClip(copyItems(doc, everything(doc)).clip!, 'x', () => undefined);
   const stored = new Map(Object.entries(art).map(([id, b]) => [id, { meta: meta(id), bytes: new Uint8Array([b, 7]) }]));
-  return loadProject(writeRoom(small, stored, { format: 1, name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1])));
+  return readRoom(writeRoom([small], stored, { name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1])));
 }
 
 test('its own pictures come with it, but not those the library has', async () => {
@@ -56,7 +55,7 @@ test('the pictures of its scatter areas are among those it brings', async () => 
   const picks = ['starter:rock', 'user:new', 'user:missing'].map((asset) => ({ asset, more: false }));
   doc.scatter = [wood(doc, 'mixed', 5, 4, 1, { picks }), wood(doc, 'lost', 8, 4, 1, { picks: picks.slice(2) })];
   const small = mapOfClip(copyItems(doc, [...everything(doc), 'mixed', 'lost']).clip!, 'x', () => undefined), art = new Map([['user:new', { meta: meta('user:new'), bytes: new Uint8Array([1]) }]]);
-  const room = (await readyRoom('r', loadProject(writeRoom(small, art, { format: 1, name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1]))), null, lib))!;
+  const room = (await readyRoom('r', readRoom(writeRoom([small], art, { name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1]))), null, lib))!;
   expect([room.art.map(([id]) => id), room.lost]).toEqual([['user:new'], 1]);
   expect(room.clip.areas.map((a) => a.picks.map((p) => p.asset))).toEqual([['starter:rock', 'user:new']]);
 });
@@ -74,7 +73,7 @@ test('a room with nothing left is none', async () => {
 test('nothing of the art in the app counts as missing', async () => {
   const lib = await library();
   for (const t of TEMPLATES) {
-    const doc = t.build(), room = (await readyRoom(t.id, { doc, userAssets: new Map() }, null, lib))!;
+    const doc = t.build(), room = (await readyRoom(t.id, { docs: [doc], userAssets: new Map() }, null, lib))!;
     expect(room.lost, t.id).toBe(0);
     expect(clipIds(room.clip).length).toBeGreaterThan(10);
   }
@@ -84,7 +83,7 @@ test('a pack piece comes along with its versions, unless the library has it', as
   const lib = await library(), doc = house(), tree = { meta: piece('room-tree'), bytes: new Uint8Array([1, 1]), more: [new Uint8Array([1, 2])] };
   doc.objects.push(crate('t', 4, 4, { asset: 'pack:test:room-tree', variant: 1 }));
   const small = mapOfClip(copyItems(doc, everything(doc)).clip!, 'x', () => undefined);
-  const file = loadProject(writeRoom(small, new Map([[tree.meta.id, tree]]), { format: 1, name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1])));
+  const file = readRoom(writeRoom([small], new Map([[tree.meta.id, tree]]), { name: 'x', w: 1, h: 1, saved: 0 }, new Uint8Array([1])));
   const room = (await readyRoom('r', file, null, lib))!;
   expect([room.lost, room.art]).toEqual([0, [['pack:test:room-tree', tree]]]);
   expect(room.clip.objects.find((o) => o.asset === 'pack:test:room-tree')!.variant).toBe(1);
