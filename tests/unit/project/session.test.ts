@@ -1,64 +1,20 @@
 import { strFromU8, strToU8 } from 'fflate';
 import { describe, expect, test } from 'vitest';
 import { addObject } from '../../../src/model/commands';
-import { History, type Command } from '../../../src/model/history';
+import type { Command, History } from '../../../src/model/history';
 import { addTexts, deleteTexts } from '../../../src/model/textCommands';
 import { name, note } from '../model/items';
-import { createMap, getWeight, setWeights } from '../../../src/model/mapDoc';
-import type { MapDoc, PlacedObject } from '../../../src/model/types';
+import { getWeight, setWeights } from '../../../src/model/mapDoc';
+import type { MapDoc } from '../../../src/model/types';
 import type { MapView } from '../../../src/render/viewport';
 import { ProjectFormatError, mapEntries, readMapEntries } from '../../../src/project/projectFile';
 import { loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../../../src/project/projectArchive';
 import { Viewport } from '../../../src/render/viewport';
 import type { App } from '../../../src/app';
 import { ProjectSession, type EditorHost } from '../../../src/project/session';
+import { FakeHost, named, obj } from './fakeHost';
 
-const obj = (id: string): PlacedObject => ({ id, asset: 'starter:crate', pos: { x: 1, y: 1 }, rotation: 0, scale: 1, flipX: false, z: 0 });
-const named = (name: string): MapDoc => {
-  const d = createMap({});
-  d.name = name;
-  return d;
-};
 const sized = (bytes: number): Command => ({ label: 'x', do() {}, undo() {}, bytes });
-
-class FakeHost implements EditorHost {
-  doc: MapDoc;
-  history: History;
-  view: MapView = { zoom: 1, offset: { x: 0, y: 0 } };
-  calls: { doc: MapDoc; history?: History; view?: MapView | null }[] = [];
-  pending: (() => void) | null = null;
-  constructor() {
-    this.doc = createMap({});
-    this.history = new History(this.doc);
-    this.watch();
-  }
-  setDoc(doc: MapDoc, history?: History, view?: MapView | null): void {
-    this.calls.push({ doc, history, view });
-    this.doc = doc;
-    this.history = history ?? new History(doc);
-    this.watch();
-    if (view) this.view = view;
-    this.subs.doc.forEach((cb) => cb());
-  }
-  currentView(): MapView {
-    return this.view;
-  }
-  private subs = { history: new Set<() => void>(), doc: new Set<() => void>() };
-  private unwatch: (() => void) | null = null;
-  on(event: 'history' | 'doc', cb: () => void): () => void {
-    this.subs[event].add(cb);
-    return () => this.subs[event].delete(cb);
-  }
-  private watch(): void {
-    this.unwatch?.();
-    this.unwatch = this.history.onChange(() => this.subs.history.forEach((cb) => cb()));
-  }
-  finishPending(): void {
-    const p = this.pending;
-    this.pending = null;
-    p?.();
-  }
-}
 
 function project(...names: string[]) {
   const host = new FakeHost();

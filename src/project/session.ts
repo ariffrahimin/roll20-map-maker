@@ -1,10 +1,11 @@
-import { History, HISTORY_MAX_BYTES, nextRevision, type Command, type SavePoint } from '../model/history';
+import { History, HISTORY_MAX_BYTES, nextRevision, type Command, type FloorStep, type NewFloor, type SavePoint } from '../model/history';
 import type { StoredAsset } from '../assets/types';
 import { floorOrder, floorShift, insertLevel, tidyFloors, type FloorWay } from '../model/floors';
 import type { AssetId, FloorOf, MapDoc } from '../model/types';
 import { SCREEN_PX_PER_SQUARE, type MapView } from '../render/viewport';
 import { newMapId, type ArchiveMap, type LoadedArchive, type ProjectArchive } from './projectArchive';
 import { ProjectFormatError, carriedArt, floorInEntries, mapEntries, readMapEntries, withFloor } from './projectFile';
+import { SharedSteps, floorsBack, type SharedStep } from './sharedSteps';
 
 /** The editor the session swaps maps into; the App satisfies it. Whatever it holds is the open map. */
 export interface EditorHost {
@@ -33,8 +34,13 @@ export interface SessionMap {
 /** The state of a project when a save took its snapshot; see `ProjectSession.markSaved`. */
 export interface ProjectSavePoint {
   readonly project: number;
+  /** The maps in their order, with their floors. */
+  readonly list: string;
   readonly maps: ReadonlyMap<History, SavePoint>;
 }
+
+/** What Undo or Redo did on the map that is open now, or the floor where something else has to be undone or redone first; null when there was nothing. */
+export type StepDone = { did: Command } | { first: { id: string; name: string } } | null;
 
 /** A map the session holds. The open map's doc, history and view live in the host instead. */
 interface Entry {
@@ -47,6 +53,8 @@ interface Entry {
   problem?: string;
   /** Of a map that can't be read; the others' is in their doc. */
   floor?: FloorOf;
+  /** Whether it was open around its house when Undo took the rest of its building away: a map of its own doesn't say. */
+  wasOpen?: boolean;
 }
 
 /** Runs `swap`, which puts another map in the host. If that throws, the host gets back the map, undo steps and view it had, after `restore`. */
@@ -88,6 +96,11 @@ export class ProjectSession {
   private projectEdits = 0;
   /** Revision of the last project change. */
   private projectRevision = nextRevision();
+  private shared = new SharedSteps();
+  /** Floors that Undo took away and Redo can bring back. Their histories count as long as they are here. */
+  private away = new Map<string, Entry>();
+  /** The list of maps when last saved: steps that add floors change it without a project change. */
+  private savedList: string;
   private listeners = new Set<() => void>();
   private unhook: (() => void) | null = null;
 
@@ -100,6 +113,14 @@ export class ProjectSession {
     this.active = active;
     this.recency = [active];
     this.changed = changed;
+    this.savedList = this.listNow();
+  }
+
+  private listNow(): string {
+    return JSON.stringify(this.entries.map((e) => {
+      const f = this.floorOf(e);
+      return f ? [e.id, f.building, f.level, !!f.open] : [e.id];
+    }));
   }
 
   /** A new project with one map, or with the floors of a building, highest first, open at the one at `ground`. */
@@ -140,6 +161,7 @@ export class ProjectSession {
       }));
       const s = new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
       s.settle();
+      s.savedList = s.listNow();
       return s;
     }
     throw why;
@@ -201,7 +223,7 @@ export class ProjectSession {
   }
 
   get dirty(): boolean {
-    return this.changed || this.host.history.dirty || this.entries.some((e) => e.history?.dirty);
+    return this.changed || this.histories().some((h) => h.dirty) || this.savedList !== this.listNow();
   }
 
   /** The user and pack pictures that any map of the project uses. */
@@ -326,6 +348,155 @@ export class ProjectSession {
     return added[ground].id;
   }
 
+  /**
+   * Does the steps as one. `added`: floors beside the building's outermost ones, outwards; the open map becomes a ground
+   * floor if it was an ordinary map. Throws before anything is changed when one can't be opened.
+   */
+  applyShared(steps: FloorStep[], added: NewFloor[] = []): void {
+    const parts = new Map(steps.map((s) => [s.id, s.command]));
+    if (parts.size < steps.length) throw new Error('Two steps for one map');
+    for (const id of parts.keys()) if (!this.isOpenable(this.find(id))) throw new Error('This map can’t be opened.');
+    if (!added.length && steps.length < 2) {
+      for (const s of steps) this.applyTo(s.id, s.command);
+      return;
+    }
+    // Undo there has to take the added floors away again, also when nothing else was done on the open map.
+    if (added.length && !parts.has(this.active)) parts.set(this.active, { label: added[0].command.label, do() {}, undo() {} });
+    this.host.history.settle();
+    const floors = added.map(({ doc, way, command }) => ({ way, command, e: { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null } satisfies Entry }));
+    for (const { e, command } of floors) parts.set(e.id, command);
+    const step: SharedStep = { parts, from: this.active, added: new Set(floors.map(({ e }) => e.id)), away: null };
+    for (const { e, way } of floors) this.putOutermost(e, way);
+    this.shared.add(step);
+    const all = this.inOrder(step);
+    for (const { history } of all) history.forgot = this.forgot;
+    History.together(this.histories(), () => { for (const { history, command } of all) history.apply(command); });
+    this.touch();
+  }
+
+  /** Puts a new floor above the highest or below the lowest one of the open map's building. */
+  private putOutermost(e: Entry, way: FloorWay): void {
+    const open = this.find(this.active);
+    if (!this.floorOf(open)) this.setFloor(open, { building: newMapId(), level: 0 });
+    const { building } = this.floorOf(open)!, levels = this.entries.flatMap((x) => { const f = this.floorOf(x); return f?.building === building ? [f.level] : []; });
+    const level = way === 'above' ? Math.max(...levels) + 1 : Math.min(...levels) - 1;
+    putFloor(e.doc!, { building, level, ...(level > 0 && { open: true as const }) });
+    this.entries.splice(this.entries.indexOf(open) + 1, 0, e);
+    this.settle();
+  }
+
+  /** The parts of a step with their histories, the open map's last. */
+  private inOrder({ parts }: SharedStep): { id: string; command: Command; history: History }[] {
+    return [...parts].map(([id, command]) => ({ id, command, history: this.historyOf(id)! })).sort((a, b) => Number(a.id === this.active) - Number(b.id === this.active));
+  }
+
+  /** A map's history, also of a floor that Undo took away; null when it is deleted or can't be read. */
+  private historyOf(id: string): History | null {
+    return id === this.active ? this.host.history : ((this.entries.find((e) => e.id === id) ?? this.away.get(id))?.history ?? null);
+  }
+
+  /** Steps that one map's history let go of go on all their other maps too, and with them what those let go of. */
+  private forgot = (steps: Command[], which: 'old' | 'undone'): void => {
+    const gone = this.shared.drop(steps);
+    if (!gone.length) return;
+    History.together(this.histories(), () => {
+      for (const { parts, added } of gone) {
+        for (const [id, c] of parts) this.historyOf(id)?.forget(c, which);
+        // Nothing can bring these back any more.
+        if (which === 'undone') for (const id of added) if (this.away.delete(id)) this.recency = this.recency.filter((x) => x !== id);
+      }
+    });
+  };
+
+  /** Undo or Redo on the open map. A shared step is done on all its floors; `first` names one where something else comes before it. */
+  step(way: 'undo' | 'redo'): StepDone {
+    const { history } = this.host, nextOf = (h: History) => (way === 'undo' ? h.top : h.next);
+    history.settle();
+    const c = nextOf(history);
+    if (!c) return null;
+    const step = this.shared.of(c);
+    if (!step) {
+      history[way]();
+      return { did: c };
+    }
+    const other = this.inOrder(step).find((p) => nextOf(p.history) !== p.command);
+    if (other) {
+      const { id, name } = this.maps.find((m) => m.id === this.reachable(other.id))!;
+      return { first: { id, name } };
+    }
+    if (way === 'undo' && step.added.has(this.active)) {
+      this.host.finishPending();
+      // What was half drawn is a step now, and the one to undo.
+      if (history.top !== c) return this.step(way);
+      // First, while all is as it was: if that floor can't be shown, nothing is changed.
+      this.switchTo(this.nearest(step), 'same place');
+    }
+    History.together(this.histories(), () => {
+      if (way === 'redo') this.bringBack(step);
+      for (const p of this.inOrder(step)) p.history[way]();
+      if (way === 'undo') this.takeAway(step);
+    });
+    this.touch();
+    return { did: step.parts.get(this.active) ?? c };
+  }
+
+  /** The map itself; of a floor that isn't there now, a map whose Redo leads to bringing it back. */
+  private reachable(id: string): string {
+    while (this.away.has(id)) {
+      // The first step of such a floor is the one that adds it.
+      const { parts, added } = this.shared.of(this.historyOf(id)!.next!)!;
+      id = [...parts.keys()].find((x) => !added.has(x))!;
+    }
+    return id;
+  }
+
+  /** What to show when a step takes the open floor away: the floor it was made from, else the nearest one of the building, else the nearest map. */
+  private nearest({ from, added }: SharedStep): string {
+    const at = this.entries.findIndex((e) => e.id === this.active), building = this.floorOf(this.entries[at])?.building;
+    const near = this.entries.map((e, i) => ({ e, far: Math.abs(i - at) })).filter(({ e }) => e.doc && !added.has(e.id)).sort((a, b) => a.far - b.far).map(({ e }) => e);
+    return (near.find((e) => e.id === from) ?? near.find((e) => building !== undefined && this.floorOf(e)?.building === building) ?? near[0]).id;
+  }
+
+  /** Takes a step's added floors out of the list; none of them is open. */
+  private takeAway(step: SharedStep): void {
+    const at = this.entries.findIndex((e) => step.added.has(e.id));
+    if (at < 0) return;
+    const { id } = this.entries[at], building = this.building(id), floors: Pick<SessionMap, 'id' | 'floor'>[] = building.length ? building.map((m) => ({ id: m.id, floor: m.floor })) : [{ id }];
+    step.away = { was: this.shared.withAway(floors), ground: floors.find((m) => m.floor?.level === 0)?.id, at };
+    for (const e of this.entries) if (step.added.has(e.id)) this.away.set(e.id, e);
+    for (const e of this.entries) if (this.floorOf(e)) e.wasOpen = this.isOpen(e);
+    this.entries = this.entries.filter((e) => !step.added.has(e.id));
+    this.settle();
+  }
+
+  private isOpen(e: Entry): boolean {
+    const floor = this.floorOf(e);
+    return floor ? !!floor.open : !!e.wasOpen;
+  }
+
+  /** Puts a step's added floors back where they were, beside the same floors. */
+  private bringBack(step: SharedStep): void {
+    const { away } = step;
+    if (!away) return;
+    const beside = this.entries.find((e) => away.was.some((m) => m.id === e.id)), building = beside ? this.building(beside.id) : [];
+    const floors = floorsBack(building.length || !beside ? building : [{ id: beside.id }], step, away, (id) => this.isOpen(this.away.get(id) ?? this.find(id)));
+    const back = floors.flatMap((m) => (step.added.has(m.id) ? [this.away.get(m.id)!] : []));
+    this.entries.splice(beside ? this.entries.indexOf(beside) + 1 : away.at, 0, ...back);
+    for (const e of back) this.away.delete(e.id);
+    for (const m of floors) this.setFloor(this.find(m.id), m.floor);
+    this.settle();
+    step.away = null;
+  }
+
+  /** After a map is deleted: what could be redone together with it can't be any more, and what is done stays, without it. */
+  private leaveShared(id: string, history: History | null): void {
+    History.together(this.histories(), () => {
+      if (history?.next) history.forget(history.next, 'undone');
+      // Floors whose step has nothing left but them are maps like any other now: Undo doesn't take the last of a house away.
+      for (const { parts } of this.shared.leave(id)) for (const [other, c] of parts) this.historyOf(other)?.forget(c, 'old');
+    });
+  }
+
   /** Applies a step to a map that need not be open; Undo takes it back there. */
   applyTo(id: string, c: Command): void {
     const e = this.find(id), history = id === this.active ? this.host.history : e.history;
@@ -370,7 +541,7 @@ export class ProjectSession {
 
   deleteMap(id: string): void {
     const e = this.find(id);
-    const index = this.entries.indexOf(e);
+    const index = this.entries.indexOf(e), history = this.historyOf(id);
     if (this.isOpenable(e) && this.entries.filter((x) => this.isOpenable(x)).length <= 1) throw new Error('A project needs at least one map');
     if (id === this.active) {
       // The next one, else the one before it: of its own building as long as there is one.
@@ -388,6 +559,7 @@ export class ProjectSession {
       this.recency = this.recency.filter((x) => x !== id);
       this.settle();
     }
+    this.leaveShared(id, history);
     this.touch(true);
   }
 
@@ -439,13 +611,14 @@ export class ProjectSession {
   savePoint(): ProjectSavePoint {
     const maps = new Map<History, SavePoint>();
     for (const h of this.histories()) maps.set(h, h.savePoint());
-    return { project: this.projectEdits, maps };
+    return { project: this.projectEdits, list: this.listNow(), maps };
   }
 
   /** Marks the project as saved at `at` (default: now); changes made since stay unsaved. */
   markSaved(path: string | null, at: ProjectSavePoint = this.savePoint()): void {
     this.path = path;
     this.changed = this.projectEdits !== at.project;
+    this.savedList = at.list;
     for (const h of this.histories()) {
       const p = at.maps.get(h);
       if (p) h.markSaved(p);
@@ -460,8 +633,9 @@ export class ProjectSession {
     this.touch();
   }
 
+  /** All there are, also those of floors that Redo can bring back. */
   private histories(): History[] {
-    return [this.host.history, ...this.entries.flatMap((e) => (e.history ? [e.history] : []))];
+    return [this.host.history, ...[...this.entries, ...this.away.values()].flatMap((e) => (e.history ? [e.history] : []))];
   }
 
   /** Keeps total undo memory within `maxBytes`: least recently used other maps first, the open map last. */
@@ -470,16 +644,17 @@ export class ProjectSession {
     const order = this.recency.filter((id) => stored.has(id)).map((id) => stored.get(id)!);
     for (const e of this.entries) if (e.history && !order.includes(e.history)) order.unshift(e.history);
     order.push(this.host.history);
-    let total = order.reduce((n, h) => n + h.bytes, 0);
-    let dropped = false;
-    for (const h of order) {
-      while (total > maxBytes) {
-        const before = h.bytes;
-        if (!h.dropOldest()) break;
-        dropped = true;
-        total -= before - h.bytes;
+    const held = () => order.reduce((n, h) => n + h.bytes, 0);
+    let total = held(), dropped = false;
+    History.together(order, () => {
+      for (const h of order) {
+        while (total > maxBytes && h.dropOldest()) {
+          dropped = true;
+          // Counted anew: a shared step goes from the other maps too.
+          total = held();
+        }
       }
-    }
+    });
     if (dropped) this.emit();
   }
 

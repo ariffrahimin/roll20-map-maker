@@ -41,8 +41,24 @@ export class History {
   private listeners = new Set<() => void>();
   /** Ends what is still being typed on the map, as a step of its own, before another step is done, undone or redone. */
   before: (() => void) | null = null;
+  /** Told of steps that can't be reached any more: 'old' ones dropped from the oldest end, 'undone' ones wiped by a new step. */
+  forgot: ((steps: Command[], which: 'old' | 'undone') => void) | null = null;
+  /** While above 0, who listens is told later; see `together`. */
+  private held = 0;
+  private owed = false;
 
   constructor(private doc: MapDoc, private limit = 200, private maxBytes = HISTORY_MAX_BYTES) {}
+
+  /** Runs `work` and only then tells who listens to these histories: nobody sees a step that is done on some of its maps only. */
+  static together(histories: readonly History[], work: () => void): void {
+    for (const h of histories) h.held++;
+    try {
+      work();
+    } finally {
+      for (const h of histories) h.held--;
+      for (const h of histories) if (h.owed) h.emit();
+    }
+  }
 
   /** Changes on every apply, undo and redo, to a number larger than any revision before it. */
   get revision(): number {
@@ -55,12 +71,16 @@ export class History {
     this.stamp = nextRevision();
     if (this.savedAt > this.done.length) this.savedAt = -1;
     this.done.push(c);
+    const { undone } = this, old: Command[] = [];
     this.undone = [];
-    while (this.done.length > 1 && (this.done.length > this.limit || this.bytes > this.maxBytes)) this.trimOldest();
+    while (this.done.length > 1 && (this.done.length > this.limit || this.bytes > this.maxBytes)) old.push(this.trimOldest());
+    if (undone.length) this.forgot?.(undone, 'undone');
+    if (old.length) this.forgot?.(old, 'old');
     this.emit();
   }
 
-  private settle(): void {
+  /** Ends what is still being typed; see `before`. Who decides by `top` or `next` calls this first. */
+  settle(): void {
     const { before } = this;
     this.before = null;
     before?.();
@@ -71,6 +91,11 @@ export class History {
     return this.done.at(-1) ?? null;
   }
 
+  /** The next step Redo would do; null when there is none. */
+  get next(): Command | null {
+    return this.undone.at(-1) ?? null;
+  }
+
   /** Memory held by the done steps. */
   get bytes(): number {
     return this.done.reduce((n, x) => n + (x.bytes ?? 0), 0);
@@ -79,15 +104,25 @@ export class History {
   /** Forgets the oldest done step (to free memory); false when there is none. */
   dropOldest(): boolean {
     if (!this.done.length) return false;
-    this.trimOldest();
+    const old = this.trimOldest();
+    this.forgot?.([old], 'old');
     this.emit();
     return true;
   }
 
-  private trimOldest(): void {
-    this.done.shift();
+  /** Drops `step` with all older ones, or with all that can only be redone after it. */
+  forget(step: Command, which: 'old' | 'undone'): void {
+    const count = (which === 'old' ? this.done : this.undone).indexOf(step) + 1;
+    if (!count) return;
+    const gone = which === 'old' ? Array.from({ length: count }, () => this.trimOldest()) : this.undone.splice(0, count);
+    this.forgot?.(gone, which);
+    this.emit();
+  }
+
+  private trimOldest(): Command {
     this.trimmed++;
     this.savedAt = this.savedAt > 0 ? this.savedAt - 1 : -1;
+    return this.done.shift()!;
   }
 
   undo(): boolean {
@@ -157,6 +192,8 @@ export class History {
   }
 
   private emit(): void {
+    this.owed = this.held > 0;
+    if (this.owed) return;
     for (const cb of this.listeners) cb();
   }
 }
