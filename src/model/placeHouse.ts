@@ -1,7 +1,7 @@
 import { batch } from './commands';
 import { deleteItems } from './deleteItems';
 import type { Command, FloorStep } from './history';
-import { list, type House, type Piece } from './house';
+import { floorSquares, list, type House, type Piece } from './house';
 import { refusal, type Refusal, roofsLayer, wallsLayer } from './layers';
 import { clearFloor } from './placeFloor';
 import { placeItems, type Placed } from './placeItems';
@@ -11,10 +11,11 @@ import { inMap, type Square } from './squares';
 /** A refusal with the floor it is about. The layer is on another map: there is none here to point at. */
 const refusedOn = ({ floor }: Piece, { notice }: Refusal): Refusal => ({ notice: `${notice} on ${floor.name}` });
 
-/** Whether rooms that aren't part of the piece lose squares where it lands. */
-function takesRooms({ floor: { doc }, rooms }: Piece, landed: Square[]): boolean {
-  const own = new Set([0, ...rooms]);
-  return landed.some((s) => !own.has(doc.rooms?.ids[s.y * doc.width + s.x] ?? 0));
+/** Whether rooms, or painted floor on an open floor, that aren't part of the piece lose squares where it lands. */
+function takesRooms({ floor: { doc }, squares }: Piece, landed: Square[]): boolean {
+  const others = floorSquares(doc), at = (s: Square) => s.y * doc.width + s.x;
+  for (const s of squares) others[at(s)] = 0;
+  return landed.some((s) => others[at(s)]);
 }
 
 /**

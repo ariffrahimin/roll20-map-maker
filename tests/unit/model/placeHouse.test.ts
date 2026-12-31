@@ -321,6 +321,14 @@ describe('what is said', () => {
     expect(done(plan(pick(building({ 0: roomsAt([2, 2, 6, 6]), 1: top }), 0)!, moveBy({ x: 1, y: 0 }))).says).toEqual(['What is on Walls stayed where it was on Upper floor.']);
   });
 
+  test("another house's terrace that is painted over, but not its own boards or the ground of a floor that isn't open", () => {
+    const top = map(24).paint(3, 3, 6, 6, 'wood-planks').paint(12, 3, 16, 6, 'wood-planks').doc, cellar = map(24).room(2, 2, 6, 6).paint(12, 3, 16, 6, 'wood-planks').doc;
+    const h = pick(building({ 0: roomsAt([2, 2, 6, 6]), 1: top, [-1]: cellar }), 0)!;
+    expect(done(plan(h, moveBy({ x: 7, y: 0 }))).says).toEqual(['On Upper floor it took the place of other rooms.']);
+    expect(done(plan(h, moveBy({ x: 6, y: 0 }))).says).toBeUndefined();
+    expect(done(plan(h, moveBy({ x: 1, y: 0 }))).says).toBeUndefined();
+  });
+
   test('other rooms that give way on several floors, and a hidden roof', () => {
     const other: Box = [12, 2, 15, 6], floors = building({ 0: roomsAt([2, 2, 6, 6]), 1: map(24).room(2, 2, 6, 6).room(...other, { roof: 'slate' }).hideRoofs().doc, [-1]: roomsAt([2, 2, 6, 6], other) });
     const h = pick(floors, 0)!;
