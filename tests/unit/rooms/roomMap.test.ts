@@ -9,13 +9,19 @@ import type { TurnWay } from '../../../src/model/placement';
 import { pickRooms } from '../../../src/model/roomPick';
 import { emptyMask } from '../../../src/model/scatterMask';
 import type { MapDoc } from '../../../src/model/types';
-import { loadProject, saveProject } from '../../../src/project/projectFile';
-import { clipSize, mapOfClip, type SizeOf } from '../../../src/rooms/roomMap';
+import { loadProject, mapEntries, readMapEntries, saveProject } from '../../../src/project/projectFile';
+import { clipOfMaps, clipSize, mapOfClip, mapsOfClip, type SizeOf } from '../../../src/rooms/roomMap';
 import { MapBuilder } from '../../../src/templates/builder';
 import { TEMPLATES } from '../../../src/templates/templates';
+import { building, expectStairs, inn, manor, map as empty, pick, roomsAt, temple } from '../model/building';
 import { crate, house, light, name, note, path, wall } from '../model/items';
 import { pasteAt } from '../../../src/model/clipboard';
-import { props, starterLibrary, wood } from '../model/woods';
+import { batch } from '../../../src/model/commands';
+import { floorShift } from '../../../src/model/floors';
+import type { Floor } from '../../../src/model/house';
+import { copyHouse, pasteOthers } from '../../../src/model/houseClip';
+import { playersMap } from '../../../src/model/secrets';
+import { grove, props, starterLibrary, wood } from '../model/woods';
 import { sameClip } from './sameClip';
 
 const one: SizeOf = () => ({ w: 1, h: 1 });
@@ -210,4 +216,139 @@ test('a room with a gap in an open floor is kept with rock there', () => {
   const map = mapOfClip(clipOf(doc), 'Kept', one), used = map.layers.flatMap((l) => (l.kind === 'paint' ? l.ground?.slots ?? [] : []));
   expect(used).not.toContain(GAP);
   expect(used.filter(Boolean).sort()).toEqual(['starter:grass', 'starter:solid-rock', 'starter:wood-planks']);
+});
+
+describe('a house that was kept with all its floors', () => {
+  /** Five floors, each a room smaller or larger than the last, with something on every one. */
+  const tower = (): Floor[] => building(Object.fromEntries([-2, -1, 0, 1, 2].map((level) => {
+    const b = empty(30, 26).room(10, 10, 14 + (level === 0 ? 1 : 0), 14, { floor: level % 2 ? 'flagstone' : 'wood-planks' }).obj('spiral-stairs', 12.5, 12.5, level * 45);
+    if (level === 2) b.paint(9, 9, 10, 15, 'cobblestone');
+    b.doc.scatter = [grove(b.doc, `straw ${level}`, 11, 11, 12, 13)];
+    return [level, b.doc];
+  })));
+  /** A temple with a terrace on it where things lie, half open at one side. */
+  const small = (): Floor[] => {
+    const floors = temple(), top = floors.find((f) => f.level === 1)!.doc!;
+    top.objects.push(crate('chair', 6.5, 5.5));
+    top.walls.push(wall('rail', [5, 4], [10, 4]));
+    top.names = { items: [name('roof', 8, 7)] };
+    return floors;
+  };
+  /** Saved, closed and opened again. */
+  const keep = (docs: MapDoc[]) => docs.map((d) => readMapEntries(mapEntries(d)));
+  const clipFrom = (floors: Floor[], level: number) => copyHouse(pick(floors, level)!).clip;
+
+  test.each([['the inn', inn, [1, 0, -1]], ['the manor', manor, [1, 0, -1]], ['a temple with a terrace', small, [0, -1]], ['a tower of five floors', tower, [2, 1, 0, -1, -2]]] as const)('%s, from whichever floor, also turned', (_name, make, levels) => {
+    const whole = clipFrom(make(), 0);
+    for (const level of levels) {
+      const docs = mapsOfClip(clipFrom(make(), level), level, 'House', one), back = clipOfMaps(keep(docs))!;
+      expect(docs.map((d) => d.floor!.level).slice(0, 1)).toEqual([0]);
+      expect(docs).toHaveLength(whole.others!.length + 1);
+      sameClip(back, whole, `from ${level}`);
+      for (const way of ['right', 'left', 'mirror'] as TurnWay[]) sameClip(turnClip(back, way), turnClip(whole, way), `from ${level}, ${way}`);
+      // Kept a second time it is no different.
+      sameClip(clipOfMaps(keep(mapsOfClip(back, 0, 'House', one)))!, whole);
+    }
+  });
+
+  test('its floors are those of one building, upper ones open, each right over the first', () => {
+    const docs = mapsOfClip(clipFrom(manor(), 1), 1, 'House', one), [first, ...others] = docs;
+    expect(docs.map((d) => d.floor!.level)).toEqual([0, 1, -1, 2]);
+    expect(docs.map((d) => !!d.floor!.open)).toEqual([false, true, false, true]);
+    expect(new Set(docs.map((d) => d.floor!.building)).size).toBe(1);
+    expect(docs.map((d) => d.name)).toEqual(['House', 'House', 'House', 'House']);
+    expect(first.origin).toBeUndefined();
+    // The same staircase on the ground and on the floor above it.
+    const at = (d: MapDoc, asset: string) => d.objects.find((o) => o.asset === asset)!.pos, up = at(first, 'starter:stairs-up'), shift = floorShift(first, others[0]);
+    expect(at(others[0], 'starter:stairs-down')).toEqual({ x: up.x + shift.x, y: up.y + shift.y });
+    expect(expectStairs(docs.map((doc) => ({ id: `${doc.floor!.level}`, level: doc.floor!.level, name: '', doc })))).toBe(6);
+  });
+
+  test('each map has room for all that is on it, boards and areas too, with a square around', () => {
+    const top = empty(30, 26).paint(6, 6, 12, 9, 'wood-planks').doc;
+    top.scatter = [grove(top, 'ivy', 6, 7, 8, 9)];
+    const [ground, upper] = mapsOfClip(clipFrom(building({ 0: empty(30, 26).room(6, 6, 13, 12).doc, 1: top }), 0), 0, 'House', one);
+    expect([ground.width, ground.height, upper.width, upper.height]).toEqual([10, 9, 8, 5]);
+    expect(upper.origin).toBeUndefined();
+    const aside = empty(30, 26).paint(8, 7, 12, 9, 'wood-planks').doc, docs = mapsOfClip(clipFrom(building({ 0: empty(30, 26).room(6, 6, 13, 12).doc, 1: aside }), 0), 0, 'House', one);
+    expect(docs[1].origin).toEqual({ x: -2, y: -1 });
+  });
+
+  test('floors whose maps had other first corners', () => {
+    const upper = new MapBuilder('H', 18, 12, 'solid-rock').room(5, 0, 8, 3).doc, lower = roomsAt([2, 2, 5, 5]);
+    upper.origin = { x: 3, y: -2 };
+    lower.objects.push(crate('box', 3.5, 2.5));
+    upper.objects.push(crate('box', 6.5, 0.5));
+    const floors = building({ 0: lower, 1: upper });
+    for (const level of [0, 1]) sameClip(clipOfMaps(keep(mapsOfClip(clipFrom(floors, level), level, 'x', one)))!, clipFrom(floors, 0));
+  });
+
+  test('without a ground floor the one nearest to it comes first', () => {
+    const cellars = building({ 0: empty(24).doc, [-1]: roomsAt([2, 2, 6, 6]), [-2]: roomsAt([2, 2, 6, 6]), [-3]: roomsAt([2, 2, 6, 6]) });
+    const docs = mapsOfClip(clipFrom(cellars, -3), -3, 'x', one);
+    expect(docs.map((d) => d.floor!.level)).toEqual([-1, -2, -3]);
+    expect(clipOfMaps(keep(docs))!.others!.map((o) => o.by)).toEqual([-1, -2]);
+  });
+
+  test('gaps in rooms and boards of an upper floor stay gaps, and a floor of eight textures has room beside them', () => {
+    const top = empty(24).room(2, 2, 9, 4, { floor: 'wood-planks' }).paint(2, 5, 9, 6, 'wood-planks').doc, w = top.width * 16, n = w * top.height * 16;
+    const weights: [Uint8ClampedArray, Uint8ClampedArray] = [new Uint8ClampedArray(n * 4), new Uint8ClampedArray(n * 4)];
+    for (let y = 32; y < 80; y++) for (let x = 32; x < 160; x++) { const k = Math.floor((x - 32) / 16); weights[k >> 2][(y * w + x) * 4 + (k & 3)] = 255; }
+    top.layers.splice(1, 0, { id: 'top', kind: 'paint', name: 'Top', ground: { slots: ['dirt', 'mud', 'sand', 'flagstone', 'cobblestone', 'snow', 'gravel', 'moss'].map((t) => `starter:${t}`), weights } });
+    const floors = building({ 0: roomsAt([2, 2, 9, 6]), 1: top }), g = weights[0];
+    // A soft hole through both layers in a room, and one in the boards.
+    const base = top.layers[0].kind === 'paint' ? top.layers[0].ground!.weights : null!;
+    for (const [x, y] of [[40, 40], [41, 40], [40, 90]]) {
+      const i = (y * w + x) * 4;
+      for (const m of [...base, ...weights]) m.fill(0, i, i + 4);
+      base[0][i] = 255;
+      if (x === 41) g[i + 1] = 100;
+    }
+    const clip = clipFrom(floors, 0), up = clip.others![0].clip;
+    expect(up.rooms!.floor.textures).toHaveLength(9);
+    expect(up.boards!.floor.textures).toEqual([GAP, 'starter:wood-planks']);
+    sameClip(clipOfMaps(keep(mapsOfClip(clip, 0, 'x', one)))!, clip);
+  });
+
+  test('boards of a floor that was made open though it lies in the ground', () => {
+    const cellar = empty(24).room(2, 2, 6, 4).paint(2, 5, 6, 6, 'wood-planks').doc, floors = building({ 0: roomsAt([2, 2, 6, 6]), [-1]: cellar });
+    cellar.floor!.open = true;
+    const clip = clipFrom(floors, 0);
+    expect(clip.others![0].clip.boards).toBeDefined();
+    sameClip(clipOfMaps(keep(mapsOfClip(clip, 0, 'x', one)))!, clip);
+  });
+
+  test('a gap in a room of the ground floor, made open over its cellar', () => {
+    const ground = empty(24).room(2, 2, 6, 6, { floor: 'wood-planks' }).doc, floors = building({ 0: ground, [-1]: roomsAt([2, 2, 6, 6]) });
+    ground.floor!.open = true;
+    fillSquares(ground, [{ x: 4, y: 4 }], 0);
+    const clip = clipFrom(floors, 0);
+    expect([clip.boards, clip.rooms!.floor.textures]).toEqual([undefined, [GAP, 'starter:wood-planks']]);
+    sameClip(clipOfMaps(keep(mapsOfClip(clip, 0, 'x', one)))!, clip);
+  });
+
+  test('set down again it has its floors, with stairs that match, and its secrets', () => {
+    const floors = manor(), upper = floors.find((f) => f.level === 1)!.doc!;
+    upper.layers.push({ id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+    upper.objects.push(crate('trap', 12.5, 11.5, { layer: 'gm', asset: 'starter:spiked-pit' }));
+    const back = clipOfMaps(keep(mapsOfClip(clipFrom(floors, 1), 1, 'x', one)))!, doc = empty(30, 30).doc;
+    let n = 0;
+    const id = () => `p${n++}`, d = { x: 4, y: 4 }, p = pasteOthers(back, d, [{ id: 'm', level: 0, name: 'M', doc }], 'm', id);
+    if ('notice' in p) throw new Error(p.notice);
+    expect(p.added.map((a) => a.way)).toEqual(['above', 'above', 'below']);
+    for (const a of p.added) batch('x', [a.command]).do(a.doc);
+    const [first] = p.added;
+    expect(first.doc.objects.map((o) => o.asset)).toContain('starter:spiked-pit');
+    expect(playersMap(first.doc).objects.map((o) => o.asset)).not.toContain('starter:spiked-pit');
+  });
+
+  test('one floor is the map of today, and no floor of anything', () => {
+    const doc = house(), clip = clipOf(doc), [only, ...none] = mapsOfClip(clip, 1, 'x', one);
+    expect(none).toEqual([]);
+    expect(only).toEqual(mapOfClip(clip, 'x', one));
+    expect('floor' in only || 'origin' in only).toBe(false);
+    expect(mapsOfClip({ ...clip, others: [] }, 1, 'x', one)).toEqual([only]);
+    sameClip(clipOfMaps([only])!, clip);
+    expect(clipOfMaps([createMap({ width: 5, height: 5 })])).toBeNull();
+  });
 });

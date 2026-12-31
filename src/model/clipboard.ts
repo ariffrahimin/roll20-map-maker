@@ -5,6 +5,7 @@ import { putFloor, swapTextures, type FloorClip } from './floorClip';
 import { movedBy } from './geometry';
 import { gmLayerFor, isGmItem } from './gmLayer';
 import type { Command } from './history';
+import { floorSquares } from './house';
 import { itemLayer, layerById, lightsLayer, refusal, type Refusal, wallsLayer } from './layers';
 import { clampPathPoint } from './pathStyles';
 import type { GroundRect } from './mapDoc';
@@ -90,12 +91,14 @@ export function copyPart(doc: MapDoc, ids: string[], whole: WholeRooms | null, b
   return { clip, leftOut };
 }
 
-/** Everything on a map that can be copied, whatever is hidden or locked; null when there is nothing. A room counts also with fewer walls than it takes to pick one. */
+/** Everything on a map that can be copied, whatever is hidden or locked; null when there is nothing. A room counts also with fewer walls than it takes to pick one, and on an open floor what is painted without a room. */
 export function clipOfMap(doc: MapDoc): Clip | null {
-  const { ids } = roomsOf(doc), rooms = [...new Set(ids)].filter((id) => id).sort((a, b) => a - b), squares: WholeRooms['squares'] = [];
-  ids.forEach((id, i) => { if (id) squares.push({ x: i % doc.width, y: Math.floor(i / doc.width) }); });
-  const clip = lift(doc, () => true, rooms.length ? { rooms, squares, walls: doc.walls.filter((w) => w.room && unitEdges(w)).map((w) => w.id) } : null);
-  return clip.rooms || clipIds(clip).length ? clip : null;
+  const { ids } = roomsOf(doc), rooms = [...new Set(ids)].filter((id) => id).sort((a, b) => a - b), squares: Square[] = [], boards: Square[] = [];
+  const floor = doc.floor?.open ? floorSquares(doc) : ids;
+  floor.forEach((v, i) => { if (v) (ids[i] ? squares : boards).push({ x: i % doc.width, y: Math.floor(i / doc.width) }); });
+  const lifted = lift(doc, () => true, rooms.length ? { rooms, squares, walls: doc.walls.filter((w) => w.room && unitEdges(w)).map((w) => w.id) } : null);
+  const clip: Clip = boards.length ? { ...lifted, boards: copyBoards(doc, boards) } : lifted;
+  return clip.rooms || clip.boards || clipIds(clip).length ? clip : null;
 }
 
 /** Copies of the things `picked` names, and of the rooms in `whole`. */

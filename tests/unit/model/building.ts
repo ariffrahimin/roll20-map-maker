@@ -33,6 +33,15 @@ export const inn = (): Floor[] => {
   return building({ 1: above[0], 0: t.build(), [-1]: below[0] });
 };
 
+/** A temple of 10 × 10: a terrace of boards on it, a tomb with 80% beneath it, a dungeon with 40%, and another dungeon under that. */
+export const temple = (): Floor[] => building({
+  1: map(24).paint(5, 4, 10, 8, 'wood-planks').doc,
+  0: roomsAt([3, 3, 12, 12]),
+  [-1]: roomsAt([5, 3, 14, 12]),
+  [-2]: roomsAt([11, 3, 20, 12]),
+  [-3]: roomsAt([16, 4, 19, 8]),
+});
+
 /** A house of three floors and a cellar, with something of every kind: scatter areas on each, a terrace on its roof, stairs that match, doors and windows. */
 export const manor = (): Floor[] => {
   const ground = new MapBuilder('M', 30, 30, 'grass').room(10, 10, 15, 14, { floor: 'flagstone' }).room(16, 10, 18, 13, { floor: 'wood-planks', roof: 'thatch' })

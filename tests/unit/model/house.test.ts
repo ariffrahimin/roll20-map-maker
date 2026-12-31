@@ -5,7 +5,7 @@ import { ensureGround, paintLayers } from '../../../src/model/layers';
 import { fillSquares } from '../../../src/model/squares';
 import type { Layer, MapDoc } from '../../../src/model/types';
 import { MapBuilder } from '../../../src/templates/builder';
-import { all, box, building, inn, map, NAMES, pick, roomsAt, type Box } from './building';
+import { all, box, building, inn, map, NAMES, pick, roomsAt, temple, type Box } from './building';
 import { crate, light, name, note, path, wall } from './items';
 import { grove } from './woods';
 
@@ -37,15 +37,6 @@ describe('the inn', () => {
     expect(goes(down)).toEqual([['Ground floor', 68], ['Upper floor', 48]]);
     expect([up.stays, down.stays]).toEqual([[], []]);
   });
-});
-
-/** A temple of 10 × 10: a terrace of boards on it, a tomb with 80% beneath it, a dungeon with 40%, and another dungeon under that. */
-const temple = (): Floor[] => building({
-  1: map(24).paint(5, 4, 10, 8, 'wood-planks').doc,
-  0: roomsAt([3, 3, 12, 12]),
-  [-1]: roomsAt([5, 3, 14, 12]),
-  [-2]: roomsAt([11, 3, 20, 12]),
-  [-3]: roomsAt([16, 4, 19, 8]),
 });
 
 describe('how much of a piece lies over or under the house', () => {
