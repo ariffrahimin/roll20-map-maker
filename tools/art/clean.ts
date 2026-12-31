@@ -323,6 +323,20 @@ export function keyOut(img: Img, key: Key, bg: [number, number, number] = KEY_RG
   return { width: img.width, height: img.height, data: out };
 }
 
+/**
+ * Gemini paints the glow of a magenta backdrop onto the edges of leaves, where `keyOut` leaves grey and dull pink. In a
+ * picture of nothing but leaves no colour has that much blue: it is turned back to a green or a brown just as bright.
+ */
+export function greenLeaves(img: Img): Img {
+  const data = img.data.slice();
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2], much = Math.min(1, Math.max(0, (b / Math.max(1, g) - 0.8) / 0.15));
+    data[i] = clamp8(r + much * (Math.min(r, 1.2 * g) - r));
+    data[i + 2] = clamp8(b + much * (0.55 * g - b));
+  }
+  return { ...img, data };
+}
+
 /** How many visible pixels are within `radius` of the key colour (used to reject a bad prop). */
 export function countKeyPixels(img: Img, key: Key, radius = KEY_CLEAR): number {
   const [kr, kg, kb] = KEY_RGB[key];

@@ -4,6 +4,7 @@ import {
   brightenKey,
   evenOut,
   fitToFootprint,
+  greenLeaves,
   keyOut,
   makeSeamless,
   patchScore,
@@ -210,6 +211,20 @@ describe('keyOut', () => {
       if (out.data[i + 3] === 0) continue;
       expect(out.data[i + 1]).toBeLessThanOrEqual(Math.max(out.data[i], out.data[i + 2]) + 1);
     }
+  });
+});
+
+describe('greenLeaves', () => {
+  const after = (r: number, g: number, b: number) => [...greenLeaves({ width: 1, height: 1, data: new Uint8Array([r, g, b, 200]) }).data];
+
+  test('turns what the backdrop made pink or grey back to the green and brown of leaves', () => {
+    expect(after(60, 50, 50)).toEqual([60, 50, 28, 200]);
+    expect(after(210, 150, 150)).toEqual([180, 150, 83, 200]);
+  });
+
+  test('leaves alone what is green, yellow, brown or orange, and what is see-through', () => {
+    for (const c of [[60, 110, 80], [230, 120, 30], [90, 60, 40], [190, 180, 90]] as const) expect(after(c[0], c[1], c[2])).toEqual([...c, 200]);
+    expect([...greenLeaves({ width: 1, height: 1, data: new Uint8Array(4) }).data]).toEqual([0, 0, 0, 0]);
   });
 });
 

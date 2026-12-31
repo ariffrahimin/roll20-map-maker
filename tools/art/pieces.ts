@@ -13,6 +13,8 @@ export type Piece = {
   edgeToEdge?: boolean;
   /** Pixels per square of the cleaned image (default 256); building pieces are 128. */
   pxPerSquare?: number;
+  /** Nothing but green, yellow and brown leaves: what the magenta backdrop coloured at their edges is made green again. */
+  leafy?: true;
   /** Painted with the same model in another service; its raw file is saved by hand. */
   service?: 'openart';
   /** A roof texture: pitched roofs are laid in rows, a flat roof is slabs. */

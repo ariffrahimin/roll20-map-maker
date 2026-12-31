@@ -12,6 +12,7 @@ import {
   countKeyPixels,
   evenOut,
   fitToFootprint,
+  greenLeaves,
   keyOut,
   makeSeamless,
   patchScore,
@@ -202,7 +203,7 @@ async function cleanProp(piece: Piece, raw: string): Promise<Buffer> {
     decoded = lifted;
     bg = borderColour(lifted);
   }
-  const keyed = keyOut(decoded, key, bg);
+  const cut = keyOut(decoded, key, bg), keyed = piece.leafy ? greenLeaves(cut) : cut;
   const { width, height, data } = keyed;
   let border = 0;
   let borderOpaque = 0;
