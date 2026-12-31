@@ -144,8 +144,8 @@ export class App implements ToolContext {
   floors: () => readonly MapDoc[] = () => [];
   /** The same as steps need it, set by the UI; null without a project, when there is nothing to undo either. */
   building: Building | null = null;
-  /** What `house` found last, and for which selection and state of the project. */
-  private found: { ids: string[]; revision: number; house: House | null } | null = null;
+  /** What `house` found last, and for which map, selection and state of the project. Things on two maps can have the same ids, and opening another map is no change. */
+  private found: { doc: MapDoc; openId: string; ids: string[]; revision: number; house: House | null } | null = null;
 
   private selection: string[] = [];
   /** The selection before and after each placement and each size change, for Undo and Redo. */
@@ -885,12 +885,12 @@ export class App implements ToolContext {
 
   /** What goes along with what is picked, and what of the house stays; null when that is nothing. Worked out once for each selection and change: it takes up to a tenth of a second. */
   house(): House | null {
-    const { building, selection: ids } = this;
+    const { building, doc, selection: ids, found } = this;
     if (!building) return null;
-    const { revision } = building, { found } = this;
+    const { revision, openId } = building;
     // Taking hold of what is picked picks it again.
-    if (found?.revision !== revision || found.ids.length !== ids.length || ids.some((id, i) => id !== found.ids[i])) {
-      this.found = { ids, revision, house: ids.length && this.doc.floor && wholeRooms(this.doc, ids) ? houseOf(building.floors(), building.openId, ids) : null };
+    if (found?.doc !== doc || found.openId !== openId || found.revision !== revision || found.ids.length !== ids.length || ids.some((id, i) => id !== found.ids[i])) {
+      this.found = { doc, openId, ids, revision, house: ids.length && doc.floor && wholeRooms(doc, ids) ? houseOf(building.floors(), openId, ids) : null };
     }
     return this.found!.house;
   }
@@ -908,7 +908,7 @@ export class App implements ToolContext {
   /** Says that the other floors of the house deleted by `c` are still there, and offers to delete them, as one step together with `c`. `before` was picked. */
   private offerOthers(c: Command, h: House, before: string[]): void {
     const building = this.building!, { history } = this, { revision } = building;
-    const holds = () => this.building === building && building.revision === revision && history.top === c;
+    const holds = () => this.building === building && this.history === history && building.revision === revision && history.top === c;
     const run = () => {
       this.writing.land();
       if (!holds()) return;
@@ -916,10 +916,21 @@ export class App implements ToolContext {
       if ('notice' in gone) return this.notify(gone.notice, gone.blocked);
       const both = batch(c.label, [c, ...(gone.open ? [gone.open] : [])]);
       // Together, so that nobody sees the open floor come back for a moment.
-      History.together([history], () => {
-        building.step('undo');
-        building.apply([{ id: building.openId, command: both }, ...gone.steps]);
-      });
+      try {
+        History.together([history], () => {
+          building.step('undo');
+          try {
+            building.apply([{ id: building.openId, command: both }, ...gone.steps]);
+          } catch (e) {
+            // What was deleted first stays deleted.
+            building.step('redo');
+            throw e;
+          }
+        });
+      } catch (e) {
+        console.error(e);
+        return this.notify('The other floors could not be deleted');
+      }
       this.picks.note(both, before, []);
       this.renderer.refresh();
       if (gone.open) this.markGroundDirty();

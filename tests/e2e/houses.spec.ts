@@ -270,6 +270,91 @@ test('a layer locked upstairs keeps the others, and the first Delete stays one s
   expect(await boxes(page)).toEqual(START);
 });
 
+/** The maps of the project, in their order, each with where its rooms begin and its things and walls as text. */
+const allMaps = (page: Page): Promise<{ left: number; all: string }[]> => page.evaluate(() => {
+  const { session } = (window as any).__shell.actions;
+  return session.maps.map((m: any) => { const d = session.mapDoc(m.id); return { left: [...d.rooms.ids].reduce((x, n, i) => (n ? Math.min(x, i % d.width) : x), Infinity), all: JSON.stringify([d.objects, d.walls, d.lights]) }; });
+});
+/** Opens the map at this place in the list and picks all that is on it. */
+const pickAllOn = async (page: Page, n: number) => {
+  await page.evaluate((n) => { const { session } = (window as any).__shell.actions; session.switchTo(session.maps[n].id); }, n);
+  await frames(page);
+  await page.keyboard.press('Control+a');
+};
+
+test('two houses with the same ids in one project: each takes its own floors along', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => {
+    const w = window as any, t = w.__templates.TEMPLATES.find((x: any) => x.id === 'crossing-inn'), { above, below } = t.others();
+    w.__shell.actions.session.addBuilding([...above, t.build(), ...below], 1);
+  });
+  const before = await allMaps(page);
+  expect(before.slice(3)).toEqual(before.slice(0, 3));
+  await pickAllOn(page, 1);
+  await expect(tick(page)).toBeVisible();
+  await pickAllOn(page, 4);
+  await drag(page, [16, 13], [17, 13]);
+  const now = await allMaps(page);
+  expect(now.slice(0, 3)).toEqual(before.slice(0, 3));
+  expect(now.slice(3).map((m) => m.left)).toEqual(before.slice(3).map((m) => m.left + 1));
+});
+
+test('a copy of a floor is a map of its own: nothing goes along with it, and all does with the floor', async ({ page }) => {
+  await inn(page);
+  await page.evaluate(() => { const { session } = (window as any).__shell.actions; session.duplicateMap(session.activeId); });
+  const before = await allMaps(page);
+  await pickAllOn(page, 1);
+  await expect(tick(page)).toBeVisible();
+  await pickAllOn(page, 3);
+  await expect(page.locator('aside.properties [data-action="save-room"]')).toBeVisible();
+  await expect(tick(page)).toHaveCount(0);
+  await expect(hint(page)).toHaveCount(0);
+  await drag(page, [16, 13], [17, 13]);
+  const now = await allMaps(page);
+  expect(now.slice(0, 3)).toEqual(before.slice(0, 3));
+  expect(now[3].left).toBe(before[3].left + 1);
+  await page.keyboard.press('Control+z');
+
+  await pickAllOn(page, 3);
+  await pickAllOn(page, 1);
+  await expect(tick(page)).toBeVisible();
+  await drag(page, [16, 13], [17, 13]);
+  const then = await allMaps(page);
+  expect(then.map((m) => m.left)).toEqual(before.map((m, i) => m.left + (i < 3 ? 1 : 0)));
+  expect(then[3]).toEqual(before[3]);
+});
+
+/** Two floors that are the same, down to the ids. */
+const twins = (page: Page) => building(page, "return ['H, upper floor', 'H'].map((name) => new MapBuilder(name, 24, 16, 'solid-rock').room(9, 7, 16, 12).doc);", 1);
+
+test('floors of one house with the same ids are not taken for each other', async ({ page }) => {
+  await twins(page);
+  const before = await contents(page);
+  expect(before[0]).toBe(before[1]);
+  await page.keyboard.press('Control+a');
+  await go(page, 'Upper floor');
+  await page.keyboard.press('Control+a');
+  await expect(hint(page)).toHaveText('Ground floor goes along.');
+  await page.keyboard.press('Delete');
+  await offer(page).click();
+  expect(await boxes(page)).toEqual([null, null]);
+  await page.keyboard.press('Control+z');
+  expect(await contents(page)).toEqual(before);
+});
+
+test('when the other floors can\'t be deleted after all, the first Delete stays, and the message says so', async ({ page }) => {
+  await twins(page);
+  const before = await contents(page);
+  await pickHouse(page);
+  await page.keyboard.press('Delete');
+  await page.evaluate(() => { const { session } = (window as any).__shell.actions; session.applyShared = () => { throw new Error('test'); }; });
+  await offer(page).click();
+  await expect(notice(page)).toHaveText('The other floors could not be deleted');
+  expect(await boxes(page)).toEqual([[9, 7, 17, 13], null]);
+  await page.keyboard.press('Control+z');
+  expect(await contents(page)).toEqual(before);
+});
+
 test("a room's side, its floor, its roof and its walls change on the open floor only", async ({ page }) => {
   await inn(page);
   const [up, , cellar] = await contents(page);
