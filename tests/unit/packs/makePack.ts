@@ -32,6 +32,13 @@ export function tinyFiles() {
   return { label, files };
 }
 
+export const FLOORS = { above: 1, below: 2 };
+/** Gives the pack's map a floor above it and two below. */
+export function withFloors({ label, files }: ReturnType<typeof tinyFiles>): void {
+  label.maps[0].floors = FLOORS;
+  for (const [level, name] of [[1, 'treetop'], [-1, 'roots'], [-2, 'deep roots']] as const) Object.assign(files, under(`floors/glade/${level}`, mapEntries(tinyMap(`Glade, ${name}`))));
+}
+
 /** The same pack as a file, changed by `edit`. */
 export function tinyZip(edit: (p: ReturnType<typeof tinyFiles>) => void = () => {}): Uint8Array {
   const p = tinyFiles();

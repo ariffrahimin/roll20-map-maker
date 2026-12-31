@@ -47,8 +47,9 @@ export function openPacksWindow(app: App): void {
   });
 
   const buttonsOf = (r: PackRow): HTMLButtonElement[] => {
-    const button = (label: string, onclick: () => void, primary = false) => h(primary ? 'button.primary' : 'button', { type: 'button', onclick }, label);
-    if (r.state === 'downloading') return [button('Cancel', () => packs.cancel(r.id))];
+    // With several packs there are several of each button: a screen reader says which pack it is for.
+    const button = (label: string, onclick: () => void, primary = false, says = `${label} ${r.name}`) => h(primary ? 'button.primary' : 'button', { type: 'button', onclick, 'aria-label': says }, label);
+    if (r.state === 'downloading') return [button('Cancel', () => packs.cancel(r.id), false, `Cancel the download of ${r.name}`)];
     const get = { available: 'Download', outdated: 'Update', damaged: 'Download again', needsNewer: '', installed: '', held: '' }[r.state];
     return [...(get ? [button(get, () => void download(r.id, r.name), true)] : []), ...(r.kept && r.state !== 'held' ? [button('Remove', () => void remove(r)())] : [])];
   };

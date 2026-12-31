@@ -7,6 +7,7 @@ import type { MapDoc } from '../../src/model/types';
 import { PACK_FORMAT, type PackListing } from '../../src/packs/packFile';
 import { mapEntries } from '../../src/project/projectFile';
 import { mapOfClip, type SizeOf } from '../../src/rooms/roomMap';
+import type { MapTemplate } from '../../src/templates/templates';
 import type { Piece } from '../art/pieces';
 import type { PackRoom } from '../art/packs/rooms/hauntedValley';
 import { SOURCES } from './sources';
@@ -29,7 +30,7 @@ export interface PackSource {
   blurb: string;
   pieces: Pick<Piece, 'name' | 'kind' | 'footprint' | 'versions' | 'pxPerSquare'>[];
   info: Readonly<Record<string, PieceInfo>>;
-  maps: { id: string; blurb: string; build(): MapDoc }[];
+  maps: ({ id: string; blurb: string } & Pick<MapTemplate, 'build' | 'others'>)[];
   rooms: readonly PackRoom[];
 }
 
@@ -70,15 +71,18 @@ export function buildPack(id: string, read: (file: string) => Uint8Array | null)
   const sizeOf: SizeOf = (a) => sizes.get(a) ?? STARTER_PROPS[a.replace(/^starter:/, '')];
   const addMap = (dir: string, doc: MapDoc) => {
     for (const [file, bytes] of Object.entries(mapEntries(doc))) add(`${dir}/${file}`, bytes);
-    addPicture(`${dir}.webp`);
     return doc;
   };
-  const maps = source.maps.map(({ id: map, blurb, build }) => {
-    const { name, width: w, height: h } = addMap(`maps/${map}`, build());
-    return { id: map, name, w, h, blurb };
+  const maps = source.maps.map(({ id: map, blurb, build, others }) => {
+    const { name, width: w, height: h } = addMap(`maps/${map}`, build()), { above, below } = others?.() ?? { above: [], below: [] };
+    addPicture(`maps/${map}.webp`);
+    above.forEach((d, i) => addMap(`floors/${map}/${i + 1}`, d));
+    below.forEach((d, i) => addMap(`floors/${map}/${-i - 1}`, d));
+    return { id: map, name, w, h, blurb, ...(above.length + below.length && { floors: { above: above.length, below: below.length } }) };
   });
   const rooms = source.rooms.map(({ id: room, name, w, h, words, build }) => {
     addMap(`rooms/${room}`, mapOfClip(clipOfMap(build())!, name, sizeOf));
+    addPicture(`rooms/${room}.webp`);
     return { id: room, name, w, h, words };
   });
   addPicture('cover.webp');

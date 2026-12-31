@@ -49,9 +49,17 @@ export type NewMapChoice = { name: string; width: number; height: number; templa
 
 const chosen = (c: NewMapChoice, packMaps: readonly MapTemplate[]) => (c.template ? templateById(c.template) ?? packMaps.find((m) => m.id === c.template) : undefined);
 
-/** All floors for a New map window choice, highest first, called after the chosen name; `ground` is the one that opens. Most have one. */
+/**
+ * All floors for a New map window choice, highest first; `ground` is the one that opens. Most have one. A floor called
+ * after its building, "The Drowned Sun, tomb", keeps that part after the chosen name.
+ */
 export function floorsFromChoice(c: NewMapChoice, packMaps: readonly MapTemplate[] = []): { docs: MapDoc[]; ground: number } {
-  const { above = [], below = [] } = chosen(c, packMaps)?.others?.() ?? {}, name = (d: MapDoc, level: number) => { d.name = newFloorName(c.name, level, []); return d; };
+  const t = chosen(c, packMaps), { above = [], below = [] } = t?.others?.() ?? {}, start = `${t?.name}, `;
+  const name = (d: MapDoc, level: number) => {
+    const own = d.name.startsWith(start) ? d.name.slice(start.length).trim() : '';
+    d.name = own ? `${c.name}, ${own}` : newFloorName(c.name, level, []);
+    return d;
+  };
   return { docs: [...above.map((d, i) => name(d, i + 1)).reverse(), mapFromChoice(c, packMaps), ...below.map((d, i) => name(d, -i - 1))], ground: above.length };
 }
 

@@ -92,5 +92,6 @@ test("the small pack for the tests is up to date (make it with 'npm run pack -- 
   expect(Buffer.from(anew).equals(Buffer.from(zip))).toBe(true);
   expect(zip.length).toBeLessThan(500_000);
   const pack = readPack(zip, '0.10.0');
-  expect([pack.art.length, pack.maps.length, pack.rooms.length, pack.art.filter(([, a]) => a.more?.length === 2).length]).toEqual([4, 1, 1, 1]);
+  expect([pack.art.length, pack.maps.length, pack.rooms.length, pack.art.filter(([, a]) => a.more?.length === 2).length]).toEqual([4, 2, 1, 1]);
+  expect(pack.maps.map((m) => m.floors)).toEqual([1, 3]);
 });

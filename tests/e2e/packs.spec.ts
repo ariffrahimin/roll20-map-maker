@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { decodePng, frames, openApp, openMapSwitcher, pixelAtGrid, pixelsAtGrid, resetView, type RGB } from './helpers';
+import { decodePng, frames, menuAction, openApp, openMapSwitcher, pixelAtGrid, pixelsAtGrid, resetView, type RGB } from './helpers';
 import { SECOND, website } from './packSite';
 
 const LAWN = 'pack:small-pack:test-lawn', TREE = 'pack:small-pack:test-tree', HOUSE = 'pack:small-pack:test-house', CIRCLE = 'pack:small-pack:test-circle';
@@ -95,7 +96,7 @@ test('the pack is there the next time without the website, with its map and its 
   await openMapSwitcher(page);
   await page.click('[data-action="new"]');
   const cards = page.locator('dialog label.template-card'), card = cards.nth(1);
-  await expect(cards).toHaveCount(14);
+  await expect(cards).toHaveCount(15);
   await expect(card).toContainText('Small pack · 14 × 12 squares');
   await expect.poll(() => card.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(140);
   await card.click();
@@ -122,6 +123,46 @@ test('the pack is there the next time without the website, with its map and its 
   expect(site.asked).toEqual([]);
 });
 
+test("a pack's map with floors comes as a whole building, as often as one likes, and stays whole without the pack", async ({ page, browser }) => {
+  const names = (p: Page) => p.evaluate(() => { const s = (window as any).__shell.actions.session; return s.maps.map((m: any) => `${m.name} ${m.floor?.level}`); });
+  await website(page);
+  await openApp(page);
+  await bring(page);
+  const add = async (name?: string) => {
+    await openMapSwitcher(page);
+    await page.click('[data-action="new"]');
+    const card = page.locator('dialog label.template-card[data-template="pack:small-pack:test-tower"]');
+    await expect(card).toContainText('Small pack · 10 × 10 squares · 3 floors');
+    await expect(page.locator('dialog label.template-card[data-template="pack:small-pack:test-glade"] .template-size')).toHaveText('Small pack · 14 × 12 squares');
+    await card.click();
+    if (name) await page.fill('dialog input[name="name"]', name);
+    await page.click('dialog button[data-value="ok"]');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+  };
+  await add();
+  expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Test tower');
+  await expect(page.locator('.floors-list .floor-row')).toHaveText(['Lookout', 'Ground floor', 'Vault']);
+  await add('Old tower');
+  const six = ['Test tower, lookout 1', 'Test tower 0', 'Test tower, vault -1', 'Old tower, lookout 1', 'Old tower 0', 'Old tower, vault -1'];
+  expect((await names(page)).slice(1)).toEqual(six);
+  const buildings = () => page.evaluate(() => new Set((window as any).__shell.actions.session.maps.map((m: any) => m.floor?.building)).size);
+  expect(await buildings()).toBe(3);
+  // Saved, and opened where the pack isn't.
+  const [download] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
+  const file = await download.path(), context = await browser.newContext(), bare = await context.newPage();
+  await openApp(bare);
+  const [chooser] = await Promise.all([bare.waitForEvent('filechooser'), bare.evaluate(() => void (window as any).__shell.actions.open())]);
+  await chooser.setFiles({ name: 'towers.mapproject', mimeType: 'application/octet-stream', buffer: readFileSync(file) });
+  await expect.poll(async () => (await names(bare)).slice(1)).toEqual(six);
+  const art = await bare.evaluate(() => {
+    const app = (window as any).__app, s = (window as any).__shell.actions.session;
+    return s.maps.slice(1).map((m: any) => s.mapDoc(m.id).objects.map((o: any) => o.asset).filter((a: string) => a.startsWith('pack:')).map((a: string) => [a.split(':')[2], !!app.library.get(a)]));
+  });
+  const one = [[['test-circle', true]], [['test-house', true]], [['test-tree', true]]];
+  expect(art).toEqual([...one, ...one]);
+  await context.close();
+});
+
 test('the start screen is on show before a kept pack is read', async ({ page }) => {
   await website(page);
   await openApp(page);
@@ -140,7 +181,7 @@ test('the start screen is on show before a kept pack is read', async ({ page }) 
   await page.waitForFunction(() => (window as any).__packRead);
   expect(await page.evaluate(() => (window as any).__packRead)).toEqual({ startDrawn: true });
   await page.evaluate(() => (window as any).__app.packs.ready);
-  expect(await page.evaluate(() => (window as any).__app.packs.maps().length)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__app.packs.maps().length)).toBe(2);
 });
 
 test('a project with pack art looks the same where the pack is not', async ({ page, browser }) => {

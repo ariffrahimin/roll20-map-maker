@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLATES, floorsFromChoice, mapFromChoice, templateById } from '../../../src/templates/templates';
+import { createMap } from '../../../src/model/mapDoc';
+import { TEMPLATES, floorsFromChoice, mapFromChoice, templateById, type MapTemplate } from '../../../src/templates/templates';
 import { buildUvtt } from '../../../src/export/uvtt';
 import { objectOutlines } from '../../../src/model/buildingOutlines';
 import { roofsLayer } from '../../../src/model/layers';
@@ -149,6 +150,16 @@ describe('The Crossing Inn', () => {
     expect(ground).toBe(1);
     expect(floorsFromChoice({ name: 'Mill', width: 1, height: 1, template: 'millbrook' }).docs).toEqual([mapFromChoice({ name: 'Mill', width: 1, height: 1, template: 'millbrook' })]);
     expect(floorsFromChoice({ name: 'Blank', width: 7, height: 5 }).docs.map((d) => [d.name, d.width, d.height])).toEqual([['Blank', 7, 5]]);
+  });
+
+  it("a building's floors keep the names they have after it, whatever the GM calls it", () => {
+    const floor = (name: string) => createMap({ name, width: 6, height: 5 });
+    const temple: MapTemplate = {
+      id: 'pack:x:temple', name: 'The Temple', blurb: '', width: 6, height: 5, build: () => floor('The Temple'),
+      others: () => ({ above: [floor('The Temple, roof'), floor('Bell tower')], below: [floor('The Temple, tomb, east'), floor('The Temple, ')] }),
+    };
+    const { docs, ground } = floorsFromChoice({ name: 'Lost Temple', width: 1, height: 1, template: temple.id }, [temple]);
+    expect([docs.map((d) => d.name), ground]).toEqual([['Lost Temple, second upper floor', 'Lost Temple, roof', 'Lost Temple', 'Lost Temple, tomb, east', 'Lost Temple, lower cellar'], 2]);
   });
 
   it('every stair leads to one that leads back', () => {

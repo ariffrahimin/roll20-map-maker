@@ -140,11 +140,12 @@ export async function showNewMapDialog(packMaps: readonly PackMap[] = []): Promi
       h('span.template-name', {}, title),
       h('span.template-size', {}, detail),
       h('span.template-blurb', {}, blurb));
+  const sizeOf = (t: { width: number; height: number }, floors: number) => `${t.width} × ${t.height} squares${floors > 1 ? ` · ${floors} floors` : ''}`;
   const cards = h('div.template-cards', { role: 'radiogroup', 'aria-label': 'Start from' },
     card('blank', 'Blank', 'Any size', 'An empty map of grass, the size you choose.', h('span.template-picture.blank')),
-    ...packMaps.map((m) => card(m.id, m.name, `${m.pack} · ${m.width} × ${m.height} squares`, m.blurb,
+    ...packMaps.map((m) => card(m.id, m.name, `${m.pack} · ${sizeOf(m, m.floors)}`, m.blurb,
       m.picture ? h('img.template-picture', { src: m.picture, alt: '', loading: 'lazy' }) : h('span.template-picture.blank'))),
-    ...TEMPLATES.map((t) => card(t.id, t.name, `${t.width} × ${t.height} squares${floorsOf(t) > 1 ? ` · ${floorsOf(t)} floors` : ''}`, t.blurb,
+    ...TEMPLATES.map((t) => card(t.id, t.name, sizeOf(t, floorsOf(t)), t.blurb,
       h('img.template-picture', { src: templateThumb(t.id) ?? '', alt: '', loading: 'lazy' }))),
   );
   const chosen = (): MapTemplate | undefined => {

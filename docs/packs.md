@@ -17,6 +17,11 @@ the website in **Library › Art packs…**, and the app keeps it on their compu
 In the zip: `pack.json`, `art/<piece>.webp` (more versions are `-2`, `-3`…), `maps/<id>/` and `rooms/<id>/` with the
 same files as a map in a project, a picture `<id>.webp` beside each, and `cover.webp`.
 
+A map can have more floors: `others()` in its source, like a template's. In `pack.json` it then has
+`floors: { above, below }`, how many of each, and their maps are in `floors/<map>/1/`, `2/`… going up and `-1/`, `-2/`…
+going down. Apps before 0.14.0 don't know of them, so such a pack needs `0.14.0`. A floor called after its map keeps the
+rest of its name: "The Drowned Sun, tomb" becomes "Lost Temple, tomb" when the GM calls the map "Lost Temple".
+
 On a map, a piece is `pack:<pack>:<piece>`. A project keeps a copy of the pack pictures it uses, so it opens on a
 computer without the pack.
 

@@ -6,7 +6,7 @@ import type { PackListing } from '../../../src/packs/packFile';
 import { NET_WORDS, NetError } from '../../../src/packs/packNet';
 import { PackStore } from '../../../src/packs/packStore';
 import type { Platform } from '../../../src/platform/types';
-import { tinyFiles, tinyZip } from './makePack';
+import { tinyFiles, tinyZip, withFloors } from './makePack';
 
 const TREE = 'pack:tiny:tree', LAWN = 'pack:tiny:lawn';
 let disk: Map<string, Uint8Array>, used: Set<AssetId>, letGo: AssetId[][];
@@ -183,4 +183,11 @@ test('a piece that a new version no longer has goes out of the hand too', async 
   await t.packs.download('tiny');
   expect(letGo).toEqual([[TREE]]);
   expect(t.names()).toEqual([]);
+});
+
+test("a map's floors come with it, and none of a pack whose floors aren't whole", async () => {
+  const t = await started({}, tinyZip(withFloors)), [map] = t.packs.maps();
+  expect([map.floors, map.others!().below.map((d) => d.name)]).toEqual([4, ['Glade, roots', 'Glade, deep roots']]);
+  const bad = await started({}, tinyZip((p) => { withFloors(p); delete p.files['floors/glade/1/map.json']; }));
+  expect([only(bad).state, bad.packs.maps(), bad.packs.rooms(), bad.names()]).toEqual(['damaged', [], [], []]);
 });

@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { MAX_ASSET_SIDE } from '../../../src/assets/library';
 import { mapEntries } from '../../../src/project/projectFile';
 import { PackError, atLeast, readPack } from '../../../src/packs/packFile';
-import { picture, tinyMap, tinyZip, under } from './makePack';
+import { FLOORS, picture, tinyMap, tinyZip, under, withFloors } from './makePack';
 
 const APP = '0.10.0';
 function problem(zip: Uint8Array): { kind: string; needs?: string } | null {
@@ -39,6 +39,25 @@ test('a map is a new one each time', () => {
   expect(map.build()).toEqual(tinyMap());
 });
 
+test('a map can have floors above and below it, each from the ground outwards', () => {
+  const { maps: [map] } = readPack(tinyZip(withFloors), APP), { above, below } = map.others!();
+  expect([map.floors, above.map((d) => d.name), below.map((d) => d.name)]).toEqual([4, ['Glade, treetop'], ['Glade, roots', 'Glade, deep roots']]);
+  expect(above[0]).toEqual(tinyMap('Glade, treetop'));
+  above[0].objects.length = 0;
+  expect(map.others!().above[0]).toEqual(tinyMap('Glade, treetop'));
+  const [plain] = readPack(tinyZip(), APP).maps;
+  expect([plain.floors, plain.others]).toEqual([1, undefined]);
+});
+
+test('no map out of a pack says that it is a floor of a building', () => {
+  const floor = { building: 'elsewhere', level: 1, open: true as const };
+  const pack = readPack(tinyZip((p) => {
+    withFloors(p);
+    for (const dir of ['maps/glade', 'floors/glade/1', 'rooms/hut']) Object.assign(p.files, under(dir, mapEntries({ ...tinyMap(), floor })));
+  }), APP);
+  expect([pack.maps[0].build(), pack.maps[0].others!().above[0], pack.rooms[0].build()].map((d) => 'floor' in d)).toEqual([false, false, false]);
+});
+
 test('what is no pack, or not whole, is damaged', () => {
   const cases: Record<string, Uint8Array> = {
     'not a zip': new Uint8Array([1, 2, 3]),
@@ -60,10 +79,15 @@ test('what is no pack, or not whole, is damaged', () => {
     "a map with somebody's own picture": tinyZip(({ files }) => void Object.assign(files, under('maps/glade', mapEntries(tinyMap('Glade', 'user:abc'))))),
     "a map that can't be read": tinyZip(({ files }) => void (files['maps/glade/map.json'] = strToU8('{'))),
     'a map that is not there': tinyZip(({ files }) => void delete files['maps/glade/map.json']),
+    'a floor that is not there': tinyZip((p) => { withFloors(p); delete p.files['floors/glade/-2/map.json']; }),
+    "a floor that can't be read": tinyZip((p) => { withFloors(p); p.files['floors/glade/1/map.json'] = strToU8('{'); }),
+    'a floor with a piece the pack lacks': tinyZip((p) => { withFloors(p); Object.assign(p.files, under('floors/glade/-1', mapEntries(tinyMap('Glade', 'pack:tiny:gone')))); }),
+    ...Object.fromEntries([{ above: 0, below: 0 }, { above: 1.5, below: 0 }, { above: 10, below: 0 }, { above: 1 }, { above: 1, below: -1 }, 'two', null].map((floors) =>
+      [`floors that say ${JSON.stringify(floors)}`, tinyZip((p) => { withFloors(p); p.label.maps[0].floors = floors; })])),
     'the same room twice': tinyZip(({ label }) => void label.rooms.push(label.rooms[0])),
   };
   for (const [what, zip] of Object.entries(cases)) expect(problem(zip), what).toEqual({ kind: 'damaged' });
-  expect(problem(tinyZip())).toBeNull();
+  expect([problem(tinyZip()), problem(tinyZip(withFloors)), FLOORS]).toEqual([null, null, { above: 1, below: 2 }]);
 });
 
 test('a pack for a later app says which, even when nothing else of it can be understood', () => {

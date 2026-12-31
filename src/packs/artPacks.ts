@@ -29,7 +29,7 @@ export interface PackRow {
 }
 
 /** A finished map of a pack. Its id is `pack:<pack>:<map>`; `pack` is the pack's name. */
-export type PackMap = MapTemplate & { pack: string; picture: string | null };
+export type PackMap = MapTemplate & { pack: string; picture: string | null; floors: number };
 
 /** A room of a pack. Its id is `pack:<pack>:<room>`. */
 export interface PackRoomTile {
@@ -225,7 +225,7 @@ export class ArtPacks {
     };
     const made: Shown = {
       cover: url(p.cover), urls,
-      maps: p.maps.map((m) => ({ id: `pack:${id}:${m.id}`, name: m.name, blurb: m.blurb, width: m.w, height: m.h, pack: name, picture: url(m.picture), build: m.build })),
+      maps: p.maps.map((m) => ({ id: `pack:${id}:${m.id}`, name: m.name, blurb: m.blurb, width: m.w, height: m.h, pack: name, picture: url(m.picture), floors: m.floors, build: m.build, others: m.others })),
       rooms: p.rooms.map((r) => ({ id: `pack:${id}:${r.id}`, name: r.name, w: r.w, h: r.h, words: r.words, picture: url(r.picture), build: r.build })),
     };
     this.shown.set(p, made);

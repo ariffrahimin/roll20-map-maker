@@ -5,7 +5,8 @@ import { changed, listingOf, SECOND, SMALL, website } from './packSite';
 const win = (page: Page) => page.locator('dialog.packs');
 const row = (page: Page, id = 'small-pack') => win(page).locator(`[data-pack="${id}"]`);
 const buttons = (page: Page, id?: string) => row(page, id).locator('button').allTextContents();
-const button = (page: Page, name: string) => row(page).getByRole('button', { name, exact: true });
+/** By what a screen reader says: it names the pack too. */
+const button = (page: Page, label: string) => row(page).getByRole('button', { name: label === 'Cancel' ? 'Cancel the download of Small pack' : `${label} Small pack`, exact: true });
 const words = (page: Page, id?: string) => row(page, id).getByRole('status');
 const open = (page: Page) => page.getByRole('button', { name: 'Art packs…' }).click();
 const kept = (page: Page) => page.evaluate(() => (window as any).__app.platform.appDataList('pack-'));
@@ -23,7 +24,7 @@ test('one click on Download brings the pack into the Library, and Remove asks fi
   await expect(win(page).getByRole('heading', { level: 2 })).toHaveText('Art packs');
   await expect(row(page).getByRole('heading', { level: 3 })).toHaveText('Small pack');
   await expect(row(page)).toContainText('Four things to test with.');
-  await expect(row(page)).toContainText('4 pieces, 1 map, 1 room · 0.1 MB');
+  await expect(row(page)).toContainText('4 pieces, 2 maps, 1 room · 0.1 MB');
   await expect(win(page)).toContainText('Packs are kept on this computer and work without the internet.');
   await expect.poll(() => row(page).locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(320);
   expect([await buttons(page), await words(page).textContent()]).toEqual([['Download'], '']);
