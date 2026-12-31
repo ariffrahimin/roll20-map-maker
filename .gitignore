@@ -10,3 +10,4 @@ src-tauri/gen/
 tools/art/.calls.log
 tools/art/out/
 packs/out/
+private-packs/

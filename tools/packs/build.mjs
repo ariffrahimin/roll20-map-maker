@@ -1,4 +1,4 @@
-// Builds an art pack from packs/<id>:
+// Builds an art pack from packs/<id>, or a private one from private-packs/<id>:
 //   npm run pack -- haunted-valley   writes packs/out/<id>-<version>.zip, its cover beside it, and packs.json
 //   npm run pack -- --small          writes the tests' small pack to tests/fixtures/small-pack.zip
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ if (!ids.length) throw new Error('Which pack? For example: npm run pack -- haunt
 // The app's own code finds its art with import.meta.glob, which only Vite knows.
 const vite = await createServer({ root, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
 try {
-  const { buildPack } = await vite.ssrLoadModule('/tools/packs/buildPack.ts');
+  const { buildPack } = await vite.ssrLoadModule('/tools/packs/buildPack.ts'), { picturesOf } = await vite.ssrLoadModule('/tools/packs/folder.ts');
   if (small) {
     const { SMALL_PICTURES } = await vite.ssrLoadModule('/tools/packs/smallPack.ts'), pictures = {};
     for (const [file, svg] of Object.entries(SMALL_PICTURES)) pictures[file] = new Uint8Array(await sharp(Buffer.from(svg)).webp({ lossless: true }).toBuffer());
@@ -22,7 +22,7 @@ try {
     const out = `${root}packs/out/`, packs = [];
     mkdirSync(out, { recursive: true });
     for (const id of ids) {
-      const read = (file) => (existsSync(`${root}packs/${id}/${file}`) ? new Uint8Array(readFileSync(`${root}packs/${id}/${file}`)) : null);
+      const dir = picturesOf(id, root), read = (file) => (existsSync(dir + file) ? new Uint8Array(readFileSync(dir + file)) : null);
       const { zip, listing } = buildPack(id, read), cover = read('cover.webp');
       writeFileSync(out + listing.file, zip);
       if (cover) writeFileSync(out + listing.picture, cover);

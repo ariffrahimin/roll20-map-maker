@@ -1,18 +1,19 @@
 // Makes the pictures of an art pack: its maps for New map, its rooms for the Library's Saved tab, and the cover for the
-// Art packs window. They go beside the art, to packs/<id>/maps, rooms and cover.webp; build the pack again afterwards.
+// Art packs window. They go beside the art, to maps, rooms and cover.webp in the folder of its pictures; build the pack again afterwards.
 // Run from the repo root with the pack built and the test preview running:
 //   npm run pack -- haunted-valley && npx vite build --mode test
 //   npx vite preview --mode test &
-//   node tools/packs/pictures.mjs haunted-valley castle-nightfall 17,3,24 [--full <dir>]
+//   npx tsx tools/packs/pictures.mjs haunted-valley castle-nightfall 17,3,24 [--full <dir>]
 // The cover is a part of the map named second: its left and upper edge and its width, in squares.
 // --full <dir> also saves every map and room, on grass, at 70 px per square as <dir>/<id>.png, for looking at closely.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
+import { picturesOf } from './folder.ts';
 
 const args = process.argv.slice(2), [pack, coverMap, part] = args, full = args.includes('--full') ? args[args.indexOf('--full') + 1] : null;
 if (!part) throw new Error('Which pack, and which part of which map is the cover? See the top of this file.');
-const root = new URL('../../', import.meta.url).pathname, dir = `${root}packs/${pack}/`;
+const root = new URL('../../', import.meta.url).pathname, dir = picturesOf(pack, root);
 const listing = JSON.parse(readFileSync(`${root}packs/out/packs.json`, 'utf8')).packs.find((p) => p.id === pack);
 for (const d of ['maps', 'rooms']) mkdirSync(dir + d, { recursive: true });
 

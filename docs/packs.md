@@ -11,6 +11,7 @@ the website in **Library › Art packs…**, and the app keeps it on their compu
 | `tools/art/packs/` | what each piece is asked for as, what it is called and does on a map, and the pack's maps and rooms |
 | `tools/packs/sources.ts` | the packs there are: name, version, the oldest app that can read it, and its few words |
 | `src/packs/packFile.ts` | the format: what the app reads, and what it refuses |
+| `private-packs/<id>/` | a pack whose art isn't for everyone (see below); not in git here |
 | `packs/out/` | what the builder makes; not in git |
 
 In the zip: `pack.json`, `art/<piece>.webp` (more versions are `-2`, `-3`…), `maps/<id>/` and `rooms/<id>/` with the
@@ -27,7 +28,7 @@ computer without the pack.
    ```
    npx vite build --mode test
    npx vite preview --mode test &
-   node tools/packs/pictures.mjs haunted-valley castle-nightfall 11.3,5.2,17.4
+   npx tsx tools/packs/pictures.mjs haunted-valley castle-nightfall 11.3,5.2,17.4
    ```
 
    The last part is the cover: which part of which map, as left edge, upper edge and width in squares.
@@ -55,3 +56,24 @@ someone may be downloading it.
 
 This repository is public. The pictures of a pack that isn't meant for everyone must never be put in it, not even on a
 branch.
+
+## A private pack
+
+Its art, prompts, maps and rooms are in the private repository `map-maker-art`, checked out inside this one:
+
+```
+git clone https://github.com/ariffrahimin/map-maker-art private-packs
+```
+
+Git ignores that folder here. Each pack is a folder of it, named like the pack:
+
+| | |
+| --- | --- |
+| `pieces.ts` | what each piece is asked for as: the default export, a `Piece[]`; it may import nothing that needs Vite |
+| `pack.ts` | the pack: the default export, a `PackSource` as in `tools/packs/sources.ts` |
+| `pictures/` | what `packs/<id>/` is for a public pack |
+| `raw/` | what the painter sent, before it was cut out |
+| `*.test.ts` | its own tests, which `npm test` runs too |
+
+The builder, the painting tool and the tests find it there by themselves. Without the checkout everything else still
+works, as it does on GitHub, where the tests of private packs are left out.

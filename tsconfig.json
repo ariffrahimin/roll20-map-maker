@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "tools", "*.config.ts"]
+  "include": ["src", "tests", "tools", "private-packs", "*.config.ts"]
 }

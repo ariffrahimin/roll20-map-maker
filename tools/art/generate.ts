@@ -2,7 +2,7 @@
 // See tools/art/README.md. Run with `npm run art -- [flags]`.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { EnvHttpProxyAgent, fetch } from 'undici';
 import {
@@ -18,6 +18,7 @@ import {
   seamScore,
   type Img,
 } from './clean';
+import { PRIVATE } from '../packs/folder';
 import { PACKS } from './packs';
 import { MODEL, PIECES, aspectFor, buildPrompt, resolutionFor, stemFor, type Piece } from './pieces';
 import { allJobs, planRun, selectJobs, type Job } from './plan';
@@ -29,13 +30,28 @@ let pieces: Piece[] = PIECES;
 let idPrefix = 'starter:';
 let OUT = join(ART_DIR, 'out');
 let RAW = join(OUT, 'raw');
+/** All pieces at a glance. It isn't kept with the pictures. */
+let SHEET = join(OUT, 'sheet.png');
+/** A private pack keeps what Gemini sent too, so that is made smaller. */
+let smallRaw = false;
 
-function usePack(id: string): void {
-  if (!Object.hasOwn(PACKS, id)) throw new Error(`--pack: no pack called "${id}"`);
-  pieces = PACKS[id];
+/** A private pack is painted right into its folder in the private repository; a public one into out/, to be looked at first. */
+async function usePack(id: string): Promise<void> {
   idPrefix = `pack:${id}:`;
-  OUT = join(ART_DIR, 'out', 'packs', id);
-  RAW = join(OUT, 'raw');
+  const mine = join(ART_DIR, 'out', 'packs', id), home = join(ART_DIR, '../..', PRIVATE, id);
+  if (Object.hasOwn(PACKS, id)) {
+    pieces = PACKS[id];
+    OUT = mine;
+    RAW = join(OUT, 'raw');
+  } else if (existsSync(join(home, 'pieces.ts'))) {
+    pieces = ((await import(pathToFileURL(join(home, 'pieces.ts')).href)) as { default: Piece[] }).default;
+    OUT = join(home, 'pictures');
+    RAW = join(home, 'raw');
+    smallRaw = true;
+    mkdirSync(OUT, { recursive: true });
+    mkdirSync(mine, { recursive: true });
+  } else throw new Error(`--pack: no pack called "${id}" in tools/art/packs/ or ${PRIVATE}/`);
+  SHEET = join(mine, 'sheet.png');
 }
 
 const CALLS_LOG = join(ART_DIR, '.calls.log');
@@ -247,7 +263,7 @@ async function writeOutputs(): Promise<void> {
     sheetItems.push({ piece: job.piece, version: job.version, input: file });
   }
   writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify({ entries }, null, 2)}\n`);
-  if (sheetItems.length > 0) writeFileSync(join(OUT, 'sheet.png'), await buildSheet(sheetItems));
+  if (sheetItems.length > 0) writeFileSync(SHEET, await buildSheet(sheetItems));
   console.log(`manifest.json: ${entries.length} of ${allJobs(pieces).length} images${sheetItems.length ? '; sheet.png written' : ''}`);
 }
 
@@ -256,7 +272,7 @@ async function writeOutputs(): Promise<void> {
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.check) return checkConnectivity();
-  if (args.pack !== null) usePack(args.pack);
+  if (args.pack !== null) await usePack(args.pack);
   if (args.prompts) {
     console.log(JSON.stringify(selectJobs(args.prompts, pieces).map((j) => ({ stem: stem(j), aspect: aspectFor(j.piece), resolution: resolutionFor(j.piece), prompt: buildPrompt(j.piece, j.version) })), null, 2));
     return;
@@ -313,7 +329,8 @@ async function main(): Promise<void> {
       }
       console.log(`generating ${stem(job)} (call ${callsMade() + 1})`);
       try {
-        const { bytes, ext } = await generate(job);
+        const sent = await generate(job), ext = smallRaw ? 'webp' : sent.ext;
+        const bytes = smallRaw ? await sharp(sent.bytes).webp({ quality: 95 }).toBuffer() : sent.bytes;
         for (const old of ['png', 'jpg', 'webp']) if (old !== ext && existsSync(join(RAW, `${stem(job)}.${old}`))) unlinkSync(join(RAW, `${stem(job)}.${old}`));
         writeFileSync(join(RAW, `${stem(job)}.${ext}`), bytes);
       } catch (err) {
