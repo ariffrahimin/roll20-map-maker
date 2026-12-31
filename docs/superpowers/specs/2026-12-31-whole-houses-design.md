@@ -25,7 +25,8 @@ copying, cutting and duplicating. With only some of a house's rooms picked it is
 
 **What goes along.** On each floor, squares that touch each other and have a floor are one piece: rooms, and above the ground
 painted boards as well, for a gallery or a roof terrace has no rooms. Going outward floor by floor from the open one, a piece goes along if at
-least half of it lies over or under what goes already. Everything on it goes: walls, doors, furniture, lights, names, notes, roofs.
+least half of it lies over or under what goes already. On the way to the ground floor it also goes along if at least half of what goes
+already lies over or under it, so a house is the same house from its cellar or its top floor. Everything on it goes: walls, doors, furniture, lights, names, notes, roofs.
 
 This was tried on the two buildings there are. The inn's upper floor and cellar lie wholly over and under its house. Of the temple's
 tomb, 80% does. The temple's roof has no rooms at all: with rooms alone it would have stayed behind.

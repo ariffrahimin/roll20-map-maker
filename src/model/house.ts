@@ -112,14 +112,46 @@ function partsOf(doc: MapDoc): Part[] {
 /** One number for a square of the open map, which can lie beyond its edges on a larger floor. */
 const place = (x: number, y: number): number => y * 2 ** 20 + x;
 
-/** The parts of a floor that go with the squares `over` of the open map, and whether another part, which stays, lies over or under them. */
-function goingOf(doc: MapDoc, parts: Part[], shift: Vec2, over: ReadonlySet<number>): { go: Part[]; left: boolean } {
-  const under = new Map(parts.map((p) => [p, p.squares.reduce((n, s) => n + (over.has(place(s.x - shift.x, s.y - shift.y)) ? 1 : 0), 0)]));
-  const go = new Set(parts.filter((p) => under.get(p)! * 2 >= p.squares.length));
+/** The group that each of these squares is in, of those that share a side, and how large the groups are. */
+function groupsOf(over: ReadonlySet<number>): { of: Map<number, number>; sizes: number[] } {
+  const of = new Map<number, number>(), sizes: number[] = [];
+  for (const start of over) {
+    if (of.has(start)) continue;
+    const group = [start], n = sizes.length;
+    of.set(start, n);
+    // Grows while it is walked through.
+    for (const at of group) {
+      for (const next of [at - 1, at + 1, at - place(0, 1), at + place(0, 1)]) {
+        if (!over.has(next) || of.has(next)) continue;
+        of.set(next, n);
+        group.push(next);
+      }
+    }
+    sizes.push(group.length);
+  }
+  return { of, sizes };
+}
+
+/**
+ * The parts of a floor that go with the squares `over` of the open map, and whether another part, which stays, lies over
+ * or under them. A part goes when half of it does. On the way `home`, to the ground floor, it also goes when it has
+ * half of what goes already over or under it, for a small cellar or tower room belongs to the wide house it is part of.
+ * Each house that goes already counts by itself there, so that picking a second one never leaves something behind.
+ */
+function goingOf(doc: MapDoc, parts: Part[], shift: Vec2, over: ReadonlySet<number>, home: boolean): { go: Part[]; left: boolean } {
+  const under = new Map(parts.map((p) => [p, p.squares.map((s) => place(s.x - shift.x, s.y - shift.y)).filter((at) => over.has(at))]));
+  const groups = home ? groupsOf(over) : null;
+  const holdsHalf = (at: number[]): boolean => {
+    if (!groups) return false;
+    const n = groups.sizes.map(() => 0);
+    for (const a of at) n[groups.of.get(a)!]++;
+    return n.some((k, i) => k * 2 >= groups.sizes[i]);
+  };
+  const go = new Set(parts.filter((p) => under.get(p)!.length * 2 >= p.squares.length || holdsHalf(under.get(p)!)));
   // Rooms in the middle of these go along on every floor, as they do when a house is picked.
   const enclosed = new Set(enclosedBy(doc, new Set([...go].flatMap((p) => p.rooms))));
   for (const p of parts) if (p.rooms.some((id) => enclosed.has(id))) go.add(p);
-  return { go: [...go], left: parts.some((p) => !go.has(p) && under.get(p)! > 0) };
+  return { go: [...go], left: parts.some((p) => !go.has(p) && under.get(p)!.length > 0) };
 }
 
 /** Whether a cave is dug in one of the squares or right beside one. */
@@ -168,9 +200,8 @@ function outwards(floors: readonly Floor[], here: Floor): { floor: Floor; way: F
 const isRead = (f: Floor): f is ReadFloor => f.doc !== null;
 
 /**
- * The house picked whole by `ids` on `open`, with its other floors outwards from there: of each floor the parts that lie
- * at least half over or under what goes already. Null without one, or when it is on this floor only and nothing of it
- * stays elsewhere.
+ * The house picked whole by `ids` on `open`, with its other floors outwards from there: of each floor what
+ * `goingOf` finds. Null without one, or when it is on this floor only and nothing of it stays elsewhere.
  */
 export function houseOf(floors: readonly Floor[], open: string, ids: string[]): House | null {
   const here = floors.find((f) => f.id === open);
@@ -190,7 +221,8 @@ export function houseOf(floors: readonly Floor[], open: string, ids: string[]): 
       ended.set(way, { stays: true });
       continue;
     }
-    const parts = partsOf(floor.doc), shift = floorShift(here.doc, floor.doc), { go, left } = goingOf(floor.doc, parts, shift, over);
+    const parts = partsOf(floor.doc), shift = floorShift(here.doc, floor.doc), home = way === 'above' ? floor.level <= 0 : floor.level >= 0;
+    const { go, left } = goingOf(floor.doc, parts, shift, over, home);
     if (end) {
       if (go.length || left || (end.stays && parts.length)) stays.push({ name, why: 'beyond' });
       continue;

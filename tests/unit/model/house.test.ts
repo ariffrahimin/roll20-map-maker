@@ -54,16 +54,12 @@ describe('the inn', () => {
     expect(pick(inn(), 0, [18, 9])).toBeNull();
   });
 
-  test('from the upper floor the other two go', () => {
-    const h = pick(inn(), 1)!;
-    expect(goes(h)).toEqual([['Ground floor', 68], ['Cellar', 30]]);
-    expect(h.stays).toEqual([]);
-  });
-
-  test('from the cellar, which lies under less than half of the house, the house stays', () => {
-    const h = pick(inn(), -1)!;
-    expect(h.others).toEqual([]);
-    expect(h.stays).toEqual([{ name: 'Ground floor', why: 'elsewhere' }, { name: 'Upper floor', why: 'beyond' }]);
+  test('from its upper floor and from its cellar the other two go', () => {
+    const up = pick(inn(), 1)!, down = pick(inn(), -1)!;
+    expect(goes(up)).toEqual([['Ground floor', 68], ['Cellar', 30]]);
+    // The cellar lies under less than half of the ground floor, but all of it lies under it.
+    expect(goes(down)).toEqual([['Ground floor', 68], ['Upper floor', 48]]);
+    expect([up.stays, down.stays]).toEqual([[], []]);
   });
 });
 
@@ -111,6 +107,45 @@ describe('how much of a piece lies over or under the house', () => {
     const h = pick(building({ 0: roomsAt([2, 2, 9, 9]), [-1]: roomsAt([2, 2, 5, 5], [9, 7, 18, 12]) }), 0)!;
     expect(goes(h)).toEqual([['Cellar', 16]]);
     expect(h.stays).toEqual([{ name: 'Cellar', why: 'elsewhere', part: true }]);
+  });
+});
+
+describe('on the way to the ground floor, half of what goes already is enough', () => {
+  const keep = (): Floor[] => building({ 2: roomsAt([4, 4, 5, 5]), 1: roomsAt([4, 4, 5, 5]), 0: roomsAt([2, 2, 15, 11]), [-1]: roomsAt([3, 3, 12, 8]) });
+
+  test('from the one room at the top of a tower the wide keep and its cellar go', () => {
+    const h = pick(keep(), 2)!;
+    expect(goes(h)).toEqual([['Upper floor', 4], ['Ground floor', 140], ['Cellar', 60]]);
+    expect(h.stays).toEqual([]);
+  });
+
+  test('a house stays when it lies over 40% of the cellar, and only 20% of it does', () => {
+    // 20 squares of cellar, 40 of house, 8 in common.
+    const h = pick(building({ 0: roomsAt([6, 2, 13, 6]), [-1]: roomsAt([0, 3, 9, 4]) }), -1)!;
+    expect(goes(h)).toEqual([]);
+    expect(h.stays).toEqual([{ name: 'Ground floor', why: 'elsewhere' }]);
+    // With half of the cellar under it, it goes.
+    expect(goes(pick(building({ 0: roomsAt([5, 2, 13, 6]), [-1]: roomsAt([0, 3, 9, 4]) }), -1))).toEqual([['Ground floor', 45]]);
+  });
+
+  test('a wide dungeon stays with the house over it, and takes the house along', () => {
+    const floors = building({ 0: roomsAt([3, 3, 6, 6]), [-1]: roomsAt([1, 1, 18, 14]) });
+    const h = pick(floors, 0)!;
+    expect(goes(h)).toEqual([]);
+    expect(h.stays).toEqual([{ name: 'Cellar', why: 'elsewhere' }]);
+    expect(goes(pick(floors, -1))).toEqual([['Ground floor', 16]]);
+  });
+
+  test('past the ground floor the half of the piece itself decides again', () => {
+    const h = pick(building({ 1: roomsAt([4, 4, 5, 5]), 0: roomsAt([3, 3, 6, 6]), [-1]: roomsAt([1, 1, 18, 14]) }), 1)!;
+    expect(goes(h)).toEqual([['Ground floor', 16]]);
+    expect(h.stays).toEqual([{ name: 'Cellar', why: 'elsewhere' }]);
+  });
+
+  test('two towers picked at once each take their own keep, also when one is much smaller', () => {
+    const floors = building({ 1: roomsAt([2, 2, 5, 5], [15, 3, 16, 4]), 0: roomsAt([1, 1, 10, 10], [13, 1, 20, 10]) });
+    expect(goes(pick(floors, 1, [15, 3]))).toEqual([['Ground floor', 80]]);
+    expect(goes(pick(floors, 1))).toEqual([['Ground floor', 180]]);
   });
 });
 
@@ -322,11 +357,14 @@ test('five floors of 100 × 100 squares take less than 60 ms', () => {
     for (let y = 0; y < 100; y += 10) for (let x = 0; x < 50; x += 10) b.room(x, y, x + 9, y + 9);
     return b.doc;
   };
-  const floors = building({ 2: big(), 1: big(), 0: big(), [-1]: big(), [-2]: big() }), doc = floors.find((f) => f.level === 0)!.doc!, ids = all(doc);
-  const times = Array.from({ length: 5 }, () => {
-    const t0 = performance.now();
-    expect(houseOf(floors, 'f0', ids)!.others).toHaveLength(4);
-    return performance.now() - t0;
-  });
-  expect(Math.min(...times)).toBeLessThan(60);
+  const floors = building({ 2: big(), 1: big(), 0: big(), [-1]: big(), [-2]: big() });
+  // From the middle, and from the top, where the way leads to the ground floor.
+  for (const level of [0, 2]) {
+    const ids = all(floors.find((f) => f.level === level)!.doc!), times = Array.from({ length: 5 }, () => {
+      const t0 = performance.now();
+      expect(houseOf(floors, `f${level}`, ids)!.others).toHaveLength(4);
+      return performance.now() - t0;
+    });
+    expect(Math.min(...times), times.join()).toBeLessThan(60);
+  }
 });
