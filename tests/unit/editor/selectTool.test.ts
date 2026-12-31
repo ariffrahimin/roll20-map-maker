@@ -18,7 +18,8 @@ import { moveBy, putOutline, turnBox, type TurnWay } from '../../../src/model/pl
 import { objectLayers } from '../../../src/model/layers';
 import { createMap } from '../../../src/model/mapDoc';
 import { placeItems } from '../../../src/model/placeItems';
-import { placeOpening, setRooms } from '../../../src/model/commands';
+import { addArea, deleteArea, placeOpening, setRooms, updateArea } from '../../../src/model/commands';
+import { breakApart, propsApart } from '../../../src/editor/tools/scatterTool';
 import { applyEdgeChanges } from '../../../src/model/roomWalls';
 import { planRoomChange } from '../../../src/model/rooms';
 import { turnItems } from '../../../src/model/turnItems';
@@ -2156,6 +2157,11 @@ describe('dragging scatter areas', () => {
   const press = (t: SelectTool, at: [number, number], mods = {}) => t.onPointerDown(ptr(...at, mods));
   const go = (t: SelectTool, at: [number, number], mods = {}) => t.onPointerMove(ptr(...at, mods));
   const up = (t: SelectTool, at: [number, number], mods = {}) => t.onPointerUp(ptr(...at, mods));
+  /** Where an area is drawn while it is dragged: the box around it. */
+  const shown = ({ doc, calls: { shifted } }: Awaited<ReturnType<typeof fakeCtx>>, id = 'wood') => {
+    const b = areaBoxes({ ...doc, scatter: doc.scatter!.map((a) => shifted!.as?.get(a.id) ?? a) }).get(id)!;
+    return { ...b, x: b.x + shifted!.by.x, y: b.y + shifted!.by.y };
+  };
 
   test.each([[{}], [{ alt: true }]])('one follows the pointer in half squares, and only its drawing does until it is let go (%j)', async (mods) => {
     const { ctx, t, doc, at, to, area, other, before, box } = await woods();
@@ -2240,11 +2246,11 @@ describe('dragging scatter areas', () => {
     press(t, at);
     go(t, to(2, 1));
     t.onKey(key(k));
-    // What it was turned into lies in its place now, so nothing is shifted.
-    expect([ctx.calls.shifted, box(), ctx.history.canUndo()]).toEqual([null, { x: 6, y: 5, w: 4, h: 4 }, false]);
+    // The map keeps it as it was; only the drawing is of the turned one.
+    expect([shown(ctx), box(), ctx.history.canUndo()]).toEqual([{ x: 6, y: 5, w: 4, h: 4 }, { x: 4, y: 4, w: 4, h: 4 }, false]);
     expect(doc.objects[0].pos).toEqual(k === 'r' ? { x: 8, y: 11 } : { x: 4, y: 7 });
     go(t, to(3, 1));
-    expect(ctx.calls.shifted).toEqual({ ids: ['wood'], by: { x: 1, y: 0 } });
+    expect(shown(ctx)).toEqual({ x: 7, y: 5, w: 4, h: 4 });
     up(t, to(3, 1));
     expect([box(), ctx.calls.shifted]).toEqual([{ x: 7, y: 5, w: 4, h: 4 }, null]);
     ctx.undo();
@@ -2300,5 +2306,106 @@ describe('dragging scatter areas', () => {
     const boxes = areaBoxes(doc);
     expect([boxes.get('rubble'), boxes.get('garden')]).toEqual([{ x: 7, y: 6, w: 3, h: 3 }, { x: 17, y: 11, w: 3, h: 4 }]);
     expect(ctx.calls.selected).toEqual(expect.arrayContaining(['rubble', 'garden']));
+  });
+
+  // The release of a drag can be lost, or a second finger be on the panel.
+  describe('what happens to the areas meanwhile stays', () => {
+    const ids = (doc: MapDoc) => (doc.scatter ?? []).map((a) => a.id);
+    /** Drags the wood and the other area with a crate, turned on the way or not, does `meanwhile` to the map, and lets go. */
+    async function during(turned: boolean, meanwhile: (ctx: Awaited<ReturnType<typeof fakeCtx>>) => void) {
+      const w = await woods((d) => d.objects.push(crate('a', 10, 6)), 'a', 'other');
+      press(w.t, w.at);
+      go(w.t, w.to(2, 1));
+      if (turned) w.t.onKey(key('r'));
+      meanwhile(w.ctx);
+      const changed = snapshot({ ...w.doc, objects: [] });
+      go(w.t, w.to(3, 1));
+      up(w.t, w.to(3, 1));
+      expect(w.ctx.calls.shifted).toBeNull();
+      return { ...w, changed };
+    }
+    /** Undo twice, each time as it was before that step, then Redo twice. */
+    function thereAndBack({ ctx, doc, before, changed }: Awaited<ReturnType<typeof during>>) {
+      const after = snapshot(doc);
+      ctx.undo();
+      expect(snapshot({ ...doc, objects: [] })).toEqual(changed);
+      ctx.undo();
+      expect([snapshot(doc), ctx.history.canUndo()]).toEqual([before, false]);
+      ctx.redo();
+      ctx.redo();
+      expect(snapshot(doc)).toEqual(after);
+    }
+
+    test.each([[false], [true]])('one deleted doesn\'t come back, and the rest moves on (turned: %s)', async (turned) => {
+      const w = await during(turned, (ctx) => ctx.history.apply(deleteArea('wood')));
+      expect(ids(w.doc)).toEqual(['other']);
+      expect(w.box('other')).not.toEqual({ x: 12, y: 12, w: 3, h: 3 });
+      thereAndBack(w);
+      expect(ids(w.doc)).toEqual(['other']);
+    });
+
+    test.each([[false], [true]])('one reshuffled keeps its new trees where it lands (turned: %s)', async (turned) => {
+      const w = await during(turned, (ctx) => ctx.history.apply(updateArea('wood', { seed: 99 })));
+      expect(w.doc.scatter!.map((a) => a.seed)).toEqual([99, 7]);
+      expect(w.box()).not.toEqual({ x: 4, y: 4, w: 4, h: 4 });
+      thereAndBack(w);
+    });
+
+    test.each([[false], [true]])('one broken apart is trees only, where they were (turned: %s)', async (turned) => {
+      const w = await during(turned, (ctx) => {
+        const [a] = ctx.doc.scatter!;
+        ctx.history.apply(breakApart(ctx.doc, a, propsApart(ctx.doc, a, ctx.lib)));
+      });
+      expect(ids(w.doc)).toEqual(['other']);
+      expect(w.doc.objects.length).toBeGreaterThan(5);
+      for (const o of w.doc.objects.filter((o) => o.id !== 'a')) expect(o.pos.x < 8.5 && o.pos.y < 8.5).toBe(true);
+      thereAndBack(w);
+    });
+
+    test('one added or changed that isn\'t dragged stays as it is, also after Escape', async () => {
+      const { ctx, t, doc, at, to, area } = await woods();
+      press(t, at);
+      go(t, to(2, 1));
+      t.onKey(key('r'));
+      ctx.history.apply(addArea(grove(doc, 'new', 1, 14, 3, 16)));
+      ctx.history.apply(updateArea('other', { seed: 5 }));
+      t.onKey(key('Escape'));
+      expect([ids(doc), doc.scatter![0] === area, doc.scatter![1].seed]).toEqual([['wood', 'other', 'new'], true, 5]);
+    });
+  });
+
+  test('turned half over the edge and dragged back in, it is whole again', async () => {
+    const { ctx, t, doc, at, to, before, box } = await woods((d) => d.objects.push(crate('a', 10, 6)), 'a');
+    press(t, at);
+    go(t, to(-6, -4));
+    t.onKey(key('r'));
+    // What was beside the map to the left is above it now, and is drawn there.
+    expect(shown(ctx)).toEqual({ x: 0, y: -1, w: 4, h: 4 });
+    go(t, to(0, 0));
+    expect(shown(ctx)).toMatchObject({ w: 4, h: 4 });
+    up(t, to(0, 0));
+    expect(box()).toMatchObject({ w: 4, h: 4 });
+    ctx.undo();
+    expect([snapshot(doc), ctx.history.canUndo()]).toEqual([before, false]);
+
+    // Let go out there, it is cut off.
+    press(t, at);
+    go(t, to(-6, -4));
+    t.onKey(key('r'));
+    up(t, to(-6, -4));
+    expect(box()).toEqual({ x: 0, y: 0, w: 4, h: 3 });
+  });
+
+  test('one that is wholly over the edge when the rest is turned comes back with it', async () => {
+    const { ctx, t, doc, at, to, before, box } = await woods((d) => d.objects.push(crate('a', 12, 6), crate('b', 14.5, 6.5)), 'a', 'b');
+    press(t, at);
+    go(t, to(-9, 0));
+    t.onKey(key('r'));
+    go(t, to(0, 0));
+    up(t, to(0, 0));
+    const { x, y, w, h } = box()!;
+    expect([w, h, (x * 2) % 1, (y * 2) % 1]).toEqual([4, 4, 0, 0]);
+    ctx.undo();
+    expect([snapshot(doc), ctx.history.canUndo()]).toEqual([before, false]);
   });
 });

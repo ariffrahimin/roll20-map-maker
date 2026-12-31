@@ -11,7 +11,7 @@ import { watchOpenings } from '../../../src/model/openings';
 import { pruneSelection } from '../../../src/model/selection';
 import type { Placement } from '../../../src/model/placement';
 import { placeArea } from '../../../src/model/scatterPlace';
-import type { Layer, LayerKind, MapDoc, MapPath, Vec2, WallKind } from '../../../src/model/types';
+import type { Layer, LayerKind, MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../../../src/model/types';
 import type { Platform } from '../../../src/platform/types';
 
 const noPlatform = {} as Platform;
@@ -20,7 +20,7 @@ const keys = new Keymap(FIRST_KEYS, false);
 export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })) {
   const lib = new AssetLibrary(noPlatform, async () => null);
   await lib.loadStarter();
-  const calls = { snap: true, groundDirty: 0, needTexture: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, previewKind: null as WallKind | null, previewWidth: undefined as number | undefined, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewPicture: null as HandPicture | null, previewLabel: null as { text: string; at: Vec2 } | null, previewDot: null as Vec2 | null, previewObject: null as ObjectLook[] | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, shifted: null as { ids: string[]; by: Vec2 } | null, hover: null as string | null, notices: [] as string[], blocked: null as string | null, editing: null as string | null };
+  const calls = { snap: true, groundDirty: 0, needTexture: 0, settings: 0, refresh: 0, preview: null as Vec2[] | null, previewKind: null as WallKind | null, previewWidth: undefined as number | undefined, selected: [] as string[], previewRect: null as { x: number; y: number; w: number; h: number } | null, previewLook: null as string | null, previewCircle: null as { x: number; y: number; r: number } | null, previewCells: null as Uint8Array | null, previewCopy: null as object | null, copyAt: null as Vec2 | null, marksMove: false, marks: null as Placement | null, previewPicture: null as HandPicture | null, previewLabel: null as { text: string; at: Vec2 } | null, previewDot: null as Vec2 | null, previewObject: null as ObjectLook[] | null, previewPath: null as MapPath | null, pathHandles: null as Vec2[] | null, shifted: null as { ids: string[]; by: Vec2; as?: ReadonlyMap<string, ScatterArea> } | null, hover: null as string | null, notices: [] as string[], blocked: null as string | null, editing: null as string | null };
   const history = new History(doc);
   // The selected and last-used layers, kept as the App keeps them.
   let mem = initialMemory(doc);
@@ -57,7 +57,7 @@ export async function fakeCtx(doc: MapDoc = createMap({ width: 10, height: 10 })
     settingsChanged: () => void calls.settings++,
     setPreviewPath: (p) => void (calls.previewPath = p),
     setPathHandles: (pts) => void (calls.pathHandles = pts),
-    shiftAreas: (ids, by) => void (calls.shifted = by && { ids: [...ids], by }),
+    shiftAreas: (s) => void (calls.shifted = s && { ...s, ids: [...s.ids] }),
     setHover: (id) => void (calls.hover = id),
     pxPerSquare: () => 70,
     select: (ids: string[]) => void (calls.selected = ids),

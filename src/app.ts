@@ -14,7 +14,7 @@ import { LightTool } from './editor/tools/lightTool';
 import { PathTool } from './editor/tools/pathTool';
 import { SelectTool } from './editor/tools/selectTool';
 import { newId, placedNotice } from './editor/tools/tool';
-import type { HandPicture, ObjectLook, PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
+import type { AreaShift, HandPicture, ObjectLook, PreviewLook, Tool, ToolContext, ToolId, ToolPointer } from './editor/tools/tool';
 import { RoomTool } from './editor/tools/roomTool';
 import { defaultPathSettings } from './model/pathStyles';
 import { DEFAULT_SETTINGS } from './model/scatterPresets';
@@ -267,8 +267,8 @@ export class App implements ToolContext {
   setPathHandles(points: Vec2[] | null): void {
     this.renderer.setPathHandles(points);
   }
-  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void {
-    this.renderer.shiftAreas(ids, by);
+  shiftAreas(s: AreaShift | null): void {
+    this.renderer.shiftAreas(s);
   }
   setHover(id: string | null): void {
     this.renderer.setHover(id);

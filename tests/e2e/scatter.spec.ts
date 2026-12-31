@@ -415,3 +415,31 @@ test('a picked area has the turn buttons, and a quarter turn or a mirror is one 
   for (let i = 0; i < 2; i++) await page.evaluate(() => (window as any).__app.undo());
   expect([await size(), await undoable(page)]).toEqual([[6, 2], false]);
 });
+
+test('turned at the edge an area is drawn whole, over the edge as well and when all is drawn anew, and is whole again back on the map', async ({ page }) => {
+  await setup(page);
+  await pushForest(page, 'a1', 3, 3, 7, 7);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    app.doc.objects.push({ id: 'crate', asset: 'starter:crate', pos: { x: 8, y: 5 }, rotation: 0, scale: 1, flipX: false, z: 0 });
+    app.setTool('select');
+    app.select(['a1', 'crate']);
+  });
+  const { x, y } = (await instances(page, 'a1')).at(-1)!.pos, to = async (dx: number, dy = 0) => { const p = await at(page, x + dx, y + dy); await page.mouse.move(p.x, p.y, { steps: 3 }); };
+  await to(0);
+  await page.mouse.down();
+  await to(-5, -3);
+  await page.keyboard.press('r');
+  const { away, placed } = await drawn(page);
+  // What was beside the map to the left is above it now.
+  expect(away).toEqual([[0, -1]]);
+  await page.evaluate(() => { const app = (window as any).__app; app.renderer.stack.forgetViews(); app.refresh(); });
+  expect((await drawn(page)).away).toEqual(away);
+  expect(placed).toBeGreaterThan(0);
+  await to(0);
+  await page.mouse.up();
+  const cells = () => page.evaluate(() => (window as any).__app.doc.scatter[0].mask.reduce((a: number, b: number) => a + b, 0) / 64);
+  expect([await cells(), (await drawn(page)).away]).toEqual([16, [[0, 0]]]);
+  await page.keyboard.press('Control+z');
+  expect([await cells(), await undoable(page)]).toEqual([16, false]);
+});

@@ -1,6 +1,6 @@
 import type { Box } from './boxSelect';
 import { originOf } from './origin';
-import { moveBy, putBox, putGrid, putPoint, type Placement } from './placement';
+import { putBox, putGrid, putPoint, type Placement } from './placement';
 import { CELLS_PER_SQUARE as CELLS, emptyMask, isEmpty, maskBounds, readCells, writeCells, type CellRect } from './scatterMask';
 import type { Square } from './squares';
 import type { MapDoc, ScatterArea, Vec2 } from './types';
@@ -64,8 +64,8 @@ export function areaBoxes(doc: MapDoc): Map<string, Box> {
   return boxes;
 }
 
-/** The corners of those boxes. */
-export const areaCorners = (doc: MapDoc): Vec2[] => [...areaBoxes(doc).values()].flatMap((b) => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }]);
+/** The upper left and lower right corners of the boxes around areas. */
+export const areaCorners = (boxes: Iterable<Box>): Vec2[] => [...boxes].flatMap((b) => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }]);
 
 /** Whether every cell of the area is on a square that `on` takes; false for an empty one. */
 export function areaLiesOn(doc: MapDoc, a: ScatterArea, on: (s: Square) => boolean): boolean {
@@ -73,9 +73,6 @@ export function areaLiesOn(doc: MapDoc, a: ScatterArea, on: (s: Square) => boole
   return !!box && readCells(doc, a.mask, box).every((set, i) => !set || on({ x: Math.floor((box.x + (i % box.w)) / CELLS), y: Math.floor((box.y + Math.floor(i / box.w)) / CELLS) }));
 }
 
-/** The area moved by `d`, in half squares; itself for no step at all, null when nothing of it stays on the map. */
-export const movedArea = (doc: MapDoc, a: ScatterArea, d: Vec2): ScatterArea | null => (d.x || d.y ? landArea(doc, liftArea(doc, a), moveBy(d), a.id) : a);
-
-/** Whether two versions of an area have the same cells and the same spots, so that they show the same trees. */
-export const sameTrees = (a: ScatterArea, b: ScatterArea): boolean =>
-  a === b || ((a.at?.x ?? 0) === (b.at?.x ?? 0) && (a.at?.y ?? 0) === (b.at?.y ?? 0) && a.mask.every((v, i) => v === b.mask[i]));
+/** The area where `p` puts it, by half squares at least; itself when `p` changes nothing, null when nothing of it stays on the map. */
+export const placedArea = (doc: MapDoc, a: ScatterArea, p: Placement): ScatterArea | null =>
+  (p.mirror || p.quarters || p.d.x || p.d.y ? landArea(doc, liftArea(doc, a), p, a.id) : a);

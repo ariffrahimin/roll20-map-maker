@@ -1,11 +1,12 @@
 import { Container, type Renderer } from 'pixi.js';
 import type { AssetLibrary } from '../assets/library';
+import type { AreaShift } from '../editor/tools/tool';
 import { isOpenGround } from '../model/floors';
 import { isBase, itemLayer, layerContents } from '../model/layers';
 import type { GroundRect } from '../model/mapDoc';
 import { gridKey } from '../model/origin';
 import type { ScatterInstance } from '../model/scatterPlace';
-import type { Layer, MapDoc, MapPath, PaintLayer, Vec2 } from '../model/types';
+import type { Layer, MapDoc, MapPath, PaintLayer } from '../model/types';
 import { CaveLayer } from './caveLayer';
 import { GroundLayer } from './groundLayer';
 import { LightLayer } from './lightLayer';
@@ -47,6 +48,8 @@ export class LayerStack extends Container {
   private lodBias: number;
   /** Whether something lies beneath: only then an open floor is see-through. Counts from the next `sync` on. */
   seeThrough = false;
+  /** What `shiftAreas` last asked for. */
+  shifted: AreaShift | null = null;
 
   constructor(private lib: AssetLibrary, private textures: TextureCache, private opts: { editor: boolean; lodBias?: number; onWallsLoaded?: () => void; onLetters?: () => void }) {
     super();
@@ -137,9 +140,14 @@ export class LayerStack extends Container {
     for (const v of this.views.values()) if (v.kind === 'objects') v.scatter.cacheFor(pxPerSquare, screenPixels, resolution, maxTextureSize);
   }
 
-  /** See `ScatterLayer.shift`. */
-  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void {
-    for (const v of this.views.values()) if (v.kind === 'objects') v.scatter.shift(ids, by);
+  shiftAreas(s: AreaShift | null): void {
+    const was = this.shifted;
+    this.shifted = s;
+    for (const v of this.views.values()) {
+      if (v.kind !== 'objects') continue;
+      if (was) v.scatter.shift(was.ids, null);
+      if (s) v.scatter.shift(s.ids, s.by);
+    }
   }
 
   instancesOf(areaId: string): ScatterInstance[] {
@@ -201,7 +209,10 @@ export class LayerStack extends Container {
     } else if (v.kind === 'objects') {
       const c = layerContents(doc, layer.id);
       v.paths.sync(doc, this.previewFor(doc, layer, previewPath), c.paths);
-      v.scatter.sync(doc, c.areas);
+      const s = this.shifted;
+      v.scatter.sync(doc, c.areas.map((a) => s?.as?.get(a.id) ?? a));
+      // A layer made anew, or an area that came to it, doesn't know yet.
+      if (s) v.scatter.shift(s.ids, s.by);
       v.objects.sync(doc, c.objects);
     } else if (v.kind === 'walls') {
       if (this.walls.parent !== v.holder) v.holder.addChild(this.cave, this.walls);

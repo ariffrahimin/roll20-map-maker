@@ -1,5 +1,5 @@
 import { artVersions, liesUnder } from '../assets/artRules';
-import { areaBox, landArea, liftArea, putArea, type AreaClip } from './areas';
+import { areaBox, areaCorners, landArea, liftArea, putArea, type AreaClip } from './areas';
 import { addArea, addLight, addObject, addPath, addWall, batch } from './commands';
 import { putFloor, swapTextures } from './floorClip';
 import { movedBy } from './geometry';
@@ -160,10 +160,8 @@ function anchors(clip: Clip): Vec2[] {
     ...[...clip.names, ...clip.notes].map((t) => t.pos),
     ...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []),
   ];
-  return pts.length ? pts : areaCorners(clip);
+  return pts.length ? pts : areaCorners(clip.areas.map(areaBox));
 }
-
-const areaCorners = (clip: Clip): Vec2[] => clip.areas.map(areaBox).flatMap((b) => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }]);
 
 /** The bounds of what has to stay on the map, or of the paths when there is nothing else. */
 function clipBounds(clip: Clip): Bounds {
@@ -288,7 +286,7 @@ export function pasteBy(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, newId: ()
 export function turnClip(clip: Clip, way: TurnWay): Clip {
   const r = clip.rooms;
   const walls = [...(r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }] : []), ...clip.walls.flatMap((w) => w.points)];
-  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...[...clip.names, ...clip.notes].map((t) => t.pos), ...clip.paths.flatMap((p) => p.points), ...areaCorners(clip)];
+  const loose = [...clip.objects.map((o) => o.pos), ...clip.lights.map((l) => l.pos), ...[...clip.names, ...clip.notes].map((t) => t.pos), ...clip.paths.flatMap((p) => p.points), ...areaCorners(clip.areas.map(areaBox))];
   const p = turnBox(squaresAround(walls.length ? walls : loose), way), put = (q: Vec2) => putPoint(p, q);
   return {
     from: clip.from,

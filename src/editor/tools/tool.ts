@@ -9,7 +9,7 @@ import type { Placement } from '../../model/placement';
 import type { RoomOutline } from '../../model/roomClip';
 import type { ScatterInstance } from '../../model/scatterPlace';
 import type { Square } from '../../model/squares';
-import type { Layer, LayerKind, MapDoc, MapName, MapPath, PlacedObject, Vec2, WallKind } from '../../model/types';
+import type { Layer, LayerKind, MapDoc, MapName, MapPath, PlacedObject, ScatterArea, Vec2, WallKind } from '../../model/types';
 
 /** How a rectangle looks: dragged, about to be painted or built, or picking what is inside; or the squares under the brush, an outline without a fill. */
 export type PreviewLook = 'paint' | 'select' | 'brush';
@@ -19,6 +19,9 @@ export type ObjectLook = Pick<PlacedObject, 'id' | 'asset' | 'pos' | 'rotation' 
 
 /** A saved room's picture as it lies in the hand: it shows its whole small map, `w` × `h` squares from 0, 0, put as `turned` says. */
 export interface HandPicture { url: string; w: number; h: number; turned?: Placement }
+
+/** Scatter areas drawn elsewhere than they lie while they are dragged: moved by `by` squares, and those in `as` from what stands there instead of the map's own. */
+export interface AreaShift { ids: ReadonlySet<string>; by: Vec2; as?: ReadonlyMap<string, ScatterArea> }
 
 /** What tools may touch. The App implements this; tests use a fake. */
 export interface ToolContext {
@@ -54,8 +57,8 @@ export interface ToolContext {
   setPreviewPath(p: MapPath | null): void;
   /** Round handles at these points, in grid squares (or null to clear them). */
   setPathHandles(points: Vec2[] | null): void;
-  /** Draws these scatter areas, with their outlines, moved by `by` squares from where they lie (or null for where they lie), without placing their trees anew; shown whole with the next `refresh`. */
-  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void;
+  /** Draws scatter areas, with their outlines, elsewhere than they lie, without placing their trees anew for every step (or null for where they lie); shown whole with the next `refresh`. */
+  shiftAreas(s: AreaShift | null): void;
   /** A thin outline round what a click would take (or null to clear it). */
   setHover(id: string | null): void;
   /** Screen pixels per square at the current zoom. */

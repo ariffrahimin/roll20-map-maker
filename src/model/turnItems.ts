@@ -1,5 +1,5 @@
 import { type Refusal } from './layers';
-import { areaCorners } from './areas';
+import { areaBoxes, areaCorners } from './areas';
 import type { Box } from './boxSelect';
 import { batch, updateObject } from './commands';
 import type { Command } from './history';
@@ -28,7 +28,7 @@ export const resized = (scale: number, way: 'bigger' | 'smaller'): number => (wa
 export const resizedName = (size: number, way: 'bigger' | 'smaller'): number =>
   Math.min(NAME_SIZE.max, Math.max(NAME_SIZE.min, Math.round(size * (way === 'bigger' ? 1.1 : 0.9) * 100) / 100));
 
-/** A turn ready to apply, or the reason there is none. `pushed` is the step that brought it back onto the map, 0, 0 when it fitted; `by` is all of it, when it turned walls or scatter areas as a block. */
+/** A turn ready to apply, or the reason there is none. `pushed` is the step that brought it back onto the map, 0, 0 when it fitted; `by` is the whole turn when it goes by quarters about a box. */
 export type Turned = (Extract<Placed, { command: Command }> & { pushed: Vec2; by?: Placement }) | Extract<Placed, Refusal>;
 export const NO_ROOM = { notice: 'There is no room to turn this on the map' };
 
@@ -47,20 +47,18 @@ export function turnItems(doc: MapDoc, ids: string[], way: TurnWay, newId: () =>
   const of = <T extends { id: string }>(list: T[]): T[] => list.filter((x) => has.has(x.id));
   const walls = of(doc.walls), objects = of(doc.objects), lights = of(doc.lights), paths = of(doc.paths ?? []), texts = [...of(namesOf(doc)), ...of(notesOf(doc))];
   const middles = [...objects, ...lights, ...texts].map((x) => x.pos);
-  const place = (p: Placement, pushed: Vec2): Turned | null => {
+  const place = (p: Placement, pushed: Vec2, by?: Placement): Turned | null => {
     const placed = placeItems(doc, ids, p, newId, part);
-    return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]), pushed } : placed;
+    return placed && 'command' in placed ? { ...placed, command: batch(label, [placed.command]), pushed, ...(by && { by }) } : placed;
   };
   const turned = (commands: Command[], pushed: Vec2): Turned => ({ command: batch(label, commands), ids: picked, ground: [], pushed });
 
-  const wood = walls.length ? [] : areaCorners({ ...doc, scatter: of(doc.scatter ?? []) });
+  const wood = walls.length ? [] : areaCorners(areaBoxes({ ...doc, scatter: of(doc.scatter ?? []) }).values());
   if (walls.length || wood.length) {
-    // Without a place for all floors it still turns on this one: the floor that has no room is named when its turn comes.
     const box = walls.length ? blockBox(doc, ids, walls, part?.boards) : squaresAround(wood), { d } = turnBox(box, way);
+    // Without a place for all floors it still turns on this one: the floor that has no room is named when its turn comes.
     const p = turnOnMap(doc, box, middles, way, corners) ?? turnOnMap(doc, box, middles, way);
-    if (!p) return NO_ROOM;
-    const block = place(p, { x: p.d.x - d.x, y: p.d.y - d.y });
-    return block && 'command' in block ? { ...block, by: p } : block;
+    return p ? place(p, { x: p.d.x - d.x, y: p.d.y - d.y }, p) : NO_ROOM;
   }
 
   if (objects.length + lights.length + paths.length + texts.length < 2) {

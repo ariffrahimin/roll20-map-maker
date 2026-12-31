@@ -14,7 +14,7 @@ import { namesOf, noteBox, notesOf } from '../model/texts';
 import type { AssetId, MapDoc, MapPath, ScatterArea, Vec2, WallKind } from '../model/types';
 import type { ScatterInstance } from '../model/scatterPlace';
 import { versionOf } from '../model/variants';
-import type { HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool';
+import type { AreaShift, HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { Awake } from './awake';
 import { BeneathPicture } from './beneathPicture';
 import { GridOverlay } from './gridOverlay';
@@ -77,8 +77,6 @@ export class MapRenderer {
   /** Zoom the marks and outlines were last drawn at; they are sized in screen pixels. */
   private marksZoom = 0;
   private selectedIds: string[] = [];
-  /** Scatter areas drawn elsewhere than they lie, while they are dragged. */
-  private shifted: { ids: ReadonlySet<string>; by: Vec2 } | null = null;
   /** What a click would take. */
   private hoverId: string | null = null;
   private preview: { points: Vec2[]; kind: WallKind; width?: number } | null = null;
@@ -284,10 +282,9 @@ export class MapRenderer {
     this.wake();
   }
 
-  /** Draws these scatter areas moved by `by` squares, or back where they lie. Their outlines follow with the next `refresh`. */
-  shiftAreas(ids: ReadonlySet<string>, by: Vec2 | null): void {
-    this.shifted = by && { ids, by };
-    this.stack.shiftAreas(ids, by);
+  /** Draws scatter areas elsewhere than they lie, or null for where they lie. Their outlines follow with the next `refresh`. */
+  shiftAreas(s: AreaShift | null): void {
+    this.stack.shiftAreas(s);
     this.wake();
   }
 
@@ -557,7 +554,8 @@ export class MapRenderer {
     }
     for (const area of doc.scatter ?? []) {
       if (!picked.has(area.id)) continue;
-      const runs = outlineRuns(doc, area), { x, y } = this.shifted?.ids.has(area.id) ? this.shifted.by : { x: 0, y: 0 };
+      const { shifted } = this.stack, { x, y } = shifted?.ids.has(area.id) ? shifted.by : { x: 0, y: 0 };
+      const runs = outlineRuns(doc, shifted?.as?.get(area.id) ?? area);
       if (runs.length) out.push((g) => { for (let i = 0; i < runs.length; i += 4) g.moveTo(runs[i] + x, runs[i + 1] + y).lineTo(runs[i + 2] + x, runs[i + 3] + y); });
     }
     for (const o of doc.objects) {
