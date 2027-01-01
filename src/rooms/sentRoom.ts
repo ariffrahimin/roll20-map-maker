@@ -5,6 +5,7 @@ import { CELLS_PER_SQUARE } from '../model/scatterMask';
 import { gmKnows } from '../model/secrets';
 import { MAX_MAP_SIDE, MIN_MAP_SIDE, type MapDoc } from '../model/types';
 import { carriedArt, NewerFormatError } from '../project/projectFile';
+import { mapFits, pictureFits, takesTooLong } from './roomLimits';
 import { isNewerRoom, readRoom, readRoomInfo, roomName, ROOM_LABEL, type RoomInfo, type RoomMaps } from './roomFile';
 import { MAX_PX } from './roomPicture';
 import type { SavedRoom } from './savedRooms';
@@ -93,9 +94,10 @@ function isRoomPicture(picture: Uint8Array): boolean {
 
 const isSide = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= MIN_MAP_SIDE && v <= max;
 
-function isMeta({ name, group, category, pxPerSquare, width, height }: AssetMeta): boolean {
+function isMeta(meta: AssetMeta): boolean {
+  const { name, group, category, pxPerSquare, width, height } = meta;
   return typeof name === 'string' && typeof group === 'string' && ['ground', 'object', 'roof'].includes(category) &&
-    [pxPerSquare, width, height].every((n) => Number.isFinite(n) && n > 0);
+    [pxPerSquare, width, height].every(Number.isFinite) && pictureFits(meta);
 }
 
 /** How large the room is: as its map says, or as the label does where that can be. */
@@ -120,7 +122,9 @@ export function checkRoomFile(data: Uint8Array): { info: RoomInfo; picture: Uint
     if (label <= MAX_LISTS && isNewerRoom(data)) throw new SentRoomError(NEWER);
     if (size > MAX_UNPACKED || lists > MAX_LISTS || masksOf(data) > MAX_MASKS) throw new SentRoomError(TOO_LARGE);
     const maps = readRoom(data), { info, picture } = readRoomInfo(data)!;
-    if (![...maps.userAssets.values()].every((a) => isMeta(a.meta))) throw new SentRoomError('is damaged.');
+    // Before anything is worked out from where things are.
+    if (![...maps.userAssets.values()].every((a) => isMeta(a.meta)) || !maps.docs.every(mapFits)) throw new SentRoomError('is damaged.');
+    if (takesTooLong(maps)) throw new SentRoomError(TOO_LARGE);
     const name = roomName(plainText(info.name.slice(0, MAX_NAME))) || 'Room';
     return { ...maps, info: { ...info, ...sizeOf(maps.docs[0], info), name }, picture: picture && isRoomPicture(picture) ? picture : null };
   } catch (e) {
