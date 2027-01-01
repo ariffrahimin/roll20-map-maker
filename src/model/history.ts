@@ -38,6 +38,8 @@ export class History {
   /** Steps dropped from the oldest end so far. */
   private trimmed = 0;
   private stamp = nextRevision();
+  /** The revision at which each step was done, or redone, last. */
+  private doneAt = new WeakMap<Command, number>();
   private listeners = new Set<() => void>();
   /** Ends what is still being typed on the map, as a step of its own, before another step is done, undone or redone. */
   before: (() => void) | null = null;
@@ -76,6 +78,7 @@ export class History {
     this.stamp = nextRevision();
     if (this.savedAt > this.done.length) this.savedAt = -1;
     this.done.push(c);
+    this.doneAt.set(c, this.stamp);
     const { undone } = this, old: Command[] = [];
     this.undone = [];
     while (this.done.length > 1 && (this.done.length > this.limit || this.bytes > this.maxBytes)) old.push(this.trimOldest());
@@ -94,6 +97,11 @@ export class History {
   /** The last done step; null when there is none. */
   get top(): Command | null {
     return this.done.at(-1) ?? null;
+  }
+
+  /** The revision at which `top` was done, or redone; 0 when there is none. */
+  get topDoneAt(): number {
+    return (this.top && this.doneAt.get(this.top)) ?? 0;
   }
 
   /** The first of the done steps that are kept; null when there is none. */
@@ -162,6 +170,7 @@ export class History {
     c.do(this.doc);
     this.stamp = nextRevision();
     this.done.push(c);
+    this.doneAt.set(c, this.stamp);
     this.emit();
     return true;
   }

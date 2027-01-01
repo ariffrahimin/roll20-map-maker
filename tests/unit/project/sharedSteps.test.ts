@@ -164,8 +164,59 @@ describe('a step on several floors', () => {
     for (const id of [a, b, c]) { s.switchTo(id); while ('did' in (s.step('undo') ?? {})); }
     for (const id of [a, b, c]) { s.switchTo(id); while ('did' in (s.step('undo') ?? {})); }
     expect(state(s)).toEqual(['A 1: s0 s2 s3 s5', 'B 0: s0 s1 s3 s4', 'C -1: s1 s2 s4 s5']);
-    s.enforceUndoBudget(0);
-    for (const id of [a, b, c]) { s.switchTo(id); expect(host.history.bytes).toBe(0); }
+  });
+
+  test('the last step is kept whole, however large it is', () => {
+    const { host, s, a, b, c } = tower(), off = host.on('history', () => s.enforceUndoBudget(100));
+    s.applyTo(b, sized('b0', 60));
+    s.applyShared([a, b, c].map((id) => ({ id, command: sized(`house${id}`, 90) })), [floor('Top', 'above', 't')]);
+    const done = state(s);
+    // From any floor it is undone and redone on all of them; what came before it made room for it.
+    for (const id of [a, b, c]) {
+      s.switchTo(id);
+      expect(s.step('undo')).toMatchObject({ shared: true });
+      expect(state(s)).toEqual(['A 1:', 'B 0: b0', 'C -1:']);
+      expect(s.step('undo')).toBeNull();
+      expect(s.step('redo')).toMatchObject({ shared: true });
+      expect(state(s)).toEqual(done);
+    }
+    // It goes once there is a newer one, on all floors.
+    s.applyTo(c, sized('c1', 1));
+    s.switchTo(c);
+    expect([!!s.step('undo'), s.step('undo')]).toEqual([true, null]);
+    for (const id of [a, b]) { s.switchTo(id); expect(s.step('undo')).toBeNull(); }
+    off();
+  });
+
+  test('a large step that is redone is kept, and one that Undo came back to makes room for others', () => {
+    const { host, s, a, b } = tower();
+    s.applyTo(a, sized('a0', 200));
+    s.switchTo(a);
+    s.step('undo');
+    s.applyTo(b, sized('b0', 1));
+    s.step('redo');
+    s.enforceUndoBudget(100);
+    expect([host.history.canUndo(), s.step('undo')]).toEqual([true, expect.objectContaining({ did: expect.anything() })]);
+
+    s.applyShared([{ id: a, command: sized('a1', 60) }, { id: b, command: sized('b1', 1) }]);
+    s.applyTo(a, sized('a2', 1));
+    s.applyTo(b, sized('b2', 60));
+    s.step('undo');
+    // The shared step is on top here now, but not the newest.
+    s.enforceUndoBudget(100);
+    expect(host.history.canUndo()).toBe(false);
+    s.switchTo(b);
+    expect([!!s.step('undo'), s.step('undo')]).toEqual([true, null]);
+  });
+
+  test('a large step on a floor that is not open is kept as well', () => {
+    const { host, s, a, b } = tower();
+    s.applyTo(b, sized('b0', 60));
+    s.applyTo(a, sized('a0', 200));
+    s.enforceUndoBudget(100);
+    expect(host.history.canUndo()).toBe(false);
+    s.switchTo(a);
+    expect(s.step('undo')).toHaveProperty('did');
   });
 
   test('memory is counted once the step is whole, also when it pushes an old one out', () => {
@@ -175,10 +226,10 @@ describe('a step on several floors', () => {
     // As the app does.
     const off = host.on('history', () => s.enforceUndoBudget(50));
     s.applyShared([a, b, c].map((id) => ({ id, command: sized(`new${id}`, id === a ? 100 : 10) })));
-    for (const id of [a, b, c]) {
-      s.switchTo(id);
-      expect([s.step('undo'), host.history.canRedo()]).toEqual([null, false]);
-    }
+    const held = [a, b, c].map((id) => { s.switchTo(id); return host.history.bytes; });
+    expect(held).toEqual([100, 10, 10]);
+    expect(s.step('undo')).toMatchObject({ shared: true });
+    for (const id of [a, b, c]) { s.switchTo(id); expect(host.history.canUndo()).toBe(false); }
     off();
   });
 
@@ -647,8 +698,11 @@ describe('random steps on the floors of buildings', () => {
     shared: { on: Map<string, string>; added: Set<string> }[] = [];
     /** Steps that the session itself put on the open map of one that only added floors: they do nothing. */
     empty = new Set<string>();
+    /** The steps in the order in which they were last done, each with the names of all its parts. */
+    last: string[][] = [];
 
     apply(steps: Map<string, string>, added: string[] = []): void {
+      this.last.push([...steps.values()]);
       if (steps.size > 1) this.shared.push({ on: new Map(steps), added: new Set(added) });
       for (const [id, x] of steps) {
         this.done.set(id, [...(this.done.get(id) ?? []), x].slice(-LIMIT));
@@ -658,8 +712,9 @@ describe('random steps on the floors of buildings', () => {
     }
 
     step(way: 'undo' | 'redo', id: string): void {
-      const [from, to] = way === 'undo' ? [this.done, this.undone] : [this.undone, this.done], x = from.get(id)!.at(-1)!;
-      for (const [on, y] of this.shared.find((s) => s.on.get(id) === x)?.on ?? new Map([[id, x]])) {
+      const [from, to] = way === 'undo' ? [this.done, this.undone] : [this.undone, this.done], x = from.get(id)!.at(-1)!, all = this.shared.find((s) => s.on.get(id) === x)?.on ?? new Map([[id, x]]);
+      if (way === 'redo') this.last.push([...all.values()]);
+      for (const [on, y] of all) {
         same(from.get(on)!.pop(), y, `the ${way} on ${on}`);
         to.get(on)!.push(y);
       }
@@ -681,12 +736,15 @@ describe('random steps on the floors of buildings', () => {
       this.cut();
     }
 
-    /** Drops steps until no more than `max` is held: each time the oldest one of the first map in `order` whose oldest one is the oldest on all of its maps. */
+    /** Drops steps until no more than `max` is held or only the last one is left: each time the oldest one of the first map in `order` whose oldest one is the oldest on all of its maps. */
     save(order: string[], weigh: (x: string) => number, max: number): void {
       const held = () => order.reduce((n, id) => n + this.done.get(id)!.reduce((m, x) => m + weigh(x), 0), 0);
+      const newest = this.last.filter((parts) => order.some((id) => this.done.get(id)!.some((x) => parts.includes(x)))).at(-1) ?? [];
       while (held() > max) {
         const on = order.filter((id) => this.done.get(id)!.length).map((id) => this.shared.find((s) => s.on.get(id) === this.done.get(id)![0])?.on ?? new Map([[id, this.done.get(id)![0]]]));
-        for (const [id] of on.find((all) => [...all].every(([id, x]) => this.done.get(id)![0] === x))!) this.done.get(id)!.shift();
+        const next = on.find((all) => [...all].every(([id, x]) => this.done.get(id)![0] === x) && ![...all.values()].some((x) => newest.includes(x)));
+        if (!next) break;
+        for (const [id] of next) this.done.get(id)!.shift();
       }
     }
 
@@ -872,7 +930,8 @@ describe('random steps on the floors of buildings', () => {
         const { recency } = inside, never = s.maps.map((m) => m.id).filter((id) => !recency.includes(id)).reverse();
         model.save([...never, ...recency.filter((id) => id !== s.activeId && s.maps.some((m) => m.id === id)), s.activeId], (x) => weights.get(x)!, max);
         s.enforceUndoBudget(max);
-        expect(held()).toBeLessThanOrEqual(max);
+        // Else what is left is the last step alone.
+        if (held() > max) expect(new Set(s.maps.flatMap((m) => model.done.get(m.id)!.map((x) => model.shared.find((y) => y.on.get(m.id) === x) ?? x))).size).toBe(1);
       }],
     ];
     const weight = acts.reduce((n, [w]) => n + w, 0);

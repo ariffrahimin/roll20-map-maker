@@ -2,6 +2,7 @@ import { Color } from 'pixi.js';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { isPackArt } from '../assets/artRules';
 import type { AssetMeta, StoredAsset } from '../assets/types';
+import { keptAt } from '../model/areas';
 import { packCells, tidyCave, unpackCells } from '../model/caves';
 import { defaultLayers, layerById } from '../model/layers';
 import { maskSize } from '../model/mapDoc';
@@ -139,15 +140,6 @@ const PRESETS_KNOWN = Object.keys(PRESET_LABELS) as ScatterPreset[];
 const clampTo = (v: unknown, [lo, hi]: [number, number], fallback: number) =>
   Math.min(hi, Math.max(lo, typeof v === 'number' && Number.isFinite(v) ? v : fallback));
 
-/** How far from the map's first corner an area's spots may be counted from, in squares: more than any run of moves needs, and few enough for `drawZ`. */
-const MAX_AT = 5000;
-
-/** Keeps a saved `at` only when it is a number of half squares, not too far away; anything else counts as none. */
-function loadAt(raw: any): Pick<ScatterArea, 'at'> {
-  const ok = [raw?.x, raw?.y].every((v) => typeof v === 'number' && Number.isInteger(v * 2) && Math.abs(v) <= MAX_AT);
-  return ok && (raw.x || raw.y) ? { at: { x: raw.x, y: raw.y } } : {};
-}
-
 function loadArea(doc: MapDoc, raw: any, bin: Uint8Array | undefined): ScatterArea {
   const damaged = () => new ProjectFormatError('The scatter areas in this file are damaged.');
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') throw damaged();
@@ -176,7 +168,7 @@ function loadArea(doc: MapDoc, raw: any, bin: Uint8Array | undefined): ScatterAr
     sizeMin,
     sizeMax,
     seed: typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? raw.seed >>> 0 : 0,
-    ...loadAt(raw.at),
+    ...keptAt(raw.at),
     ...(typeof raw.look === 'string' && raw.look.length >= 1 && raw.look.length <= 100 ? { look: raw.look } : {}),
     mask,
   };

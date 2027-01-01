@@ -9,6 +9,7 @@ import { originOf, putOrigin } from '../../../src/model/origin';
 import { moveBy, putBox, putPoint, turnBox, type Placement, type TurnWay } from '../../../src/model/placement';
 import { emptyMask, maskAt } from '../../../src/model/scatterMask';
 import type { MapDoc, ScatterArea, Vec2 } from '../../../src/model/types';
+import { mapEntries, readMapEntries } from '../../../src/project/projectFile';
 import { props, starterLibrary, wood } from './woods';
 
 let lib: AssetLibrary;
@@ -72,6 +73,13 @@ describe('an area that is moved keeps its trees', () => {
     expect(a.picks[0].more).toBe(true);
     expect(landArea(doc, lifted, moveBy({ x: 0, y: 0 }), 'c')!.picks).toEqual(a.picks);
   });
+});
+
+test('moved so far that a file would not keep where its trees are counted from, they are spread anew at once', () => {
+  const doc = map(), a = wood(doc, 'a', 19, 19, 4, { at: { x: 4999, y: -4999.5 } }), saved = (b: ScatterArea) => readMapEntries(mapEntries({ ...doc, scatter: [b] })).scatter![0];
+  const near = land(doc, a, moveBy({ x: 1, y: -0.5 })), far = land(doc, a, moveBy({ x: 1.5, y: 0 })), up = land(doc, a, moveBy({ x: 0, y: -1 }));
+  expect([near.at, 'at' in far, 'at' in up]).toEqual([{ x: 5000, y: -5000 }, false, false]);
+  for (const b of [near, far, up]) expect(props(doc, saved(b), lib)).toEqual(props(doc, b, lib));
 });
 
 describe('turned', () => {

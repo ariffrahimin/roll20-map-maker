@@ -667,6 +667,12 @@ export class ProjectSession {
     return [this.host.history, ...[...this.entries, ...this.away.values()].flatMap((e) => (e.history ? [e.history] : []))];
   }
 
+  /** The step that was done, or redone, last on any of these, with its parts on other maps. It is on top of all of them. */
+  private newest(histories: History[]): ReadonlySet<Command> {
+    const { top } = histories.reduce((a, b) => (b.topDoneAt > a.topDoneAt ? b : a));
+    return new Set(top ? this.shared.of(top)?.parts.values() ?? [top] : []);
+  }
+
   /** Whether a history's oldest step can go without taking newer ones along: it is the oldest on all its maps. */
   private canDrop({ oldest }: History): boolean {
     const step = oldest && this.shared.of(oldest);
@@ -675,19 +681,20 @@ export class ProjectSession {
 
   /**
    * Keeps total undo memory within `maxBytes`: least recently used other maps first, the open map last. A step shared with
-   * a map where older ones are kept waits until those are gone, or it would take them along.
+   * a map where older ones are kept waits until those are gone, or it would take them along. The newest step stays, however
+   * large it is, as in `History.record`.
    */
   enforceUndoBudget(maxBytes = HISTORY_MAX_BYTES): void {
     const stored = new Map(this.entries.filter((e) => e.history).map((e) => [e.id, e.history!]));
     const order = this.recency.filter((id) => stored.has(id)).map((id) => stored.get(id)!);
     for (const e of this.entries) if (e.history && !order.includes(e.history)) order.unshift(e.history);
     order.push(this.host.history);
-    const held = () => order.reduce((n, h) => n + h.bytes, 0);
+    const held = () => order.reduce((n, h) => n + h.bytes, 0), newest = this.newest(order);
     let dropped = false;
     History.together(order, () => {
       while (held() > maxBytes) {
-        // There is one as long as there are steps: of all that are kept, the one that was made first.
-        const next = order.find((h) => this.canDrop(h));
+        // There is one as long as there are older steps: of those that are kept, the one that was made first.
+        const next = order.find((h) => this.canDrop(h) && !newest.has(h.oldest!));
         if (!next?.dropOldest()) break;
         dropped = true;
       }

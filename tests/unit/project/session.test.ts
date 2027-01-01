@@ -225,7 +225,8 @@ test('enforceUndoBudget drops the least recently used other map first, the open 
   expect(hs[ids[1]].bytes).toBe(0);
   expect(hs[ids[2]].bytes).toBe(200);
   s.enforceUndoBudget(0);
-  expect(hs[ids[2]].bytes).toBe(0);
+  expect(hs[ids[2]].bytes).toBe(100);
+  expect(host.history.canUndo()).toBe(true);
 });
 
 test('the session follows host.setDoc from outside', () => {
@@ -279,6 +280,8 @@ test('no duplicate firings after several switches, and enforceUndoBudget notifie
   n = 0;
   host.history.apply(sized(100));
   expect(n).toBe(1);
+  host.history.apply(sized(100));
+  n = 1;
   s.enforceUndoBudget(0);
   expect(n).toBeGreaterThanOrEqual(2);
 });
