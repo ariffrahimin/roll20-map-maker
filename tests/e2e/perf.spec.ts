@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { openApp, pushForest, pushPath } from './helpers';
 
 // Goal: under 16 ms of work per move (one 60 fps frame). Headless CI draws WebGL in
@@ -1135,9 +1135,9 @@ test('dragging six scatter areas on a 100x100 map is as smooth as dragging six r
   expect(areas.median).toBeLessThan(BUDGET_MS);
 });
 
-test('moving a 60x60 house on four floors of 100x100 takes under half a second', async ({ page }) => {
+/** Opens a building of four floors of 100x100: on each a house of nine rooms with doors, furniture and lamps in them, and props all over the map. */
+async function fourFloors(page: Page) {
   await openApp(page);
-  // On each floor nine rooms with doors, furniture and lamps in them, and props all over the map.
   await page.evaluate(async () => {
     const w = window as any, { MapBuilder } = w.__templates, docs = [2, 1, 0, -1].map((level) => {
       const b = new MapBuilder(`F${level}`, 100, 100, level > 0 ? 'solid-rock' : 'grass');
@@ -1153,6 +1153,10 @@ test('moving a 60x60 house on four floors of 100x100 takes under half a second',
     w.__shell.actions.session.switchTo(w.__shell.actions.session.building()[0].id);
     await w.__app.renderer.settled();
   });
+}
+
+test('moving a 60x60 house on four floors of 100x100 takes under half a second', async ({ page }) => {
+  await fourFloors(page);
   const r = await page.evaluate(async () => {
     const { __app: app, __shell: shell } = window as any, { renderer } = app, { gl } = renderer.pixi, px = new Uint8Array(4), t = app.tools.select, { session } = shell.actions;
     const frame = () => new Promise((res) => requestAnimationFrame(res)), e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0 });
@@ -1185,4 +1189,33 @@ test('moving a 60x60 house on four floors of 100x100 takes under half a second',
   // Undo draws all of the open floor's ground anew, as after any step.
   // The fastest: whatever else the machine does only ever adds time.
   if (TIMING_CHECKED) expect(r.best, 'letting the house go').toBeLessThan(500);
+});
+
+test('setting down a 60x60 house on four floors of 100x100 takes under half a second', async ({ page }) => {
+  await fourFloors(page);
+  const r = await page.evaluate(async () => {
+    const { __app: app, __shell: shell } = window as any, { renderer } = app, { gl } = renderer.pixi, px = new Uint8Array(4), t = app.tools.select, { session } = shell.actions;
+    const frame = () => new Promise((res) => requestAnimationFrame(res)), e = (x: number, y: number) => ({ grid: { x, y }, screen: { x: x * 70, y: y * 70 }, button: 0 });
+    const time = (f: () => void) => { const from = performance.now(); f(); renderer.tick(); renderer.app.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - from; };
+    const corners = () => session.floorDocs().map((d: any) => { const on = [...d.rooms.ids].flatMap((n: number, i: number) => (n ? [i % d.width] : [])); return Math.max(...on); });
+    t.onPointerDown(e(-0.5, -0.5)); t.onPointerMove(e(75, 75)); t.onPointerUp(e(75, 75));
+    const was = corners(), copy = time(() => app.copySelection()), land: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      app.pasteCopy();
+      if (!t.setDown) throw new Error('nothing in the hand');
+      t.onPointerMove(e(60, 60));
+      await frame();
+      land.push(time(() => { t.onPointerDown(e(60, 60)); t.onPointerUp(e(60, 60)); }));
+      if (corners().some((x: number, f: number) => x <= was[f])) throw new Error('not all floors got the house');
+      await frame();
+      app.undo();
+      if (corners().some((x: number, f: number) => x !== was[f])) throw new Error('not all floors are back');
+      await frame();
+    }
+    return { copy, best: Math.min(...land), all: land.map(Math.round) };
+  });
+  console.log(`60x60 house set down on four floors of 100x100: copy ${r.copy.toFixed(0)} ms, landing at best ${r.best.toFixed(0)} (${r.all.join(', ')}) ms`);
+  test.info().annotations.push({ type: 'house set down on four floors', description: `copy ${r.copy.toFixed(0)} ms, landing ${r.best.toFixed(0)} ms` });
+  // The fastest: whatever else the machine does only ever adds time.
+  if (TIMING_CHECKED) expect(r.best, 'setting the house down').toBeLessThan(500);
 });

@@ -118,6 +118,18 @@ describe('copying a house', () => {
     expect(at(-1).rooms!.walls.length).toBeGreaterThan(0);
   });
 
+  test('of a closed layer of walls only those drawn by hand stay behind, and that is what is said', () => {
+    const floors = building({ 0: roomsAt([2, 2, 9, 9]), 1: map(24).room(2, 2, 9, 9).obj('crate', 7, 7).doc }), upper = docOn(floors, 1);
+    upper.walls.push({ id: 'screen', points: [{ x: 4, y: 4 }, { x: 4, y: 6 }], kinds: ['wall'] });
+    layer(upper, 'walls', { locked: true });
+    const copy = () => copyHouse(pick(floors, 0)!), { clip, says } = copy();
+    expect(says).toEqual(['The walls drawn by hand on Upper floor were left out.']);
+    // All around the room of 8 × 8, square by square.
+    expect([clip.others![0].clip.rooms!.walls.length, clip.others![0].clip.walls]).toEqual([32, []]);
+    layer(upper, 'objects', { hidden: true });
+    expect(copy().says).toEqual(['What is on Objects was left out on Upper floor, and so were the walls drawn by hand.']);
+  });
+
   test('a picked roof of a room that stays is left out, as with any copy', () => {
     const doc = map(24).room(2, 2, 5, 5).room(12, 2, 15, 5, { roof: 'slate' }).doc, floors = building({ 0: doc, 1: roomsAt([2, 2, 5, 5]) }), roof = `roof:${2 * 24 + 12}`;
     const h = houseOf(floors, 'f0', [...pick(floors, 0, [3, 3])!.open.ids, roof])!;

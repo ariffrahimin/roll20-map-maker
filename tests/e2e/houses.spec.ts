@@ -758,6 +758,55 @@ test('when one floor refuses, nothing is changed or added, and the house stays i
   expect(await state()).toEqual(before);
 });
 
+/** The open map's layers, the selected one, where the next object would go, and how many things lie on no layer. */
+const layersNow = (page: Page) => page.evaluate(() => {
+  const app = (window as any).__app, { doc } = app, ids = doc.layers.map((l: any) => l.id);
+  return { ids, selected: app.layerId, next: app.layerTarget('objects')?.id ?? null, lost: doc.objects.filter((o: any) => !ids.includes(o.layer)).length };
+});
+
+for (const gm of [false, true]) test(`a layer for objects that the open floor lacks${gm ? ", while the GM's is chosen," : ''} comes with the house and goes with one Undo`, async ({ page }) => {
+  await cottage(page);
+  await pickCottage(page);
+  await page.keyboard.press('Control+c');
+  await more(page, `const bare = (name, ground) => { const d = new MapBuilder(name, 30, 16, ground).doc; d.layers = d.layers.filter((l) => l.kind !== 'objects'); return d; }, hill = bare('Hill', 'grass');
+    if (${gm}) hill.layers.push({ id: 'secrets', kind: 'objects', name: 'Secrets', gm: true });
+    return [bare('Hill, upper floor', 'solid-rock'), hill];`, 1);
+  if (gm) await page.evaluate(() => (window as any).__app.selectLayer('secrets'));
+  const before = await contents(page), was = await layersNow(page), now = { ids: expect.arrayContaining([...was.ids, 'objects']), selected: 'objects', next: 'objects', lost: 0 };
+  await page.keyboard.press('Control+v');
+  await setDown(page, 17.5, 6);
+  expect(await layersNow(page)).toEqual(now);
+  await page.keyboard.press('Control+z');
+  const undone = await layersNow(page);
+  expect([undone.ids, undone.next, was.ids.includes(undone.selected)]).toEqual([was.ids, null, true]);
+  expect(await page.evaluate(() => (window as any).__app.history.canUndo())).toBe(false);
+  expect(await contents(page)).toEqual(before);
+
+  await page.keyboard.press('Control+y');
+  const again = await layersNow(page);
+  expect([again.ids.includes('objects'), again.next, again.lost]).toEqual([true, 'objects', 0]);
+  await go(page, 'Upper floor');
+  await page.keyboard.press('Control+z');
+  await go(page, 'Ground floor');
+  expect((await layersNow(page)).ids).toEqual(was.ids);
+  expect(await contents(page)).toEqual(before);
+});
+
+test('with one floor alone, a layer for objects that the map lacks stays a step of its own', async ({ page }) => {
+  await cottage(page);
+  await pickCottage(page);
+  await tick(page).click();
+  await page.keyboard.press('Control+c');
+  await more(page, "const d = new MapBuilder('Hill', 30, 16, 'grass').doc; d.layers = d.layers.filter((l) => l.kind !== 'objects'); return [d];");
+  const was = await layersNow(page);
+  await page.keyboard.press('Control+v');
+  await setDown(page, 17.5, 6);
+  await page.keyboard.press('Control+z');
+  expect([await rooms(page), (await layersNow(page)).ids.includes('objects')]).toEqual([[[]], true]);
+  await page.keyboard.press('Control+z');
+  expect((await layersNow(page)).ids).toEqual(was.ids);
+});
+
 test('what lies on a hidden layer is left out, and the message names layer and floor', async ({ page }) => {
   await cottage(page);
   await page.evaluate(() => { (window as any).__shell.actions.session.floorDocs()[0].layers.find((l: any) => l.kind === 'objects').hidden = true; });

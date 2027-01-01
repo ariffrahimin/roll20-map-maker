@@ -1,25 +1,27 @@
-import { copyPart, needsObjectLayer, pasteBy, type Clip, type Paste } from './clipboard';
+import { copyPart, needsObjectLayer, pasteBy, type Clip, type Paste, type Targets } from './clipboard';
 import { batch } from './commands';
 import { lockedOver } from './floorClip';
 import { floorCalled, floorShift, type FloorWay } from './floors';
 import type { FloorStep, NewFloor } from './history';
 import { floorSquares, list, type Floor, type House, type Piece } from './house';
 import { addLayer } from './layerCommands';
-import { baseLayer, layerById, type Refusal } from './layers';
+import { baseLayer, layerById, wallsLayer, type Refusal } from './layers';
 import { emptyFloor } from './newFloor';
 import { hiddenFloors } from './placeFloor';
 import { coversOn, lockedOverOn, noRoomOn, refusedOn, roofsHiddenOn, tookRooms } from './placeHouse';
-import { leftBehind } from './placeItems';
+import { closedWithin } from './placeItems';
 import { squaresTaken } from './roomClip';
 import { inMap } from './squares';
 import { objectsIndex, targetsOf } from './targets';
-import type { MapDoc, PaintLayer, Vec2 } from './types';
+import type { MapDoc, ObjectsLayer, PaintLayer, Vec2 } from './types';
 import { roomsWhole } from './wholeRooms';
 
-/** What a piece leaves out because its layer is hidden or locked. The base ground counts even when it is hidden: a floor has no holes. */
+/** What a piece leaves out because its layer is hidden or locked. The base ground comes along even when it is hidden, as a floor has no holes, and so do the walls of the rooms. */
 function leftOutOf({ floor: { name, doc }, squares }: Piece): string[] {
-  const names = leftBehind(doc, squares, hiddenFloors(doc, squares).filter((l) => l !== baseLayer(doc)));
-  return names.length ? [`What is on ${list(names)} was left out on ${name}.`] : [];
+  const left = closedWithin(doc, squares, hiddenFloors(doc, squares).filter((l) => l !== baseLayer(doc))), walls = wallsLayer(doc);
+  const others = left.filter((l) => l !== walls).map((l) => l.name), drawn = others.length < left.length;
+  if (!others.length) return drawn ? [`The walls drawn by hand on ${name} were left out.`] : [];
+  return [`What is on ${list(others)} was left out on ${name}${drawn ? ', and so were the walls drawn by hand' : ''}.`];
 }
 
 /** The house in one clip, with the open floor in the hand. `leftOut` as for `copyItems`; `says` names what is on hidden and locked layers, by floor. */
@@ -40,13 +42,17 @@ export function saidOfPaint(name: string, doc: MapDoc, clip: Clip, d: Vec2, p: E
   return [...lockedOverOn(name, over.map((l) => l.name)), ...(p.covers ? [coversOn(name)] : [])];
 }
 
-/** Pastes on a map that isn't open. A layer that it lacks for what players see is part of the step. */
+/** `pasteBy` on a map that lacks a layer for objects that players see: `layer` is added in the same step. */
+export function pasteWithLayer(doc: MapDoc, clip: Clip, d: Vec2, to: Targets, layer: ObjectsLayer, newId: () => string): Paste {
+  const at = objectsIndex(doc), then: MapDoc = { ...doc, layers: [...doc.layers.slice(0, at), layer, ...doc.layers.slice(at)] };
+  const p = pasteBy(then, clip.from === doc ? { ...clip, from: then } : clip, d, { ...to, objects: layer.id }, newId);
+  return 'notice' in p ? p : { ...p, command: batch(p.command.label, [addLayer(layer, at), p.command]) };
+}
+
+/** Pastes on a map that isn't open. */
 function pasteOn(doc: MapDoc, clip: Clip, d: Vec2, newId: () => string): Paste {
   const { create, ...to } = targetsOf(doc);
-  if (!create || !needsObjectLayer(doc, clip)) return pasteBy(doc, clip, d, to, newId);
-  const at = objectsIndex(doc), then: MapDoc = { ...doc, layers: [...doc.layers.slice(0, at), create, ...doc.layers.slice(at)] };
-  const p = pasteBy(then, clip.from === doc ? { ...clip, from: then } : clip, d, to, newId);
-  return 'notice' in p ? p : { ...p, command: batch(p.command.label, [addLayer(create, at), p.command]) };
+  return create && needsObjectLayer(doc, clip) ? pasteWithLayer(doc, clip, d, to, create, newId) : pasteBy(doc, clip, d, to, newId);
 }
 
 /**

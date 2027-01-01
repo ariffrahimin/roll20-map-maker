@@ -129,8 +129,8 @@ function moveRooms(doc: MapDoc, whole: WholeRooms, boards: Square[], picked: str
   };
 }
 
-/** Names of the hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. `paint` are the paint layers that are left behind. */
-export function leftBehind(doc: MapDoc, squares: Square[], paint: PaintLayer[] = hiddenFloors(doc, squares)): string[] {
+/** The hidden and locked layers with an object or light whose middle is in the squares, a hand-drawn wall on them, or hidden with a floor there, bottom layer first, then of names and notes. `paint` are the paint layers that are left behind. */
+export function closedWithin(doc: MapDoc, squares: Square[], paint: PaintLayer[] = hiddenFloors(doc, squares)): (Layer | TextRow)[] {
   const inside = new Set(squares.map((s) => s.y * doc.width + s.x));
   const within = ({ pos }: { pos: Vec2 }) => pos.x >= 0 && pos.x < doc.width && inside.has(Math.floor(pos.y) * doc.width + Math.floor(pos.x));
   const texts: TextRow[] = (['names', 'notes'] as const).filter((k) => doc[k]?.items.some(within)).map((k) => textRow(doc, k));
@@ -139,8 +139,11 @@ export function leftBehind(doc: MapDoc, squares: Square[], paint: PaintLayer[] =
   // Rooms don't move when Walls is closed, but floor without rooms does.
   const touches = (q: Vec2) => squaresAt(q).some((s) => inMap(doc, s) && inside.has(s.y * doc.width + s.x));
   if (doc.walls.some((x) => !x.room && x.points.every(touches))) holds.add(wallsLayer(doc));
-  return [...doc.layers.filter((l) => holds.has(l)), ...texts].filter((l) => !isOpen(l)).map((l) => l.name);
+  return [...doc.layers.filter((l) => holds.has(l)), ...texts].filter((l) => !isOpen(l));
 }
+
+/** The names of those layers. */
+export const leftBehind = (doc: MapDoc, squares: Square[], paint?: PaintLayer[]): string[] => closedWithin(doc, squares, paint).map((l) => l.name);
 
 /**
  * `rooms`, in which `from` was set down on `to`, with what `landShape` works out anew as it was: the moved

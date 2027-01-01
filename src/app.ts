@@ -25,13 +25,13 @@ import { beneathOf } from './model/beneath';
 import type { FloorWay } from './model/floors';
 import { guideFloor } from './model/floorGuide';
 import { itemsInBox } from './model/boxSelect';
-import { clipIds, clipOfMap, copyItems, duplicateItems, landing, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
+import { clipIds, clipOfMap, copyItems, duplicateItems, landing, needsObjectLayer, outlineOf, pasteAt, pasteBy, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
 import { History, type Command, type FloorStep, type NewFloor } from './model/history';
 import { houseOf, list, type Floor, type House } from './model/house';
-import { copyHouse, pasteOthers, saidOfPaint } from './model/houseClip';
+import { copyHouse, pasteOthers, pasteWithLayer, saidOfPaint } from './model/houseClip';
 import { deleteOthers, deleteRest, takeOff } from './model/placeHouse';
 import { wholeRooms } from './model/wholeRooms';
 import { wheelFactor } from './editor/wheel';
@@ -53,7 +53,7 @@ import { planRoomChange } from './model/rooms';
 import { batch, setCave, setRooms } from './model/commands';
 import { stampCave } from './model/caves';
 import { caveShape, distanceAt } from './model/caveShape';
-import type { AssetId, Layer, LayerKind, MapDoc, MapName, MapPath, Vec2, Wall, WallKind } from './model/types';
+import type { AssetId, Layer, LayerKind, MapDoc, MapName, MapPath, ObjectsLayer, Vec2, Wall, WallKind } from './model/types';
 import { ArtPacks } from './packs/artPacks';
 import { PackStore } from './packs/packStore';
 import type { Platform } from './platform/types';
@@ -72,8 +72,8 @@ import { forgetThumbnails } from './ui/thumbnails';
 import { ZOOM_STEP, type MapView } from './render/viewport';
 
 type Listener = () => void;
-/** What a step does on the floors that aren't open. */
-type Around = Pick<Exclude<Placed, Refusal>, 'others' | 'added' | 'says'>;
+/** What a step does on the floors that aren't open, and the layer for objects that it adds to the open one. */
+type Around = Pick<Exclude<Placed, Refusal>, 'others' | 'added' | 'says'> & { layer?: ObjectsLayer };
 /** A copy of what is selected; `says` names what hidden and locked layers of a house kept back, by floor. */
 type Copied = ReturnType<typeof copyItems> & { says?: string[] };
 
@@ -759,9 +759,8 @@ export class App implements ToolContext {
     return house ? copyHouse(house) : copyItems(this.doc, this.selection);
   }
 
-  /** Ends a stroke or drag first when there is something to copy, so that the copy and the map agree; with nothing to copy it goes on. */
-  private landAndCopy<T extends Copied>(copy: () => T): T {
-    const copied = copy();
+  /** Ends a stroke or drag first when there is something to copy, so that the copy and the map agree; with nothing to copy it goes on. `copied` is what `copy` gave before, if it was asked already. */
+  private landAndCopy<T extends Copied>(copy: () => T, copied = copy()): T {
     if (!copied.clip) return copied;
     const was = this.history.revision;
     landTool(this.activeTool);
@@ -873,26 +872,29 @@ export class App implements ToolContext {
    * have yet, `also` what else there is to say once it is done.
    */
   private paste(clip: Clip, at: Vec2, inHand = false, art: RoomInHand['art'] = [], also: string[] = []): boolean {
+    const whole = !!clip.others?.length;
     // What is typed ends before the steps are worked out.
-    if (clip.others?.length) this.writing.land();
-    let p = pasteAt(this.doc, clip, at, this.pasteTargets(clip), newId);
-    const around = 'notice' in p ? {} : this.pasteAround(clip, at, p);
+    if (whole) this.writing.land();
+    const { doc } = this, d = landing(doc, clip, at);
+    if ('notice' in d) return this.applyPlaced(d);
+    // The map may have no object layer that players see: one is added, with a house in the same step, else as when placing an object.
+    const layer = needsObjectLayer(doc, clip) ? resolveTarget(doc, forPlayers(doc, this.mem), 'objects').create : undefined;
+    let p = whole && layer ? pasteWithLayer(doc, clip, d, this.pasteTargets(clip), layer, newId) : pasteBy(doc, clip, d, this.pasteTargets(clip), newId);
+    const around = 'notice' in p ? {} : this.pasteAround(clip, d, p);
     if ('notice' in around) return this.applyPlaced(around);
-    if (!('notice' in p) && !this.pasteTargets(clip).objects && needsObjectLayer(this.doc, clip)) {
-      // The map has no object layer that players see: one is added, as when placing an object.
-      this.setMemory(claimLayer(this.doc, this.history, forPlayers(this.doc, this.mem), 'objects').mem);
-      p = pasteAt(this.doc, clip, at, this.pasteTargets(clip), newId);
+    if (!('notice' in p) && !whole && layer) {
+      this.setMemory(claimLayer(doc, this.history, forPlayers(doc, this.mem), 'objects').mem);
+      p = pasteBy(doc, clip, d, this.pasteTargets(clip), newId);
     }
     if (!('notice' in p)) this.library.addArt(art.splice(0));
-    return this.finishPaste(p, inHand, around, also);
+    return this.finishPaste(p, inHand, whole ? { ...around, layer } : around, also);
   }
 
-  /** What setting the clip down at `at`, with `here` on the open floor, does above and below it; nothing for a clip of one floor. */
-  private pasteAround(clip: Clip, at: Vec2, here: Exclude<Paste, Refusal>): Around | Refusal {
+  /** What setting the clip down moved by `d`, with `here` on the open floor, does above and below it; nothing for a clip of one floor. */
+  private pasteAround(clip: Clip, d: Vec2, here: Exclude<Paste, Refusal>): Around | Refusal {
     const { building, doc } = this;
     if (!building || !clip.others?.length) return {};
-    const d = landing(doc, clip, at), { openId } = building, known = building.floors();
-    if ('notice' in d) return d;
+    const { openId } = building, known = building.floors();
     const floors = known.length ? known : [{ id: openId, level: 0, name: doc.name, doc }], p = pasteOthers(clip, d, floors, openId, newId);
     if ('notice' in p) return p;
     return { others: p.steps, added: p.added, says: [...saidOfPaint(floors.find((f) => f.id === openId)!.name, doc, clip, d, here), ...p.says] };
@@ -908,7 +910,7 @@ export class App implements ToolContext {
       return;
     }
     if (!this.fits(first.clip.rooms ? pasteAt(this.doc, first.clip, this.pastePoint(), this.pasteTargets(first.clip), newId) : duplicateItems(this.doc, first.clip, newId))) return;
-    const { clip, leftOut, says = [] } = this.landAndCopy(() => this.copied());
+    const { clip, leftOut, says = [] } = this.landAndCopy(() => this.copied(), first);
     if (!clip) return;
     // What is only being drawn ends as when another tool is picked. After the copy: a finished road is selected.
     this.finishPending();
@@ -919,13 +921,14 @@ export class App implements ToolContext {
     } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantTake('copied')}.`);
   }
 
-  private finishPaste(p: Paste, inHand = false, around: Around = {}, also: string[] = []): boolean {
+  private finishPaste(p: Paste, inHand = false, { layer, ...around }: Around = {}, also: string[] = []): boolean {
     if ('notice' in p) return this.applyPlaced(p);
     // Picking Select again would put away what is in the hand.
     if (!inHand) this.setTool('select');
     this.applyPlaced({ ...p, ground: p.ground ? [p.ground] : [], ...around }, also);
     // A house clears the paint of other layers there too.
     if (around.others && p.ground) this.markGroundDirty(p.ground.rect);
+    if (layer) this.setMemory(remember(forPlayers(this.doc, this.mem), layer));
     this.selectLayerOf(p.ids);
     return true;
   }
