@@ -1,6 +1,6 @@
 import { landArea, liftArea } from './areas';
 import { batch, replaceArea, replaceWall, setCave, setPathPoints, setRooms, updateLight, updateObject } from './commands';
-import type { Command, FloorStep } from './history';
+import type { Command, FloorStep, NewFloor } from './history';
 import { isOpen, itemLayer, lightsLayer, refusal, type Refusal, roofsLayer, wallsLayer } from './layers';
 import type { GroundRect } from './mapDoc';
 import { clampPathPoint } from './pathStyles';
@@ -22,9 +22,10 @@ import { roomsWhole, wholeRooms, type WholeRooms } from './wholeRooms';
  * A move ready to apply, or the reason there is none. `ids` is what to select after it, `ground` what it
  * paints; `roofsHidden` says that a roof that isn't being moved gives way on a hidden layer. `stayed` names the
  * hidden and locked layers with objects, lights, names, notes or a floor in the moved rooms, which are left behind, bottom layer first.
- * For a house with floors `others` are the steps on its other floors, and `says` whole sentences about those.
+ * For a house with floors `others` are the steps on its other floors, `added` the floors that have to be made for it, and
+ * `says` whole sentences about them.
  */
-export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[]; others?: FloorStep[]; says?: string[] } | Refusal;
+export type Placed = { command: Command; ids: string[]; ground: { rect: GroundRect; layer: string }[]; roofsHidden?: true; stayed?: string[]; others?: FloorStep[]; added?: NewFloor[]; says?: string[] } | Refusal;
 /** What goes of a floor: whole rooms by their ids, whatever walls they have left, and squares with floor but no room. `along` names things that go too but aren't to be selected after it. */
 export interface FloorPart { rooms: number[]; boards: Square[]; along?: string[] }
 /** The same for whole rooms, before the things in them are added to the command. */

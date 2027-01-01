@@ -69,6 +69,38 @@ for (const style of ['masonry', 'rough', 'wood', 'battlement', 'plain']) {
   });
 }
 
+test('a house pasted on a map without floors: the players get nothing of the secrets on the floors that are added', async ({ page }) => {
+  await openApp(page);
+  /** The files of the added upper floor, after a house with or without secrets there was copied and pasted. */
+  const pasted = async (secrets: boolean) => {
+    await page.evaluate((secrets) => {
+      const w = window as any, app = w.__app, { MapBuilder } = w.__templates, { session } = w.__shell.actions;
+      const up = new MapBuilder('H, upper floor', 20, 14, 'solid-rock').room(3, 3, 6, 6).room(7, 3, 9, 6).obj('crate', 4, 4), ground = new MapBuilder('H', 20, 14, 'grass').room(3, 3, 9, 6);
+      if (secrets) up.opening('secret', 7, 4.5);
+      if (secrets) {
+        up.doc.layers.splice(2, 0, { id: 'gm', kind: 'objects', name: 'GM only', gm: true });
+        up.doc.objects.push({ id: 'trap', asset: 'starter:spiked-pit', pos: { x: 5.5, y: 5.5 }, rotation: 0, scale: 1, flipX: false, z: 1, layer: 'gm' });
+        up.doc.notes = { items: [{ id: 'n', number: 1, title: 'Ghost', text: 'It hides.', pos: { x: 8.5, y: 4.5 } }] };
+      }
+      session.addBuilding([up.doc, ground.doc], 1);
+      app.selectAll();
+      app.copySelection();
+      session.addMap(new MapBuilder(secrets ? 'Village' : 'Hamlet', 20, 14, 'grass').doc);
+      app.pasteCopy();
+      app.tools.select.landAt({ x: 12, y: 7 });
+      session.switchTo(session.building()[0].id);
+    }, secrets);
+    return { map: await make(page, { kind: 'uvtt' }), image: await make(page, { kind: 'image' }) };
+  };
+  const without = await pasted(false), withThem = await pasted(true);
+  expect(await page.evaluate(() => { const { doc } = (window as any).__app; return [doc.name, doc.objects.length, doc.notes.items.length, doc.walls.some((w: any) => w.kinds.includes('secret'))]; })).toEqual(['Village, upper floor', 2, 1, true]);
+  expect(withThem.map.secrets).not.toBeNull();
+  expect(squares(withThem.map.img, without.map.img)).toEqual([]);
+  expect(squares(withThem.image.img, without.image.img)).toEqual([]);
+  expect(withThem.map.text).not.toMatch(/secret|"gm|GM only|Ghost|hides/i);
+  expect(withThem.map.u.portals).toEqual(without.map.u.portals);
+});
+
 test("the GM's picture has the map's size, and nothing where there are no secrets", async ({ page }) => {
   await openApp(page);
   await build(page, { style: 'masonry', secrets: true });

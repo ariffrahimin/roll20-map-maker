@@ -2551,4 +2551,6 @@ test('what is said of other floors follows what is said of the open one, each wi
   expect(placedNotice(doc, { ...p, stayed: ['Lights'] })).toBe('What is on Lights stayed where it was');
   expect(placedNotice(doc, { ...p, says: ['On Cellar it took the place of other rooms.'] })).toBe('On Cellar it took the place of other rooms.');
   expect(placedNotice(doc, { ...p, roofsHidden: true, stayed: ['Lights'], says: ['One.', 'Two.'] })).toBe(`${roofs} is hidden. What is on Lights stayed where it was. One. Two.`);
+  expect(placedNotice(doc, p, ['1 picture is left out'])).toBe('1 picture is left out');
+  expect(placedNotice(doc, { ...p, says: ['Added Cellar.'] }, ['1 picture is left out'])).toBe('1 picture is left out. Added Cellar.');
 });

@@ -167,10 +167,11 @@ export function showBox(ctx: ToolContext, box: { from: Square; to: Square } | nu
   ctx.setPreviewLabel(r && at ? { text: `${r.w} × ${r.h}`, at } : null);
 }
 
-/** What to say once `p` is applied, or null: a hidden roof that changed, layers whose things didn't come along, and what happened on other floors. */
-export function placedNotice(doc: MapDoc, p: Exclude<Placed, Refusal>): string | null {
+/** What to say once `p` is applied, or null: a hidden roof that changed, layers whose things didn't come along, and what happened on other floors. `also` is what else there is to say, each without a full stop. */
+export function placedNotice(doc: MapDoc, p: Exclude<Placed, Refusal>, also: string[] = []): string | null {
   const here: string[] = p.roofsHidden ? [`${roofsLayer(doc).name} is hidden`] : [], { stayed = [], says = [] } = p;
   if (stayed.length) here.push(`What is on ${[stayed.slice(0, -1).join(', '), ...stayed.slice(-1)].filter(Boolean).join(' and ')} stayed where it was`);
+  here.push(...also);
   if (here.length + says.length < 2) return here[0] ?? says[0] ?? null;
   return [...here.map((s) => `${s}.`), ...says].join(' ');
 }

@@ -380,7 +380,17 @@ export function createProjectActions(app: App, ui: {
       return session!.revision;
     },
     floors: () => session!.building().map((m) => ({ id: m.id, level: m.floor!.level, name: floorName(m), doc: m.openable ? session!.mapDoc(m.id) : null })),
-    apply: (steps, added) => session!.applyShared(steps, added),
+    apply(steps, added = []) {
+      const s = session!, floors = s.building(), levels = floors.length ? floors.map((m) => m.floor!.level) : [0], taken = s.maps.map((m) => m.name);
+      const { name } = floors.find((m) => m.floor!.level === 0) ?? s.maps.find((m) => m.id === s.activeId)!;
+      let top = Math.max(...levels), bottom = Math.min(...levels);
+      for (const { doc, way } of added) {
+        doc.name = newFloorName(name, way === 'above' ? ++top : --bottom, taken);
+        taken.push(doc.name);
+      }
+      s.applyShared(steps, added);
+      return s.building().filter((m) => added.some(({ doc }) => doc === s.mapDoc(m.id))).map(floorName);
+    },
     step(way) {
       const done = session!.step(way), other = done && 'first' in done && session!.maps.find((m) => m.id === done.first.id);
       return other && other.floor ? { first: { id: other.id, name: floorName(other) } } : done;

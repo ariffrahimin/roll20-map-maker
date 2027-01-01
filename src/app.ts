@@ -25,20 +25,21 @@ import { beneathOf } from './model/beneath';
 import type { FloorWay } from './model/floors';
 import { guideFloor } from './model/floorGuide';
 import { itemsInBox } from './model/boxSelect';
-import { clipIds, clipOfMap, copyItems, duplicateItems, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
+import { clipIds, clipOfMap, copyItems, duplicateItems, landing, needsObjectLayer, outlineOf, pasteAt, turnClip, type Clip, type Paste, type Targets } from './model/clipboard';
 import type { SettingsStore } from './settings/settings';
 import { deleteItems } from './model/deleteItems';
 import { clampToMap } from './model/geometry';
 import { History, type Command, type FloorStep, type NewFloor } from './model/history';
-import { houseOf, type Floor, type House } from './model/house';
-import { deleteRest } from './model/placeHouse';
+import { houseOf, list, type Floor, type House } from './model/house';
+import { copyHouse, pasteOthers, saidOfPaint } from './model/houseClip';
+import { deleteOthers, deleteRest, takeOff } from './model/placeHouse';
 import { wholeRooms } from './model/wholeRooms';
 import { wheelFactor } from './editor/wheel';
 import { createMap, type GroundRect } from './model/mapDoc';
 import { keptAfterSize, resizeMap, type SizeChange } from './model/mapSize';
 import type { ScatterInstance } from './model/scatterPlace';
 import * as layerCommands from './model/layerCommands';
-import { layerById, layerOfItem, roofsLayer } from './model/layers';
+import { type Refusal, layerById, layerOfItem, roofsLayer } from './model/layers';
 import { noticeMs } from './ui/noticeBar';
 import { KIND_NAME, openingById, watchOpenings } from './model/openings';
 import { gridKey } from './model/origin';
@@ -65,11 +66,16 @@ import { READY_ROOMS } from './rooms/readyRooms';
 import { drawRoom } from './rooms/roomPicture';
 import { readyRoom, type RoomInHand } from './rooms/takeRoom';
 import { SavedRooms } from './rooms/savedRooms';
+import type { ToSave } from './ui/saveRoom';
 import type { ThemeController } from './ui/theme';
 import { forgetThumbnails } from './ui/thumbnails';
 import { ZOOM_STEP, type MapView } from './render/viewport';
 
 type Listener = () => void;
+/** What a step does on the floors that aren't open. */
+type Around = Pick<Exclude<Placed, Refusal>, 'others' | 'added' | 'says'>;
+/** A copy of what is selected; `says` names what hidden and locked layers of a house kept back, by floor. */
+type Copied = ReturnType<typeof copyItems> & { says?: string[] };
 
 /** The kind of layer each tool puts things on. */
 const TOOL_LAYER: Partial<Record<ToolId, LayerKind>> = { brush: 'paint', room: 'walls', wall: 'walls', light: 'lights', scatter: 'objects', path: 'objects' };
@@ -93,8 +99,8 @@ export interface Building {
   readonly revision: number;
   /** With their names as the Floors list shows them; none for a map without floors. */
   floors(): Floor[];
-  /** Does the steps as one. What is being typed or half drawn has to end before they are worked out. */
-  apply(steps: FloorStep[], added?: NewFloor[]): void;
+  /** Does the steps as one. What is being typed or half drawn has to end before they are worked out. The `added` floors are named here; back come their names in the Floors list, highest first. */
+  apply(steps: FloorStep[], added?: NewFloor[]): string[];
   step(way: 'undo' | 'redo'): StepDone;
   /** Whether the project has this map and it can be opened. */
   has(id: string): boolean;
@@ -704,23 +710,32 @@ export class App implements ToolContext {
   cutSelection(): void {
     // As with Delete: a room being dragged out against a picked wall would have a gap there.
     if (!this.selection.length || this.tools.room.dragging) return;
-    const clip = this.take('Cut');
-    const del = clip && deleteItems(this.doc, clipIds(clip), newId);
+    const clip = this.take('Cut'), house = clip && this.along(), { building } = this;
+    const del = clip && (house ? takeOff(house.open, clipIds(clip), newId) : deleteItems(this.doc, clipIds(clip), newId));
     if (!del) return;
     if ('notice' in del) return this.notify(del.notice, del.blocked);
-    this.history.apply(del);
+    const others = house && deleteOthers(house, newId);
+    if (others && 'notice' in others) return this.notify(others.notice);
+    if (others) building!.apply([{ id: building!.openId, command: del }, ...others.steps]);
+    else this.history.apply(del);
     this.clip = { ...clip, cut: true };
     // A wall that stays with the room next door is no longer picked: the next Delete would take it.
     const cut = new Set(clipIds(clip));
     this.afterHistory(this.selection.filter((id) => !cut.has(id)));
+    if (others) this.followFloors(true);
   }
 
-  /** What Copy would take now, for keeping it as a room; null, with a notice, when that is nothing. What was copied before stays. */
-  clipToSave(): ReturnType<typeof copyItems> & { clip: Clip } | null {
+  /** What Copy would take now of the open floor, for keeping it as a room, and with it the whole house if it has other floors; null, with a notice, when that is nothing. What was copied before stays. */
+  clipToSave(): ToSave | null {
     this.writing.land();
     if (!this.selection.length) return null;
-    const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
-    if (clip) return { clip, leftOut };
+    const { clip, leftOut, house } = this.landAndCopy((): Copied & Pick<ToSave, 'house'> => {
+      const plain = copyItems(this.doc, this.selection), h = this.house();
+      if (!h?.others.length) return plain;
+      const whole = copyHouse(h);
+      return { ...plain, house: { clip: whole.clip, says: whole.says, all: this.settings.get().allFloors } };
+    });
+    if (clip) return { clip, leftOut, ...(house && { house }) };
     this.notify(cantTake('saved'));
     return null;
   }
@@ -730,18 +745,27 @@ export class App implements ToolContext {
     // What is typed ends first: a name without a letter isn't there to copy.
     this.writing.land();
     if (!this.selection.length) return null;
-    const { clip, leftOut } = this.landAndCopy(copyItems(this.doc, this.selection));
+    const { clip, leftOut, says = [] } = this.landAndCopy(() => this.copied());
     if (clip) this.clip = clip;
-    if (leftOut) this.notify(!clip ? this.cantCopyAny() : `${done}. ${cantTake('copied')}${done === 'Cut' ? ', so they stay' : ''}.`);
+    if (!clip) {
+      if (leftOut) this.notify(this.cantCopyAny());
+    } else if (leftOut || says.length) this.notify([`${done}.`, ...(leftOut ? [`${cantTake('copied')}${done === 'Cut' ? ', so they stay' : ''}.`] : []), ...says].join(' '));
     return clip;
   }
 
+  /** A copy of what is selected: a house with all its floors, unless the GM wants the open one alone. */
+  private copied(): Copied {
+    const house = this.along();
+    return house ? copyHouse(house) : copyItems(this.doc, this.selection);
+  }
+
   /** Ends a stroke or drag first when there is something to copy, so that the copy and the map agree; with nothing to copy it goes on. */
-  private landAndCopy(copied: ReturnType<typeof copyItems>): ReturnType<typeof copyItems> {
+  private landAndCopy<T extends Copied>(copy: () => T): T {
+    const copied = copy();
     if (!copied.clip) return copied;
     const was = this.history.revision;
     landTool(this.activeTool);
-    return this.history.revision === was ? copied : copyItems(this.doc, this.selection);
+    return this.history.revision === was ? copied : copy();
   }
 
   /** Why nothing that is selected can be copied. */
@@ -752,7 +776,7 @@ export class App implements ToolContext {
 
   /** Adds what was copied, under the pointer or in the middle of the view. Rooms wait for a click there. */
   pasteCopy(): void {
-    if (!this.clip || !this.fits(pasteAt(this.doc, this.clip, this.pastePoint(), this.pasteTargets(), newId))) return;
+    if (!this.clip || !this.fits(pasteAt(this.doc, this.clip, this.pastePoint(), this.pasteTargets(this.clip), newId))) return;
     this.finishPending();
     if (this.clip.rooms) this.setRoomsDown(this.clip);
     else this.paste(this.clip, this.pastePoint());
@@ -789,7 +813,7 @@ export class App implements ToolContext {
     const room = await open().catch(() => null);
     if (this.wish !== wish) return false;
     if (!room) this.notify("This room can't be read");
-    if (!room || !this.fits(pasteAt(this.doc, room.clip, this.pastePoint(), this.pasteTargets(), newId))) {
+    if (!room || !this.fits(pasteAt(this.doc, room.clip, this.pastePoint(), this.pasteTargets(room.clip), newId))) {
       this.dropWish();
       return false;
     }
@@ -800,8 +824,8 @@ export class App implements ToolContext {
     this.setTool('select');
     let { lost } = room;
     select.startSetDown(room.clip, this.pastePoint(), (turned, to) => {
-      if (!this.paste(turned, to, true, room.art)) return false;
-      if (lost) this.notify(`${lost} picture${lost === 1 ? '' : 's'} of this room can't be read and ${lost === 1 ? 'is' : 'are'} left out`);
+      const also = lost ? [`${lost} picture${lost === 1 ? '' : 's'} of this room can't be read and ${lost === 1 ? 'is' : 'are'} left out`] : [];
+      if (!this.paste(turned, to, true, room.art, also)) return false;
       lost = 0;
       return true;
     }, room.picture ?? undefined);
@@ -836,49 +860,72 @@ export class App implements ToolContext {
     this.tools.select.startSetDown(clip, this.pastePoint(), (turned, to) => this.paste(turned, to, true));
   }
 
-  private pasteTargets(): Targets {
+  /** Where a paste goes on the open map. A house with floors is to look there as it does on the others: as it was copied. */
+  private pasteTargets(clip: Clip): Targets {
     // What isn't secret stays that way, also while the GM's layer is selected.
     const open = resolveTarget(this.doc, forPlayers(this.doc, this.mem), 'objects').layer, chosen = layerById(this.doc, this.mem.selected);
-    return { objects: open?.id ?? '', paint: this.layerTarget('paint')!.id, ...(chosen?.kind === 'objects' && chosen.gm && { gm: chosen.id }) };
+    return { objects: open?.id ?? '', paint: this.layerTarget('paint')!.id, ...(chosen?.kind === 'objects' && chosen.gm && { gm: chosen.id }), ...(clip.others?.length && { asCopied: true }) };
   }
 
-  /** `inHand`: the pointer chose the place, and the tool says whether it stays in the hand. `art` is what the project doesn't have yet. */
-  private paste(clip: Clip, at: Vec2, inHand = false, art: RoomInHand['art'] = []): boolean {
-    let p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
-    if (!('notice' in p) && !this.pasteTargets().objects && needsObjectLayer(this.doc, clip)) {
+  /**
+   * Sets a clip down, whether it was copied or comes from the Library: a house with all floors that the clip has, as one step.
+   * `inHand`: the pointer chose the place, and the tool says whether it stays in the hand. `art` is what the project doesn't
+   * have yet, `also` what else there is to say once it is done.
+   */
+  private paste(clip: Clip, at: Vec2, inHand = false, art: RoomInHand['art'] = [], also: string[] = []): boolean {
+    // What is typed ends before the steps are worked out.
+    if (clip.others?.length) this.writing.land();
+    let p = pasteAt(this.doc, clip, at, this.pasteTargets(clip), newId);
+    const around = 'notice' in p ? {} : this.pasteAround(clip, at, p);
+    if ('notice' in around) return this.applyPlaced(around);
+    if (!('notice' in p) && !this.pasteTargets(clip).objects && needsObjectLayer(this.doc, clip)) {
       // The map has no object layer that players see: one is added, as when placing an object.
       this.setMemory(claimLayer(this.doc, this.history, forPlayers(this.doc, this.mem), 'objects').mem);
-      p = pasteAt(this.doc, clip, at, this.pasteTargets(), newId);
+      p = pasteAt(this.doc, clip, at, this.pasteTargets(clip), newId);
     }
     if (!('notice' in p)) this.library.addArt(art.splice(0));
-    return this.finishPaste(p, inHand);
+    return this.finishPaste(p, inHand, around, also);
+  }
+
+  /** What setting the clip down at `at`, with `here` on the open floor, does above and below it; nothing for a clip of one floor. */
+  private pasteAround(clip: Clip, at: Vec2, here: Exclude<Paste, Refusal>): Around | Refusal {
+    const { building, doc } = this;
+    if (!building || !clip.others?.length) return {};
+    const d = landing(doc, clip, at), { openId } = building, known = building.floors();
+    if ('notice' in d) return d;
+    const floors = known.length ? known : [{ id: openId, level: 0, name: doc.name, doc }], p = pasteOthers(clip, d, floors, openId, newId);
+    if ('notice' in p) return p;
+    return { others: p.steps, added: p.added, says: [...saidOfPaint(floors.find((f) => f.id === openId)!.name, doc, clip, d, here), ...p.says] };
   }
 
   /** Adds a copy of the selection beside it, or lets the pointer choose the place when it holds rooms; what Paste adds stays as it was. */
   duplicateSelection(): void {
     this.writing.land();
     if (!this.selection.length) return;
-    const first = copyItems(this.doc, this.selection);
+    const first = this.copied();
     if (!first.clip) {
       if (first.leftOut) this.notify(this.cantCopyAny());
       return;
     }
-    if (!this.fits(first.clip.rooms ? pasteAt(this.doc, first.clip, this.pastePoint(), this.pasteTargets(), newId) : duplicateItems(this.doc, first.clip, newId))) return;
-    const { clip, leftOut } = this.landAndCopy(first);
+    if (!this.fits(first.clip.rooms ? pasteAt(this.doc, first.clip, this.pastePoint(), this.pasteTargets(first.clip), newId) : duplicateItems(this.doc, first.clip, newId))) return;
+    const { clip, leftOut, says = [] } = this.landAndCopy(() => this.copied());
     if (!clip) return;
     // What is only being drawn ends as when another tool is picked. After the copy: a finished road is selected.
     this.finishPending();
     if (clip.rooms) {
       this.setRoomsDown(clip);
-      if (leftOut) this.notify(cantTake('copied'));
+      if (says.length) this.notify([...(leftOut ? [`${cantTake('copied')}.`] : []), ...says].join(' '));
+      else if (leftOut) this.notify(cantTake('copied'));
     } else if (this.finishPaste(duplicateItems(this.doc, clip, newId)) && leftOut) this.notify(`Duplicated. ${cantTake('copied')}.`);
   }
 
-  private finishPaste(p: Paste, inHand = false): boolean {
+  private finishPaste(p: Paste, inHand = false, around: Around = {}, also: string[] = []): boolean {
     if ('notice' in p) return this.applyPlaced(p);
     // Picking Select again would put away what is in the hand.
     if (!inHand) this.setTool('select');
-    this.applyPlaced({ ...p, ground: p.ground ? [p.ground] : [] });
+    this.applyPlaced({ ...p, ground: p.ground ? [p.ground] : [], ...around }, also);
+    // A house clears the paint of other layers there too.
+    if (around.others && p.ground) this.markGroundDirty(p.ground.rect);
     this.selectLayerOf(p.ids);
     return true;
   }
@@ -940,15 +987,16 @@ export class App implements ToolContext {
     this.notify('Its other floors are still there', { button: 'Delete them too', run, holds });
   }
 
-  applyPlaced(p: Placed): boolean {
+  applyPlaced(p: Placed, also: string[] = []): boolean {
     if ('notice' in p) {
       this.notify(p.notice, p.blocked);
       return false;
     }
     const before = this.selection, { others } = p;
+    let added: string[] = [];
     // Together, so that who follows the map hears of the step when its things are picked: what goes along is worked out once.
     History.together([this.history], () => {
-      if (others) this.building!.apply([{ id: this.building!.openId, command: p.command }, ...others]);
+      if (others) added = this.building!.apply([{ id: this.building!.openId, command: p.command }, ...others], p.added);
       else this.history.apply(p.command);
       for (const g of p.ground) this.markGroundDirty(g.rect, g.layer);
       // What was there already stays picked, whatever layer was clicked since.
@@ -957,7 +1005,7 @@ export class App implements ToolContext {
     this.picks.note(p.command, before, this.selection);
     this.refresh();
     if (others) this.followFloors(true);
-    const says = placedNotice(this.doc, p);
+    const says = placedNotice(this.doc, added.length ? { ...p, says: [`Added ${list(added)}.`, ...(p.says ?? [])] } : p, also);
     if (says) this.notify(says, p.roofsHidden && roofsLayer(this.doc).id);
     return true;
   }

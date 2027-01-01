@@ -33,6 +33,13 @@ export function copyHouse(h: House): { clip: Clip; leftOut: boolean; says: strin
   };
 }
 
+/** What to say of the paint of a floor that the clip was set down on, when it doesn't look as it was copied. */
+export function saidOfPaint(name: string, doc: MapDoc, clip: Clip, d: Vec2, p: Exclude<Paste, Refusal>): string[] {
+  if (!p.ground) return [];
+  const over = lockedOver(doc, squaresTaken(clip.rooms, clip.boards, d), layerById(doc, p.ground.layer) as PaintLayer);
+  return [...lockedOverOn(name, over.map((l) => l.name)), ...(p.covers ? [coversOn(name)] : [])];
+}
+
 /** Pastes on a map that isn't open. A layer that it lacks for what players see is part of the step. */
 function pasteOn(doc: MapDoc, clip: Clip, d: Vec2, newId: () => string): Paste {
   const { create, ...to } = targetsOf(doc);
@@ -69,8 +76,7 @@ export function pasteOthers(clip: Clip, d: Vec2, floors: readonly Floor[], open:
         const p = pasteOn(as, part, step, newId), on = floorSquares(as);
         if ('notice' in p) return refusedOn(name, p);
         if (squares.some((s) => on[s.y * doc.width + s.x])) took.push(name);
-        if (p.ground) says.push(...lockedOverOn(name, lockedOver(as, squares, layerById(as, p.ground.layer) as PaintLayer).map((l) => l.name)));
-        if (p.covers) says.push(coversOn(name));
+        says.push(...saidOfPaint(name, as, part, step, p));
         if (p.roofsHidden) says.push(roofsHiddenOn(name, doc));
         command = p.command;
       }

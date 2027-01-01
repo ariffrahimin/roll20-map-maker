@@ -421,19 +421,22 @@ for (const alone of [false, true]) test(`${alone ? 'a scatter area saved by itse
 });
 
 /**
- * Has the app save what is picked as a house: beside it a terrace with a crate and a lamp, above it a floor of 4 × 3
- * with a chest, and a cellar of 2 × 2. `all`: whether "All its floors" is ticked.
+ * Opens the upper floor of a house and picks its room, with a table and a chair in it. A terrace with a crate and a lamp
+ * lies beside the room, above it an attic of 4 × 3 with a chest and a lamp on a hidden layer, below it the ground floor.
  */
-const asHouse = (page: Page, all: boolean) => page.evaluate((all) => {
-  const w = window as any, app = w.__app, map = () => new w.__templates.MapBuilder('x', 20, 16, 'grass'), of = (b: any) => w.__rooms.clipOfMap(b.doc);
-  // What the app itself gives, also the second time.
-  delete app.clipToSave;
-  const { clip } = app.clipToSave(), terrace = new w.__templates.MapBuilder('x', 20, 16, 'solid-rock').paint(12, 4, 15, 7, 'wood-planks').obj('crate', 13.5, 5.5).light(14, 5, 3);
-  terrace.doc.floor = { building: 'x', level: 1, open: true };
-  const { boards, objects, lights } = of(terrace), open = { ...clip, boards, objects: [...clip.objects, ...objects], lights: [...clip.lights, ...lights] };
-  const others = [{ by: 1, shift: { x: 0, y: 0 }, clip: of(map().obj('chest', 5.5, 5.5).room(4, 4, 7, 6)) }, { by: -1, shift: { x: 0, y: 0 }, clip: of(map().room(4, 4, 5, 5)) }];
-  app.clipToSave = () => ({ clip, leftOut: false, house: { clip: { ...open, others }, says: ['What is on Lights was left out on Upper floor.'], all } });
-}, all);
+async function house(page: Page) {
+  await page.evaluate(() => {
+    const w = window as any, app = w.__app, { session } = w.__shell.actions, map = (name: string, ground = 'solid-rock') => new w.__templates.MapBuilder(name, 20, 16, ground);
+    const attic = map('H, attic').room(4, 4, 7, 6).obj('chest', 5.5, 5.5).light(6, 5, 3).doc, ground = map('H', 'grass').room(3, 3, 8, 6).doc;
+    const upper = map('H, upper floor').room(3, 3, 8, 6).obj('table', 5, 5).obj('chair', 7, 5).paint(9, 3, 12, 6, 'wood-planks').obj('crate', 10.5, 4.5).light(10, 5, 3).doc;
+    attic.layers.find((l: any) => l.kind === 'lights').hidden = true;
+    session.addBuilding([attic, upper, ground], 2);
+    session.switchTo(session.building()[1].id);
+    app.setTool('select');
+    app.select([...upper.walls, ...upper.objects.filter((o: any) => o.asset !== 'starter:crate')].map((x: any) => x.id));
+  });
+}
+const allFloors = (page: Page, on: boolean) => page.evaluate((on) => { void (window as any).__app.settings.set({ allFloors: on }); }, on);
 const which = (page: Page) => page.locator('dialog[open] [data-floors]');
 const lit = (page: Page) => which(page).locator('button[aria-pressed="true"]').allTextContents();
 const savedFloors = (page: Page) => page.evaluate(() => (window as any).__app.saved.list().map((r: any) => [r.name, r.w, r.h, r.floors]));
@@ -444,7 +447,7 @@ test('a house is saved with all its floors, or only the one that is open', async
   await expect(nameBox(page)).toHaveValue('Room');
   await expect(which(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await asHouse(page, true);
+  await house(page);
   await saveButton(page).click();
   await expect(nameBox(page)).toHaveValue('House');
   await expect(which(page).locator('> span')).toHaveText('Which floors');
@@ -453,7 +456,7 @@ test('a house is saved with all its floors, or only the one that is open', async
   // The name is still what is typed at once.
   await page.keyboard.type('Mill');
   await page.keyboard.press('Enter');
-  await expect(noticeText(page)).toHaveText('Mill is saved in the Library. What is on Lights was left out on Upper floor.');
+  await expect(noticeText(page)).toHaveText('Mill is saved in the Library. What is on Lights was left out on Attic.');
   expect(await savedFloors(page)).toEqual([['Mill', 6, 4, 3]]);
   await saveButton(page).click();
   await which(page).getByRole('button', { name: 'Only this one' }).click();
@@ -462,21 +465,20 @@ test('a house is saved with all its floors, or only the one that is open', async
   await expect.poll(() => savedFloors(page)).toEqual([['House', 6, 4, 1], ['Mill', 6, 4, 3]]);
   await expect(noticeText(page)).toHaveText('House is saved in the Library');
   // With the tick box off it is the other way round.
-  await asHouse(page, false);
+  await allFloors(page, false);
   await saveButton(page).click();
   await expect(nameBox(page)).toHaveValue('House 2');
   expect(await lit(page)).toEqual(['Only this one']);
   await page.keyboard.press('Escape');
   await actionsIdle(page);
   expect(await savedFloors(page)).toHaveLength(2);
-  // What was saved is whole: the terrace has its things, and the chest is on the floor above. One floor alone has neither the terrace nor what is on it.
+  // What was saved is whole: the terrace has its things, and the chest is in the attic. One floor alone has neither the terrace nor what is on it.
   const back = (floors: number) => page.evaluate(async (floors) => {
     const w = window as any, app = w.__app, { key } = app.saved.list().find((r: any) => r.floors === floors), { lost, clip } = await w.__rooms.readyRoom(key, await app.saved.open(key), null, app.library);
-    return { lost, things: clip.objects.length, lights: clip.lights.length, boards: !!clip.boards, wide: clip.from.width, others: clip.others?.map((o: any) => [o.by, o.clip.objects.map((x: any) => x.asset)]) };
+    return { lost, wide: clip.from.width, floors: [{ by: 0, clip }, ...(clip.others ?? [])].map((o: any) => [o.by, o.clip.objects.map((x: any) => x.asset.slice(8)), o.clip.lights.length, !!o.clip.boards]) };
   }, floors);
-  const { objects, lights } = await page.evaluate(() => (window as any).__app.doc);
-  expect(await back(3)).toEqual({ lost: 0, things: objects.length + 1, lights: lights.length + 1, boards: true, wide: 14, others: [[1, ['starter:chest']], [-1, []]] });
-  expect(await back(1)).toEqual({ lost: 0, things: objects.length, lights: lights.length, boards: false, wide: 8, others: undefined });
+  expect(await back(3)).toEqual({ lost: 0, wide: 8, floors: [[0, [], 0, false], [1, ['table', 'chair', 'crate'], 1, true], [2, ['chest'], 0, false]] });
+  expect(await back(1)).toEqual({ lost: 0, wide: 8, floors: [[0, ['table', 'chair'], 0, false]] });
 });
 
 test('saving changes nothing on the map', async ({ page }) => {
