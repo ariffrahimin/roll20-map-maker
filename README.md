@@ -245,6 +245,10 @@ npm test             # unit tests (Vitest)
 npm run test:e2e     # browser tests (Playwright, headless Chromium)
 ```
 
+On GitHub, every push gets the quick check (types, unit tests, a build). The browser tests run on
+`main`, for a pull request, and when you ask for them: **Actions → CI → Run workflow**, then choose
+the branch. Do that before you merge it.
+
 The speed checks in `tests/e2e/perf.spec.ts` run with software WebGL in headless Chromium. To
 check the real target of 16 ms per brush move on a machine with a GPU, run
 `PERF_BUDGET_MS=16 npm run test:e2e -- perf`.

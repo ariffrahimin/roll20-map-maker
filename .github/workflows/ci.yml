@@ -1,11 +1,23 @@
 name: CI
 
+# Every push gets the quick check, a few minutes. The browser tests take almost four hours of work, so they
+# run on main, for a pull request, and when asked for (Actions tab, CI, "Run workflow", choose the branch):
+# ask for them before merging a branch.
 on:
   push:
+    # Not for tags: a release's commit was checked when it reached main.
+    branches: ['**']
   pull_request:
+  workflow_dispatch:
+
+# A newer push to a branch makes the check of the older one pointless. On main every commit keeps its own.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  quick:
+    name: Quick check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -20,13 +32,44 @@ jobs:
       - name: Test writing files safely
         shell: bash
         run: rustc --edition 2024 --test src-tauri/src/safe_write.rs -o safe_write_test.exe && ./safe_write_test.exe
-      - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npm run test:e2e
+
+  browser:
+    name: Browser tests (${{ matrix.part }})
+    needs: quick
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      # One failing part must not hide what the others would say.
+      fail-fast: false
+      matrix:
+        # The speed tests are a quarter of the work, so they get a machine of their own. Files are
+        # named by what they aren't, so a new one is always in.
+        include:
+          - part: 1 of 3
+            args: e2e/(?!perf\.spec) --shard=1/3
+          - part: 2 of 3
+            args: e2e/(?!perf\.spec) --shard=2/3
+          - part: 3 of 3
+            args: e2e/(?!perf\.spec) --shard=3/3
+          - part: speed
+            args: e2e/perf\.spec
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run the browser tests
+        # set -f and no quotes: the arguments are split at spaces, and nothing else is read into them.
+        run: set -f; npm run test:e2e -- --fully-parallel $ARGS
         env:
           CI: 'true'
+          ARGS: ${{ matrix.args }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-results
+          name: playwright-results-${{ strategy.job-index }}
           path: test-results/
