@@ -194,7 +194,7 @@ test('nothing found says where to look', async ({ page }) => {
   await page.locator('[data-group-chip="Dungeon"]').click();
   await search(page).fill('house');
   await expect(answer(page).locator('.no-matches span')).toHaveText('No matches in Dungeon');
-  await expect(answer(page).locator('[data-search-other-tab]')).toHaveCount(0);
+  await expect(answer(page).locator('[data-search-other-tab]')).toHaveText('1 in Saved'); // the ready-made inn
   await page.locator('[data-search-everything]').click();
   await expect(shown(page)).toHaveCount(2); // the house, and the gatehouse
   await expect(page.locator('[data-group-chip=""]')).toHaveClass(/active/);
