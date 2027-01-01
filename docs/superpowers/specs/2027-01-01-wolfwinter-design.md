@@ -1,7 +1,7 @@
 # The "Wolfwinter" art pack: design (planned as "Frozen North")
 
-Date: 2027-01-01. Status: waiting for the owner's approval. They agreed on 2027-01-01 to 100 more Gemini requests, the name, and a
-pack without an app update.
+Date: 2027-01-01. Status: approved by the owner on 2027-01-01, with 100 more Gemini requests, the name, and no app
+update. Two corrections made with the plan: the crack in the glacier, and the time three packs may take (sections 2 and 7).
 
 A GM's party crosses a frozen bay to a village that has barred its doors, and follows tracks up the glacier to a ship that no sea
 could have carried there. Map Maker has one snow ground and nothing to put on it. Wolfwinter is the third art pack, and the first
@@ -54,12 +54,13 @@ rowboat; nothing here repeats them.
 
 ```
  On the ice    the glacier, a great ship frozen in it up to the deck, a wrecked hunters' camp, giant tracks,
-               and a long crack through which one sees the cave beneath
+               and a long dark crack with steps cut into the ice, down to the caves
  Below         the ship's hold, a hole in its side, and the caves where the ice meets the mountain:
                frozen warriors, a throne of ice, and a way out behind a secret door
 ```
 
 - The ship is drawn with Map Maker's own wooden walls and planks, so that one can walk on its deck and through its hold.
+- **The crack** is painted dark. Map Maker shows the floor beneath only through floors above the ground, not through the ground floor.
 - **Caves:** Map Maker draws their edges in dark stone. A test picture on 2027-01-01 showed that this looks right as a rock cave
   with a floor of snow or ice, and not as a tunnel through ice. So the caves here are in the mountain under the glacier.
 - Seven notes, a secret door, and what moves in the dark are for the GM only.
@@ -117,8 +118,8 @@ Map Maker shows a new pack only to those who open **Art packs…**.
   the GM shows in the players' files.
 - **In the versions people have:** the finished pack is downloaded, opened and exported in 0.14.0 and in 0.15.0, and 0.13.0 answers that
   it needs a newer version.
-- **All three packs together:** on one map, in one project, one removed while the others stay. They are ready within half a second of the start
-  screen.
+- **All three packs together:** on one map, in one project, one removed while the others stay. The start screen comes as
+  quickly as with two, and the third is ready at most 0.2 seconds after they are.
 - **By eye:** every piece on snow and on grass at 70 pixels per square; both maps in full, for players and for the GM.
 
 ## 8. What the owner is needed for
