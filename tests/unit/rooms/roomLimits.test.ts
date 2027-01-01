@@ -1,10 +1,11 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { AssetMeta, StoredAsset } from '../../../src/assets/types';
 import { clipOfMap } from '../../../src/model/clipboard';
 import type { MapDoc } from '../../../src/model/types';
-import { writeRoom } from '../../../src/rooms/roomFile';
+import { readRoom, writeRoom } from '../../../src/rooms/roomFile';
 import { mapOfClip } from '../../../src/rooms/roomMap';
+import { SavedRooms } from '../../../src/rooms/savedRooms';
 import { checkRoomFile } from '../../../src/rooms/sentRoom';
 import { MapBuilder } from '../../../src/templates/builder';
 import { piece } from '../assets/packPiece';
@@ -106,4 +107,22 @@ test('the largest room there can be is sent, with things far outside it', () => 
   for (const map of [doc, mapOfClip(clipOfMap(doc)!, 'Large', () => undefined)]) {
     expect(checkRoomFile(writeRoom([map], new Map(), label, null)).docs.map(snapshot)).toEqual([map].map(snapshot));
   }
+});
+
+test.each(['ground', 'up'] as const)('a file with a wall without end on the floor %s leaves the Library as it was', async (floor) => {
+  const store = new Map<string, Uint8Array>(), appDataWrite = vi.fn(async (k: string, d: Uint8Array) => void store.set(k, d));
+  const saved = new SavedRooms({ appDataList: async () => [...store.keys()], appDataRead: async (k) => store.get(k) ?? null, appDataWrite, appDataDelete: async (k) => void store.delete(k) });
+  await saved.load();
+  await saved.addFile(writeRoom(docs(), new Map(), label, null));
+  const before = [saved.list(), new Map(store)];
+  appDataWrite.mockClear();
+  await expect(saved.addFile(file(floor, (m) => { m.walls.find((w: any) => w.room).points[1].y = 2e9; }))).rejects.toThrow(BAD);
+  expect([saved.list(), store]).toEqual(before);
+  expect(appDataWrite).not.toHaveBeenCalled();
+});
+
+test('a room that is in the Library already is read as before, whatever lies in it', () => {
+  const far = file('up', (m) => { m.objects[0].pos.x = 6000; m.objects[0].scale = 200; });
+  expect(() => checkRoomFile(far)).toThrow(BAD);
+  expect(readRoom(far).docs.some((d) => d.objects.some((o) => o.pos.x === 6000 && o.scale === 200))).toBe(true);
 });
