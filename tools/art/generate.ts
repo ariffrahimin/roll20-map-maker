@@ -58,8 +58,8 @@ async function usePack(id: string): Promise<void> {
 /** In the private repository, which outlives this computer. */
 const KEPT_LOG = join(ART_DIR, '../..', PRIVATE, 'requests.log');
 const CALLS_LOGS = [join(ART_DIR, '.calls.log'), KEPT_LOG];
-/** The 303 used up to 0.13.0, and the 110 more the owner agreed to on 2026-12-31 for the Swallowed Temples pack. */
-const CALL_LIMIT = 413;
+/** The 413 up to the Swallowed Temples pack, of which 403 were used, and the 100 more the owner agreed to on 2027-01-01 for the Wolfwinter pack. */
+const CALL_LIMIT = 513;
 const TEXTURE_PX = 1536;
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 const MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
