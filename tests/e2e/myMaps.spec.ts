@@ -121,6 +121,20 @@ test('rename, duplicate, download, delete, bring back, delete for good', async (
   await expect(page).toHaveTitle(/— Castle \(copy\) —/);
 });
 
+test('the list comes before the art', async ({ page }) => {
+  const site = new AccountSite();
+  putProject(site, 'Keep', Date.now());
+  await site.serve(page);
+  // A line so slow that no picture has come yet.
+  const asked: string[] = [];
+  page.on('request', (r) => { const path = new URL(r.url()).pathname; if (/\/api\/my\/projects$|\.webp$/.test(path)) asked.push(path); });
+  await page.route('**/*.webp', () => {});
+  await page.goto('/editor/');
+  await expect(names(page)).toHaveText(['Keep']);
+  expect(asked[0]).toBe('/api/my/projects');
+  expect(site.calls.filter((c) => c.path === 'projects')).toHaveLength(1);
+});
+
 test('ten projects are enough', async ({ page }) => {
   const site = new AccountSite();
   for (let i = 0; i < 10; i++) putProject(site, `P${i}`, Date.now() - i * DAY);
@@ -179,8 +193,8 @@ test('the tab closed in the middle of work', async ({ page, context }) => {
   await openEditor(other, site, { project: false });
   await expect(names(other)).toHaveText(['Untitled project']);
   await expect(other.locator('[data-copies]')).toBeHidden();
+  // Once it has closed, they are, without a reload.
   await page.close();
-  await other.reload();
   const copies = other.locator('[data-copies]');
   await expect(copies).toContainText('Changes that are only on this computer');
   await copies.getByRole('button', { name: 'Go on with it' }).click();
@@ -309,6 +323,17 @@ test('not online, and back', async ({ page }) => {
   await expect(page.locator('.gate')).toContainText("can't be reached");
   site.offline = false;
   await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(names(page)).toHaveText(['Keep']);
+});
+
+test('Try again on My maps asks anew', async ({ page }) => {
+  const site = new AccountSite();
+  putProject(site, 'Keep', Date.now());
+  site.on = (_m, path) => (path === 'projects' ? 'down' : null);
+  await openEditor(page, site, { project: false });
+  await expect(maps(page)).toContainText("can't be reached");
+  site.on = () => null;
+  await maps(page).getByRole('button', { name: 'Try again' }).click();
   await expect(names(page)).toHaveText(['Keep']);
 });
 

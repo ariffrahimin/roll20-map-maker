@@ -36,6 +36,7 @@ export async function openWindows(): Promise<Set<string>> {
 /** The copies of one account in this browser: each window keeps one of each project at most. */
 export class Copies {
   private readonly all: string;
+  private readonly watched = new Set<string>();
 
   constructor(
     private readonly store: Pick<Platform, 'appDataList' | 'appDataRead' | 'appDataWrite' | 'appDataDelete'>,
@@ -74,6 +75,18 @@ export class Copies {
       }
     }
     return out.sort((a, b) => b.at - a.at);
+  }
+
+  /** Calls back each time a window closes that has a copy now: `left` gives it then. */
+  async whenOneCloses(call: () => void): Promise<void> {
+    const open = await this.open();
+    for (const key of await this.store.appDataList(this.all)) {
+      const window = key.slice(this.all.length).split(':')[1];
+      if (window === this.window || !open.has(window) || this.watched.has(window)) continue;
+      this.watched.add(window);
+      // Its lock can be had once it is gone.
+      void navigator.locks.request(LOCK + window, () => {}).then(() => { this.watched.delete(window); call(); }, () => this.watched.delete(window));
+    }
   }
 
   private key(project: string, window: string): string {

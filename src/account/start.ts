@@ -1,4 +1,4 @@
-import { EDITOR, SITE } from '../site';
+import { EDITOR, toLogin } from '../site';
 import { h } from '../ui/dom';
 import { troubleWords } from '../ui/homeWindow';
 import { AccountApi, AccountError, type Me } from './api';
@@ -14,6 +14,8 @@ export interface Account {
   platform: AccountPlatform;
   /** Between the windows of the website: 'login' and 'logout'. This window's own messages don't come back to it. */
   windows: BroadcastChannel;
+  /** The projects, asked for before the editor and its art, which are large. */
+  first: ReturnType<AccountApi['projects']>;
 }
 
 const LEAST_WIDTH = 700;
@@ -38,12 +40,14 @@ export async function openAccount(root: HTMLElement): Promise<Account | null> {
   for (;;) {
     try {
       const me = await new AccountApi(null).me(), api = new AccountApi(me.id, undefined, EDITOR), platform = new AccountPlatform(me.id, api, (e) => troubleWords(e, me));
+      const first = api.projects();
+      first.catch(() => { /* My maps says so */ });
       void platform.bringUpToDate();
       root.replaceChildren();
-      return { me, api, platform, copies: new Copies(new WebPlatform(), me.id, holdWindow()), windows: new BroadcastChannel('map-maker') };
+      return { me, api, platform, copies: new Copies(new WebPlatform(), me.id, holdWindow()), windows: new BroadcastChannel('map-maker'), first };
     } catch (e) {
       if (e instanceof AccountError && e.kind === 'login') {
-        location.replace(`${SITE}login/`);
+        toLogin();
         return null;
       }
       if (!(e instanceof AccountError)) throw e;

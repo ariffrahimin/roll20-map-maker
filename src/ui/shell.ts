@@ -16,7 +16,7 @@ import { newId } from '../editor/tools/tool';
 import { resizeMap, sameChange } from '../model/mapSize';
 import { buildMyMaps } from './myMaps';
 import { buildNoticeBar } from './noticeBar';
-import { SITE } from '../site';
+import { toLogin } from '../site';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
 import { buildFloorsList } from './floorsList';
@@ -199,7 +199,7 @@ function watchAccount(app: App, home: AccountHome, actions: ProjectActions, { ap
   windows.addEventListener('message', (e) => {
     if (e.data === 'login') again();
     // Nothing of this person is to stay on the screen, but for work that only this window has.
-    else if (e.data === 'logout') void home.saveNow().then((saved) => { if (saved) location.replace(`${SITE}login/`); });
+    else if (e.data === 'logout') void home.saveNow().then((saved) => { if (saved) toLogin(); });
   });
   api.onNewVersion(() => showReloadNotice(async () => {
     if ((await home.save()) || !home.atRisk()) location.reload();

@@ -60,3 +60,18 @@ it("rejects when the browser can't keep it", async () => {
   vi.stubGlobal('indexedDB', { open: () => { const req = { result: { transaction: () => tx } }; setTimeout(() => (req as unknown as IDBOpenDBRequest).onsuccess?.(new Event('success'))); return req; } });
   await expect(new Copies(new WebPlatform(), 'a', 'w1').write(copy('p1', 1))).rejects.toBe(full);
 }, 1000);
+
+it('tells when a window with a copy closes', async () => {
+  const store = memoryStore(), free = new Map<string, () => void>(), asked: string[] = [];
+  vi.stubGlobal('navigator', { locks: { request: (name: string, f: () => void) => { asked.push(name); return new Promise<void>((done) => free.set(name, () => { f(); done(); })); } } });
+  await new Copies(store, 'acc', 'w1').write(copy('p1', 1));
+  await new Copies(store, 'acc', 'w1').write(copy('p2', 1));
+  await new Copies(store, 'acc', 'gone').write(copy('p1', 1));
+  const open = new Set(['w1', 'w4', 'without']), mine = new Copies(store, 'acc', 'w4', async () => open), call = vi.fn();
+  await mine.whenOneCloses(call);
+  await mine.whenOneCloses(call);
+  expect([asked, call.mock.calls.length]).toEqual([['map-maker:w1'], 0]);
+  open.delete('w1');
+  free.get('map-maker:w1')!();
+  await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+});

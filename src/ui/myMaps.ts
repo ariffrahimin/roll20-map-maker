@@ -6,7 +6,7 @@ import type { Account } from '../account/start';
 import { bringPictures, ownPictures } from '../account/thin';
 import { daysLeft, megabytes, whenWords } from '../account/when';
 import { loadProjectArchive, PROJECT_FILTER, saveProjectArchive } from '../project/projectArchive';
-import { SITE } from '../site';
+import { SITE, toLogin } from '../site';
 import { confirmDialog, messageDialog, showRenameDialog } from './dialogs';
 import { h } from './dom';
 import { fullWords, tellTrouble } from './homeWindow';
@@ -19,7 +19,7 @@ import { onlyStartKeys } from './startScreen';
 const mapCount = (n: number) => (n === 1 ? '1 map' : `${n} maps`);
 
 /** The editor's first page on the website: the GM's projects, and work that a closed window left in this browser. */
-export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies, platform, windows }: Account): { el: HTMLElement; show(): void; hide(): void } {
+export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies, platform, windows, first }: Account): { el: HTMLElement; show(): void; hide(): void } {
   const say = h('p.maps-say', { role: 'status' }), left = h('div.maps-left', { dataset: { copies: '' }, hidden: true });
   const list = h('ul.map-cards', { dataset: { maps: '' }, 'aria-label': 'Projects' }), none = h('p.maps-none', { hidden: true }), used = h('p.maps-used');
   const gone = h('details.maps-gone', { hidden: true }), goneList = h('ul');
@@ -42,7 +42,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
       h('div.maps-foot', {}, used, h('button.start-settings', { type: 'button', dataset: { action: 'settings' }, onclick: () => openSettingsWindow(app) }, 'Settings')),
     ),
   );
-  let visible = false, generation = 0, shown = false;
+  let visible = false, generation = 0, shown = false, asked = false;
 
   /** Runs something on the account, one thing at a time, and lists what is there then. */
   const act = async (title: string, words: string, fn: () => Promise<void>, focus = '') => {
@@ -63,7 +63,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
   /** Without this login there is nothing to show: true when the page is on its way to another. */
   const elsewhere = (e: unknown) => {
     if (!(e instanceof AccountError) || (e.kind !== 'login' && e.kind !== 'other-account')) return false;
-    if (e.kind === 'login') location.replace(`${SITE}login/`); else location.reload();
+    if (e.kind === 'login') toLogin(); else location.reload();
     return true;
   };
 
@@ -132,9 +132,12 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
     const gen = ++generation;
     if (!shown) say.textContent = 'Loading your maps…';
     const had = await copies.left().catch(() => []);
+    void copies.whenOneCloses(() => void refresh()).catch(() => {});
     let online: OnlineProject[] | null = null, now = Date.now(), holds: Me = me;
     try {
-      const [l, m] = await Promise.all([api.projects(), api.me()]);
+      const answer = asked ? Promise.all([api.projects(), api.me()]) : Promise.all([first, me]);
+      asked = true;
+      const [l, m] = await answer;
       online = l.projects;
       now = l.now;
       holds = m;
@@ -175,7 +178,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
       await api.logout().catch((e) => { if (!(e instanceof AccountError && e.kind === 'login')) throw e; });
       await platform.forget();
       windows.postMessage('logout');
-      location.replace(`${SITE}login/`);
+      toLogin();
     });
   }
 
