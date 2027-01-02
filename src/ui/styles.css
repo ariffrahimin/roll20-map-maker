@@ -34,6 +34,7 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
 .map-switcher-button .icon { color: var(--muted); }
 .save-status { color: var(--faint); font-size: calc(12px * var(--text-scale)); white-space: nowrap; flex: none; }
 .save-status.dirty { color: var(--muted); }
+.save-status.wrong { color: var(--danger); font-weight: 600; }
 .export-button { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; margin-left: 6px; }
 
 .tool-rail { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 6px;

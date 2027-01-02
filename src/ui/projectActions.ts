@@ -6,6 +6,11 @@ import { floorsFromChoice } from '../templates/templates';
 import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
+import { AccountError, type AccountApi, type Me } from '../account/api';
+import type { LeftCopy } from '../account/copies';
+import type { AccountHome } from '../account/home';
+import { bringPictures } from '../account/thin';
+import { tellTrouble } from './homeWindow';
 import { rememberRecent } from '../project/recent';
 import { ProjectSession, type ProjectSavePoint, type SessionMap } from '../project/session';
 import { insertLevel, newFloorName, shortFloorName, type FloorWay } from '../model/floors';
@@ -81,7 +86,23 @@ export interface ProjectActions {
   idle(): Promise<void>;
   /** Fires when the project is replaced or closed, and on every change to it. */
   onSessionChange(cb: () => void): () => void;
+  /** With an account: opens one of its projects. `instead`: the open project's own newer one, in place of what is here. */
+  openOnline(id: string, instead?: boolean): Promise<void>;
+  /** With an account: goes on with work that a closed window left in this browser. */
+  openCopy(copy: LeftCopy): Promise<void>;
+  /** Writes the project with all its pictures as a file. Not a save. */
+  downloadCopy(): Promise<void>;
 }
+
+/** What the actions need of the account when the projects live there. */
+export interface ActionsHome {
+  home: AccountHome;
+  api: Pick<AccountApi, 'open' | 'picture'>;
+  me: Me;
+}
+
+/** With an account: how the open project ends and where the next one lives, when that isn't a new place. */
+interface Into { leave?: () => Promise<boolean>; adopt?: (s: ProjectSession) => void }
 
 /** How long, in ms, closing the window waits without a word for a save or another action to end. */
 const CLOSE_WAIT = 2000;
@@ -135,7 +156,7 @@ export function createProjectActions(app: App, ui: {
   hideStart(): void;
   /** Takes what is still being typed in a field, as leaving the field would. */
   landTyping(): void;
-}): ProjectActions {
+}, online: ActionsHome | null = null): ProjectActions {
   const platform = app.platform;
   let session: ProjectSession | null = null;
   let unhook: (() => void) | null = null;
@@ -150,9 +171,7 @@ export function createProjectActions(app: App, ui: {
     emit();
   };
 
-  /** The library's images over the opened file's own, so images this machine can't read are kept as they were. */
-  const images = (s: ProjectSession) => (s.fileImages.size ? new Map([...s.fileImages, ...app.library.userAssets()]) : app.library.userAssets());
-  const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), images(s), s.keepAssets);
+  const snapshot = (s: ProjectSession) => saveProjectArchive(s.toArchive(), s.images(app.library.userAssets()), s.keepAssets);
   const autosaver = new Autosaver(platform, () => snapshot(session!), () => !!session && (session.dirty || app.writing.unsaved), () => session?.path ?? null, () => (session?.revision ?? 0) + app.writing.count);
   const unsaved = () => {
     // A slip in either must not keep the question away, or the window could never be closed.
@@ -180,6 +199,8 @@ export function createProjectActions(app: App, ui: {
    */
   const leaving = () => {
     let givenUp: number | null = null;
+    // With an account nothing is lost by leaving, and that comes right before the other project: see `replace`.
+    if (online) return async () => true;
     return async () => {
       while (unsaved() && session!.revision !== givenUp) {
         const at = session!.revision, answer = await ask();
@@ -191,35 +212,62 @@ export function createProjectActions(app: App, ui: {
   };
   /** On the start screen, asks before New project or opening a project throws away the autosave it offers to restore. */
   const restoreOk = async () => {
-    if (session) return true;
+    if (session || online) return true;
     const r = await Autosaver.restore(platform).catch(() => null);
     return !r || confirmDialog('Unsaved changes', `Discard the unsaved changes in “${restorableName(r)}” from last time?`, 'Discard');
   };
   const remember = (s: ProjectSession) => best(() => (s.path ? rememberRecent(platform, { path: s.path, name: s.name, maps: s.maps.length, editedAt: new Date().toISOString() }) : Promise.resolve()));
 
+  /** Puts another project in place of the open one. Null when the GM stays with the open one after all. */
+  const replace = async (make: () => ProjectSession, { leave = () => online!.home.leave(), adopt = (made) => online!.home.adopt(made) }: Into = {}): Promise<ProjectSession | null> => {
+    if (online && !(await leave())) return null;
+    let s: ProjectSession;
+    try {
+      s = make();
+    } catch (e) {
+      online?.home.stay();
+      throw e;
+    }
+    setSession(s);
+    if (online) adopt(s);
+    return s;
+  };
+
   /** Opens a file's bytes as the project, if `mayGo` says yes once they are read. On any error tells why and leaves the open project as it was. */
   const openBytes = async (data: Uint8Array, label: string, path: string | null, mayGo: () => Promise<boolean>): Promise<ProjectSession | null> => {
-    let loaded: LoadedArchive, project: boolean, s: ProjectSession;
-    const missing: string[] = [];
+    let loaded: LoadedArchive, project: boolean;
     if (isRoomFile(label, data)) {
       await messageDialog('Could not open project', SAVED_ROOM);
       return null;
     }
     try {
       ({ loaded, project } = readArchive(data));
+    } catch (e) {
+      await messageDialog('Could not open project', e instanceof ProjectFormatError ? e.message : `${label} could not be read.`);
+      return null;
+    }
+    // A map brought in from a .battlemap is a project that isn't on disk yet, and neither is a file in the account.
+    return openLoaded(loaded, label, project ? path : null, mayGo, { unsaved: !project || !!online });
+  };
+  const openLoaded = async (loaded: LoadedArchive, label: string, path: string | null, mayGo: () => Promise<boolean>, { unsaved = false, ...into }: Into & { unsaved?: boolean } = {}): Promise<ProjectSession | null> => {
+    let s: ProjectSession | null;
+    const missing: string[] = [];
+    try {
       // An installed pack may have what the file lacks.
       if (loaded.missing.some(isPackArt)) await app.packs.ready;
       missing.push(...loaded.missing.filter((id) => !app.library.get(id)));
       for (const [id, a] of loaded.userAssets) if (!(await app.library.addEmbeddedIfReadable(id, a.meta, a.bytes, a.more))) missing.push(id);
       if (!(await mayGo())) return null;
-      s = ProjectSession.fromArchive(app, loaded, project ? path : null);
+      s = await replace(() => {
+        const made = ProjectSession.fromArchive(app, loaded, path);
+        if (unsaved) made.markUnsaved();
+        return made;
+      }, into);
+      if (!s) return null;
     } catch (e) {
       await messageDialog('Could not open project', e instanceof ProjectFormatError ? e.message : `${label} could not be read.`);
       return null;
     }
-    // A map brought in from a .battlemap is a project that isn't on disk yet.
-    if (!project) s.markUnsaved();
-    setSession(s);
     ui.hideStart();
     const unreadable = loaded.maps.filter((m) => !m.doc).map((m) => m.name);
     if (unreadable.length) await messageDialog('Some maps could not be read', `These maps could not be read and are kept unchanged: ${unreadable.join(', ')}.`);
@@ -343,7 +391,7 @@ export function createProjectActions(app: App, ui: {
       return run();
     };
   };
-  const save = saver(false);
+  const save = saver(false), saveAs = saver(true);
   /** Asks for the new map, or the floors of a building: blank, a template or a pack's map; null when it was cancelled. */
   const askNewMap = async () => {
     await app.packs.ready;
@@ -354,6 +402,47 @@ export function createProjectActions(app: App, ui: {
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
     if (session) await fn(session);
   });
+  const downloadCopy = withSession('Could not write the file', async (s) => {
+    app.finishPending();
+    await platform.saveFile(`${s.name}.mapproject`, snapshot(s), PROJECT_FILTER);
+  });
+  const withAccount = (fn: (o: ActionsHome) => Promise<void>) => guard('Could not open the project', async () => {
+    if (!online) return;
+    try {
+      await fn(online);
+    } catch (e) {
+      if (!(e instanceof AccountError)) throw e;
+      await tellTrouble('Could not open the project', e, online.me);
+    }
+  });
+  /** Brings the pictures that the project names; gives back which of them the account has. */
+  const withPictures = async (loaded: LoadedArchive, { api }: ActionsHome): Promise<Set<string>> => {
+    const has = new Set<string>(), wrong = await bringPictures(loaded, {
+      packs: app.packs, library: app.library, say: (words) => app.notify(words),
+      picture: async (hash) => {
+        const bytes = await api.picture(hash);
+        has.add(hash);
+        return bytes;
+      },
+    });
+    // One that is gone is told with the others that are missing. But without a connection they would all be.
+    if (wrong && !(wrong instanceof AccountError && wrong.kind === 'not-found')) throw wrong;
+    return has;
+  };
+  const openOnline = (id: string, instead: boolean) => withAccount(async (o) => {
+    const { file, revision, name } = await o.api.open(id), loaded = loadProjectArchive(file);
+    // It may have been renamed in the list.
+    loaded.name = name || loaded.name;
+    const has = await withPictures(loaded, o);
+    await openLoaded(loaded, loaded.name, null, async () => true, {
+      adopt: (s) => o.home.adopt(s, { id, revision, online: has }), ...(instead && { leave: async () => { await o.home.giveUp(); return true; } }),
+    });
+  })();
+  const openCopy = (copy: LeftCopy) => withAccount(async (o) => {
+    const loaded = loadProjectArchive(copy.file);
+    await withPictures(loaded, o);
+    await openLoaded(loaded, copy.name, null, async () => true, { unsaved: true, adopt: (s) => void o.home.goOn(s, copy) });
+  })();
   function addFloorTo(s: ProjectSession, way: FloorWay, beside: string): void {
     // What is half drawn goes up with the house.
     app.finishPending();
@@ -414,7 +503,7 @@ export function createProjectActions(app: App, ui: {
       if (name === null) return;
       const made = await askNewMap();
       if (!made) return;
-      setSession(ProjectSession.blank(app, name, made.docs, made.ground));
+      if (!(await replace(() => ProjectSession.blank(app, name, made.docs, made.ground)))) return;
       ui.hideStart();
       await best(() => autosaver.clear());
     }),
@@ -517,16 +606,22 @@ export function createProjectActions(app: App, ui: {
       await opened(await openBytes(f.data, f.name, f.path, mayGo));
     })(),
     save: () => {
+      if (online) return session ? online.home.save().then(() => {}) : Promise.resolve();
       // Refused while another save runs, which says so; that save then writes what is taken here.
       const running = saving, s = session, done = save();
       return running && s ? guard.now('Could not save the project', async () => void (running.again = take(s))) : done;
     },
-    saveAs: saver(true),
+    saveAs: () => (online ? downloadCopy() : saveAs()),
+    downloadCopy: () => downloadCopy(),
+    openOnline: (id: string, instead = false) => openOnline(id, instead),
+    openCopy: (copy: LeftCopy) => openCopy(copy),
     closeProject: guard('Could not close the project', async () => {
       if (!(await leaving()())) return;
       // No session first, so no autosave tick writes again; then clear, so the start screen
       // never offers to restore the changes just thrown away.
+      if (online && !(await online.home.leave())) return;
       setSession(null);
+      online?.home.adopt(null);
       await best(() => autosaver.clear());
       ui.showStart();
     }),
@@ -539,6 +634,7 @@ export function createProjectActions(app: App, ui: {
       const s = ProjectSession.blank(app, 'Untitled project', createMap({}));
       s.markSaved(null);
       setSession(s);
+      online?.home.adopt(s);
       ui.hideStart();
     },
     unsaved,

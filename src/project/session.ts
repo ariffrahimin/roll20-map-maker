@@ -239,6 +239,11 @@ export class ProjectSession {
   }
 
   /** The user and pack pictures that any map of the project uses. */
+  /** All pictures at hand: the library's over the opened file's own, so that those this machine can't read are kept as they were. */
+  images(library: Map<AssetId, StoredAsset>): Map<AssetId, StoredAsset> {
+    return this.fileImages.size ? new Map([...this.fileImages, ...library]) : library;
+  }
+
   usedArt(): Set<AssetId> {
     return new Set([this.host.doc, ...this.entries.flatMap((e) => (e.id !== this.active && e.doc ? [e.doc] : []))].flatMap(carriedArt));
   }

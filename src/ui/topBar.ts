@@ -23,6 +23,8 @@ export interface TopBarActions {
   shortcuts(): void;
   /** Whether the open project has unsaved changes; false when none is open. */
   dirty(): boolean;
+  /** With an account: the status in words, and whether anything is wrong. The menus then say what is so there. */
+  online?: { status(): { text: string; wrong: boolean } };
   /** Calls back whenever the project, its maps or its saved state change. */
   onSessionChange(cb: () => void): () => void;
 }
@@ -36,14 +38,14 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
   const menus: Record<'file' | 'edit' | 'view' | 'help', { label: string; items: () => MenuItem[] }> = {
     file: { label: 'File', items: () => [
       { id: 'new-project', label: 'New project', hint: key('new-project'), action: actions.newProject },
-      { id: 'open', label: 'Open project…', hint: key('open'), action: actions.open },
+      { id: 'open', label: actions.online ? 'Open a file…' : 'Open project…', hint: key('open'), action: actions.open },
       { id: 'save', label: 'Save', hint: key('save'), action: actions.save, separatorBefore: true },
-      { id: 'save-as', label: 'Save as…', hint: key('save-as'), action: actions.saveAs },
+      { id: 'save-as', label: actions.online ? 'Download a copy…' : 'Save as…', hint: key('save-as'), action: actions.saveAs },
       { id: 'export', label: 'Export for Roll20…', hint: key('export'), action: actions.exportMap, separatorBefore: true },
-      { id: 'projects', label: 'Close project', action: actions.projects, separatorBefore: true },
+      { id: 'projects', label: actions.online ? 'My maps' : 'Close project', action: actions.projects, separatorBefore: true },
       { id: 'settings', label: 'Settings…', hint: key('settings'), action: actions.settings, separatorBefore: true },
       { id: 'shortcuts', label: 'Keyboard shortcuts…', hint: key('shortcuts'), action: actions.shortcuts },
-      { id: 'check-updates', label: 'Check for updates…', action: actions.checkUpdates, separatorBefore: true },
+      ...(actions.online ? [] : [{ id: 'check-updates', label: 'Check for updates…', action: actions.checkUpdates, separatorBefore: true }]),
     ] },
     edit: { label: 'Edit', items: () => [
       { id: 'undo', label: 'Undo', hint: key('undo'), action: () => app.undo() },
@@ -86,9 +88,11 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
 
   const status = h('span.save-status', { dataset: { saveStatus: '' }, 'aria-live': 'polite' });
   const syncStatus = () => {
-    const dirty = actions.dirty();
-    status.textContent = dirty ? 'Unsaved changes' : 'All changes saved';
+    const dirty = actions.dirty(), { text, wrong } = actions.online?.status() ?? { text: dirty ? 'Unsaved changes' : 'All changes saved', wrong: false };
+    // Only when it is another: a screen reader reads out what is put here.
+    if (status.textContent !== text) status.textContent = text;
     status.classList.toggle('dirty', dirty);
+    status.classList.toggle('wrong', wrong);
   };
   actions.onSessionChange(syncStatus);
   app.on('history', syncStatus);

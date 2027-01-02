@@ -100,6 +100,21 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
   return remove;
 }
 
+/** On the website: another version of the editor is there. */
+export function showReloadNotice(reload: () => Promise<void>): void {
+  shown?.el.remove();
+  const button = (label: string, onclick: () => void, primary = false) => h(primary ? 'button.primary' : 'button', { type: 'button', onclick }, label);
+  const go = button('Reload', async () => {
+    go.disabled = true;
+    await reload();
+    go.disabled = false;
+  }, true);
+  const el = h('section.update-notice', { 'aria-label': 'Update' }, h('span.update-status', { role: 'status' }, 'A new version of Map Maker is ready.'),
+    h('div.update-buttons', {}, button('Later', () => el.remove()), go));
+  document.body.append(el);
+  keepClear(el);
+}
+
 /** At start, if the setting is on: checks once and shows the notice if there is an update; shows nothing on failure or none. */
 export async function startUpdateCheck(platform: Pick<Platform, 'checkForUpdate'>, run: Run, on: boolean): Promise<void> {
   if (!on) return;

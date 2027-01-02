@@ -87,6 +87,8 @@ export class ProjectSaver {
   private refused = new Map<string, Refused>();
   /** The state that the copy in this browser holds. */
   private copyOf: number | null = null;
+  /** The last copy could not be written. */
+  noCopy = false;
   /** The project whose copy goes once there is one of the new project. */
   private leftBehind: string | null = null;
   /** Writes of the copy, one after the other. */
@@ -120,6 +122,11 @@ export class ProjectSaver {
   /** Whether this browser holds the project as it is now. */
   get kept(): boolean {
     return this.copyOf === this.content;
+  }
+
+  /** For another saver that goes on with the same project. */
+  get place(): Place {
+    return { id: this.id, revision: null, from: [...this.from], online: this.online };
   }
 
   private get content(): number {
@@ -252,14 +259,22 @@ export class ProjectSaver {
       try {
         await this.copies.write({ project: id, name, from, revision, at, file: (await files).copy });
         this.copyOf = snapshot.revision;
+        this.tellCopy(false);
         if (this.leftBehind) await this.copies.drop(this.leftBehind);
       } catch {
         this.copyOf = null;
+        this.tellCopy(true);
       }
       this.leftBehind = null;
     });
     this.writing = write;
     return write;
+  }
+
+  private tellCopy(none: boolean): void {
+    if (this.noCopy === none) return;
+    this.noCopy = none;
+    this.set(this.is);
   }
 
   private dropCopy(id: string): Promise<unknown> {

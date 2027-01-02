@@ -20,18 +20,22 @@ import { buildLayersPanel } from './layersPanel';
 import { buildFloorsList } from './floorsList';
 import { buildLibraryPanel } from './libraryPanel';
 import { buildMapSwitcher } from './mapSwitcher';
-import { createProjectActions } from './projectActions';
+import type { Account } from '../account/account';
+import { AccountHome } from '../account/home';
+import { projectSource } from '../account/source';
+import { askToStay, saveWords, watchHome } from './homeWindow';
+import { createProjectActions, type ProjectActions } from './projectActions';
 import { buildPropertiesPanel } from './propertiesPanel';
 import { buildStartScreen } from './startScreen';
 import { buildStatusBar } from './statusBar';
 import { buildToolRail } from './toolRail';
 import { buildTopBar } from './topBar';
 import { THEMES, createThemeController, cssVariables, type ThemeMode } from './theme';
-import { checkForUpdatesNow, makeUpdateRunner, showUpdateNotice, startUpdateCheck } from './updateNotice';
+import { checkForUpdatesNow, makeUpdateRunner, showReloadNotice, showUpdateNotice, startUpdateCheck } from './updateNotice';
 import type { AvailableUpdate } from '../platform/types';
 
 /** Builds the window layout around the canvas, the start screen over it, and wires file actions. */
-export async function startShell(root: HTMLElement, platform: Platform): Promise<App> {
+export async function startShell(root: HTMLElement, platform: Platform, account: Account | null = null): Promise<App> {
   const settings = await openSettings(platform);
   const theme = createThemeController(settings, window.matchMedia('(prefers-color-scheme: dark)'), applyTheme);
   applyTextSize(settings.get().textSize);
@@ -48,7 +52,13 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   theme.onChange(mapColours);
 
   let start: ReturnType<typeof buildStartScreen> | null = null;
-  const actions = createProjectActions(app, { showStart: () => { app.endNotice(); start?.show(); }, hideStart: () => start?.hide(), landTyping });
+  const home = account && new AccountHome({
+    source: (s) => projectSource(app, s),
+    finish: () => { landTyping(); app.finishPending(); },
+    api: account.api, copies: account.copies, askToStay,
+    clock: { now: () => Date.now(), after: (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t); } },
+  });
+  const actions = createProjectActions(app, { showStart: () => { app.endNotice(); start?.show(); }, hideStart: () => start?.hide(), landTyping }, account && { home: home!, api: account.api, me: account.me });
   start = buildStartScreen(app, actions);
   let relaunches = 0;
   const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
@@ -126,7 +136,9 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
     'floor-down': () => actions.stepFloor(-1),
   };
 
-  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => !!actions.session && (actions.session.dirty || app.writing.unsaved), onSessionChange: (cb) => actions.onSessionChange(cb) }, buildMapSwitcher(app, actions)));
+  root.prepend(buildTopBar(app, { ...toolbarActions, dirty: () => !!actions.session && (actions.session.dirty || app.writing.unsaved),
+    ...(home && { online: { status: () => ({ text: saveWords(home), wrong: home.state.is !== 'saved' && home.state.is !== 'saving' }) } }),
+    onSessionChange: (cb) => { home?.onState(cb); return actions.onSessionChange(cb); } }, buildMapSwitcher(app, actions)));
   root.insertBefore(buildToolRail(app), stage);
   root.insertBefore(buildLibraryPanel(app), stage);
   // Renaming the open map from the Maps list is not an undo step, so the properties panel hears of it here. It also says which floors stairs lead to.
@@ -144,7 +156,7 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
 
   const syncTitle = () => {
     const s = actions.session;
-    document.title = s ? `Map Maker — ${s.name} — ${app.doc.name}${s.dirty || app.writing.unsaved ? ' •' : ''}` : 'Map Maker';
+    document.title = s ? `Map Maker — ${s.name} — ${app.doc.name}${!home && (s.dirty || app.writing.unsaved) ? ' •' : ''}` : 'Map Maker';
   };
   actions.onSessionChange(syncTitle);
   syncTitle();
@@ -152,9 +164,14 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   // On the desktop a reload would close the open project without asking.
   if (platform.remembersPaths) window.addEventListener('keydown', (e) => { if (isReload(e, platform.isMac)) e.preventDefault(); }, true);
   keepPage();
-  platform.guardClose(() => actions.unsaved() || actions.saving(), () => actions.readyToClose());
-  actions.autosaver.setInterval(settings.get().recoveryMinutes * 60_000);
-  actions.autosaver.start();
+  if (home) {
+    platform.guardClose(() => home.atRisk(), async () => true);
+    watchAccount(app, home, actions, account!);
+  } else {
+    platform.guardClose(() => actions.unsaved() || actions.saving(), () => actions.readyToClose());
+    actions.autosaver.setInterval(settings.get().recoveryMinutes * 60_000);
+    actions.autosaver.start();
+  }
   settings.onChange((s, changed) => {
     if (changed.has('recoveryMinutes')) actions.autosaver.setInterval(s.recoveryMinutes * 60_000);
     if (changed.has('textSize')) applyTextSize(s.textSize);
@@ -163,8 +180,23 @@ export async function startShell(root: HTMLElement, platform: Platform): Promise
   void reloadArtFolders(app);
   void app.saved.load();
   void loadPacks(app);
-  void startUpdateCheck(platform, runUpdate, settings.get().checkUpdates);
+  if (!home) void startUpdateCheck(platform, runUpdate, settings.get().checkUpdates);
   return app;
+}
+
+/** Tells the open project's place when to look, and the GM what is wrong. */
+function watchAccount(app: App, home: AccountHome, actions: ProjectActions, { api, me }: Account): void {
+  const changed = () => home.changed();
+  actions.onSessionChange(changed);
+  app.on('history', changed);
+  watchHome(app, home, actions, me);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) void home.saveNow(true); });
+  window.addEventListener('pagehide', () => void home.saveNow(true));
+  window.addEventListener('online', () => void home.saveNow());
+  new BroadcastChannel('map-maker').addEventListener('message', (e) => { if (e.data === 'login') void home.saveNow(); });
+  api.onNewVersion(() => showReloadNotice(async () => {
+    if ((await home.save()) || !home.atRisk()) location.reload();
+  }));
 }
 
 /** Hands over what is still being typed in a text box, as leaving the box would: closing the window, or a file or an update that is ready at last, doesn't leave it. */

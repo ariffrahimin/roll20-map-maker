@@ -167,6 +167,8 @@ export class App implements ToolContext {
   private listeners = { selection: new Set<Listener>(), tool: new Set<Listener>(), doc: new Set<Listener>(), history: new Set<Listener>(), view: new Set<Listener>(), layer: new Set<Listener>(), notice: new Set<Listener>(), keys: new Set<Listener>(), 'need-texture': new Set<Listener>(), 'edit-text': new Set<Listener>(), 'pick-tool': new Set<Listener>(), 'show-saved': new Set<Listener>() };
   private unsubHistory: () => void = () => {};
   private panning: { last: Vec2 } | null = null;
+  /** The pointers that are down on the map with a tool. */
+  private pressing = new Set<number>();
   /** The key (`KeyboardEvent.code`) held down to move the map. */
   private panKey: string | null = null;
   /** What Copy or Cut last took. It outlives map switches, not the project. */
@@ -570,6 +572,11 @@ export class App implements ToolContext {
     this.writing.land();
     if (this.activeTool.finishPending) this.activeTool.finishPending();
     else this.activeTool.commitPending();
+  }
+
+  /** Whether something is being done that is one step once it ends: a drag, a stroke, a name or note, a slider. */
+  get midway(): boolean {
+    return this.pressing.size > 0 || this.writing.unsaved || !!this.sliding?.isConnected;
   }
 
   /** Zooms in (factor > 1) or out about the centre of the canvas. */
@@ -1152,6 +1159,7 @@ export class App implements ToolContext {
       } else {
         // What is typed in a box counts from here on, as the next light's radius does for the light placed now.
         if (fieldKind(document.activeElement) === 'text') (document.activeElement as HTMLElement).blur();
+        this.pressing.add(e.pointerId);
         this.activeTool.onPointerDown(this.hover);
       }
       this.follow();
@@ -1178,11 +1186,13 @@ export class App implements ToolContext {
         this.panning = null;
         return this.pointAgain();
       }
+      this.pressing.delete(e.pointerId);
       this.activeTool.onPointerUp(this.hover ?? this.pointer(e));
       this.follow();
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('lostpointercapture', (e) => this.pressing.delete(e.pointerId));
     canvas.addEventListener('dblclick', (e) => {
       if (this.panKey === null) this.activeTool.onDoubleClick?.(this.pointer(e));
       this.follow();

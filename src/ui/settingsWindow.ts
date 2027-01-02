@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import { DEFAULT_PPG, PPG_OPTIONS } from '../export/sizing';
 import type { Settings } from '../settings/settings';
+import { EDITOR } from '../site';
 import { h } from './dom';
 import { buildShortcutsTab } from './shortcutsTab';
 
@@ -55,9 +56,9 @@ export function openSettingsWindow(app: App, tab: SettingsTab = 'general'): void
       choice('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
       choice('textSize', 'Text size', [['normal', 'Normal'], ['large', 'Large']]),
       onOff('sharpMap', 'Sharp map', 'Uses all the detail your screen has. Turn it off if the app feels slow. Exports stay the same.'),
-      choice('recoveryMinutes', 'Save a recovery copy every', [[1, '1 minute'], [5, '5 minutes'], [10, '10 minutes']],
+      ...(EDITOR ? [] : [choice('recoveryMinutes', 'Save a recovery copy every', [[1, '1 minute'], [5, '5 minutes'], [10, '10 minutes']],
         "Offered on the start screen if the app closes unexpectedly. It doesn't replace Save."),
-      onOff('checkUpdates', 'Check for updates at start'),
+      onOff('checkUpdates', 'Check for updates at start')]),
     ],
     editing: [
       onOff('gridAtStart', 'Show the grid at start', 'The Grid button still shows or hides it at any time.'),

@@ -40,7 +40,7 @@ export class Copies {
   constructor(
     private readonly store: Pick<Platform, 'appDataList' | 'appDataRead' | 'appDataWrite' | 'appDataDelete'>,
     account: string,
-    private readonly window: string,
+    readonly window: string,
     private readonly open: () => Promise<ReadonlySet<string>> = openWindows,
   ) {
     this.all = `account:${account}:copy:`;
