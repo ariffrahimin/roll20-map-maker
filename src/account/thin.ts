@@ -2,22 +2,33 @@ import { isPackArt } from '../assets/artRules';
 import type { AssetMeta, StoredAsset } from '../assets/types';
 import type { AssetId } from '../model/types';
 import type { ArtPacks } from '../packs/artPacks';
-import { saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
-import { carriedArt } from '../project/projectFile';
+import { projectEntries, type LoadedArchive } from '../project/projectArchive';
+import { assetEntries, carriedArt } from '../project/projectFile';
 import type { ProjectSession } from '../project/session';
+import { Packer, stored, writeZip } from './packer';
 
 const OWN = /^user:([0-9a-f]{64})$/, AT_ONCE = 4;
 
 /**
- * A project for the account. `zip` holds no pictures, only the list of them: the account has the GM's own apart, each
- * once, and packs come from the website. `copy`, for this browser, holds the GM's own. `uses` names all of them that the
- * project needs, also those that are missing here.
+ * Writes the open project for the account. `zip` holds no pictures, only the list of them: the account has the GM's own
+ * apart, each once, and packs come from the website. `copy`, for this browser, also holds those of the GM's own that the
+ * account lacks. `uses` names all of the GM's own that the project needs, also those that are missing here.
  */
-export function thinProject(s: ProjectSession, art: Map<AssetId, StoredAsset>): { zip: Uint8Array; copy: Uint8Array; uses: string[] } {
-  const archive = s.toArchive(), keep = s.keepAssets;
-  const write = (has: (id: AssetId) => boolean) => saveProjectArchive(archive, art, keep, { with: has, known: s.fileMetas });
-  const ids = new Set([...archive.maps.flatMap((m) => (m.doc ? carriedArt(m.doc) : [])), ...keep]);
-  return { zip: write(() => false), copy: write((id) => !isPackArt(id)), uses: [...ids].flatMap((id) => OWN.exec(id)?.[1] ?? []) };
+export class ThinProjects {
+  private readonly packer = new Packer();
+
+  /** The project as it is now. In a hurry the files are ready at once, which may hold the page up for a moment. */
+  take(s: ProjectSession, art: Map<AssetId, StoredAsset>, online: ReadonlySet<string>, hurry = false): { files: Promise<{ zip: Uint8Array; copy: Uint8Array }>; uses: string[] } {
+    const archive = s.toArchive(), keep = s.keepAssets;
+    const ids = [...new Set([...archive.maps.flatMap((m) => (m.doc ? carriedArt(m.doc) : [])), ...keep])], hashOf = (id: AssetId) => OWN.exec(id)?.[1];
+    const pictures = assetEntries(ids.filter((id) => !isPackArt(id) && !online.has(hashOf(id) ?? '')), art);
+    delete pictures['assets/index.json'];
+    const parts = this.packer.pack(projectEntries(archive, art, keep, { with: () => false, known: s.fileMetas }), hurry);
+    return {
+      files: parts.then((p) => ({ zip: writeZip(p), copy: writeZip([...p, ...Object.entries(pictures).map(([path, bytes]) => stored(path, bytes))]) })),
+      uses: ids.flatMap((id) => hashOf(id) ?? []),
+    };
+  }
 }
 
 /** Where the pictures of a project from the account come from. */

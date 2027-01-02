@@ -3,10 +3,8 @@ import type { Copies } from './copies';
 
 /** The open project at one moment. */
 export interface Snapshot {
-  /** Without pictures. */
-  zip: Uint8Array;
-  /** With the GM's own pictures. */
-  copy: Uint8Array;
+  /** `zip` without pictures, `copy` with those of the GM's own that the account lacks. */
+  files: Promise<{ zip: Uint8Array; copy: Uint8Array }>;
   /** The GM's own pictures in it, by SHA-256. */
   uses: string[];
   name: string;
@@ -24,7 +22,8 @@ export interface Source {
   unsaved(): boolean;
   /** Whether something is half done, such as a drag. */
   midway(): boolean;
-  take(): Snapshot;
+  /** `online`: pictures that the account has. In a hurry the files have to be ready at once. */
+  take(online: ReadonlySet<string>, hurry: boolean): Snapshot;
   picture(hash: string): Uint8Array | undefined;
 }
 
@@ -48,6 +47,15 @@ const AFTER_LAST = 10_000, AFTER_FIRST = 30_000, MIDWAY = 250, AGAIN = [30_000, 
 const MOST_FROM = 150;
 
 const fresh = (): string => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22);
+
+/** Where a project is in the account: its id, the revision there or null for none yet, and if known the GM's own pictures it has. */
+export interface Place {
+  id: string;
+  revision: string | null;
+  /** In place of `revision`: all that it may replace. */
+  from?: string[];
+  online?: Iterable<string>;
+}
 
 interface Round { content: number; online: boolean; over: Promise<boolean> }
 interface Press { snapshot: Snapshot; over: Promise<boolean>; end(saved: boolean): void }
@@ -73,6 +81,8 @@ export class ProjectSaver {
   private press: Press | null = null;
   private tries = 0;
   private againAt = 0;
+  /** The GM's own pictures that the account is known to have. */
+  private online: Set<string>;
   /** Pictures that were refused: not sent again until the GM saves. */
   private refused = new Map<string, Refused>();
   /** The state that the copy in this browser holds. */
@@ -86,13 +96,14 @@ export class ProjectSaver {
 
   constructor(
     private readonly source: Source,
-    place: { id: string; revision: string | null; from?: string[] },
+    place: Place,
     private readonly api: Pick<AccountApi, 'save' | 'sendPicture'>,
     private readonly copies: Pick<Copies, 'write' | 'drop'>,
     private readonly clock: Clock,
   ) {
     this.id = place.id;
     this.from = place.from ?? [place.revision ?? ''];
+    this.online = new Set(place.online);
     this.seen = source.revision();
     if (source.unsaved()) this.note();
   }
@@ -155,9 +166,9 @@ export class ProjectSaver {
     const look = () => {
       // Half a drag must not be saved: undoing it would be another step than the GM made.
       if (this.source.midway()) this.timer = this.clock.after(MIDWAY, look);
-      else if (again <= this.clock.now()) void this.start(this.source.take());
-      else if (this.held) void this.start(this.source.take(), false);
-      else if (this.needed) void this.start(this.source.take());
+      else if (again <= this.clock.now()) void this.start(this.take());
+      else if (this.held) void this.start(this.take(), false);
+      else if (this.needed) void this.start(this.take());
       else this.settle();
     };
     this.timer = this.clock.after(Math.max(0, at - this.clock.now()), look);
@@ -174,17 +185,17 @@ export class ProjectSaver {
    * Saves at once, whatever was wrong before. What is half done should be finished first. True once the account has
    * everything as it was at this call.
    */
-  now(): Promise<boolean> {
+  now(hurry = false): Promise<boolean> {
     if (this.ended !== null) return Promise.resolve(false);
     this.refused.clear();
     const { running } = this;
-    if (!running) return this.needed ? this.start(this.source.take()) : Promise.resolve(true);
+    if (!running) return this.needed ? this.start(this.take(hurry)) : Promise.resolve(true);
     if (!this.press && running.online && running.content === this.source.revision()) return running.over;
     if (!this.press) {
       let end!: (saved: boolean) => void;
       const over = new Promise<boolean>((r) => (end = r));
-      this.press = { snapshot: this.source.take(), over, end };
-    } else this.press.snapshot = this.source.take();
+      this.press = { snapshot: this.take(hurry), over, end };
+    } else this.press.snapshot = this.take(hurry);
     return this.press.over;
   }
 
@@ -207,10 +218,14 @@ export class ProjectSaver {
     this.timer?.();
     const { running } = this, content = this.source.revision();
     // The round that runs has written the copy, or is about to.
-    const snapshot = this.needed && !(running?.content === content) ? this.source.take() : null;
+    const snapshot = this.needed && !(running?.content === content) ? this.take(true) : null;
     this.ended = content;
     if (snapshot) void this.keep(snapshot, fresh());
     await this.writing;
+  }
+
+  private take(hurry = false): Snapshot {
+    return this.source.take(this.online, hurry);
   }
 
   private start(snapshot: Snapshot, online = true): Promise<boolean> {
@@ -232,10 +247,10 @@ export class ProjectSaver {
 
   /** Writes the copy; whether that worked is in `kept`. */
   private keep(snapshot: Snapshot, revision: string): Promise<void> {
-    const { id } = this, from = [...this.from], { name, copy: file } = snapshot;
+    const { id } = this, from = [...this.from], { name, files } = snapshot, at = this.clock.now();
     const write = this.writing.then(async () => {
       try {
-        await this.copies.write({ project: id, name, from, revision, at: this.clock.now(), file });
+        await this.copies.write({ project: id, name, from, revision, at, file: (await files).copy });
         this.copyOf = snapshot.revision;
         if (this.leftBehind) await this.copies.drop(this.leftBehind);
       } catch {
@@ -265,9 +280,10 @@ export class ProjectSaver {
     this.from = [...new Set([...before, revision])];
     let wrong: SaveState | null;
     try {
-      const { lacking } = await this.api.save(id, { from: before, revision, name, maps, uses }, snapshot.zip);
+      const { lacking } = await this.api.save(id, { from: before, revision, name, maps, uses }, (await snapshot.files).zip);
       if (this.id !== id) return false;
       this.from = [revision];
+      for (const hash of uses) if (!lacking.includes(hash)) this.online.add(hash);
       wrong = await this.sendPictures(lacking);
     } catch (e) {
       wrong = stateOf(e);
@@ -294,6 +310,7 @@ export class ProjectSaver {
         if (!bytes) continue; // refused before, or missing here too
         try {
           await this.api.sendPicture(hash, bytes);
+          this.online.add(hash);
         } catch (e) {
           const state = stateOf(e);
           if (state.is === 'refused') this.refused.set(hash, state.why);

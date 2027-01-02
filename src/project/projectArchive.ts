@@ -43,6 +43,11 @@ export interface LoadedArchive extends ProjectArchive {
 
 /** Writes the project. Images are those readable maps use, then those in `keepAssets`, each once; `choice` may leave some of their files out. */
 export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, StoredAsset>, keepAssets?: ReadonlySet<AssetId>, choice?: PictureChoice): Uint8Array {
+  return zipEntries(projectEntries(p, userAssets, keepAssets, choice));
+}
+
+/** The files that `saveProjectArchive` writes. Some are the maps' own memory, not a copy of it. */
+export function projectEntries(p: ProjectArchive, userAssets: Map<AssetId, StoredAsset>, keepAssets?: ReadonlySet<AssetId>, choice?: PictureChoice): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {
     'project.json': strToU8(JSON.stringify({ format: PROJECT_FORMAT, name: p.name, maps: p.maps.map((m) => ({ id: m.id, name: m.name })) })),
   };
@@ -53,8 +58,7 @@ export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, S
     if (m.doc) for (const id of carriedArt(m.doc)) ids.add(id);
   }
   for (const id of keepAssets ?? []) ids.add(id);
-  Object.assign(files, assetEntries(ids, userAssets, choice));
-  return zipEntries(files);
+  return Object.assign(files, assetEntries(ids, userAssets, choice));
 }
 
 function unzipOrThrow(zip: Uint8Array): Record<string, Uint8Array> {

@@ -93,9 +93,12 @@ class Editor implements Source {
   revision = () => this.edits;
   unsaved = () => this.text !== this.saved;
   midway = () => this.busy;
-  take(): Snapshot {
+  /** What the account was said to have, at each take. */
+  onlineThen: string[] = [];
+  take(online: ReadonlySet<string>): Snapshot {
     const { text } = this;
-    return { zip: enc(text), copy: enc(text), uses: [...this.uses], name: 'P', maps: 1, revision: this.edits, done: () => { this.saved = text; this.done.push(text); } };
+    this.onlineThen.push([...online].sort().join());
+    return { files: Promise.resolve({ zip: enc(text), copy: enc(text) }), uses: [...this.uses], name: 'P', maps: 1, revision: this.edits, done: () => { this.saved = text; this.done.push(text); } };
   }
   picture = (hash: string) => (this.lacks.has(hash) ? undefined : enc(hash));
   edit(text: string) { this.text = text; this.edits++; this.saver.changed(); }
@@ -250,6 +253,16 @@ it('moves to a new project when the GM keeps theirs', async () => {
   await clock.to(10);
   saver.moveTo('q');
   expect([await saver.now(), online(), online('q'), account.saves[1].from, [...copies.all.keys()], saver.state.is, saver.id]).toEqual([true, 'theirs', 'a', [''], [], 'saved', 'q']);
+});
+
+it('knows which pictures the account has', async () => {
+  const { clock, account, editor } = begin();
+  account.picture = (h) => (h === 'big' ? 'space' : null);
+  account.pictures.add('old');
+  editor.uses = ['a', 'big', 'old', 'gone'];
+  editor.lacks.add('gone');
+  for (const t of [10, 20, 30]) { editor.edit(`t${t}`); await clock.to(t); }
+  expect(editor.onlineThen).toEqual(['', 'a,old', 'a,old']);
 });
 
 it('tries again when only a picture was lost', async () => {
