@@ -26,7 +26,8 @@ test('start screen shows the brand', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell);
   await expect(page.locator('section.start-screen .start-brand h1')).toHaveText('Cartogrim');
-  await expect(page.locator('section.start-screen .start-brand svg')).toHaveCount(1);
+  await expect(page.locator('section.start-screen .start-brand svg.logo')).toHaveCount(1);
+  await expect(page.locator('.top-bar .brand svg.logo')).toHaveCount(1);
 });
 
 for (const [scheme, font] of [['light', 'EB Garamond'], ['dark', 'IBM Plex Sans Condensed']] as const) {

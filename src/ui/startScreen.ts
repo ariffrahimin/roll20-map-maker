@@ -1,9 +1,9 @@
+import { logo } from './logo';
 import type { App } from '../app';
 import { START_SCREEN_ACTIONS } from '../editor/keymap';
 import { Autosaver } from '../project/autosave';
 import { forgetRecent, listRecent, type RecentEntry } from '../project/recent';
 import { h } from './dom';
-import { icon } from './icons';
 import { openSettingsWindow } from './settingsWindow';
 import { restorableName, type ProjectActions } from './projectActions';
 
@@ -36,7 +36,7 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
   const recent = h('div.recent-section', {}, h('h2', {}, 'Recent'), list);
   const el = h('section.start-screen', {},
     h('div.start-card', {},
-      h('div.start-brand', {}, icon('map', 30), h('h1', {}, 'Cartogrim')),
+      h('div.start-brand', {}, logo(34), h('h1', {}, 'Cartogrim')),
       banner,
       h('div.start-buttons', {},
         h('button.primary', { type: 'button', dataset: { action: 'new-project' }, onclick: () => void actions.newProject() }, 'New project'),

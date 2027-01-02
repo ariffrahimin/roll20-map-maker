@@ -1,3 +1,4 @@
+import { logo } from './logo';
 import type { App } from '../app';
 import { AccountError, type Me, type OnlineProject } from '../account/api';
 import type { LeftCopy } from '../account/copies';
@@ -37,7 +38,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
   const title = h('h1', { id: 'my-maps' }, 'My maps');
   const el = h('section.start-screen', { 'aria-labelledby': 'my-maps' },
     h('div.maps-page', {},
-      h('div.maps-top', {}, h('div.start-brand', {}, icon('map', 26), h('span.brand-name', {}, 'Cartogrim')), person),
+      h('div.maps-top', {}, h('div.start-brand', {}, logo(30), h('span.brand-name', {}, 'Cartogrim')), person),
       h('div.maps-head', {}, title, h('div.start-buttons', {}, make, button('Open a file…', () => void actions.open().then(() => refresh()), { dataset: { action: 'open-project' } }))),
       say, left, none, list, gone,
       h('div.maps-foot', {}, used, h('button.start-settings', { type: 'button', dataset: { action: 'settings' }, onclick: () => openSettingsWindow(app) }, 'Settings')),
