@@ -34,6 +34,8 @@ export interface LoadedProject {
   missing: AssetId[];
   /** Display names of the pictures listed in the file, including ones whose image is missing. */
   names: Map<AssetId, string>;
+  /** What the file's list says of each picture, also of those it lacks. */
+  metas: Map<AssetId, AssetMeta>;
 }
 
 /** The id as it is in a file's name: without `user:` or `pack:`, which are as long. Up to 0.9.0 only the first are known, but both are found. */
@@ -93,14 +95,21 @@ export function mapEntries(doc: MapDoc): Record<string, Uint8Array> {
   return files;
 }
 
-/** The image entries for `ids` (those missing from `userAssets` are skipped) plus assets/index.json; images are stored uncompressed. */
-export function assetEntries(ids: Iterable<AssetId>, userAssets: Map<AssetId, StoredAsset>): Record<string, Uint8Array> {
+/** For a file that doesn't hold all its pictures. They stay in its list, also those that aren't on this computer, if it is `known` what they are. */
+export interface PictureChoice {
+  with(id: AssetId): boolean;
+  known: ReadonlyMap<AssetId, AssetMeta>;
+}
+
+/** The image entries for `ids` (those missing from `userAssets` are skipped, unless `choice` knows them) plus assets/index.json; images are stored uncompressed. */
+export function assetEntries(ids: Iterable<AssetId>, userAssets: Map<AssetId, StoredAsset>, choice?: PictureChoice): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const index: AssetMeta[] = [];
   for (const id of ids) {
-    const a = userAssets.get(id);
-    if (!a) continue;
-    index.push(a.meta);
+    const a = userAssets.get(id), meta = a?.meta ?? choice?.known.get(id);
+    if (!meta) continue;
+    index.push(meta);
+    if (!a || (choice && !choice.with(id))) continue;
     files[`assets/${hashOf(id)}.${extFor(a.bytes)}`] = a.bytes;
     a.more?.forEach((bytes, i) => (files[`assets/${hashOf(id)}.${i + 2}.${extFor(bytes)}`] = bytes));
   }
@@ -450,7 +459,8 @@ function picturesById(files: Record<string, Uint8Array>): Map<string, { rest: st
   return out;
 }
 
-export function readAssetEntries(files: Record<string, Uint8Array>): { userAssets: Map<AssetId, StoredAsset>; names: Map<AssetId, string> } {
+export function readAssetEntries(files: Record<string, Uint8Array>): { userAssets: Map<AssetId, StoredAsset>; names: Map<AssetId, string>; metas: Map<AssetId, AssetMeta> } {
+  const metas = new Map<AssetId, AssetMeta>();
   const userAssets = new Map<AssetId, StoredAsset>();
   let index: AssetMeta[] = [];
   try {
@@ -463,6 +473,7 @@ export function readAssetEntries(files: Record<string, Uint8Array>): { userAsset
   // One that is listed twice is read once, as the last of them says.
   for (const meta of new Map(index.map((m) => [m.id, m])).values()) {
     const there = byId.get(hashOf(meta.id)) ?? [];
+    metas.set(meta.id, isPackArt(meta.id) ? packMeta(meta) : meta);
     if (!isPackArt(meta.id)) {
       if (there.length) userAssets.set(meta.id, { meta, bytes: there[0].bytes });
       continue;
@@ -479,7 +490,7 @@ export function readAssetEntries(files: Record<string, Uint8Array>): { userAsset
     if (bytes) userAssets.set(meta.id, { meta: packMeta(meta), bytes, ...(more.length ? { more } : {}) });
   }
   const names = new Map(index.map((m) => [m.id, m.name] as const));
-  return { userAssets, names };
+  return { userAssets, names, metas };
 }
 
 export function loadProject(zip: Uint8Array): LoadedProject {
@@ -492,7 +503,7 @@ export function loadProject(zip: Uint8Array): LoadedProject {
   const doc = readMapEntries(files);
   // On its own a map is no floor, also if it was one.
   delete doc.floor;
-  const { userAssets, names } = readAssetEntries(files);
+  const { userAssets, names, metas } = readAssetEntries(files);
   const missing = carriedArt(doc).filter((id) => !userAssets.has(id));
-  return { doc, userAssets, missing, names };
+  return { doc, userAssets, missing, names, metas };
 }

@@ -1,7 +1,7 @@
 import { unzipSync, strFromU8, strToU8 } from 'fflate';
-import type { StoredAsset } from '../assets/types';
+import type { AssetMeta, StoredAsset } from '../assets/types';
 import type { AssetId, MapDoc } from '../model/types';
-import { ProjectFormatError, assetEntries, carriedArt, loadProject, mapEntries, readAssetEntries, readMapEntries, zipEntries } from './projectFile';
+import { ProjectFormatError, assetEntries, carriedArt, loadProject, mapEntries, readAssetEntries, readMapEntries, zipEntries, type PictureChoice } from './projectFile';
 
 export const PROJECT_FORMAT = 1;
 export const PROJECT_FILTER = { name: 'Map project', extensions: ['mapproject'] };
@@ -37,10 +37,12 @@ export interface LoadedArchive extends ProjectArchive {
   names: Map<AssetId, string>;
   /** Every image id in the file's index. */
   fileAssets: Set<AssetId>;
+  /** What the file's index says of each image, also of those the file lacks. */
+  fileMetas: Map<AssetId, AssetMeta>;
 }
 
-/** Writes the project. Images are those readable maps use, then those in `keepAssets`, each once. */
-export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, StoredAsset>, keepAssets?: ReadonlySet<AssetId>): Uint8Array {
+/** Writes the project. Images are those readable maps use, then those in `keepAssets`, each once; `choice` may leave some of their files out. */
+export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, StoredAsset>, keepAssets?: ReadonlySet<AssetId>, choice?: PictureChoice): Uint8Array {
   const files: Record<string, Uint8Array> = {
     'project.json': strToU8(JSON.stringify({ format: PROJECT_FORMAT, name: p.name, maps: p.maps.map((m) => ({ id: m.id, name: m.name })) })),
   };
@@ -51,7 +53,7 @@ export function saveProjectArchive(p: ProjectArchive, userAssets: Map<AssetId, S
     if (m.doc) for (const id of carriedArt(m.doc)) ids.add(id);
   }
   for (const id of keepAssets ?? []) ids.add(id);
-  Object.assign(files, assetEntries(ids, userAssets));
+  Object.assign(files, assetEntries(ids, userAssets, choice));
   return zipEntries(files);
 }
 
@@ -97,9 +99,9 @@ export function loadProjectArchive(zip: Uint8Array): LoadedArchive {
     }
   });
 
-  const { userAssets, names } = readAssetEntries(files);
+  const { userAssets, names, metas } = readAssetEntries(files);
   const missing = [...new Set(maps.flatMap((m) => (m.doc ? carriedArt(m.doc) : [])))].filter((id) => !userAssets.has(id));
-  return { name: raw.name, maps, userAssets, missing, names, fileAssets: new Set(names.keys()) };
+  return { name: raw.name, maps, userAssets, missing, names, fileAssets: new Set(names.keys()), fileMetas: metas };
 }
 
 export function isProjectArchive(zip: Uint8Array): boolean {
@@ -111,6 +113,6 @@ export function isProjectArchive(zip: Uint8Array): boolean {
 }
 
 export function archiveFromBattlemap(zip: Uint8Array): LoadedArchive {
-  const { doc, userAssets, missing, names } = loadProject(zip);
-  return { name: doc.name, maps: [{ id: newMapId(), name: doc.name, doc }], userAssets, missing, names, fileAssets: new Set(names.keys()) };
+  const { doc, userAssets, missing, names, metas } = loadProject(zip);
+  return { name: doc.name, maps: [{ id: newMapId(), name: doc.name, doc }], userAssets, missing, names, fileAssets: new Set(names.keys()), fileMetas: metas };
 }

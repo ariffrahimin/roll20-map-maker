@@ -288,7 +288,7 @@ describe('a step on several floors', () => {
   });
 
   test('changes nothing when a floor can’t be opened, is not there or is named twice', () => {
-    const { host, s, a, b } = tower(), archive = { ...s.toArchive(), userAssets: new Map(), missing: [], names: new Map(), fileAssets: new Set<string>() };
+    const { host, s, a, b } = tower(), archive = { ...s.toArchive(), userAssets: new Map(), missing: [], names: new Map(), fileAssets: new Set<string>(), fileMetas: new Map() };
     Object.assign(archive.maps[0], { doc: null, raw: { 'map.json': new Uint8Array([1]) }, problem: 'damaged' });
     const back = ProjectSession.fromArchive(host, archive, '/p'), before = state(back), steps = [{ id: b, command: put('b1') }];
     for (const id of [a, 'nowhere', b]) {

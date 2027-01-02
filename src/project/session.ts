@@ -1,5 +1,5 @@
 import { History, HISTORY_MAX_BYTES, nextRevision, type Command, type FloorStep, type NewFloor, type SavePoint } from '../model/history';
-import type { StoredAsset } from '../assets/types';
+import type { AssetMeta, StoredAsset } from '../assets/types';
 import { floorOrder, floorShift, insertLevel, tidyFloors, type FloorWay } from '../model/floors';
 import type { AssetId, FloorOf, MapDoc } from '../model/types';
 import { SCREEN_PX_PER_SQUARE, type MapView } from '../render/viewport';
@@ -118,8 +118,9 @@ export class ProjectSession {
   /**
    * @param fileImages The opened file's images as stored in it, including ones this machine can't read,
    *   so a save keeps them even though the library doesn't hold them.
+   * @param fileMetas What the opened file said of its images, also of those it didn't hold.
    */
-  private constructor(private host: EditorHost, public name: string, entries: Entry[], active: string, public path: string | null, changed: boolean, private fileAssets: ReadonlySet<AssetId>, readonly fileImages: ReadonlyMap<AssetId, StoredAsset>) {
+  private constructor(private host: EditorHost, public name: string, entries: Entry[], active: string, public path: string | null, changed: boolean, private fileAssets: ReadonlySet<AssetId>, readonly fileImages: ReadonlyMap<AssetId, StoredAsset>, readonly fileMetas: ReadonlyMap<AssetId, AssetMeta>) {
     this.entries = entries;
     this.active = active;
     this.recency = [active];
@@ -140,7 +141,7 @@ export class ProjectSession {
     build(docs, ground);
     host.setDoc(first, new History(first), null);
     const entries = docs.map((doc): Entry => (doc === first ? { id: newMapId(), name: doc.name, doc: null, history: null, view: null } : { id: newMapId(), name: doc.name, doc, history: new History(doc), view: null }));
-    return new ProjectSession(host, name, entries, entries[ground].id, null, true, new Set(), new Map());
+    return new ProjectSession(host, name, entries, entries[ground].id, null, true, new Set(), new Map(), new Map());
   }
 
   /**
@@ -170,7 +171,7 @@ export class ProjectSession {
         problem: m.problem,
         ...(m.raw && !m.doc && { floor: floorInEntries(m.raw) }),
       }));
-      const s = new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets);
+      const s = new ProjectSession(host, a.name, entries, first.id, path, false, a.fileAssets, a.userAssets, a.fileMetas);
       s.settle();
       s.savedList = s.listNow();
       return s;

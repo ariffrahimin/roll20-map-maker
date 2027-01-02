@@ -171,7 +171,7 @@ function archiveWithBroken(): LoadedArchive {
     userAssets: new Map(),
     missing: [],
     names: new Map(),
-    fileAssets: new Set(['img1']),
+    fileAssets: new Set(['img1']), fileMetas: new Map(),
   };
 }
 
@@ -330,7 +330,7 @@ test('revision moves on every map and project change, and not on switching', () 
 });
 
 describe('a map the editor can not show changes nothing', () => {
-  const archive = (docs: MapDoc[]): LoadedArchive => ({ name: 'Other', maps: docs.map((doc, i) => ({ id: `bbbbbbb${i}`, name: doc.name, doc })), userAssets: new Map(), missing: [], names: new Map(), fileAssets: new Set() });
+  const archive = (docs: MapDoc[]): LoadedArchive => ({ name: 'Other', maps: docs.map((doc, i) => ({ id: `bbbbbbb${i}`, name: doc.name, doc })), userAssets: new Map(), missing: [], names: new Map(), fileAssets: new Set(), fileMetas: new Map() });
   /** A host whose next setDoc fails: at once, with the map taken in, or after putting its own back as the App does. */
   const failing = (host: FakeHost, at: 'start' | 'end' | 'put back') => {
     const real = host.setDoc.bind(host), { doc, history, view } = host;
