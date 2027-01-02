@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openApp } from './helpers';
 
-const SITE = 'https://map-maker-site.pages.dev/';
+const SITE = 'https://cartogrim.com/';
 const helpMenu = async (page: Page) => {
   await page.locator('header.top-bar [data-menu="help"]').click();
   return page.getByRole('menuitem');
@@ -35,6 +35,6 @@ test('when no browser opens, the address to type is shown', async ({ page }) => 
   await page.getByRole('menuitem', { name: 'Report something…' }).click();
   const dialog = page.locator('dialog[open]');
   await expect(dialog.locator('h2')).toHaveText("Couldn't open your browser");
-  await expect(dialog).toContainText('map-maker-site.pages.dev/report/');
+  await expect(dialog).toContainText('cartogrim.com/report/');
   await expect(dialog).not.toContainText('version=');
 });

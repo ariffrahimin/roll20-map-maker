@@ -21,7 +21,7 @@ for (const d of ['maps', 'rooms']) mkdirSync(dir + d, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 // The pack comes as it would from the website.
-await page.route('https://map-maker-site.pages.dev/packs/**', (r) => {
+await page.route('https://cartogrim.com/packs/**', (r) => {
   const headers = { 'access-control-allow-origin': '*' };
   return r.request().url().endsWith('.json') ? r.fulfill({ headers, json: { format: 1, packs: [listing] } }) : r.fulfill({ headers, path: `${root}packs/out/${listing.file}` });
 });

@@ -1,7 +1,7 @@
 # Cartogrim
 
 An editor for painting battle maps for tabletop games, made to drop straight into Roll20. It runs in the browser, on
-[the website](https://map-maker-site.pages.dev) for whoever logs in there, and as a desktop app.
+[the website](https://cartogrim.com) for whoever logs in there, and as a desktop app.
 
 Paint ground textures, place objects, draw walls, doors and windows, add lights, then export one
 file that Roll20 can load with the image, grid size, walls and lights already set up.

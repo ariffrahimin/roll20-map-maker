@@ -327,8 +327,8 @@ test('a file is deleted after the write to it that is still going on', async () 
 
 test('a web page opens in the browser of the system; a failure is told', async () => {
   const p = new TauriPlatform();
-  await p.openWeb('https://map-maker-site.pages.dev/guide/');
-  expect(openUrl.mock.calls).toEqual([['https://map-maker-site.pages.dev/guide/']]);
+  await p.openWeb('https://cartogrim.com/guide/');
+  expect(openUrl.mock.calls).toEqual([['https://cartogrim.com/guide/']]);
   openUrl.mockRejectedValueOnce('no browser');
-  await expect(p.openWeb('https://map-maker-site.pages.dev/guide/')).rejects.toBe('no browser');
+  await expect(p.openWeb('https://cartogrim.com/guide/')).rejects.toBe('no browser');
 });

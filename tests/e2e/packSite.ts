@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 export const SMALL: Uint8Array = new Uint8Array(readFileSync(new URL('../fixtures/small-pack.zip', import.meta.url)));
-export const SITE = 'https://map-maker-site.pages.dev/packs/';
+export const SITE = 'https://cartogrim.com/packs/';
 
 /** The small pack with another label or other pictures. */
 export function changed(edit: (label: any, files: Record<string, Uint8Array>) => void): Uint8Array {
@@ -26,7 +26,7 @@ export function listingOf(zip: Uint8Array, more: object = {}) {
 /** Answers for the website; `asked` has every address asked for. `zip` and `list` can be changed on the way, and `on` can answer first. */
 export async function website(page: Page, zip = SMALL) {
   const site = { zip, list: null as object[] | null, asked: [] as string[], on: null as ((route: Route, file: string) => Promise<boolean>) | null };
-  await page.route('https://map-maker-site.pages.dev/**', async (route) => {
+  await page.route('https://cartogrim.com/**', async (route) => {
     const url = route.request().url(), file = url.slice(SITE.length);
     site.asked.push(url);
     if (await site.on?.(route, file)) return;

@@ -60,7 +60,7 @@ describe('the list', () => {
 });
 
 test('a picture is beside the list', () => {
-  expect(pictureUrl(listing)).toBe('https://map-maker-site.pages.dev/packs/tiny-1.webp');
+  expect(pictureUrl(listing)).toBe('https://cartogrim.com/packs/tiny-1.webp');
 });
 
 describe('a download', () => {

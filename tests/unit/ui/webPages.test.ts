@@ -5,7 +5,7 @@ import { SITE } from '../../../src/site';
 import { pageUrl } from '../../../src/ui/webPages';
 
 test('each page has its address, and only the report page is told the version and the system', () => {
-  expect(SITE).toBe('https://map-maker-site.pages.dev/');
+  expect(SITE).toBe('https://cartogrim.com/');
   expect(PACKS_URL).toBe(`${SITE}packs/`);
   expect(pageUrl('guide', '0.10.1', true)).toBe(`${SITE}guide/`);
   expect(pageUrl('changelog', '0.10.1', false)).toBe(`${SITE}changelog/`);

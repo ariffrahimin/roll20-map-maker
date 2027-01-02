@@ -4,8 +4,9 @@ import { expect, test } from 'vitest';
 
 const { endpoints, pubkey } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).plugins.updater as { endpoints: string[]; pubkey: string };
 
-test('the website is asked first, GitHub second', () => {
+test('the website is asked first, then its older address, GitHub last', () => {
   expect(endpoints).toEqual([
+    'https://cartogrim.com/api/update',
     'https://map-maker-site.pages.dev/api/update',
     'https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json',
   ]);

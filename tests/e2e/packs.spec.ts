@@ -44,7 +44,7 @@ test('nothing goes to the website before its list is asked for', async ({ page }
   for (const t of ['ground', 'saved', 'object']) await tab(page, t).click();
   expect(site.asked).toEqual([]);
   expect(await bring(page)).toBe('done');
-  expect(site.asked).toEqual(['packs.json', 'small-pack-1.zip'].map((f) => `https://map-maker-site.pages.dev/packs/${f}`));
+  expect(site.asked).toEqual(['packs.json', 'small-pack-1.zip'].map((f) => `https://cartogrim.com/packs/${f}`));
 });
 
 test('a pack that came down is in the Library, and its words find its pieces', async ({ page }) => {

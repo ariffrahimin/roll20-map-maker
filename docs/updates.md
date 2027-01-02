@@ -44,13 +44,15 @@ version of it online, and open windows offer to reload.
 The addresses are in `plugins.updater.endpoints` in `tauri.conf.json`. The app tries them in order and goes on to the next
 when one can't be reached or answers with an error status.
 
-1. `https://map-maker-site.pages.dev/api/update`, from 0.10.1 on. The website reads `latest.json` from GitHub with its own
+1. `https://cartogrim.com/api/update`, in versions after 0.15.0. The website reads `latest.json` from GitHub with its own
    token and puts its own download addresses in, which lead on to GitHub's files. It offers a release only once Windows and
    Mac are both in `latest.json`; until then it offers the one before.
-2. `https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json`. Versions 0.2.2 to 0.10.0 know
+2. `https://map-maker-site.pages.dev/api/update`, from 0.10.1 on: the same website at its older address, which has to go on
+   working. Versions up to 0.15.0 also get their art packs there.
+3. `https://github.com/ariffrahimin/roll20-map-maker/releases/latest/download/latest.json`. Versions 0.2.2 to 0.10.0 know
    only this one.
 
-**Before this repository goes private:** the second address then answers nobody, so
+**Before this repository goes private:** the last address then answers nobody, so
 
 - whoever still has 0.10.0 or older has to download the app once by hand: wait until most have 0.10.1 or later;
 - the website's GitHub token must be valid and cover this repository, because downloads and updates both hang on it (see the
