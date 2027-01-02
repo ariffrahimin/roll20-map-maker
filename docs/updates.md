@@ -1,7 +1,8 @@
 # Updates
 
 From version 0.2.2, Map Maker updates itself on Windows and Mac. Nobody has to download or reinstall
-anything after the first install.
+anything after the first install. The editor in the browser has nothing to do with any of this: the website puts a new
+version of it online, and open windows offer to reload.
 
 ## What the GM sees
 

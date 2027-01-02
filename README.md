@@ -1,10 +1,11 @@
 # Map Maker
 
-A desktop app for painting battle maps for tabletop games, made to drop straight into Roll20.
+An editor for painting battle maps for tabletop games, made to drop straight into Roll20. It runs in the browser, on
+[the website](https://map-maker-site.pages.dev) for whoever logs in there, and as a desktop app.
 
 Paint ground textures, place objects, draw walls, doors and windows, add lights, then export one
 file that Roll20 can load with the image, grid size, walls and lights already set up.
-Runs on Mac (macOS 11 or later) and Windows. Android is planned for later.
+The desktop app runs on Mac (macOS 11 or later) and Windows. Android is planned for later.
 
 It ships with a hand-painted starter set: 12 ground textures, 5 everyday objects, 30 pieces of furniture, 26
 outdoor props (bridges, tents, wagons, fences, trees and more), nine buildings and 19 dungeon and cave props, with a
@@ -96,6 +97,17 @@ every 5 or 10, see [Settings](#settings-and-shortcuts)), and offers to restore y
 
 Maps can be from 1 × 1 up to 100 × 100 squares. **Edit → Map size…** changes the size of a map you already have:
 pick which side or corner stays where it is, and the window shows what would be cut off before anything changes.
+
+### In the browser
+
+On the website the app opens on **My maps** in place of the start screen. Projects are in the GM's account and save
+themselves about ten seconds after a change. What the account hasn't got yet is kept in the browser, and a save never
+replaces a newer one from another window: it asks, and can keep both. Pictures go up once each, and those of art packs not
+at all. Saved rooms and settings are in the account too.
+
+Everything for this is in `src/account/`; the desktop app uses none of it. `npx vite build --base /editor/<version>/` makes
+that version, and the website's repository does it with the commits named in its `content/editor.json`: see The editor in
+its README for putting a new one online. The website's own tests go through the real editor with real accounts.
 
 ## Settings and shortcuts
 
