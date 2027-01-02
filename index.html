@@ -7,7 +7,22 @@
     <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
   </head>
   <body>
-    <div id="app"></div>
+    <!-- Until the editor is there, which takes its place. Without scripts, as it is also there when they don't come. -->
+    <div id="app">
+      <style>
+        #starting { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px;
+          text-align: center; font: 16px/1.5 system-ui, sans-serif; background: #e7dcc4; color: #2a2119; animation: starting .3s .7s both; }
+        #starting p { margin: 0; }
+        #starting .late { animation: starting .3s 12s both; }
+        #starting a { color: inherit; }
+        @keyframes starting { from { opacity: 0; visibility: hidden; } }
+        @media (prefers-color-scheme: dark) { #starting { background: #121418; color: #e8eaed; } }
+      </style>
+      <div id="starting">
+        <p>Cartogrim is starting…</p>
+        <p class="late">This takes longer than it should. <a href="">Try again</a></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

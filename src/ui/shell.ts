@@ -37,7 +37,7 @@ import { buildStartScreen } from './startScreen';
 import { buildStatusBar } from './statusBar';
 import { buildToolRail } from './toolRail';
 import { buildTopBar } from './topBar';
-import { THEMES, createThemeController, cssVariables, type ThemeMode } from './theme';
+import { THEMES, applyTheme, createThemeController } from './theme';
 import { checkForUpdatesNow, makeUpdateRunner, showReloadNotice, showUpdateNotice, startUpdateCheck } from './updateNotice';
 import type { AvailableUpdate } from '../platform/types';
 
@@ -47,7 +47,7 @@ export async function startShell(root: HTMLElement, platform: Platform, account:
   const theme = createThemeController(settings, window.matchMedia('(prefers-color-scheme: dark)'), applyTheme);
   applyTextSize(settings.get().textSize);
   const stage = h('main.stage');
-  root.append(stage);
+  root.replaceChildren(stage);
   const app = await App.create(stage, platform, settings);
   app.theme = theme;
   const mapColours = () => {
@@ -284,11 +284,4 @@ const inWords = (names: string[]): string => (names.length < 2 ? names.join('') 
 /** Makes the words and buttons around the map bigger or smaller; styles.css multiplies every text size by this. */
 function applyTextSize(size: Settings['textSize']): void {
   document.documentElement.style.setProperty('--text-scale', size === 'large' ? '1.15' : '1');
-}
-
-/** Puts one look's colours and type onto the page. */
-function applyTheme(mode: ThemeMode): void {
-  const html = document.documentElement;
-  html.dataset.theme = mode;
-  for (const [k, v] of Object.entries(cssVariables(THEMES[mode]))) html.style.setProperty(k, v);
 }

@@ -134,3 +134,10 @@ export function createThemeController(settings: SettingsStore, media: MediaLike,
     },
   };
 }
+
+/** Puts one look's colours and type onto the page. */
+export function applyTheme(mode: ThemeMode): void {
+  const html = document.documentElement;
+  html.dataset.theme = mode;
+  for (const [k, v] of Object.entries(cssVariables(THEMES[mode]))) html.style.setProperty(k, v);
+}

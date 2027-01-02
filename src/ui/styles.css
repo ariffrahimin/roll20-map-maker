@@ -477,7 +477,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .maps-used { color: var(--muted); font-size: calc(12px * var(--text-scale)); }
 
 /* In place of the editor: no connection, or a phone. */
-.gate { grid-area: 1 / 1 / -1 / -1; min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+/* Over everything and apart from the editor's columns, which are wider than a phone. */
+.gate { position: fixed; inset: 0; z-index: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; padding: 24px; text-align: center;
+  background: var(--bg); color: var(--text); font-size: calc(16px * var(--text-scale)); }
+.gate h1 { font-size: calc(30px * var(--text-scale)); }
+.gate a { display: inline-block; padding: 12px 18px; color: var(--accent-text); background: var(--accent); border-radius: var(--radius); font-weight: 600; text-decoration: none; }
 .gate h1, .gate p { margin: 0; }
 .gate p { max-width: 32em; }
 

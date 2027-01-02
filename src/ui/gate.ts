@@ -1,8 +1,11 @@
 import { CannotDraw } from '../render/drawing';
 import { h } from './dom';
+import { applyTheme, resolveTheme } from './theme';
 
 /** Shows why the editor isn't there, in its place. */
 export function gate(root: HTMLElement, words: string, help: HTMLElement): HTMLElement {
+  // Before the editor is there, nobody has chosen its colours.
+  if (!document.documentElement.dataset.theme) applyTheme(resolveTheme('system', window.matchMedia('(prefers-color-scheme: dark)').matches));
   const el = h('section.gate', {}, h('h1', {}, 'Cartogrim'), h('p', { role: 'status' }, words), help);
   root.replaceChildren(el);
   return el;

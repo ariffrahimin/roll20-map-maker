@@ -517,15 +517,39 @@ test('without a login it goes to the login page', async ({ page }) => {
   await page.waitForURL('**/login/');
 });
 
-test.describe('a phone', () => {
-  const { viewport, hasTouch, userAgent } = devices['iPhone 13'];
-  test.use({ viewport, hasTouch, userAgent, isMobile: true });
-  test('is told why', async ({ page }) => {
+for (const [name, colorScheme] of [['iPhone 13', 'light'], ['iPhone SE', 'dark'], ['Pixel 7', 'light'], ['iPhone 13 landscape', 'dark']] as const) test.describe(`a phone: ${name}`, () => {
+  const { viewport, hasTouch, userAgent } = devices[name];
+  test.use({ viewport, hasTouch, userAgent, isMobile: true, colorScheme });
+  test('is told why, where it can be read', async ({ page }) => {
     const site = new AccountSite();
     await site.serve(page);
     await page.goto('/editor/');
     await expect(page.locator('.gate')).toContainText('Cartogrim needs a computer with a mouse or trackpad.');
-    await expect(page.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/account/');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const link = page.getByRole('link', { name: 'Your account' });
+    await expect(link).toHaveAttribute('href', '/account/');
+    for (const part of [page.getByRole('heading', { name: 'Cartogrim' }), page.getByRole('status'), link]) {
+      const box = (await part.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+    const colours = await page.locator('.gate').evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+    expect(colours).toEqual(colorScheme === 'dark' ? ['rgb(18, 20, 24)', 'rgb(232, 234, 237)'] : ['rgb(231, 220, 196)', 'rgb(42, 33, 25)']);
   });
+});
+
+test('while it is coming, and when it never comes, the page is not empty', async ({ page }) => {
+  await page.clock.install();
+  await new AccountSite().serve(page);
+  await page.route('**/main.ts*', (r) => r.abort());
+  await page.route(/assets\/index-[^/]+\.js$/, (r) => r.abort());
+  await page.goto('/editor/');
+  await expect(page.getByText('Cartogrim is starting…')).toBeVisible();
+  await expect.poll(() => page.locator('#starting').evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+  const late = page.getByText('This takes longer than it should.');
+  expect(await late.evaluate((e) => e.getAnimations()[0].effect!.getComputedTiming().delay)).toBe(12_000);
+  await late.evaluate((e) => e.getAnimations()[0].finish());
+  await expect(late).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '');
 });
