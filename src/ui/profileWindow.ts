@@ -43,6 +43,7 @@ export function openProfileWindow(person: Person, ways: Ways): void {
     typed.addEventListener('input', sync);
     const answer = showDialog({
       title: 'Delete my account',
+      className: 'typed-sure',
       body: h('div.form', {},
         h('p', {}, 'All your projects, pictures, saved rooms and logins are deleted at once and for good. Nobody can bring them back.'),
         h('label.field', {}, h('span', {}, 'Type your name'), typed),
@@ -55,6 +56,7 @@ export function openProfileWindow(person: Person, ways: Ways): void {
       await ways.deleteAccount(name);
     } catch (e) {
       if (e instanceof AccountError && e.kind === 'bad') await person.refresh();
+      if (person.me.name === name && e instanceof AccountError && e.kind === 'bad') return messageDialog('Could not delete the account', "Nothing was deleted: the website didn't accept the name. Please try again.");
       if (person.me.name === name) return tell('Could not delete the account', e);
       await messageDialog('Delete my account', `Nothing was deleted: you changed your name meanwhile. Your name is ${person.me.name} now.`);
     }
@@ -80,7 +82,7 @@ export function openProfileWindow(person: Person, ways: Ways): void {
         const has = me.logins.includes(way);
         return h('div.profile-row', { dataset: { login: way } },
           h('span', {}, name, !has && me.logins.length < 2 && h('small', {}, 'A second way keeps your maps safe if you lose the first.')),
-          has ? h('small', {}, 'In use') : button('Add', () => void window.open(`${SITE}api/login/${way}?to=add-window`, '_blank', 'popup,width=520,height=700'), { 'aria-label': `Add ${name}`, dataset: { keep: way } }));
+          has ? h('small', {}, 'In use') : button('Add', () => void window.open(`${SITE}api/login/${way}?${new URLSearchParams({ to: 'add-window', for: person.me.id })}`, '_blank', 'popup,width=520,height=700'), { 'aria-label': `Add ${name}`, dataset: { keep: way } }));
       })));
     if (at) body.querySelector<HTMLElement>(`[data-keep="${at}"]`)?.focus();
   };

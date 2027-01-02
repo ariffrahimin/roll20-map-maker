@@ -11,7 +11,7 @@ function begin() {
     me: async () => { const a = answers.shift()!; if (a instanceof AccountError) throw a; return a; },
     changeName: async (_: string) => { const a = given.shift()!; if (a instanceof AccountError) throw a; return a; },
   };
-  const person = new Person(ME, api, { postMessage: (m: string) => void posted.push(m) });
+  const person = new Person(ME, api, { postMessage: (m: unknown) => void posted.push(String(m)) });
   let told = 0;
   person.onChange(() => told++);
   return { person, answers, given, posted, told: () => told };
@@ -66,4 +66,17 @@ it('changes the name to what the account made of it, and tells the other windows
   expect([t.person.me.name, t.posted, t.told()]).toEqual(['Mira of Ash', ['person'], 1]);
   await expect(t.person.changeName('Tom')).rejects.toMatchObject({ kind: 'offline' });
   expect([t.person.me.name, t.posted.length]).toEqual(['Mira of Ash', 1]);
+});
+
+it('an answer from before a new name does not bring the old one back', async () => {
+  const t = begin();
+  let late!: (m: Me) => void;
+  t.answers.push(new Promise((r) => (late = r)), { ...ME, name: 'Ash', logins: ['google', 'discord'] });
+  t.given.push('Ash');
+  const before = t.person.refresh();
+  await t.person.changeName('Ash');
+  late(ME);
+  await before;
+  await expect.poll(() => t.person.me.logins).toEqual(['google', 'discord']);
+  expect(t.person.me.name).toBe('Ash');
 });

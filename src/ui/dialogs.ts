@@ -12,6 +12,22 @@ export interface DialogButton<T> {
   primary?: boolean;
 }
 
+/** Keeps everything else from being used while `work` goes on. Windows that it opens itself come on top. */
+export async function busy<T>(words: string, work: () => Promise<T>): Promise<T> {
+  const dlg = h('dialog.modal.busy', { 'aria-label': words }, h('p', { role: 'status' }, words));
+  dlg.addEventListener('keydown', (e) => e.stopPropagation());
+  // Some browsers close a window at the second Esc, whatever it says to the first.
+  dlg.addEventListener('close', () => { if (dlg.isConnected) dlg.showModal(); });
+  dlg.addEventListener('cancel', (e) => e.preventDefault());
+  document.body.append(dlg);
+  dlg.showModal();
+  try {
+    return await work();
+  } finally {
+    dlg.remove();
+  }
+}
+
 /** Modal dialog. Resolves with the clicked button's value, or null if dismissed with Esc. */
 export function showDialog<T extends string>(opts: {
   title: string;

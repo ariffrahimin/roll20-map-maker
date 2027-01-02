@@ -5,7 +5,7 @@ const rail = (page: Page) => page.locator('nav.tool-rail');
 const circle = (page: Page, name = 'Mira') => rail(page).getByRole('button', { name: `${name}, your account`, exact: true });
 const menu = (page: Page) => page.getByRole('menu');
 const item = (page: Page, name: string) => menu(page).getByRole('menuitem', { name, exact: true });
-const dialog = (page: Page) => page.locator('dialog[open]');
+const dialog = (page: Page) => page.locator('dialog[open]').last();
 const status = (page: Page) => page.locator('[data-save-status]');
 const tool = (page: Page) => page.evaluate(() => (window as any).__app.activeTool.id);
 const put = (page: Page, id: string) => page.evaluate((id) => {
@@ -136,7 +136,7 @@ test('lower still, the tools scroll and the circle stays', async ({ page }) => {
   await expect(last).toBeInViewport({ ratio: 1 });
 });
 
-test('logging out with a wall half drawn and a name still being typed', async ({ page }) => {
+test('logging out with a wall half drawn', async ({ page }) => {
   const site = new AccountSite();
   await openEditor(page, site);
   await page.keyboard.press('w');
@@ -166,6 +166,40 @@ test('logging out while not online asks, and changes nothing when it fails', asy
   site.offline = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(status(page)).toHaveText('Saved');
+});
+
+test('nothing can be painted while logging out is on its way', async ({ page }) => {
+  const site = new AccountSite();
+  await openEditor(page, site);
+  await put(page, 'a');
+  let on!: () => void;
+  const held = new Promise<void>((r) => (on = r));
+  site.on = async (_, path) => { if (path === 'logout') await held; return null; };
+  await logOut(page);
+  const busy = page.getByRole('dialog', { name: 'Logging out…' });
+  await expect(busy).toBeVisible();
+  await expect.poll(() => site.calls.some((c) => c.path === 'logout')).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(busy).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(1);
+  on();
+  await page.waitForURL('**/login/');
+  expect(site.maps()[0].objects).toHaveLength(1);
+});
+
+test('a name that is still being typed is there after logging out', async ({ page }) => {
+  const site = new AccountSite();
+  await openEditor(page, site);
+  await page.keyboard.press('n');
+  const box = (await page.locator('main.stage canvas').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.type('The Crypt');
+  await logOut(page);
+  await page.waitForURL('**/login/');
+  expect(site.maps()[0].names?.items.map((n) => n.text)).toEqual(['The Crypt']);
 });
 
 test('logging out takes another window along, its map saved', async ({ page, context }) => {

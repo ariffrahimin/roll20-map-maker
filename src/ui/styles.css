@@ -43,7 +43,8 @@ h1, h2, .props h2, .modal h2 { font-family: var(--font-head); font-weight: var(-
 
 .tool-rail { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 6px;
   background: var(--bar); border-right: 1px solid var(--line); min-height: 0; }
-.rail-tools { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 2px; overflow-x: hidden; overflow-y: auto; }
+/* It scrolls in the rail's own padding, where the ring around a chosen button has room. */
+.rail-tools { flex: 0 1 auto; min-height: 0; margin: -8px -6px; padding: 8px 6px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; overflow-x: hidden; overflow-y: auto; }
 .rail-button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px 6px; font-size: calc(11px * var(--text-scale));
   background: none; border-color: transparent; color: var(--muted); }
 .rail-button:hover { color: var(--text); background: var(--raised); }
@@ -408,7 +409,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .profile-out span { display: flex; flex-wrap: wrap; gap: 8px; }
 .quiet, .quiet-danger { background: none; border-color: transparent; color: var(--accent); }
 .quiet-danger { color: var(--danger); }
-.modal .buttons button:disabled { opacity: .5; cursor: default; }
+.modal.typed-sure .buttons button:disabled { opacity: .5; cursor: default; }
 .size-window ~ .error { min-height: 1.4em; }
 [hidden] { display: none !important; }
 

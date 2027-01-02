@@ -249,12 +249,12 @@ test('the tab closed in the middle of work', async ({ page, context }) => {
   await put(page, 'a');
   await page.keyboard.press('Control+s');
   await expect(status(page)).toHaveText('Saved');
-  site.offline = true;
+  // Only this window has no connection: it would save as soon as another one opens.
+  await page.route('**/api/my/**', (r) => r.abort());
   await put(page, 'b', 'starter:crate', 7);
   await page.clock.fastForward(11_000);
   await expect(status(page)).toHaveText('Not online: kept on this computer');
   // Another window, while this one is open, is offered nothing.
-  site.offline = false;
   const other = await context.newPage();
   await openEditor(other, site, { project: false });
   await expect(names(other)).toHaveText(['Untitled project']);

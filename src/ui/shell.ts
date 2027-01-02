@@ -11,7 +11,7 @@ import { isReload } from '../editor/keymap';
 import { openSettings, type Settings } from '../settings/settings';
 import { openSettingsWindow } from './settingsWindow';
 import { exportWithDialog, forgetExportChoice } from './exportDialog';
-import { confirmDialog, messageDialog } from './dialogs';
+import { confirmDialog, messageDialog, busy } from './dialogs';
 import { newId } from '../editor/tools/tool';
 import { resizeMap, sameChange } from '../model/mapSize';
 import { buildMyMaps } from './myMaps';
@@ -195,21 +195,18 @@ export async function startShell(root: HTMLElement, platform: Platform, account:
 /** What the person's menu does, in the editor and on My maps. */
 function personActions(app: App, home: AccountHome, actions: ProjectActions, { api, platform, windows, person }: Account): PersonActions {
   const sure = () => confirmDialog('Log out', 'Some of your work is only on this computer. Logging out deletes it here.', 'Log out');
-  const leave = createLeave({ api, platform, windows, home, sure, toLogin });
-  windows.addEventListener('message', (e) => { if (e.data === 'deleted') void leave.gone(); });
+  const leave = createLeave({ api, platform, windows, home, account: person.me.id, sure, toLogin });
+  windows.addEventListener('message', (e) => { if (e.data?.deleted === person.me.id) void leave.gone(); });
   const logOut = (everywhere = false) => actions.guard('Could not log out', async () => {
-    app.notify('Logging out…');
     try {
-      await leave.logOut(everywhere);
+      await busy('Logging out…', () => leave.logOut(everywhere));
     } catch (e) {
       if (!(e instanceof AccountError)) throw e;
       await tellTrouble('Could not log out', e, person.me);
-    } finally {
-      app.endNotice();
     }
   })();
   return {
-    profile: () => openProfileWindow(person, { logOut, deleteAccount: leave.deleteAccount }),
+    profile: () => openProfileWindow(person, { logOut, deleteAccount: (name) => busy('Deleting your account…', () => leave.deleteAccount(name)) }),
     settings: () => openSettingsWindow(app),
     page: (name) => void openPage(app.platform, name),
     logOut: () => void logOut(),

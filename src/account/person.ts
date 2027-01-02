@@ -5,6 +5,7 @@ export class Person {
   private known: Me;
   private out = false;
   private asked = 0;
+  private answered = 0;
   private listeners = new Set<() => void>();
 
   /** @param windows The other windows hear 'person' when something changed here. */
@@ -27,11 +28,14 @@ export class Person {
     try {
       const me = await this.api.me();
       if (asked !== this.asked) return;
+      this.answered = asked;
       this.known = me;
       this.out = false;
       this.tell();
     } catch (e) {
-      if (asked === this.asked && e instanceof AccountError && e.kind === 'login') this.ended(true);
+      if (asked !== this.asked) return;
+      this.answered = asked;
+      if (e instanceof AccountError && e.kind === 'login') this.ended(true);
     }
   }
 
@@ -40,6 +44,8 @@ export class Person {
     this.known = { ...this.known, name: given };
     this.tell();
     this.windows.postMessage('person');
+    // An answer that is still on its way may have the old name.
+    if (this.answered !== this.asked) void this.refresh();
   }
 
   /** A save found that the login has ended, or that it is back. */

@@ -69,7 +69,7 @@ test('a second login, without leaving the map', async ({ page, context }) => {
   await profile(page).getByRole('button', { name: 'Add Discord' }).click();
   const login = await opened;
   await login.waitForLoadState();
-  expect(new URL(login.url()).pathname + new URL(login.url()).search).toBe('/api/login/discord?to=add-window');
+  expect(new URL(login.url()).pathname + new URL(login.url()).search).toBe('/api/login/discord?to=add-window&for=acc-mira');
   site.me.logins = ['google', 'discord'];
   await login.evaluate(() => new BroadcastChannel('map-maker').postMessage('login'));
   await expect(profile(page).locator('[data-login=discord]')).toContainText('In use');
@@ -108,6 +108,31 @@ test('deleting needs the name, and then nothing is left in any window', async ({
   await other.waitForURL('**/login/');
   expect([site.gone, site.projects.size]).toEqual([true, 0]);
   await expect.poll(() => keys(page)).toEqual([]);
+});
+
+test('another account deleted in this browser leaves this work alone', async ({ page, context }) => {
+  const site = new AccountSite();
+  await openEditor(page, site);
+  site.someone = { id: 'acc-tom', name: 'Tom' };
+  await put(page);
+  const tab = await context.newPage();
+  await site.serve(tab);
+  await tab.goto('/account/');
+  await tab.evaluate(() => { const w = new BroadcastChannel('map-maker'); w.postMessage({ deleted: 'acc-tom' }); w.postMessage('logout'); });
+  await expect.poll(async () => (await keys(page)).filter((k) => k.includes('copy:')).length).toBe(1);
+  expect(await page.evaluate(() => (window as any).__app.doc.objects.length)).toBe(1);
+  await expect(page).not.toHaveURL(/login/);
+});
+
+test('a refused deletion says so in its own words', async ({ page }) => {
+  const site = new AccountSite();
+  await openEditor(page, site);
+  await openProfile(page);
+  site.on = (method, path) => (method === 'DELETE' && path === 'account' ? 'bad' : null);
+  await profile(page).getByRole('button', { name: 'Delete my account…' }).click();
+  await top(page).getByLabel('Type your name').fill('Mira');
+  await top(page).getByRole('button', { name: 'Delete for good' }).click();
+  await expect(top(page)).toContainText("Nothing was deleted: the website didn't accept the name.");
 });
 
 test('deleting while not online deletes nothing', async ({ page }) => {

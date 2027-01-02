@@ -15,7 +15,7 @@ export interface Account {
   api: AccountApi;
   copies: Copies;
   platform: AccountPlatform;
-  /** Between the windows of the website: 'login', 'logout', 'person' (something about them changed) and 'deleted'. This window's own messages don't come back to it. */
+  /** Between the windows of the website: 'login', 'logout', 'person' (something about them changed) and { deleted: account }. This window's own messages don't come back to it. */
   windows: BroadcastChannel;
   /** The projects, asked for before the editor and its art, which are large. */
   first: ReturnType<AccountApi['projects']>;
@@ -41,6 +41,8 @@ export async function openAccount(root: HTMLElement): Promise<Account | null> {
       void platform.bringUpToDate();
       root.replaceChildren();
       const windows = new BroadcastChannel('map-maker');
+      // However this login came about: another window may have work that waits for one.
+      windows.postMessage('login');
       return { me, person: new Person(me, api, windows), api, platform, copies: new Copies(new WebPlatform(), me.id, holdWindow()), windows, first };
     } catch (e) {
       if (e instanceof AccountError && e.kind === 'login') {
