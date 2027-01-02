@@ -13,6 +13,19 @@ function edited(iso: string): string {
   return days === 0 ? 'edited today' : days === 1 ? 'edited yesterday' : `edited ${days} days ago`;
 }
 
+/** Keeps the editor behind a start screen from hearing the keyboard, but for the few keys that work there. */
+export function onlyStartKeys(app: App, visible: () => boolean): void {
+  window.addEventListener('keydown', (e) => {
+    if (!visible() || document.querySelector('div.menu')) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('dialog') || (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+    const action = app.keys.actionFor(e);
+    if (action && START_SCREEN_ACTIONS.includes(action)) return;
+    if (action) e.preventDefault();
+    e.stopImmediatePropagation();
+  }, { capture: true });
+}
+
 /** The screen shown on launch and after Close project: New project, Open project…, Recent, Restore. */
 export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLElement; show(): void; hide(): void } {
   const platform = app.platform;
@@ -92,16 +105,7 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
     void renderRecent(gen);
   };
 
-  // Only New project, Open and Settings work from the keyboard here; the editor behind ignores the rest.
-  window.addEventListener('keydown', (e) => {
-    if (!visible) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('dialog') || (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
-    const action = app.keys.actionFor(e);
-    if (action && START_SCREEN_ACTIONS.includes(action)) return;
-    if (action) e.preventDefault();
-    e.stopImmediatePropagation();
-  }, { capture: true });
+  onlyStartKeys(app, () => visible);
 
   return {
     el,

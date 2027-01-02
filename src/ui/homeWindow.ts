@@ -37,6 +37,9 @@ export function refusedWords(why: Extract<SaveState, { is: 'refused' }>['why'], 
   }[why as string] ?? "The website didn't accept this project. Please tell us with Help, Report something….";
 }
 
+/** Before another project is made. */
+export const fullWords = ({ limits }: Pick<Me, 'limits'>): string => `Your account has room for ${limits.projects} projects, and it is full. Delete one under My maps first.`;
+
 /** What to say when something asked of the account didn't work. */
 export function troubleWords(e: unknown, me: Pick<Me, 'limits'>): string {
   const kind = e instanceof AccountError ? e.kind : 'offline';

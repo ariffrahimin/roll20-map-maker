@@ -46,7 +46,8 @@ const AFTER_LAST = 10_000, AFTER_FIRST = 30_000, MIDWAY = 250, AGAIN = [30_000, 
 /** The account reads 200 earlier revisions; nothing sent so long ago still comes in. */
 const MOST_FROM = 150;
 
-const fresh = (): string => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22);
+/** A new revision's name. */
+export const fresh = (): string => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22);
 
 /** Where a project is in the account: its id, the revision there or null for none yet, and if known the GM's own pictures it has. */
 export interface Place {

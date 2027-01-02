@@ -10,7 +10,7 @@ import { AccountError, type AccountApi, type Me } from '../account/api';
 import type { LeftCopy } from '../account/copies';
 import type { AccountHome } from '../account/home';
 import { bringPictures } from '../account/thin';
-import { tellTrouble } from './homeWindow';
+import { fullWords, tellTrouble } from './homeWindow';
 import { rememberRecent } from '../project/recent';
 import { ProjectSession, type ProjectSavePoint, type SessionMap } from '../project/session';
 import { insertLevel, newFloorName, shortFloorName, type FloorWay } from '../model/floors';
@@ -97,7 +97,7 @@ export interface ProjectActions {
 /** What the actions need of the account when the projects live there. */
 export interface ActionsHome {
   home: AccountHome;
-  api: Pick<AccountApi, 'open' | 'picture'>;
+  api: Pick<AccountApi, 'open' | 'picture' | 'me'>;
   me: Me;
 }
 
@@ -215,6 +215,13 @@ export function createProjectActions(app: App, ui: {
     if (session || online) return true;
     const r = await Autosaver.restore(platform).catch(() => null);
     return !r || confirmDialog('Unsaved changes', `Discard the unsaved changes in “${restorableName(r)}” from last time?`, 'Discard');
+  };
+  /** Whether the account has room for one more project; says so when it hasn't. Unknown counts as yes: the work is kept here then. */
+  const mayAdd = async () => {
+    const me = await online?.api.me().catch(() => null);
+    if (!me || me.used.projects < me.limits.projects) return true;
+    await messageDialog('Your account is full', fullWords(me));
+    return false;
   };
   const remember = (s: ProjectSession) => best(() => (s.path ? rememberRecent(platform, { path: s.path, name: s.name, maps: s.maps.length, editedAt: new Date().toISOString() }) : Promise.resolve()));
 
@@ -498,7 +505,7 @@ export function createProjectActions(app: App, ui: {
     autosaver,
     guard,
     newProject: guard('Could not start a new project', async () => {
-      if (!(await leaving()()) || !(await restoreOk())) return;
+      if (!(await leaving()()) || !(await restoreOk()) || !(await mayAdd())) return;
       const name = await showNewProjectDialog();
       if (name === null) return;
       const made = await askNewMap();
@@ -593,7 +600,7 @@ export function createProjectActions(app: App, ui: {
     }),
     open: guard('Could not open the project', async () => {
       const mayGo = leaving();
-      if (!(await mayGo()) || !(await restoreOk())) return;
+      if (!(await mayGo()) || !(await restoreOk()) || !(await mayAdd())) return;
       const f = await platform.openFile(OPEN_FILTER);
       if (f) await opened(await openBytes(f.data, f.name, f.path, mayGo));
     }),

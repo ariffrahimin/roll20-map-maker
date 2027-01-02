@@ -31,6 +31,10 @@ export class ThinProjects {
   }
 }
 
+/** The GM's own pictures in a project that isn't open, by SHA-256. */
+export const ownPictures = (loaded: LoadedArchive): string[] =>
+  [...new Set([...loaded.maps.flatMap((m) => (m.doc ? carriedArt(m.doc) : [])), ...loaded.fileAssets])].flatMap((id) => OWN.exec(id)?.[1] ?? []);
+
 /** Where the pictures of a project from the account come from. */
 export interface PictureSources {
   packs: Pick<ArtPacks, 'ready' | 'listed' | 'look' | 'rows' | 'download'>;

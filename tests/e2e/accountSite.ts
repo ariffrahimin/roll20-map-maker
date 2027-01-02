@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { BrowserContext, Page, Route } from '@playwright/test';
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { createMap } from '../../src/model/mapDoc';
 import { listingOf, SMALL } from './packSite';
 
 interface Project { id: string; name: string; maps: number; size: number; edited: number; revision: string; deleted: number | null; uses: string[]; file: Buffer }
@@ -127,9 +128,28 @@ export class AccountSite {
   }
 }
 
+/** A project of plain maps, as an earlier visit left it online. */
+export function putProject(site: AccountSite, name: string, edited: number, maps = 1): string {
+  const id = randomUUID(), files: Record<string, Uint8Array> = {}, index: { id: string; name: string }[] = [];
+  for (let i = 1; i <= maps; i++) {
+    const { layers, ...map } = createMap({ name: `Map ${i}`, width: 12, height: 10 }), at = `maps/map0000${i}`;
+    const plain = layers.map((l) => {
+      if (l.kind !== 'paint' || !l.ground) return l;
+      const { weights, ...ground } = l.ground;
+      weights.forEach((w, n) => { files[`${at}/ground/weights-${n}.bin`] = new Uint8Array(w); });
+      return { ...l, ground };
+    });
+    files[`${at}/map.json`] = strToU8(JSON.stringify({ ...map, layers: plain }));
+    index.push({ id: `map0000${i}`, name: map.name });
+  }
+  files['project.json'] = strToU8(JSON.stringify({ format: 1, name, maps: index }));
+  site.projects.set(id, { id, name, maps, size: 1000, edited, revision: randomUUID().replaceAll('-', '').slice(0, 22), deleted: null, uses: [], file: Buffer.from(zipSync(files)) });
+  return id;
+}
+
 /** The editor as part of the website, on a clock that the test moves, with a new project open. */
 export async function openEditor(page: Page, site: AccountSite, { project = true } = {}): Promise<void> {
-  await page.clock.install();
+  await page.clock.install({ time: site.now() });
   await site.serve(page);
   await page.goto('/editor/');
   await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell, null, { timeout: 30_000 });

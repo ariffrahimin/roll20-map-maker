@@ -14,13 +14,15 @@ import { exportWithDialog, forgetExportChoice } from './exportDialog';
 import { messageDialog } from './dialogs';
 import { newId } from '../editor/tools/tool';
 import { resizeMap, sameChange } from '../model/mapSize';
+import { buildMyMaps } from './myMaps';
 import { buildNoticeBar } from './noticeBar';
+import { SITE } from '../site';
 import { h } from './dom';
 import { buildLayersPanel } from './layersPanel';
 import { buildFloorsList } from './floorsList';
 import { buildLibraryPanel } from './libraryPanel';
 import { buildMapSwitcher } from './mapSwitcher';
-import type { Account } from '../account/account';
+import type { Account } from '../account/start';
 import { AccountHome } from '../account/home';
 import { projectSource } from '../account/source';
 import { askToStay, saveWords, watchHome } from './homeWindow';
@@ -59,7 +61,7 @@ export async function startShell(root: HTMLElement, platform: Platform, account:
     clock: { now: () => Date.now(), after: (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t); } },
   });
   const actions = createProjectActions(app, { showStart: () => { app.endNotice(); start?.show(); }, hideStart: () => start?.hide(), landTyping }, account && { home: home!, api: account.api, me: account.me });
-  start = buildStartScreen(app, actions);
+  start = account ? buildMyMaps(app, actions, account) : buildStartScreen(app, actions);
   let relaunches = 0;
   const runUpdate = makeUpdateRunner({ relaunch: () => { relaunches++; return platform.relaunch(); } }, actions);
   if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
@@ -185,15 +187,20 @@ export async function startShell(root: HTMLElement, platform: Platform, account:
 }
 
 /** Tells the open project's place when to look, and the GM what is wrong. */
-function watchAccount(app: App, home: AccountHome, actions: ProjectActions, { api, me }: Account): void {
+function watchAccount(app: App, home: AccountHome, actions: ProjectActions, { api, me, platform, windows }: Account): void {
   const changed = () => home.changed();
   actions.onSessionChange(changed);
   app.on('history', changed);
   watchHome(app, home, actions, me);
   document.addEventListener('visibilitychange', () => { if (document.hidden) void home.saveNow(true); });
   window.addEventListener('pagehide', () => void home.saveNow(true));
-  window.addEventListener('online', () => void home.saveNow());
-  new BroadcastChannel('map-maker').addEventListener('message', (e) => { if (e.data === 'login') void home.saveNow(); });
+  const again = () => { void home.saveNow(); void platform.sendWaiting(); };
+  window.addEventListener('online', again);
+  windows.addEventListener('message', (e) => {
+    if (e.data === 'login') again();
+    // Nothing of this person is to stay on the screen, but for work that only this window has.
+    else if (e.data === 'logout') void home.saveNow().then((saved) => { if (saved) location.replace(`${SITE}login/`); });
+  });
   api.onNewVersion(() => showReloadNotice(async () => {
     if ((await home.save()) || !home.atRisk()) location.reload();
   }));
