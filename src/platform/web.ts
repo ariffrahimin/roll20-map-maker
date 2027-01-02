@@ -119,7 +119,8 @@ export class WebPlatform implements Platform {
       const tx = db.transaction('kv', 'readwrite');
       tx.objectStore('kv').put(data, key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      // A browser with no room left says so only at the end, by this.
+      tx.onabort = () => reject(tx.error);
     });
   }
 
@@ -147,7 +148,7 @@ export class WebPlatform implements Platform {
       const tx = db.transaction('kv', 'readwrite');
       tx.objectStore('kv').delete(key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
   }
 
