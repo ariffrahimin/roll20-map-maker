@@ -222,7 +222,8 @@ test('saving a room as a file says what only the GM knows in it, and that one is
   await expect(notice).toHaveText('Plain is saved as a file');
   await save('Trapped');
   await expect(notice).toHaveText('Trapped is saved as a file. It holds your notes too. 1 picture is missing in it.');
-  expect(files).toEqual(['Plain.maproom', 'Trapped.maproom']);
+  // The browser tells of a file a moment after the app does.
+  await expect.poll(() => files).toEqual(['Plain.maproom', 'Trapped.maproom']);
   await spoil(page, 'large');
   await save('Trapped');
   await expect(page.locator('dialog[open] p')).toHaveText('This room is too large to send.');

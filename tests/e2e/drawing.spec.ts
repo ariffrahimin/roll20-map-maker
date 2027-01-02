@@ -49,3 +49,14 @@ test('My maps comes up after a reload that began without drawing', async ({ page
   await page.clock.resume().catch(() => {});
   await expect(page.getByRole('button', { name: 'Open Keep', exact: true })).toBeVisible({ timeout: 15_000 });
 });
+
+for (const [what, missing] of [['WebGL', ['webgl', 'webgl2']], ['its second version', ['webgl2']]] as const) {
+  test(`a browser without ${what} is no place for the editor: the ground would not show`, async ({ page }) => {
+    await page.addInitScript((missing) => {
+      const make = HTMLCanvasElement.prototype.getContext as any;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...more: unknown[]) { return missing.includes(kind) ? null : make.call(this, kind, ...more); } as any;
+    }, missing as readonly string[]);
+    await page.goto('/');
+    await expect(page.locator('.gate')).toContainText("Map Maker can't draw right now.", { timeout: 15_000 });
+  });
+}

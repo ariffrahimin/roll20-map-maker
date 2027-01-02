@@ -10,15 +10,24 @@ export class CannotDraw extends Error {
 
 const TRIES = 20, PAUSE = 250;
 
+const works = (gl: WebGLRenderingContext | WebGL2RenderingContext | null) => !!gl?.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+
 /**
- * Waits until the browser hands out a drawing context that works: right after a reload it can be one that is lost already.
- * PixiJS breaks on such a one, and keeps what it learnt from it, so this comes before it does anything. The context that
- * is asked is the one that PixiJS asks next.
+ * Whether the browser draws maps now. Right after a reload it can hand out drawing contexts that are lost already: PixiJS
+ * breaks on such a one, and keeps what it learnt from it. Without WebGL 2 it would go on, but the ground, roads and caves
+ * have shaders for that one only.
  */
-export async function drawingReady(context: () => WebGLRenderingContext | null = getTestContext as () => WebGLRenderingContext | null, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {
-  for (let tries = 1; ; tries++) {
-    const gl = context();
-    if (gl?.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)) return;
+function canDraw(): boolean {
+  // The same one that PixiJS asks next.
+  if (!works(getTestContext() as WebGLRenderingContext | null)) return false;
+  const gl = document.createElement('canvas').getContext('webgl2'), can = works(gl);
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return can;
+}
+
+/** Waits until the browser can draw. This comes before PixiJS does anything. */
+export async function drawingReady(can: () => boolean = canDraw, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {
+  for (let tries = 1; !can(); tries++) {
     if (tries > TRIES) throw new CannotDraw();
     await pause(PAUSE);
   }
