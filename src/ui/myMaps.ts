@@ -12,6 +12,7 @@ import { h } from './dom';
 import { fullWords, tellTrouble } from './homeWindow';
 import { icon } from './icons';
 import { showMenu } from './menu';
+import { watchPresses } from './presses';
 import type { ProjectActions } from './projectActions';
 import { openSettingsWindow } from './settingsWindow';
 import { onlyStartKeys } from './startScreen';
@@ -42,6 +43,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
       h('div.maps-foot', {}, used, h('button.start-settings', { type: 'button', dataset: { action: 'settings' }, onclick: () => openSettingsWindow(app) }, 'Settings')),
     ),
   );
+  const released = watchPresses(el);
   let visible = false, generation = 0, shown = false, asked = false;
 
   /** Runs something on the account, one thing at a time, and lists what is there then. */
@@ -160,6 +162,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
     }
     const open: LeftCopy[] = [];
     for (const c of had) if (!online || !(await isThere(c, online))) open.push(c);
+    await released();
     if (gen !== generation) return;
     const at = focus || (document.activeElement as HTMLElement | null)?.dataset.focus || '';
     left.hidden = !open.length;

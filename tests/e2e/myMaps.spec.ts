@@ -160,6 +160,46 @@ test('the list comes before the art', async ({ page }) => {
   expect(site.calls.filter((c) => c.path === 'projects')).toHaveLength(1);
 });
 
+test('a fresh list that comes in the middle of a click takes nothing away from it', async ({ page }) => {
+  const site = new AccountSite();
+  putProject(site, 'Crypt', site.now() - DAY);
+  await openEditor(page, site, { project: false });
+  await expect(names(page)).toHaveText(['Crypt']);
+  // As when the GM comes back to this tab, while another window has made one.
+  const comes = async (name: string) => {
+    putProject(site, name, site.now());
+    await Promise.all([page.waitForResponse('**/api/my/projects'), page.waitForResponse('**/api/my/account'), page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]);
+    await page.waitForTimeout(300);
+  };
+  const box = (await open(page, 'Crypt').boundingBox())!;
+  // Pressed, and let go somewhere else: nothing opens, and the list is the fresh one then.
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await comes('Glade');
+  await expect(names(page)).toHaveText(['Crypt']);
+  await page.mouse.move(3, 3);
+  await page.mouse.up();
+  await expect(names(page)).toHaveText(['Glade', 'Crypt']);
+  // By a key.
+  await open(page, 'Crypt').focus();
+  await page.keyboard.down('Space');
+  await comes('Keep');
+  await page.keyboard.up('Space');
+  await expect(maps(page)).toBeHidden();
+  await expect(page).toHaveTitle(/— Crypt —/);
+  // By the mouse.
+  await page.click('[data-menu="file"]');
+  await page.getByRole('menuitem', { name: 'My maps' }).click();
+  await expect(names(page)).toHaveCount(3);
+  const glade = (await open(page, 'Glade').boundingBox())!;
+  await page.mouse.move(glade.x + 20, glade.y + 20);
+  await page.mouse.down();
+  await comes('Mill');
+  await page.mouse.up();
+  await expect(maps(page)).toBeHidden();
+  await expect(page).toHaveTitle(/— Glade —/);
+});
+
 test('ten projects are enough', async ({ page }) => {
   const site = new AccountSite();
   for (let i = 0; i < 10; i++) putProject(site, `P${i}`, Date.now() - i * DAY);
