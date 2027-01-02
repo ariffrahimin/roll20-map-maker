@@ -190,7 +190,10 @@ test('a fresh list that comes in the middle of a click takes nothing away from i
   await expect(page).toHaveTitle(/— Crypt —/);
   // By the mouse.
   await page.click('[data-menu="file"]');
+  // The list of before is there at once; only the one that is asked for now stays where it is measured.
+  await page.locator('[data-maps]').evaluate((e) => { (e.firstElementChild as HTMLElement).dataset.before = ''; });
   await page.getByRole('menuitem', { name: 'My maps' }).click();
+  await expect(page.locator('[data-before]')).toHaveCount(0);
   await expect(names(page)).toHaveCount(3);
   const glade = (await open(page, 'Glade').boundingBox())!;
   await page.mouse.move(glade.x + 20, glade.y + 20);
