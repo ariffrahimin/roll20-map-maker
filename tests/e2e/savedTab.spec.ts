@@ -307,11 +307,11 @@ test("a room that another program holds isn't called damaged, and can't be delet
   await load();
   const held = list(page).locator('.room-cell', { hasText: "Can't be opened now" });
   await expect(held).toHaveCount(1);
-  await expect(held.locator('.room-tile')).toHaveAttribute('title', "Another program is using this room's file. Close Map Maker and start it again.");
+  await expect(held.locator('.room-tile')).toHaveAttribute('title', "Another program is using this room's file. Close Cartogrim and start it again.");
   await expect(held.locator('[data-room-menu]')).toHaveCount(0);
   await page.evaluate(() => { (window as any).__app.platform.appDataList = async () => { throw new Error('no'); }; });
   await load();
-  await expect(list(page).locator('[data-part="own"] .hint')).toHaveText("Your rooms can't be read now. Close Map Maker and start it again.");
+  await expect(list(page).locator('[data-part="own"] .hint')).toHaveText("Your rooms can't be read now. Close Cartogrim and start it again.");
 });
 
 test('search finds rooms by name, and each tab says what the others have', async ({ page }) => {

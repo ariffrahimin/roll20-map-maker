@@ -158,7 +158,7 @@ export async function startShell(root: HTMLElement, platform: Platform, account:
 
   const syncTitle = () => {
     const s = actions.session;
-    document.title = s ? `Map Maker — ${s.name} — ${app.doc.name}${!home && (s.dirty || app.writing.unsaved) ? ' •' : ''}` : 'Map Maker';
+    document.title = s ? `Cartogrim — ${s.name} — ${app.doc.name}${!home && (s.dirty || app.writing.unsaved) ? ' •' : ''}` : 'Cartogrim';
   };
   actions.onSessionChange(syncTitle);
   syncTitle();
@@ -243,7 +243,7 @@ async function loadPacks(app: App): Promise<void> {
   const named = (state: string) => app.packs.rows().filter((r) => r.state === state).map((r) => r.name);
   const lines: string[] = [], damaged = named('damaged'), held = named('held');
   if (damaged.length) lines.push(`${inWords(damaged)} can't be read. Open Art packs… and download ${damaged.length > 1 ? 'them' : 'it'} again.`);
-  if (held.length) lines.push(`Another program is using the ${held.length > 1 ? 'files' : 'file'} of ${inWords(held)}. Close Map Maker and start it again.`);
+  if (held.length) lines.push(`Another program is using the ${held.length > 1 ? 'files' : 'file'} of ${inWords(held)}. Close Cartogrim and start it again.`);
   if (lines.length) await messageDialog('Some art packs could not be loaded', [...lines, 'Your projects keep the pictures they use.'].join(' '));
 }
 

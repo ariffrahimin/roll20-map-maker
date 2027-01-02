@@ -61,10 +61,10 @@ test('each pack says how it stands and offers what helps', async ({ page }) => {
   const all = await Promise.all(['old', 'later', 'later-kept', 'broken', 'busy', 'gone'].map(async (id) => [await words(page, id).textContent(), await buttons(page, id)]));
   expect(all).toEqual([
     ['A new version is here', ['Update', 'Remove']],
-    ['Needs Map Maker 99.0.0 or newer', []],
-    ['In your Library. The new version needs Map Maker 99.0.0 or newer.', ['Remove']],
+    ['Needs Cartogrim 99.0.0 or newer', []],
+    ['In your Library. The new version needs Cartogrim 99.0.0 or newer.', ['Remove']],
     ["Its file can't be read", ['Download again', 'Remove']],
-    ['Another program is using its file. Close Map Maker and start it again.', []],
+    ['Another program is using its file. Close Cartogrim and start it again.', []],
     ['In your Library', ['Remove']],
   ]);
 });
@@ -93,9 +93,9 @@ test('a download shows how far it is and can be cancelled', async ({ page }) => 
 
 const cors = { 'access-control-allow-origin': '*' };
 for (const [what, answer, says] of [
-  ['the website can’t be reached', (r) => r.abort(), "Map Maker can't reach the website. Check your internet connection, or try again later."],
+  ['the website can’t be reached', (r) => r.abort(), "Cartogrim can't reach the website. Check your internet connection, or try again later."],
   ['the website has a fault', (r) => r.fulfill({ status: 503, headers: cors, body: 'Not available' }), 'The website has a problem right now. Try again later.'],
-  ['the file isn’t the one listed', (r) => r.fulfill({ headers: cors, contentType: 'text/html', body: '<!doctype html><title>Map Maker</title>' }), 'What came down is damaged. Nothing was changed. Try again.'],
+  ['the file isn’t the one listed', (r) => r.fulfill({ headers: cors, contentType: 'text/html', body: '<!doctype html><title>Cartogrim</title>' }), 'What came down is damaged. Nothing was changed. Try again.'],
 ] as [string, (r: import('@playwright/test').Route) => Promise<void>, string][]) {
   test(`when ${what}, the row says so and nothing is left behind`, async ({ page }) => {
     const site = await website(page);
@@ -126,7 +126,7 @@ test('without the list the kept packs show, and Try again asks once more', async
   site.on = async (r) => (await r.abort(), true);
   await openApp(page);
   await open(page);
-  await expect(win(page)).toContainText("Map Maker can't reach the website. Check your internet connection, or try again later.");
+  await expect(win(page)).toContainText("Cartogrim can't reach the website. Check your internet connection, or try again later.");
   await expect(win(page).locator('[data-pack]')).toHaveCount(0);
   site.on = null;
   await win(page).getByRole('button', { name: 'Try again' }).click();
@@ -175,7 +175,7 @@ test('a download goes on when the window is shut, and a message says how it ende
   await expect.poll(() => site.asked.filter((u) => u.endsWith('.zip')).length).toBe(2);
   await page.keyboard.press('Escape');
   go();
-  await expect(message(page)).toHaveText("Map Maker can't reach the website. Check your internet connection, or try again later.");
+  await expect(message(page)).toHaveText("Cartogrim can't reach the website. Check your internet connection, or try again later.");
 });
 
 test('a pack that can’t be removed says why', async ({ page }) => {

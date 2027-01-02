@@ -50,7 +50,7 @@ function keepClear(card: HTMLElement): void {
 /** Shows the notice for `update` (replacing any shown); returns a function that removes it. */
 export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void {
   shown?.el.remove();
-  const status = h('span.update-status', { role: 'status' }, `Map Maker ${update.version} is ready.`);
+  const status = h('span.update-status', { role: 'status' }, `Cartogrim ${update.version} is ready.`);
   const button = (action: string, label: string, onclick: () => void, primary = false) =>
     h(primary ? 'button.primary' : 'button', { type: 'button', dataset: { update: action }, onclick }, label);
   const notes = button('notes', 'What\'s new', () => void messageDialog(`What's new in ${update.version}`,
@@ -66,7 +66,7 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
     if (shown?.el === el) shown = null;
   };
   const showInstalled = () => {
-    status.textContent = `Map Maker ${update.version} is installed. It starts the next time you open Map Maker.`;
+    status.textContent = `Cartogrim ${update.version} is installed. It starts the next time you open Cartogrim.`;
     install.remove();
     later.textContent = 'OK';
   };
@@ -80,7 +80,7 @@ export function showUpdateNotice(update: AvailableUpdate, run: Run): () => void 
       installed = update.version;
       return showInstalled();
     }
-    status.textContent = `Map Maker ${update.version} is ready.`;
+    status.textContent = `Cartogrim ${update.version} is ready.`;
     if (r !== 'cancelled') {
       await messageDialog('Couldn\'t update', `The update could not be installed: ${r.failed}. Your map is as it was; try again later.`);
     }
@@ -109,7 +109,7 @@ export function showReloadNotice(reload: () => Promise<void>): void {
     await reload();
     go.disabled = false;
   }, true);
-  const el = h('section.update-notice', { 'aria-label': 'Update' }, h('span.update-status', { role: 'status' }, 'A new version of Map Maker is ready.'),
+  const el = h('section.update-notice', { 'aria-label': 'Update' }, h('span.update-status', { role: 'status' }, 'A new version of Cartogrim is ready.'),
     h('div.update-buttons', {}, button('Later', () => el.remove()), go));
   document.body.append(el);
   keepClear(el);
@@ -126,6 +126,6 @@ export async function startUpdateCheck(platform: Pick<Platform, 'checkForUpdate'
 export async function checkForUpdatesNow(platform: Pick<Platform, 'checkForUpdate'>, run: Run): Promise<void> {
   const r = await checkNow(() => platform.checkForUpdate());
   if (r.kind === 'update') showUpdateNotice(r.update, run);
-  else if (r.kind === 'latest') await messageDialog('Check for updates', `Map Maker ${APP_VERSION} is the latest version.`);
+  else if (r.kind === 'latest') await messageDialog('Check for updates', `Cartogrim ${APP_VERSION} is the latest version.`);
   else await messageDialog('Check for updates', "Couldn't reach the update service. Check your internet connection, or try again later.");
 }

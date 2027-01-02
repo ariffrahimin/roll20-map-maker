@@ -15,7 +15,7 @@ export const ROOM_FILTER = { name: 'Saved room', extensions: ['maproom'] };
 
 /** Why a file can't be added, in words that follow its name: "is damaged." */
 export class SentRoomError extends Error {}
-const TOO_LARGE = 'is too large.', NEWER = 'was made by a newer version of Map Maker. Update the app, then add it again.';
+const TOO_LARGE = 'is too large.', NEWER = 'was made by a newer version of Cartogrim. Update the app, then add it again.';
 
 /** How much a room's file may hold once it is unpacked, in bytes, pictures and painted layers together: more than rooms need, and what a computer can still hold. */
 const MAX_UNPACKED = 500_000_000;

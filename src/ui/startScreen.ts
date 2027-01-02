@@ -36,7 +36,7 @@ export function buildStartScreen(app: App, actions: ProjectActions): { el: HTMLE
   const recent = h('div.recent-section', {}, h('h2', {}, 'Recent'), list);
   const el = h('section.start-screen', {},
     h('div.start-card', {},
-      h('div.start-brand', {}, icon('map', 30), h('h1', {}, 'Map Maker')),
+      h('div.start-brand', {}, icon('map', 30), h('h1', {}, 'Cartogrim')),
       banner,
       h('div.start-buttons', {},
         h('button.primary', { type: 'button', dataset: { action: 'new-project' }, onclick: () => void actions.newProject() }, 'New project'),

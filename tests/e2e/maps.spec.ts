@@ -61,14 +61,14 @@ test('New map adds a map and switches to it; clicking the first map switches bac
   expect(await mapNames(page)).toEqual(['Untitled map', 'Second']);
   await openMapSwitcher(page);
   await expect(panel.locator('li.map.active')).toContainText('Second');
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Second •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Second •');
   expect(await page.evaluate(() => (window as any).__app.doc.width)).toBe(8);
 
   await openMapSwitcher(page);
   await row(page, 'Untitled map').click();
   await openMapSwitcher(page);
   await expect(panel.locator('li.map.active')).toContainText('Untitled map');
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Untitled map •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Untitled map •');
   expect(await page.evaluate(() => (window as any).__app.doc.width)).toBe(30);
   expect(await groundHash(page)).toBe(painted);
 });
@@ -80,7 +80,7 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
   await page.fill('dialog input[name="name"]', 'Tavern');
   await page.click('dialog button[data-value="ok"]');
   expect(await mapNames(page)).toEqual(['Tavern']);
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Tavern •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Tavern •');
   await expect(page.locator('aside.properties section', { has: page.locator('h2', { hasText: /^Map$/ }) }).locator('input[type="text"]')).toHaveValue('Tavern');
 
   await choose(page, 'Tavern', 'Duplicate', 'right-click');
@@ -155,7 +155,7 @@ test('Rename, Duplicate (Copy of …), Move up/down and Delete (with confirm) wo
   await page.click('dialog button[data-value="ok"]');
   await openMapSwitcher(page);
   await expect(page.locator('section.map-switcher [data-action="rename-project"]')).toHaveText('Crossing');
-  await expect(page).toHaveTitle(/^Map Maker — Crossing — /);
+  await expect(page).toHaveTitle(/^Cartogrim — Crossing — /);
 });
 
 test('the last map can\'t be deleted', async ({ page }) => {
@@ -201,7 +201,7 @@ test('Import map… adds a .battlemap as a new map and an image both maps use is
   expect(await mapNames(page)).toEqual(['Untitled map', 'Crypt']);
   await openMapSwitcher(page);
   await expect(page.locator('li.map.active')).toContainText('Crypt');
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Crypt •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Crypt •');
 
   const [download] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
   const path = info.outputPath('imported.mapproject');
@@ -230,16 +230,16 @@ test('Export as .battlemap… downloads <map>.battlemap that the old Open accept
   }, bytes);
   expect(doc).toEqual({ name: 'Untitled map', width: 30, lights: 1 });
   // Exporting is not a save: the project still shows Crypt and is still unsaved.
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Crypt •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Crypt •');
 });
 
 test('a renamed map alone counts as unsaved', async ({ page }) => {
   await openApp(page);
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Untitled map');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Untitled map');
   await choose(page, 'Untitled map', 'Rename');
   await page.fill('dialog input[name="name"]', 'Tavern');
   await page.click('dialog button[data-value="ok"]');
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Tavern •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Tavern •');
   expect(await page.evaluate(() => (window as any).__app.history.dirty)).toBe(false);
   await menuAction(page, 'projects');
   await expect(page.locator('dialog')).toContainText('Save the changes to “Untitled project” first?');

@@ -25,7 +25,7 @@ test('scatter picker is one row per prop with a thumbnail', async ({ page }) => 
 test('start screen shows the brand', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => (window as any).__app?.ready === true && !!(window as any).__shell);
-  await expect(page.locator('section.start-screen .start-brand h1')).toHaveText('Map Maker');
+  await expect(page.locator('section.start-screen .start-brand h1')).toHaveText('Cartogrim');
   await expect(page.locator('section.start-screen .start-brand svg')).toHaveCount(1);
 });
 

@@ -94,7 +94,7 @@ export async function askSave(name: string, busy = false): Promise<SaveAnswer> {
   const ask = `Save the changes to “${name}” first?`;
   return (await showDialog<SaveAnswer>({
     title: 'Unsaved changes',
-    body: busy ? h('div', {}, h('p', {}, 'Map Maker is still busy with something else, such as an export. Closing stops it.'), h('p', {}, ask)) : ask,
+    body: busy ? h('div', {}, h('p', {}, 'Cartogrim is still busy with something else, such as an export. Closing stops it.'), h('p', {}, ask)) : ask,
     buttons: [{ label: 'Cancel', value: 'cancel' }, { label: "Don't save", value: 'discard' }, { label: 'Save', value: 'save', primary: true }],
     enter: true,
   })) ?? 'cancel';

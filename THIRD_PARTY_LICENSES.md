@@ -1,6 +1,6 @@
 # Third-party licences
 
-Map Maker bundles these typefaces so it never fetches fonts from the internet. Each is licensed under the
+Cartogrim bundles these typefaces so it never fetches fonts from the internet. Each is licensed under the
 **SIL Open Font License 1.1**; the full licence text ships with each package in `node_modules/@fontsource/*/LICENSE`
 and is reproduced at https://openfontlicense.org.
 

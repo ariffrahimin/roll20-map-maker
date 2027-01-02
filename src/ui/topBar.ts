@@ -72,7 +72,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
       themeItem('dark', 'Dark theme'),
     ] },
     help: { label: 'Help', items: () => [
-      { id: 'guide', label: 'How to use Map Maker', action: () => void openPage(app.platform, 'guide') },
+      { id: 'guide', label: 'How to use Cartogrim', action: () => void openPage(app.platform, 'guide') },
       { id: 'whats-new', label: "What's new", action: () => void openPage(app.platform, 'changelog') },
       { id: 'report', label: 'Report something…', action: () => void openPage(app.platform, 'report'), separatorBefore: true },
     ] },
@@ -103,7 +103,7 @@ export function buildTopBar(app: App, actions: TopBarActions, switcher: HTMLElem
     keyTitle(app, h('button.icon-button', { type: 'button', dataset: { action: `${name}-button` }, 'aria-label': label, onclick }, icon(name, 18)), label, name);
 
   return h('header.top-bar', {},
-    h('div.brand', {}, icon('map', 22), h('span.brand-name', {}, 'Map Maker')),
+    h('div.brand', {}, icon('map', 22), h('span.brand-name', {}, 'Cartogrim')),
     h('nav.menus', { 'aria-label': 'Menus' }, ...menuButtons),
     switcher,
     h('div.spacer'),

@@ -12,10 +12,10 @@ test('Help has the guide, what is new and the report page, each in a tab of its 
   await context.route(`${SITE}**`, (r) => r.fulfill({ contentType: 'text/html', body: '<title>The website</title>' }));
   await openApp(page);
   await expect(page.locator('header.top-bar [data-menu]')).toHaveText(['File', 'Edit', 'View', 'Help']);
-  await expect(await helpMenu(page)).toHaveText(['How to use Map Maker', "What's new", 'Report something…']);
+  await expect(await helpMenu(page)).toHaveText(['How to use Cartogrim', "What's new", 'Report something…']);
   await page.keyboard.press('Escape');
   const system = await page.evaluate(() => ((window as any).__app.platform.isMac ? 'Mac' : 'Windows'));
-  for (const [name, address] of [['How to use Map Maker', 'guide/'], ["What's new", 'changelog/'], ['Report something…', `report/?version=${version}&system=${system}`]]) {
+  for (const [name, address] of [['How to use Cartogrim', 'guide/'], ["What's new", 'changelog/'], ['Report something…', `report/?version=${version}&system=${system}`]]) {
     await helpMenu(page);
     const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('menuitem', { name }).click()]);
     await tab.waitForLoadState();

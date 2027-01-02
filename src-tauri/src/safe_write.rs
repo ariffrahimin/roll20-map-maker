@@ -194,9 +194,9 @@ pub fn own_message(e: &io::Error) -> String {
   let why = match e.kind() {
     _ if is_held(e) => "Another program is using this file. Close it there and try again.",
     ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full. Make some room and try again.",
-    ErrorKind::PermissionDenied => "Map Maker is not allowed to change this file. It may be locked, or another program may be using it. Try again.",
+    ErrorKind::PermissionDenied => "Cartogrim is not allowed to change this file. It may be locked, or another program may be using it. Try again.",
     ErrorKind::ReadOnlyFilesystem => "This drive can only be read, so nothing on it can change.",
-    _ => "Map Maker's own folder on this computer could not be used. Close Map Maker, start it again and try once more.",
+    _ => "Cartogrim's own folder on this computer could not be used. Close Cartogrim, start it again and try once more.",
   };
   format!("{why} ({e})")
 }

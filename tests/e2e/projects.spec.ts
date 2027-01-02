@@ -16,16 +16,16 @@ test('the app opens on the start screen with New project and Open project', asyn
   await waitReady(page);
   const start = page.locator('section.start-screen');
   await expect(start).toBeVisible();
-  await expect(start.locator('h1')).toHaveText('Map Maker');
+  await expect(start.locator('h1')).toHaveText('Cartogrim');
   await expect(start.locator('[data-action="new-project"]')).toHaveText('New project');
   await expect(start.locator('[data-action="open-project"]')).toHaveText('Open project…');
-  await expect(page).toHaveTitle('Map Maker');
+  await expect(page).toHaveTitle('Cartogrim');
   // Editor shortcuts do nothing here.
   await page.keyboard.press('w');
   expect(await page.evaluate(() => (window as any).__app.activeTool.id)).toBe('select');
 });
 
-test('New project asks for a name and a first map, then shows the editor with the title Map Maker — <project> — <map>', async ({ page }) => {
+test('New project asks for a name and a first map, then shows the editor with the title Cartogrim — <project> — <map>', async ({ page }) => {
   await page.goto('/');
   await waitReady(page);
   await page.click('[data-action="new-project"]');
@@ -38,7 +38,7 @@ test('New project asks for a name and a first map, then shows the editor with th
   await page.fill('dialog input[name="width"]', '12');
   await page.click('dialog button[data-value="ok"]');
   await expect(page.locator('section.start-screen')).toBeHidden();
-  await expect(page).toHaveTitle('Map Maker — Curse of the Crossing — Tavern •');
+  await expect(page).toHaveTitle('Cartogrim — Curse of the Crossing — Tavern •');
   expect(await session(page)).toMatchObject({ name: 'Curse of the Crossing', maps: ['Tavern'] });
   expect(await page.evaluate(() => (window as any).__app.doc.width)).toBe(12);
 });
@@ -50,13 +50,13 @@ test('Save downloads <project>.mapproject and Open brings back both maps', async
     s.renameProject('Two maps');
     s.addMap((window as any).__mapDoc.createMap({ name: 'Second', width: 6, height: 5 }));
   });
-  await expect(page).toHaveTitle('Map Maker — Two maps — Second •');
+  await expect(page).toHaveTitle('Cartogrim — Two maps — Second •');
   const [download] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save')]);
   expect(download.suggestedFilename()).toBe('Two maps.mapproject');
   const path = info.outputPath('two.mapproject');
   await download.saveAs(path);
   await page.evaluate(() => (window as any).__shell.actions.idle());
-  await expect(page).toHaveTitle('Map Maker — Two maps — Second');
+  await expect(page).toHaveTitle('Cartogrim — Two maps — Second');
 
   await page.evaluate(() => (window as any).__shell.actions.startBlank());
   expect(await session(page)).toMatchObject({ name: 'Untitled project', maps: ['Untitled map'] });
@@ -64,7 +64,7 @@ test('Save downloads <project>.mapproject and Open brings back both maps', async
   await chooser.setFiles({ name: 'two.mapproject', mimeType: 'application/zip', buffer: readFileSync(path) });
   await page.waitForFunction(() => (window as any).__shell.actions.session.name === 'Two maps');
   expect(await session(page)).toEqual({ name: 'Two maps', maps: ['Untitled map', 'Second'], path: null, dirty: false });
-  await expect(page).toHaveTitle('Map Maker — Two maps — Untitled map');
+  await expect(page).toHaveTitle('Cartogrim — Two maps — Untitled map');
 });
 
 test('opening a .battlemap makes a one-map project', async ({ page }) => {
@@ -78,7 +78,7 @@ test('opening a .battlemap makes a one-map project', async ({ page }) => {
   await page.waitForFunction(() => (window as any).__shell.actions.session.name === 'Goblin Cave');
   expect(await session(page)).toEqual({ name: 'Goblin Cave', maps: ['Goblin Cave'], path: null, dirty: true });
   expect(await page.evaluate(() => (window as any).__app.doc.width)).toBe(7);
-  await expect(page).toHaveTitle('Map Maker — Goblin Cave — Goblin Cave •');
+  await expect(page).toHaveTitle('Cartogrim — Goblin Cave — Goblin Cave •');
 });
 
 test('Close project with unsaved changes offers Cancel, Don’t save and Save: Esc stays, Enter saves and closes', async ({ page }) => {
@@ -101,7 +101,7 @@ test('Close project with unsaved changes offers Cancel, Don’t save and Save: E
   const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
   expect(download.suggestedFilename()).toBe('Untitled project.mapproject');
   await expect(page.locator('section.start-screen')).toBeVisible();
-  await expect(page).toHaveTitle('Map Maker');
+  await expect(page).toHaveTitle('Cartogrim');
   expect(await session(page)).toBe(null);
 });
 
@@ -171,7 +171,7 @@ test('a restored autosave appears on the start screen and Restore opens it unsav
   await expect(banner).toContainText('The app closed with unsaved changes in “Saved prep”.');
   await banner.locator('[data-action="restore"]').click();
   await expect(page.locator('section.start-screen')).toBeHidden();
-  await expect(page).toHaveTitle('Map Maker — Saved prep — Crypt •');
+  await expect(page).toHaveTitle('Cartogrim — Saved prep — Crypt •');
   expect(await session(page)).toMatchObject({ name: 'Saved prep', maps: ['Crypt'], dirty: true });
 });
 

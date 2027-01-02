@@ -58,7 +58,7 @@ export interface PackListing extends PackInfo {
 export class PackError extends Error {
   /** `newer`: a later app can read it, `needs` when it says which. */
   constructor(readonly kind: 'damaged' | 'newer', readonly needs?: string) {
-    super(kind === 'newer' ? 'This art pack needs a later version of Map Maker.' : 'This art pack is damaged.');
+    super(kind === 'newer' ? 'This art pack needs a later version of Cartogrim.' : 'This art pack is damaged.');
     this.name = 'PackError';
   }
 }

@@ -86,7 +86,7 @@ test('what the file of a room is called', () => {
   expect(roomFileName('👩‍👩‍👧'.repeat(60))).toMatch(/^(👩‍👩‍👧)+\.maproom$/u);
 });
 
-const NOT = "isn't a saved room.", BAD = 'is damaged.', NEWER = 'was made by a newer version of Map Maker. Update the app, then add it again.';
+const NOT = "isn't a saved room.", BAD = 'is damaged.', NEWER = 'was made by a newer version of Cartogrim. Update the app, then add it again.';
 const up = (o: object) => { const f = unzipSync(sent()); return text({ ...JSON.parse(strFromU8(f['floors/1/map.json'])), ...o }); };
 const ground = (o: object) => text({ ...JSON.parse(strFromU8(unzipSync(sent())['map.json'])), ...o });
 test.each<[string, string, () => Uint8Array]>([

@@ -32,7 +32,7 @@ test('a change is online ten seconds later, without a click', async ({ page }) =
   await page.keyboard.press('Control+s');
   await expect(status(page)).toHaveText('Saved');
   expect(things(site)).toEqual(['crate', 'two']);
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Untitled map');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Untitled map');
 });
 
 /** Everything in the map as one number, paint included. */
@@ -299,7 +299,7 @@ test('a new version offers to reload, and nothing is lost', async ({ page }) => 
   await put(page, 'a');
   await page.clock.fastForward(11_000);
   const card = page.locator('.update-notice');
-  await expect(card).toContainText('A new version of Map Maker is ready.');
+  await expect(card).toContainText('A new version of Cartogrim is ready.');
   await put(page, 'b', 7);
   const loaded = page.waitForEvent('load');
   await card.getByRole('button', { name: 'Reload' }).click();

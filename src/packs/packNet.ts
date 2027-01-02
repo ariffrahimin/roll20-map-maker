@@ -18,12 +18,12 @@ export class NetError extends Error {
 }
 
 export const NET_WORDS: Record<Exclude<NetProblem, 'cancelled'>, string> = {
-  offline: "Map Maker can't reach the website. Check your internet connection, or try again later.",
+  offline: "Cartogrim can't reach the website. Check your internet connection, or try again later.",
   down: 'The website has a problem right now. Try again later.',
   unreadable: "The website's list of packs can't be read. Try again later.",
   broken: 'The download broke off. Nothing was changed. Try again.',
   damaged: 'What came down is damaged. Nothing was changed. Try again.',
-  newer: "The website's packs need a newer Map Maker. Update Map Maker first.",
+  newer: "The website's packs need a newer Cartogrim. Update Cartogrim first.",
 };
 
 /** Always the website's present files, and nothing about the user goes along. */

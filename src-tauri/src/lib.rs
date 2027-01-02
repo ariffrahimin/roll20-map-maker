@@ -32,7 +32,7 @@ fn save_file<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> Result<(), 
   // The same question the file plugin asks before it writes: the real path, with links followed, in the same list.
   let real = real_path(path.as_ref()).map_err(|e| message(&e))?;
   if !app.fs_scope().is_allowed(&real) {
-    return Err("Map Maker may only write to files you chose yourself. Use Save as and choose the file again.".into());
+    return Err("Cartogrim may only write to files you chose yourself. Use Save as and choose the file again.".into());
   }
   safe_write(&real, &body(&request)?).map_err(|e| message(&e))
 }
@@ -81,7 +81,7 @@ fn mac_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
   let menu = Menu::default(app)?;
   if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
     first.remove_at(first.items()?.len().saturating_sub(1))?;
-    first.append(&MenuItem::with_id(app, "quit", "Quit Map Maker", true, Some("Cmd+Q"))?)?;
+    first.append(&MenuItem::with_id(app, "quit", "Quit Cartogrim", true, Some("Cmd+Q"))?)?;
   }
   Ok(menu)
 }

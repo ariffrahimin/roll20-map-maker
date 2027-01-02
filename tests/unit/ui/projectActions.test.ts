@@ -998,7 +998,7 @@ describe('closing the window while something runs', () => {
     for (const save of [() => t.actions.save(), () => t.actions.saveAs()]) {
       t.notify.mockClear();
       await save();
-      expect(t.notify.mock.calls).toEqual([['Not saved: Map Maker is still busy. Try again in a moment.']]);
+      expect(t.notify.mock.calls).toEqual([['Not saved: Cartogrim is still busy. Try again in a moment.']]);
     }
     expect(ends).toHaveLength(0);
     expect(t.actions.session!.dirty).toBe(true);

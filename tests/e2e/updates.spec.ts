@@ -31,7 +31,7 @@ test('no notice when there is no update', async ({ page }) => {
 test('the notice offers the update; What\'s new shows the notes; Later hides it', async ({ page }) => {
   await openApp(page);
   await offer(page, { version: '9.9.9', notes: 'Templates!' });
-  await expect(notice(page)).toContainText('Map Maker 9.9.9 is ready.');
+  await expect(notice(page)).toContainText('Cartogrim 9.9.9 is ready.');
   await notice(page).locator('[data-update="notes"]').click();
   await expect(page.locator('dialog[open] h2')).toHaveText('What\'s new in 9.9.9');
   await expect(page.locator('dialog[open]')).toContainText('Templates!');
@@ -78,7 +78,7 @@ test('a failed update says why and keeps the map', async ({ page }) => {
   await expect(page.locator('dialog[open]')).toContainText('network down');
   await page.click('dialog[open] button[data-value="ok"]');
   expect((await counts(page)).relaunches).toBe(0);
-  await expect(notice(page)).toContainText('Map Maker 9.9.9 is ready.');
+  await expect(notice(page)).toContainText('Cartogrim 9.9.9 is ready.');
   await expect(notice(page).locator('[data-update="install"]')).toBeEnabled();
 });
 
@@ -119,7 +119,7 @@ test('work done during the download is asked about before the restart: Cancel ke
   await expect(dlg.locator('h2')).toHaveText('Unsaved changes');
   expect(await page.evaluate(() => (window as any).__app.doc.name)).toBe('Old mill');
   await dlg.getByRole('button', { name: 'Cancel' }).click();
-  await expect(notice(page)).toContainText('Map Maker 9.9.9 is ready.');
+  await expect(notice(page)).toContainText('Cartogrim 9.9.9 is ready.');
   expect(await counts(page)).toEqual({ installs: 0, relaunches: 0 });
 
   await install.click();
@@ -146,7 +146,7 @@ test('work done during the install is asked about before the restart; after Canc
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   const waits = async () => {
     await expect(notice(page)).toHaveCount(1);
-    await expect(notice(page)).toContainText('Map Maker 9.9.9 is installed. It starts the next time you open Map Maker.');
+    await expect(notice(page)).toContainText('Cartogrim 9.9.9 is installed. It starts the next time you open Cartogrim.');
     await expect(notice(page).locator('[data-update="install"]')).toHaveCount(0);
     await notice(page).locator('[data-update="later"]').click();
     await expect(notice(page)).toHaveCount(0);

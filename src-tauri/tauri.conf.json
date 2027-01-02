@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Map Maker",
+        "title": "Cartogrim",
         "width": 1400,
         "height": 900,
         "resizable": true,

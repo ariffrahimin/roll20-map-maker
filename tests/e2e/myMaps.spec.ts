@@ -459,7 +459,7 @@ test.describe('a phone', () => {
     const site = new AccountSite();
     await site.serve(page);
     await page.goto('/editor/');
-    await expect(page.locator('.gate')).toContainText('Map Maker needs a computer with a mouse or trackpad.');
+    await expect(page.locator('.gate')).toContainText('Cartogrim needs a computer with a mouse or trackpad.');
     await expect(page.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/account/');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

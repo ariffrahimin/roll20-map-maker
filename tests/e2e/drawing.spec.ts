@@ -31,13 +31,13 @@ test('the editor waits for a browser that can’t draw yet', async ({ page }) =>
 test('a browser that can’t draw at all is told of, with a way to try again', async ({ page }) => {
   await loseContexts(page, 1e9);
   await page.goto('/');
-  await expect(page.locator('.gate')).toContainText("Map Maker can't draw right now.", { timeout: 15_000 });
+  await expect(page.locator('.gate')).toContainText("Cartogrim can't draw right now.", { timeout: 15_000 });
   await expect(page.locator('#app > *')).toHaveCount(1);
   expect((await page.locator('.gate').boundingBox())!.width).toBe(page.viewportSize()!.width);
   const again = page.waitForEvent('framenavigated');
   await page.getByRole('button', { name: 'Try again' }).click();
   await again;
-  await expect(page.locator('.gate')).toContainText("Map Maker can't draw right now.", { timeout: 15_000 });
+  await expect(page.locator('.gate')).toContainText("Cartogrim can't draw right now.", { timeout: 15_000 });
 });
 
 test('My maps comes up after a reload that began without drawing', async ({ page }) => {
@@ -57,6 +57,6 @@ for (const [what, missing] of [['WebGL', ['webgl', 'webgl2']], ['its second vers
       HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...more: unknown[]) { return missing.includes(kind) ? null : make.call(this, kind, ...more); } as any;
     }, missing as readonly string[]);
     await page.goto('/');
-    await expect(page.locator('.gate')).toContainText("Map Maker can't draw right now.", { timeout: 15_000 });
+    await expect(page.locator('.gate')).toContainText("Cartogrim can't draw right now.", { timeout: 15_000 });
   });
 }

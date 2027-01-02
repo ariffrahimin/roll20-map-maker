@@ -112,7 +112,7 @@ export class SavedRooms {
   async remove(key: string): Promise<void> {
     const room = this.get(key);
     if (room.state === 'held') throw new Error("This room's file can't be opened now.");
-    if (room.state === 'newer') throw new Error('This room was made by a newer version of Map Maker.');
+    if (room.state === 'newer') throw new Error('This room was made by a newer version of Cartogrim.');
     await this.platform.appDataDelete(key);
     this.gone.add(key);
     this.rooms = this.rooms.filter((r) => r.key !== key);

@@ -27,7 +27,7 @@ export async function openAccount(root: HTMLElement): Promise<Account | null> {
   window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   if (!window.matchMedia('(any-pointer: fine)').matches || window.innerWidth < LEAST_WIDTH) {
     const narrow = window.matchMedia('(any-pointer: fine)').matches;
-    gate(root, narrow ? 'Map Maker needs a wider window.' : 'Map Maker needs a computer with a mouse or trackpad.', narrow
+    gate(root, narrow ? 'Cartogrim needs a wider window.' : 'Cartogrim needs a computer with a mouse or trackpad.', narrow
       ? h('button.primary', { type: 'button', onclick: () => location.reload() }, 'Try again') : h('a', { href: '/account/' }, 'Your account'));
     return null;
   }

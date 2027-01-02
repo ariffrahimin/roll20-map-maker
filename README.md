@@ -1,4 +1,4 @@
-# Map Maker
+# Cartogrim
 
 An editor for painting battle maps for tabletop games, made to drop straight into Roll20. It runs in the browser, on
 [the website](https://map-maker-site.pages.dev) for whoever logs in there, and as a desktop app.
@@ -27,6 +27,11 @@ you the first time you open the app.
    - **map-maker-mac**: a `.dmg` that works on both Apple silicon and Intel Macs.
    - **map-maker-windows**: a setup `.exe`.
 4. Unzip the download and install.
+
+The installed app is still called **Map Maker**, the old name of Cartogrim: on Windows, an installer with a new name
+would put a second app beside the old one. The `productName` in `tauri.conf.json` changes with the next desktop
+version, together with a step that takes the old one away. The `identifier` never changes: maps, rooms and settings
+are kept under it.
 
 **First launch on a Mac:** double-clicking shows "can't be opened because Apple cannot check it".
 Instead, right-click (or Control-click) **Map Maker** in Applications, choose **Open**, then

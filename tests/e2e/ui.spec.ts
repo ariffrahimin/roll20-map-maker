@@ -19,7 +19,7 @@ test('New map dialog creates a map of the chosen size', async ({ page }) => {
   await page.click('dialog button[data-value="ok"]');
   const d = await page.evaluate(() => ({ w: (window as any).__app.doc.width, h: (window as any).__app.doc.height, n: (window as any).__app.doc.name }));
   expect(d).toEqual({ w: 12, h: 9, n: 'Goblin Cave' });
-  await expect(page).toHaveTitle('Map Maker — Untitled project — Goblin Cave •');
+  await expect(page).toHaveTitle('Cartogrim — Untitled project — Goblin Cave •');
 });
 
 test('New map dialog rejects sizes over 100', async ({ page }) => {

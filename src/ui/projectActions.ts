@@ -394,7 +394,7 @@ export function createProjectActions(app: App, ui: {
   const saver = (askWhere: boolean) => {
     const run = guard('Could not save the project', async () => void (await write(askWhere)));
     return () => {
-      if (session && !saving && guard.busy() && !dialogOpen()) app.notify('Not saved: Map Maker is still busy. Try again in a moment.');
+      if (session && !saving && guard.busy() && !dialogOpen()) app.notify('Not saved: Cartogrim is still busy. Try again in a moment.');
       return run();
     };
   };

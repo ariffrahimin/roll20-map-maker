@@ -9,7 +9,7 @@ const listing: PackListing = {
   size: bytes.length, file: 'tiny-1.zip', picture: 'tiny-1.webp', sha256: createHash('sha256').update(bytes).digest('hex'),
 };
 const kind = (p: Promise<unknown>) => p.then(() => 'done', (e) => (e instanceof NetError ? e.kind : String(e)));
-const page = () => new Response('<!doctype html><title>Map Maker</title>', { headers: { 'content-type': 'text/html' } });
+const page = () => new Response('<!doctype html><title>Cartogrim</title>', { headers: { 'content-type': 'text/html' } });
 
 describe('the list', () => {
   const list = (raw: unknown) => vi.fn(async (..._: Parameters<typeof fetch>) => new Response(JSON.stringify(raw)));
@@ -124,11 +124,11 @@ describe('a download', () => {
 
 test('there are words for every problem', () => {
   expect(NET_WORDS).toEqual({
-    offline: "Map Maker can't reach the website. Check your internet connection, or try again later.",
+    offline: "Cartogrim can't reach the website. Check your internet connection, or try again later.",
     down: 'The website has a problem right now. Try again later.',
     unreadable: "The website's list of packs can't be read. Try again later.",
     broken: 'The download broke off. Nothing was changed. Try again.',
     damaged: 'What came down is damaged. Nothing was changed. Try again.',
-    newer: "The website's packs need a newer Map Maker. Update Map Maker first.",
+    newer: "The website's packs need a newer Cartogrim. Update Cartogrim first.",
   });
 });
