@@ -12,10 +12,15 @@ export class AccountError extends Error {
   }
 }
 
+export type LoginWay = 'google' | 'discord';
+
 export interface Me {
   id: string;
   name: string;
   plan: string;
+  /** When the account was made, in ms. */
+  joined: number;
+  logins: LoginWay[];
   limits: { projects: number; bytes: number };
   used: { projects: number; bytes: number };
 }
@@ -73,7 +78,10 @@ export class AccountApi {
   kept = async () => (await this.json<{ items: KeptItem[] }>('kept')).items;
   writeKept = async (key: string, data: Uint8Array) => (await this.json<{ revision: string }>(`kept/${key}`, { method: 'PUT', body: data as BodyInit })).revision;
   deleteKept = (key: string) => this.send(`kept/${key}`, 'DELETE');
-  logout = () => this.send('logout', 'POST', '{}');
+  /** What the account made of the name. */
+  changeName = async (name: string) => (await this.json<{ name: string }>('account', { method: 'PATCH', body: JSON.stringify({ name }) })).name;
+  logout = (everywhere = false) => this.send('logout', 'POST', everywhere ? '{"everywhere":true}' : '{}');
+  deleteAccount = (name: string) => this.send('account', 'DELETE', JSON.stringify({ name }));
 
   async open(id: string): Promise<{ file: Uint8Array; revision: string; name: string }> {
     const { bytes, headers } = await this.file(`projects/${id}`, 'X-Revision');

@@ -85,3 +85,14 @@ it('hears of a new version once, also from a refusal', async () => {
   for (names of ['aaaaaaaaaa', 'bbbbbbbbbb', 'bbbbbbbbbb']) await trouble(a.me());
   expect(heard).toEqual(['bbbbbbbbbb']);
 });
+
+it('changes the name, logs out and deletes', async () => {
+  const t = api(() => json({ name: 'Ash' }));
+  expect(await t.api.changeName(' Ash ')).toBe('Ash');
+  await t.api.logout();
+  await t.api.logout(true);
+  await t.api.deleteAccount('Ash');
+  expect(t.calls.map(({ path, init }) => [init.method, path, init.body])).toEqual([
+    ['PATCH', '/api/my/account', '{"name":" Ash "}'], ['POST', '/api/my/logout', '{}'], ['POST', '/api/my/logout', '{"everywhere":true}'], ['DELETE', '/api/my/account', '{"name":"Ash"}'],
+  ]);
+});

@@ -13,13 +13,15 @@ const STATUS: Record<string, number> = { bad: 400, login: 401, origin: 403, 'oth
 
 /** One person's account on a made-up website, by the same rules as the real one. Several browsers may use it. */
 export class AccountSite {
-  me = { id: 'acc-mira', name: 'Mira', plan: 'free', logins: ['google'], limits: { projects: 10, bytes: 100_000_000 } };
+  me = { id: 'acc-mira', name: 'Mira', plan: 'free', joined: Date.UTC(2027, 0, 2, 12), logins: ['google'], limits: { projects: 10, bytes: 100_000_000 } };
   projects = new Map<string, Project>();
   pictures = new Map<string, Buffer>();
   kept = new Map<string, Kept>();
   calls: Call[] = [];
   /** Who is logged in now, when that is somebody else; null for nobody. */
   someone: { id: string; name: string } | null | undefined = undefined;
+  /** Whether the account was deleted. */
+  gone = false;
   offline = false;
   /** The editor that the website has now. */
   editor = 'test';
@@ -70,6 +72,19 @@ export class AccountSite {
       if (said) throw refusal(said);
       const body = req.postDataBuffer() ?? Buffer.alloc(0), [kind, id] = path.split('/');
       call.answer = 'ok';
+      if (path === 'account' && method === 'PATCH') {
+        const name = String(JSON.parse(body.toString()).name ?? '').replace(/\s+/g, ' ').trim();
+        if (!name) throw refusal('bad');
+        this.me.name = [...name].slice(0, 80).join('');
+        return await json({ name: this.me.name });
+      }
+      if (path === 'account' && method === 'DELETE') {
+        if (JSON.parse(body.toString()).name?.trim() !== who.name) throw refusal('bad');
+        this.gone = true;
+        this.someone = null;
+        for (const all of [this.projects, this.pictures, this.kept]) all.clear();
+        return await json({});
+      }
       if (path === 'account') return await json({ ...this.me, ...who, used: { projects: this.living().length, bytes: this.used } });
       if (path === 'logout') { this.someone = null; return await json({}); }
       if (kind === 'projects') return await this.project(route, method, id, body, url, json);

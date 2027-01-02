@@ -4,16 +4,18 @@ import { gate } from '../ui/gate';
 import { troubleWords } from '../ui/homeWindow';
 import { AccountApi, AccountError, type Me } from './api';
 import { Copies, holdWindow } from './copies';
+import { Person } from './person';
 import { AccountPlatform } from './platform';
 import { WebPlatform } from '../platform/web';
 
 /** Who works here, and where their work goes. */
 export interface Account {
   me: Me;
+  person: Person;
   api: AccountApi;
   copies: Copies;
   platform: AccountPlatform;
-  /** Between the windows of the website: 'login' and 'logout'. This window's own messages don't come back to it. */
+  /** Between the windows of the website: 'login', 'logout', 'person' (something about them changed) and 'deleted'. This window's own messages don't come back to it. */
   windows: BroadcastChannel;
   /** The projects, asked for before the editor and its art, which are large. */
   first: ReturnType<AccountApi['projects']>;
@@ -38,7 +40,8 @@ export async function openAccount(root: HTMLElement): Promise<Account | null> {
       first.catch(() => { /* My maps says so */ });
       void platform.bringUpToDate();
       root.replaceChildren();
-      return { me, api, platform, copies: new Copies(new WebPlatform(), me.id, holdWindow()), windows: new BroadcastChannel('map-maker'), first };
+      const windows = new BroadcastChannel('map-maker');
+      return { me, person: new Person(me, api, windows), api, platform, copies: new Copies(new WebPlatform(), me.id, holdWindow()), windows, first };
     } catch (e) {
       if (e instanceof AccountError && e.kind === 'login') {
         toLogin();
