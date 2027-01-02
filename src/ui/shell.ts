@@ -56,7 +56,7 @@ export async function startShell(root: HTMLElement, platform: Platform, account:
   let start: ReturnType<typeof buildStartScreen> | null = null;
   const home = account && new AccountHome({
     source: (s) => projectSource(app, s),
-    finish: () => { landTyping(); app.finishPending(); },
+    finish: (half) => { landTyping(); if (half) app.finishPending(); else app.writing.land(); },
     api: account.api, copies: account.copies, askToStay,
     clock: { now: () => Date.now(), after: (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t); } },
   });
@@ -192,9 +192,9 @@ function watchAccount(app: App, home: AccountHome, actions: ProjectActions, { ap
   actions.onSessionChange(changed);
   app.on('history', changed);
   watchHome(app, home, actions, me);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) void home.saveNow(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) home.saveAlong(true); });
   window.addEventListener('pagehide', () => void home.saveNow(true));
-  const again = () => { void home.saveNow(); void platform.sendWaiting(); };
+  const again = () => { home.saveAlong(); void platform.sendWaiting(); };
   window.addEventListener('online', again);
   windows.addEventListener('message', (e) => {
     if (e.data === 'login') again();

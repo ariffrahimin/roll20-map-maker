@@ -7,7 +7,7 @@ import { bringPictures, ownPictures } from '../account/thin';
 import { daysLeft, megabytes, whenWords } from '../account/when';
 import { loadProjectArchive, PROJECT_FILTER, saveProjectArchive } from '../project/projectArchive';
 import { SITE, toLogin } from '../site';
-import { confirmDialog, messageDialog, showRenameDialog } from './dialogs';
+import { confirmDialog, showDialog, messageDialog, showRenameDialog } from './dialogs';
 import { h } from './dom';
 import { fullWords, tellTrouble } from './homeWindow';
 import { icon } from './icons';
@@ -102,6 +102,19 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
       more);
   };
   const open = async (p: OnlineProject) => {
+    const waits = (await copies.left().catch(() => [])).find((c) => c.project === p.id && c.revision !== p.revision);
+    const how = waits && (await showDialog({
+      title: 'Open project',
+      body: `“${p.name}” has changes that are only on this computer, from ${whenWords(waits.at, Date.now())}. Go on with them, or open the one online? They stay here until you go on with them or discard them.`,
+      buttons: [{ label: 'Cancel', value: 'no' }, { label: 'Open the one online', value: 'online' }, { label: 'Go on with the changes', value: 'copy', primary: true }],
+      enter: true,
+    }));
+    if (waits && how !== 'online') {
+      if (how !== 'copy') return;
+      await actions.openCopy(waits);
+      if (visible) await refresh(`open:${p.id}`);
+      return;
+    }
     const words = `Opening ${p.name}…`;
     say.textContent = words;
     await actions.openOnline(p.id);

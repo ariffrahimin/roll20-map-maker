@@ -280,6 +280,56 @@ it('counts a change made while saving as unsaved', async () => {
   expect([saver.state.is, online(), copies.text()]).toEqual(['saved', 'b', null]);
 });
 
+it('keeps copies also while a save hangs', async () => {
+  const { clock, account, editor, saver, copies, online } = begin();
+  let go!: () => void;
+  account.hold = new Promise((r) => (go = r));
+  editor.edit('t10');
+  await clock.to(10);
+  for (let t = 15; t <= 125; t += 5) {
+    await clock.to(t);
+    editor.edit(`t${t}`);
+    // The save under way began with what was there at 10 seconds.
+    expect(Number(copies.text()!.slice(1)), `at ${t}`).toBeGreaterThanOrEqual(t - 35);
+  }
+  void saver.now(true);
+  await settle();
+  expect([copies.text(), saver.kept, account.saves.length]).toEqual(['t125', true, 1]);
+  go();
+  await settle();
+  expect([online(), saver.state.is, copies.text()]).toEqual(['t125', 'saved', null]);
+});
+
+it('names the save under way in a copy made meanwhile', async () => {
+  const { clock, account, editor, copies } = begin();
+  let go!: () => void;
+  account.hold = new Promise((r) => (go = r));
+  editor.edit('a');
+  await clock.to(10);
+  editor.edit('b');
+  await clock.to(20);
+  const copy = copies.all.get('p')!;
+  go();
+  await settle();
+  expect([dec(copy.file), copy.from]).toEqual(['b', ['r0', account.projects.get('p')!.revision]]);
+});
+
+it('takes back online what was undone, also when only its picture was refused or cut off', async () => {
+  for (const trouble of ['space', 'offline'] as const) for (const press of [false, true]) {
+    const { clock, account, editor, saver, online, copies } = begin();
+    account.picture = (h) => (h === 'big' ? trouble : null);
+    editor.uses = ['big'];
+    editor.edit('with a picture');
+    await clock.to(10);
+    expect([online(), saver.state.is]).toEqual(['with a picture', trouble === 'space' ? 'refused' : 'offline']);
+    editor.uses = [];
+    editor.edit('start');
+    if (press) expect(await saver.now()).toBe(true);
+    else await clock.to(200);
+    expect([online(), saver.state.is, copies.text()], `${trouble} ${press}`).toEqual(['start', 'saved', null]);
+  }
+});
+
 it('leaves the copy when it is stopped', async () => {
   const { clock, account, editor, saver, copies, online } = begin();
   account.always = 'offline';
@@ -327,28 +377,38 @@ it('loses nothing, whatever the order', async () => {
       return save(id, label, file);
     };
     let t = 0, asked = false;
+    const held: (() => void)[] = [], edits: { t: number; text: string }[] = [{ t: 0, text: 'start' }];
+    const change = (text: string) => { editor.uses = random(3) ? [] : [`pic${random(3)}`]; edits.push({ t: clock.t, text }); editor.edit(text); };
     for (let step = 0; step < 30; step++) {
-      switch (random(10)) {
-        case 0: case 1: case 2: { const text = `e${step}`; all.push(text); editor.edit(text); break; }
-        case 3: await saver.now(); break;
+      switch (random(13)) {
+        case 0: case 1: case 2: { const text = `e${step}`; all.push(text); change(text); break; }
+        case 3: void saver.now(); await settle(); break;
         case 4: account.save1.push('lost'); break;
         case 5: late.shift()?.(); break;
         case 6: account.always = random(2) ? 'offline' : null; break;
         case 7: if (random(4) === 0 && account.projects.has('p')) { account.projects.set('p', { revision: `theirs${step}`, text: 'theirs', uses: [] }); } break;
-        case 8: editor.edit(all[random(all.length)]); break;
+        case 8: change(all[random(all.length)]); break;
+        case 10: account.picture = random(2) ? () => 'space' : () => null; break;
+        case 11: account.hold = new Promise((r) => held.push(() => { account.hold = null; r(); })); break;
+        case 12: held.shift()?.(); await settle(); break;
         default: t += random(45); await clock.to(t);
       }
       // What counts as saved is there, or something newer of this window, or somebody else's work.
       for (const text of editor.done.slice(told.length)) { told.push(text); expect(had, `seed ${seed}`).toContain(text); }
       if (saver.state.is === 'saved') expect(account.projects.get('p')!.text === editor.text || account.projects.get('p')!.text === 'theirs', `seed ${seed} step ${step}`).toBe(true);
       if (saver.state.is === 'asks') asked = true;
+      // Nothing is without a copy, here or there, for more than 30 seconds.
+      const there = account.projects.get('p')?.text, safe = edits.map((e) => e.text === copies.text() || e.text === there || (there === 'theirs' && (e.text === 'start' || had.includes(e.text)))).lastIndexOf(true), bare = edits[safe + 1];
+      if (bare) expect(clock.t - bare.t, `seed ${seed} step ${step}: ${bare.text}`).toBeLessThanOrEqual(30_000);
       if (asked && !account.projects.get('p')?.text.startsWith('theirs')) expect(account.projects.get('p')!.revision.startsWith('theirs')).toBe(false);
     }
     await saver.stop();
     if (editor.unsaved()) expect(copies.text(), `seed ${seed}`).toBe(editor.text);
     // Whoever goes on with the copy is asked only about somebody else's work.
     const copy = copies.all.get('p'), there = account.projects.get('p');
+    while (held.length) held.shift()!();
     while (late.length) late.shift()!();
+    await settle();
     const now = account.projects.get('p');
     if (copy && now && !now.text.startsWith('theirs') && now === there) expect([...copy.from, copy.revision], `seed ${seed}`).toContain(now.revision);
   }

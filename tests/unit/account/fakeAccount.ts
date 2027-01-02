@@ -73,9 +73,19 @@ export class Kept {
   all = new Map<string, Copy>();
   full = false;
   writes = 0;
-  async write(c: Copy) { this.writes++; if (this.full) throw new Error('full'); this.all.set(c.project, c); }
+  async write(c: Copy, key = c.project) { this.writes++; if (this.full) throw new Error('full'); this.all.set(key, c); }
   async drop(id: string) { this.all.delete(id); }
-  text = (id = 'p') => (this.all.has(id) ? dec(this.all.get(id)!.file) : null);
+  private openings = 0;
+  opening() {
+    const n = ++this.openings, key = (id: string) => (n === 1 ? id : `${id}#${n}`);
+    return {
+      write: (c: Copy) => this.write(c, key(c.project)),
+      drop: async (id: string) => void this.all.delete(key(id)),
+    };
+  }
+  /** What is kept of a project, by opening. */
+  texts = (id = 'p') => [...this.all].filter(([k]) => k.split('#')[0] === id).map(([, c]) => dec(c.file));
+  text = (id = 'p') => this.texts(id).at(-1) ?? null;
 }
 
 /** What is open in the editor: its text stands for the map. */

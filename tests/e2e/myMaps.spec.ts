@@ -250,6 +250,47 @@ test('work that came online after all is not offered, and its picture follows', 
   await expect(page.locator('[data-copies]')).toBeHidden();
 });
 
+test('a project opened from its card leaves the work that waits here alone', async ({ page }) => {
+  const site = new AccountSite(), objects = () => page.evaluate(() => (window as any).__app.doc.objects.map((o: any) => o.id)), copies = page.locator('[data-copies]');
+  const toMaps = async () => { await page.click('[data-menu="file"]'); await page.getByRole('menuitem', { name: 'My maps' }).click(); await expect(maps(page)).toBeVisible(); };
+  await openEditor(page, site);
+  await put(page, 'a');
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Saved');
+  site.offline = true;
+  await put(page, 'hours', 'starter:crate', 7);
+  await page.clock.fastForward(11_000);
+  await expect(status(page)).toHaveText('Not online: kept on this computer');
+  await toMaps();
+  await expect(copies.getByRole('button', { name: 'Go on with it' })).toBeVisible();
+  const again = maps(page).getByRole('button', { name: 'Try again' });
+  await expect(again).toBeVisible();
+  site.offline = false;
+  await again.click();
+  await open(page, 'Untitled project').click();
+  await expect(dialog(page)).toContainText('has changes that are only on this computer');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toBeHidden();
+  await expect(maps(page)).toBeVisible();
+  await open(page, 'Untitled project').click();
+  await dialog(page).getByRole('button', { name: 'Open the one online' }).click();
+  await expect(maps(page)).toBeHidden();
+  expect(await objects()).toEqual(['a']);
+  await put(page, 'barrel', 'starter:crate', 9);
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Saved');
+  await toMaps();
+  // Still there, and the card says so again.
+  await expect(copies.getByRole('button', { name: 'Go on with it' })).toBeVisible();
+  await open(page, 'Untitled project').click();
+  await dialog(page).getByRole('button', { name: 'Go on with the changes' }).click();
+  await expect(maps(page)).toBeHidden();
+  expect(await objects()).toEqual(['a', 'hours']);
+  // Another's work is online by now: the GM is asked, and nothing was overwritten.
+  await expect(dialog(page)).toBeVisible();
+  expect(site.maps()[0].objects.map((o) => o.id)).toEqual(['a', 'barrel']);
+});
+
 test('a copy can be let go', async ({ page }) => {
   const site = new AccountSite();
   await openEditor(page, site);

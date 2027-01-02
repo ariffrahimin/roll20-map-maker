@@ -1,5 +1,5 @@
 import { AccountError, type AccountApi, type Trouble } from './api';
-import type { Copies } from './copies';
+import type { Shelf } from './copies';
 
 /** The open project at one moment. */
 export interface Snapshot {
@@ -76,6 +76,10 @@ export class ProjectSaver {
   private sent: { content: number; revision: string } | null = null;
   private seen: number;
   private first: number | null = null;
+  /** The first change that no copy in this browser was begun of. */
+  private bare: number | null = null;
+  /** What the account stored last was never `done`, such as with a picture that was refused. */
+  private apart = false;
   private last = 0;
   private timer: (() => void) | null = null;
   private running: Round | null = null;
@@ -88,6 +92,8 @@ export class ProjectSaver {
   private refused = new Map<string, Refused>();
   /** The state that the copy in this browser holds. */
   private copyOf: number | null = null;
+  /** The newest state that a copy was begun of: no older one takes its place. */
+  private newest: Snapshot | null = null;
   /** The last copy could not be written. */
   noCopy = false;
   /** The project whose copy goes once there is one of the new project. */
@@ -101,7 +107,7 @@ export class ProjectSaver {
     private readonly source: Source,
     place: Place,
     private readonly api: Pick<AccountApi, 'save' | 'sendPicture'>,
-    private readonly copies: Pick<Copies, 'write' | 'drop'>,
+    private readonly copies: Shelf,
     private readonly clock: Clock,
   ) {
     this.id = place.id;
@@ -149,6 +155,7 @@ export class ProjectSaver {
     this.seen = this.source.revision();
     this.last = this.clock.now();
     this.first ??= this.last;
+    this.bare ??= this.last;
     if (this.is.is === 'saved') this.set({ is: 'saving' });
     this.plan();
   }
@@ -161,13 +168,28 @@ export class ProjectSaver {
 
   /** Whether the account may have another state than the one that is open. */
   private get needed(): boolean {
-    return this.source.unsaved() || this.from.length > 1;
+    return this.source.unsaved() || this.from.length > 1 || this.apart;
+  }
+
+  /** Whether the account or this browser holds the project as it is now. */
+  get safe(): boolean {
+    return !this.needed || this.kept;
   }
 
   private plan(): void {
     this.timer?.();
     this.timer = null;
-    if (this.ended !== null || this.running) return;
+    if (this.ended !== null) return;
+    if (this.running) {
+      // However long that takes, this browser keeps what is done meanwhile.
+      if (!this.running.online || this.bare === null) return;
+      const copy = () => {
+        if (this.source.midway()) this.timer = this.clock.after(MIDWAY, copy);
+        else void this.keep(this.take(), fresh());
+      };
+      this.timer = this.clock.after(Math.max(0, Math.min(this.last + AFTER_LAST, this.bare + AFTER_FIRST) - this.clock.now()), copy);
+      return;
+    }
     const due = this.first === null ? Infinity : Math.min(this.last + AFTER_LAST, this.first + AFTER_FIRST);
     const again = this.is.is === 'offline' ? this.againAt : Infinity, at = Math.min(due, again);
     if (at === Infinity) return;
@@ -185,7 +207,7 @@ export class ProjectSaver {
   /** Nothing is left to save: it was undone. */
   private settle(): void {
     this.first = null;
-    if (this.copyOf !== null) void this.dropCopy(this.id);
+    void this.dropCopy(this.id);
     this.set({ is: 'saved' });
   }
 
@@ -204,6 +226,7 @@ export class ProjectSaver {
       const over = new Promise<boolean>((r) => (end = r));
       this.press = { snapshot: this.take(hurry), over, end };
     } else this.press.snapshot = this.take(hurry);
+    if (hurry && running.content !== this.source.revision() && !this.kept) void this.keep(this.press.snapshot, fresh());
     return this.press.over;
   }
 
@@ -213,8 +236,9 @@ export class ProjectSaver {
     this.id = id;
     this.from = [''];
     this.sent = null;
-    this.copyOf = null;
-    this.first = this.last = this.clock.now();
+    this.apart = false;
+    this.copyOf = this.newest = null;
+    this.first = this.bare = this.last = this.clock.now();
     this.set({ is: 'saving' });
     this.plan();
     this.leftBehind = before;
@@ -250,12 +274,15 @@ export class ProjectSaver {
       return saved;
     });
     this.running = { content: snapshot.revision, online, over };
+    this.plan();
     return over;
   }
 
   /** Writes the copy; whether that worked is in `kept`. */
-  private keep(snapshot: Snapshot, revision: string): Promise<void> {
-    const { id } = this, from = [...this.from], { name, files } = snapshot, at = this.clock.now();
+  private keep(snapshot: Snapshot, revision: string, from = [...this.from]): Promise<void> {
+    if (snapshot.revision === this.source.revision()) this.bare = null;
+    this.newest = snapshot;
+    const { id } = this, { name, files } = snapshot, at = this.clock.now();
     const write = this.writing.then(async () => {
       try {
         await this.copies.write({ project: id, name, from, revision, at, file: (await files).copy });
@@ -279,7 +306,7 @@ export class ProjectSaver {
   }
 
   private dropCopy(id: string): Promise<unknown> {
-    this.copyOf = null;
+    this.copyOf = this.newest = null;
     return (this.writing = this.writing.then(() => this.copies.drop(id)).catch(() => {}));
   }
 
@@ -289,16 +316,17 @@ export class ProjectSaver {
     // Stored already, and only its pictures weren't.
     const before = others.length ? [others[0], ...others.slice(1).slice(-MOST_FROM)] : [revision];
     if (!(this.is.is === 'saving')) this.set({ is: 'saving' });
-    await this.keep(snapshot, revision);
-    if (this.id !== id) return false;
     this.sent = { content, revision };
     // From now on it may be there, whatever answer comes.
     this.from = [...new Set([...before, revision])];
+    await (this.newest && this.newest.revision > content ? this.keep(this.newest, fresh()) : this.keep(snapshot, revision, before));
+    if (this.id !== id) return false;
     let wrong: SaveState | null;
     try {
       const { lacking } = await this.api.save(id, { from: before, revision, name, maps, uses }, (await snapshot.files).zip);
       if (this.id !== id) return false;
       this.from = [revision];
+      this.apart = true;
       for (const hash of uses) if (!lacking.includes(hash)) this.online.add(hash);
       wrong = await this.sendPictures(lacking);
     } catch (e) {
@@ -308,6 +336,7 @@ export class ProjectSaver {
     if (wrong?.is === 'offline') this.againAt = this.clock.now() + AGAIN[Math.min(this.tries++, AGAIN.length - 1)];
     else this.tries = 0;
     if (!wrong) {
+      this.apart = false;
       snapshot.done();
       // What changed meanwhile is in neither: the copy stays until the next one takes its place.
       if (this.content === content && !this.press) await this.dropCopy(id);

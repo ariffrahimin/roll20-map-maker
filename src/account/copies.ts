@@ -15,8 +15,15 @@ export interface Copy {
   file: Uint8Array;
 }
 
-/** A copy that a window left behind. */
-export type LeftCopy = Copy & { window: string };
+/** A copy that was left behind: of which window, and which of the projects it opened one after the other. */
+export type LeftCopy = Copy & { window: string; opening: string };
+
+/** Where one opening of a project keeps its copy: nothing else writes there. */
+export interface Shelf {
+  /** Rejects when the browser has no room for it, or keeps nothing at all. */
+  write(c: Copy): Promise<void>;
+  drop(project: string): Promise<void>;
+}
 
 const LOCK = 'map-maker:';
 
@@ -33,10 +40,11 @@ export async function openWindows(): Promise<Set<string>> {
   return new Set(held.flatMap(({ name }) => (name?.startsWith(LOCK) ? name.slice(LOCK.length) : [])));
 }
 
-/** The copies of one account in this browser: each window keeps one of each project at most. */
+/** The copies of one account in this browser: one at most for each time that a window opens a project. */
 export class Copies {
   private readonly all: string;
   private readonly watched = new Set<string>();
+  private openings = 0;
 
   constructor(
     private readonly store: Pick<Platform, 'appDataList' | 'appDataRead' | 'appDataWrite' | 'appDataDelete'>,
@@ -47,29 +55,28 @@ export class Copies {
     this.all = `account:${account}:copy:`;
   }
 
-  /** Rejects when the browser has no room for it, or keeps nothing at all. */
-  async write({ file, ...label }: Copy): Promise<void> {
-    await this.store.appDataWrite(this.key(label.project, this.window), frame(label, file));
+  /** A place for the project that is opened now: whatever waits here of an earlier time stays as it is. */
+  opening(): Shelf {
+    const opening = String(++this.openings), key = (project: string) => this.key({ project, window: this.window, opening });
+    return {
+      write: ({ file, ...label }) => this.store.appDataWrite(key(label.project), frame(label, file)),
+      drop: (project) => this.store.appDataDelete(key(project)),
+    };
   }
 
-  /** Takes this window's copy of a project away. */
-  async drop(project: string): Promise<void> {
-    await this.store.appDataDelete(this.key(project, this.window));
+  async discard(c: LeftCopy): Promise<void> {
+    await this.store.appDataDelete(this.key(c));
   }
 
-  async discard({ project, window }: LeftCopy): Promise<void> {
-    await this.store.appDataDelete(this.key(project, window));
-  }
-
-  /** The copies that no window works on, the newest first. `here` is the project that is open in this one. */
-  async left(here: string | null = null): Promise<LeftCopy[]> {
+  /** The copies that no other window works on, the newest first. */
+  async left(): Promise<LeftCopy[]> {
     const open = await this.open(), out: LeftCopy[] = [];
     for (const key of await this.store.appDataList(this.all)) {
-      const [project, window] = key.slice(this.all.length).split(':');
-      if (window === this.window ? project === here : open.has(window)) continue;
+      const [, window, opening] = key.slice(this.all.length).split(':');
+      if (window !== this.window && open.has(window)) continue;
       try {
         const { label, file } = unframe((await this.store.appDataRead(key))!);
-        out.push({ ...(label as unknown as Omit<Copy, 'file'>), file, window });
+        out.push({ ...(label as unknown as Omit<Copy, 'file'>), file, window, opening });
       } catch {
         // Gone meanwhile, or not whole.
       }
@@ -89,7 +96,7 @@ export class Copies {
     }
   }
 
-  private key(project: string, window: string): string {
-    return `${this.all}${project}:${window}`;
+  private key({ project, window, opening }: Pick<LeftCopy, 'project' | 'window' | 'opening'>): string {
+    return `${this.all}${project}:${window}:${opening}`;
   }
 }

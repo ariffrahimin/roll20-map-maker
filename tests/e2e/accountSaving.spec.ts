@@ -101,6 +101,32 @@ test("typing a name doesn't save half a word, and hiding the page saves it whole
   expect(site.maps()[0].names?.items.map((n) => n.text)).toEqual(['The Drowned']);
 });
 
+test('looking at another tab leaves a half-drawn wall as it is', async ({ page }) => {
+  const site = new AccountSite();
+  await openEditor(page, site);
+  await put(page, 'crate');
+  await page.keyboard.press('w');
+  for (const [x, y] of [[2, 2], [6, 2]]) { const p = await at(page, x, y); await page.mouse.click(p.x, p.y); }
+  const walls = () => page.evaluate(() => (window as any).__app.doc.walls.length), away = (hidden: boolean) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await away(true);
+  // What was whole is saved.
+  await expect.poll(() => site.saves()).toEqual(['ok']);
+  expect(things(site)).toEqual(['crate']);
+  await away(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  expect(await walls()).toBe(0);
+  const p = await at(page, 6, 6);
+  await page.mouse.click(p.x, p.y);
+  await page.keyboard.press('Enter');
+  expect(await walls()).toBeGreaterThan(0);
+  // One wall with both its corners: one step back takes all of it.
+  await page.keyboard.press('Control+z');
+  expect(await walls()).toBe(0);
+});
+
 test('a second window asks, and either answer keeps what it says', async ({ page, context }) => {
   const site = new AccountSite();
   await openEditor(page, site);

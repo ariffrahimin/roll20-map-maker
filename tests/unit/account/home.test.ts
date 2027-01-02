@@ -14,12 +14,12 @@ class Open extends Editor {
 
 function begin() {
   const clock = new Clock(), account = new Account(clock), copies = new Kept(), asked: string[] = [], discarded: string[] = [];
-  const all = { stay: true, finish: () => {} };
+  const all = { stay: true, finish: (_half: boolean) => {} };
   const home = new AccountHome({
     source: (s) => s as unknown as Source,
-    finish: () => all.finish(),
+    finish: (half) => all.finish(half),
     api: account,
-    copies: Object.assign(copies, { window: 'this', discard: async (c: LeftCopy) => void discarded.push(c.window) }),
+    copies: Object.assign(copies, { discard: async (c: LeftCopy) => void discarded.push(c.window) }),
     clock,
     askToStay: async (name) => { asked.push(name); return all.stay; },
   });
@@ -101,7 +101,7 @@ it('takes along what is changed while it leaves', async () => {
   const t = begin(), a = t.open(new Open('A', false), { id: 'a', revision: null }), write = t.copies.write.bind(t.copies);
   t.account.always = 'offline';
   let once = false;
-  t.copies.write = async (c) => { await write(c); if (!once) { once = true; t.edit(a, 'late'); } };
+  t.copies.write = async (c, key) => { await write(c, key); if (!once) { once = true; t.edit(a, 'late'); } };
   expect(await t.home.leave()).toBe(true);
   expect(t.copies.text('a')).toBe('late');
 });
@@ -136,7 +136,7 @@ it('keeps mine as a copy', async () => {
   expect([a.name, t.account.projects.get('a')!.text, t.account.projects.get(copy)!.text, t.copies.all.size, t.home.state.is]).toEqual(['A (copy)', 'theirs', 'mine', 0, 'saved']);
 });
 
-const left = (over: Partial<LeftCopy> = {}): LeftCopy => ({ project: 'a', name: 'A', from: ['r0'], revision: 'r1', at: 0, file: enc('kept'), window: 'closed', ...over });
+const left = (over: Partial<LeftCopy> = {}): LeftCopy => ({ project: 'a', name: 'A', from: ['r0'], revision: 'r1', at: 0, file: enc('kept'), window: 'closed', opening: '1', ...over });
 
 it('goes on with a copy, and lets go of it once the work is safe', async () => {
   const t = begin();
@@ -146,11 +146,46 @@ it('goes on with a copy, and lets go of it once the work is safe', async () => {
   expect([t.account.projects.get('a')!.text, t.discarded]).toEqual(['start', ['closed']]);
 });
 
-it("doesn't throw away its own fresh copy in place of the one it went on with", async () => {
+it("lets go of the copy it went on with, also one of this window, and keeps its own fresh one", async () => {
   const t = begin();
   t.account.always = 'offline';
   await t.home.goOn(new Open('A', false) as unknown as ProjectSession, left({ window: 'this' }));
-  expect([t.copies.text('a'), t.discarded]).toEqual(['start', []]);
+  expect([t.copies.text('a'), t.discarded]).toEqual(['start', ['this']]);
+});
+
+it('never writes over work that waits here when its project is opened afresh', async () => {
+  const t = begin(), a = t.open(new Open('A', true), { id: 'a', revision: 'r0' });
+  t.account.projects.set('a', { revision: 'r0', text: 'start', uses: [] });
+  t.account.always = 'offline';
+  t.edit(a, 'three hours of work');
+  expect(await t.home.leave()).toBe(true);
+  t.home.adopt(null);
+  // Online again, the GM presses the project itself and not "Go on with it".
+  t.account.always = null;
+  const again = t.open(new Open('A', true), { id: 'a', revision: 'r0' });
+  t.edit(again, 'a barrel');
+  await t.clock.to(60);
+  expect([t.account.projects.get('a')!.text, t.copies.texts('a')]).toEqual(['a barrel', ['three hours of work']]);
+});
+
+it('saves without ending what is half done when the GM only looks elsewhere', async () => {
+  const t = begin(), a = t.open(new Open('A', true), { id: 'a', revision: 'r0' }), ended: unknown[] = [];
+  t.account.projects.set('a', { revision: 'r0', text: 'start', uses: [] });
+  t.all.finish = (half: boolean) => void ended.push(half);
+  t.edit(a, 'work');
+  t.home.saveAlong(true);
+  await settle();
+  expect([ended, t.account.projects.get('a')!.text]).toEqual([[false], 'work']);
+  // A drag is no whole state: that waits.
+  a.busy = true;
+  t.edit(a, 'half a drag');
+  t.home.saveAlong(true);
+  await settle();
+  expect([t.account.projects.get('a')!.text, t.copies.text('a')]).toEqual(['work', null]);
+  a.text = 'dragged';
+  a.busy = false;
+  await t.clock.to(1);
+  expect(t.account.projects.get('a')!.text).toBe('dragged');
 });
 
 it('holds on to a copy while nothing else has the work', async () => {

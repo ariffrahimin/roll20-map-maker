@@ -1,6 +1,6 @@
 import type { ProjectSession } from '../project/session';
 import type { AccountApi } from './api';
-import type { Copies, LeftCopy } from './copies';
+import type { Copies, LeftCopy, Shelf } from './copies';
 import { ProjectSaver, type Clock, type Place, type SaveState, type Source } from './saver';
 
 /** Where the open project lives when that isn't a file. */
@@ -23,20 +23,20 @@ export interface ProjectHome {
 
 export interface HomeNeeds {
   source(s: ProjectSession): Source;
-  /** Ends what is half done or being typed, so that it is saved whole. */
-  finish(): void;
+  /** Ends what is being typed, so that it is saved whole, and with `half` also what is half drawn. */
+  finish(half: boolean): void;
   api: Pick<AccountApi, 'save' | 'sendPicture'>;
-  copies: Pick<Copies, 'write' | 'drop' | 'discard' | 'window'>;
+  copies: Pick<Copies, 'opening' | 'discard'>;
   clock: Clock;
   /** The work would be lost: whether the GM stays with it. */
   askToStay(name: string): Promise<boolean>;
 }
 
-const LEAVE_WAIT = 10_000;
+const LEAVE_WAIT = 10_000, MIDWAY = 250;
 
 /** Keeps the open project in the account, one after the other. */
 export class AccountHome implements ProjectHome {
-  private open: { session: ProjectSession; source: Source; saver: ProjectSaver } | null = null;
+  private open: { session: ProjectSession; source: Source; saver: ProjectSaver; shelf: Shelf } | null = null;
   private listeners = new Set<() => void>();
   /** How often the GM asked for a save: what is wrong then is told again. */
   presses = 0;
@@ -68,14 +68,15 @@ export class AccountHome implements ProjectHome {
     this.tell();
   }
 
-  private start(session: ProjectSession, place: Place): void {
-    const { copies, api, clock } = this.needs, source = this.needs.source(session);
-    const saver: ProjectSaver = new ProjectSaver(source, place, api, {
-      write: (c) => copies.write(c),
-      // A save may come in after its project was closed and opened again: the copy is no longer about that one.
-      drop: async (id) => { if (this.open?.saver === saver || this.open?.saver.id !== id) await copies.drop(id); },
-    }, clock);
-    this.open = { session, source, saver };
+  /** `before` has a copy of the same work, made when it was to be closed: it goes once there is another, or nothing to keep. */
+  private start(session: ProjectSession, place: Place, before?: Shelf): void {
+    const { copies, api, clock } = this.needs, source = this.needs.source(session), own = copies.opening();
+    const shelf: Shelf = {
+      async write(c) { await own.write(c); await before?.drop(c.project); },
+      async drop(id) { await own.drop(id); await before?.drop(id); },
+    };
+    const saver = new ProjectSaver(source, place, api, shelf, clock);
+    this.open = { session, source, saver, shelf };
     saver.onState(() => { if (this.open?.saver === saver) this.tell(); });
   }
 
@@ -96,8 +97,17 @@ export class AccountHome implements ProjectHome {
   /** Saves without the GM asking. In a hurry, such as when the page is being closed, the copy is begun at once. */
   saveNow(hurry = false): Promise<boolean> {
     if (!this.open) return Promise.resolve(true);
-    this.needs.finish();
+    this.needs.finish(true);
     return this.open.saver.now(hurry);
+  }
+
+  /** Saves while the GM may go on: what is half drawn stays so, and is waited for where it can't be left out. */
+  saveAlong(hurry = false): void {
+    const { open } = this;
+    if (!open) return;
+    this.needs.finish(false);
+    if (!open.source.midway()) void open.saver.now(hurry);
+    else this.needs.clock.after(MIDWAY, () => { if (this.open === open) this.saveAlong(hurry); });
   }
 
   async leave(): Promise<boolean> {
@@ -108,7 +118,7 @@ export class AccountHome implements ProjectHome {
       const at = source.revision();
       await saver.stop();
       if (source.revision() === at) {
-        if (!source.unsaved() || saver.kept || !(await this.needs.askToStay(session.name))) return true;
+        if (saver.safe || !(await this.needs.askToStay(session.name))) return true;
         this.stay();
         return false;
       }
@@ -117,16 +127,16 @@ export class AccountHome implements ProjectHome {
   }
 
   stay(): void {
-    if (this.open) this.start(this.open.session, this.open.saver.place);
+    if (this.open) this.start(this.open.session, this.open.saver.place, this.open.shelf);
     this.tell();
   }
 
   /** Ends the open project's place without keeping what the account lacks. */
   async giveUp(): Promise<void> {
     if (!this.open) return;
-    const { saver } = this.open;
+    const { saver, shelf } = this.open;
     await saver.stop();
-    await this.needs.copies.drop(saver.id).catch(() => {});
+    await shelf.drop(saver.id).catch(() => {});
   }
 
   /** The open project becomes another one in the account, under another name. */
@@ -142,16 +152,15 @@ export class AccountHome implements ProjectHome {
   async goOn(s: ProjectSession, copy: LeftCopy): Promise<void> {
     this.adopt(s, { id: copy.project, revision: null, from: [...copy.from, copy.revision] });
     const { saver } = this.open!;
-    // This window's own has been written over by then.
-    if (((await this.saveNow()) || saver.kept) && copy.window !== this.needs.copies.window) await this.needs.copies.discard(copy).catch(() => {});
+    if ((await this.saveNow()) || saver.kept) await this.needs.copies.discard(copy).catch(() => {});
   }
 
   /** Whether closing the page now would lose work. Asking also has it kept. */
   atRisk(): boolean {
     if (!this.open) return false;
-    const { source, saver } = this.open;
-    this.needs.finish();
-    if (!source.unsaved() || saver.kept) return false;
+    const { saver } = this.open;
+    this.needs.finish(true);
+    if (saver.safe) return false;
     void saver.now(true);
     return true;
   }
