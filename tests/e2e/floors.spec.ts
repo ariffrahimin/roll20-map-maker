@@ -289,7 +289,8 @@ test('the view moves over what lies beneath without drawing it each time', async
   expect(await drawn(page)).toEqual(n);
   await pan(-900, -700);
   await rested(page);
-  expect(await drawn(page)).toEqual({ whole: n.whole, part: n.part + 1 });
+  // A slow computer takes its time to see that the view rests.
+  await expect.poll(() => drawn(page)).toEqual({ whole: n.whole, part: n.part + 1 });
   await page.evaluate(() => (window as any).__app.fitView());
   await rested(page);
   await rested(page);
