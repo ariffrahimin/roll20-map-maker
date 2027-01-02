@@ -387,6 +387,7 @@ test('not online, and back', async ({ page }) => {
   // From the start.
   await page.reload();
   await expect(page.locator('.gate')).toContainText("can't be reached");
+  expect((await page.locator('.gate').boundingBox())!.width).toBe(page.viewportSize()!.width);
   site.offline = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(names(page)).toHaveText(['Keep']);

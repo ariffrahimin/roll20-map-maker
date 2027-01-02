@@ -17,6 +17,7 @@ import { versionOf } from '../model/variants';
 import type { AreaShift, HandPicture, ObjectLook, PreviewLook } from '../editor/tools/tool';
 import { Awake } from './awake';
 import { BeneathPicture } from './beneathPicture';
+import { drawingReady } from './drawing';
 import { GridOverlay } from './gridOverlay';
 import { GuideLayer } from './guideLayer';
 import { LayerStack } from './layerStack';
@@ -127,6 +128,7 @@ export class MapRenderer {
   }
 
   static async create(host: HTMLElement, doc: MapDoc, lib: AssetLibrary): Promise<MapRenderer> {
+    await drawingReady();
     const app = new Application();
     // A holder without a size leaves PixiJS its own first one, until `fitHolder` hears of a real one.
     await app.init({

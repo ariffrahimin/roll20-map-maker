@@ -427,7 +427,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .maps-used { color: var(--muted); font-size: calc(12px * var(--text-scale)); }
 
 /* In place of the editor: no connection, or a phone. */
-.gate { min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+.gate { grid-area: 1 / 1 / -1 / -1; min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
 .gate h1, .gate p { margin: 0; }
 .gate p { max-width: 32em; }
 

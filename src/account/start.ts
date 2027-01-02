@@ -1,5 +1,6 @@
 import { EDITOR, toLogin } from '../site';
 import { h } from '../ui/dom';
+import { gate } from '../ui/gate';
 import { troubleWords } from '../ui/homeWindow';
 import { AccountApi, AccountError, type Me } from './api';
 import { Copies, holdWindow } from './copies';
@@ -19,13 +20,6 @@ export interface Account {
 }
 
 const LEAST_WIDTH = 700;
-
-/** Shows why the editor isn't there, in its place. */
-function gate(root: HTMLElement, words: string, help: HTMLElement): HTMLElement {
-  const el = h('section.gate', {}, h('h1', {}, 'Map Maker'), h('p', { role: 'status' }, words), help);
-  root.replaceChildren(el);
-  return el;
-}
 
 /** Asks the website who is logged in. Null when the editor can't start here: the page then says why, or is on its way to another. */
 export async function openAccount(root: HTMLElement): Promise<Account | null> {
