@@ -121,6 +121,31 @@ test('rename, duplicate, download, delete, bring back, delete for good', async (
   await expect(page).toHaveTitle(/— Castle \(copy\) —/);
 });
 
+test('a window that closes while My maps looks for copies', async ({ page, context }) => {
+  const site = new AccountSite();
+  await openEditor(page, site);
+  await put(page, 'a');
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toHaveText('Saved');
+  site.offline = true;
+  await put(page, 'b');
+  await page.keyboard.press('Control+s');
+  await expect(status(page)).toContainText('kept on this computer');
+  const lock = await page.evaluate(() => navigator.locks.query().then((l) => l.held![0].name!));
+  await page.close();
+  site.offline = false;
+  const other = await context.newPage();
+  await site.serve(other);
+  // Open at the first question, gone at the next.
+  await other.addInitScript((name) => {
+    const ask = navigator.locks.query.bind(navigator.locks);
+    let times = 0;
+    navigator.locks.query = async () => { const l = await ask(); return times++ ? l : { ...l, held: [...l.held!, { name, mode: 'exclusive', clientId: '' }] }; };
+  }, lock);
+  await other.goto('/editor/');
+  await expect(other.getByRole('button', { name: 'Go on with it' })).toBeVisible();
+});
+
 test('the list comes before the art', async ({ page }) => {
   const site = new AccountSite();
   putProject(site, 'Keep', Date.now());
@@ -196,7 +221,7 @@ test('the tab closed in the middle of work', async ({ page, context }) => {
   // Once it has closed, they are, without a reload.
   await page.close();
   const copies = other.locator('[data-copies]');
-  await expect(copies).toContainText('Changes that are only on this computer');
+  await expect(copies.getByRole('heading', { name: 'Changes that are only on this computer' })).toBeVisible();
   await copies.getByRole('button', { name: 'Go on with it' }).click();
   await expect(maps(other)).toBeHidden();
   await expect(status(other)).toHaveText('Saved');

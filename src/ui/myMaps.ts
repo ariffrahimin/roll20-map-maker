@@ -131,8 +131,9 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
     if (!visible) return;
     const gen = ++generation;
     if (!shown) say.textContent = 'Loading your maps…';
+    // In this order, so that a window that closes meanwhile is seen by one of the two.
+    await copies.whenOneCloses(() => void refresh()).catch(() => {});
     const had = await copies.left().catch(() => []);
-    void copies.whenOneCloses(() => void refresh()).catch(() => {});
     let online: OnlineProject[] | null = null, now = Date.now(), holds: Me = me;
     try {
       const answer = asked ? Promise.all([api.projects(), api.me()]) : Promise.all([first, me]);
