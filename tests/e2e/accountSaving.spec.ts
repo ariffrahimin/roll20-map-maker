@@ -323,6 +323,7 @@ test('without an account everything is as it was', async ({ page }) => {
   page.on('request', (r) => { if (r.url().includes('/api/')) asked.push(r.url()); });
   await openApp(page);
   await expect(status(page)).toHaveText('All changes saved');
+  await expect(page.locator('.rail-person, .side-rail')).toHaveCount(0);
   await put(page, 'a');
   await expect(status(page)).toHaveText('Unsaved changes');
   await page.click('[data-menu="file"]');

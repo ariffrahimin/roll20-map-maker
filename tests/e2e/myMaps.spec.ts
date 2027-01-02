@@ -6,6 +6,7 @@ import { SMALL } from './packSite';
 const status = (page: Page) => page.locator('[data-save-status]');
 const dialog = (page: Page) => page.locator('dialog[open]');
 const maps = (page: Page) => page.getByRole('region', { name: 'My maps' });
+const me = (page: Page) => maps(page).getByRole('button', { name: 'Mira, your account' });
 const card = (page: Page, name: string) => maps(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: `Open ${name}`, exact: true }) });
 const open = (page: Page, name: string) => card(page, name).getByRole('button', { name: `Open ${name}`, exact: true });
 const names = (page: Page) => maps(page).locator('[data-maps] .map-name');
@@ -357,7 +358,7 @@ test('logging out leaves nothing here', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.evaluate(async (id) => { const { packs } = (window as any).__app; await packs.look(); await packs.download(id); }, packArt.slice(5));
   expect((await keys(page)).some((k) => k.startsWith('account:'))).toBe(true);
-  await page.getByRole('button', { name: 'Mira' }).click();
+  await me(page).click();
   await page.getByRole('menuitem', { name: 'Log out' }).click();
   await page.waitForURL('**/login/');
   expect(await keys(page)).toEqual([`pack-${packArt.slice(5)}.zip`]);
@@ -379,7 +380,7 @@ test('logging out asks when a copy is left, and another window goes too', async 
   const other = await context.newPage();
   await openEditor(other, site, { project: false });
   await expect(maps(other)).toBeVisible();
-  const logOut = async () => { await page.getByRole('button', { name: 'Mira' }).click(); await page.getByRole('menuitem', { name: 'Log out' }).click(); };
+  const logOut = async () => { await me(page).click(); await page.getByRole('menuitem', { name: 'Log out' }).click(); };
   await logOut();
   await dialog(page).getByRole('button', { name: 'Cancel' }).click();
   expect(site.someone).toBe(undefined);
@@ -412,6 +413,70 @@ test('all of it by keyboard, and read right by a screen reader', async ({ page }
   await page.keyboard.press('Enter');
   await expect(maps(page)).toBeHidden();
   await expect(page).toHaveTitle(/Tower/);
+});
+
+test('the bar', async ({ page }) => {
+  const site = new AccountSite();
+  putProject(site, 'Keep', Date.now());
+  await openEditor(page, site, { project: false });
+  const bar = maps(page).getByRole('navigation', { name: 'Cartogrim' });
+  await expect(bar.getByRole('button')).toHaveText(['My maps', 'Art packs', 'Settings', 'MMira']);
+  await expect(bar.getByRole('button', { name: 'My maps' })).toHaveAttribute('aria-current', 'page');
+  await bar.getByRole('button', { name: 'Art packs' }).click();
+  await expect(page.getByRole('dialog', { name: 'Art packs' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await me(page).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Profile', 'Settings…', 'How to use Cartogrim', 'Report something…', 'Log out']);
+  await page.getByRole('menuitem', { name: 'Profile' }).click();
+  await expect(page.getByRole('dialog', { name: 'Profile' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(names(page)).toHaveText(['Keep']);
+});
+
+test('a finished map is one click away', async ({ page }) => {
+  const site = new AccountSite();
+  await openEditor(page, site, { project: false });
+  const finished = maps(page).getByRole('list', { name: 'Finished maps' });
+  await expect(finished.getByRole('button')).toHaveText(['The Crossing Inn', 'The Sunken Crypt', 'Alder Bridge', 'Greywatch Keep']);
+  await expect.poll(() => finished.locator('img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  await finished.getByRole('button', { name: 'The Crossing Inn' }).click();
+  await expect(maps(page)).toBeHidden();
+  await expect(page).toHaveTitle(/The Crossing Inn/);
+  await page.clock.fastForward(11_000);
+  await expect(status(page)).toHaveText('Saved');
+  expect(site.living().map((p) => [p.name, p.maps])).toEqual([['The Crossing Inn', 3]]);
+});
+
+test('all finished maps, those of the art packs too', async ({ page }) => {
+  const site = new AccountSite();
+  await openEditor(page, site, { project: false });
+  await page.evaluate(async (id) => { const { packs } = (window as any).__app; await packs.look(); await packs.download(id); }, packArt.slice(5));
+  await maps(page).getByRole('button', { name: 'All finished maps…' }).click();
+  const packed = await page.evaluate(() => (window as any).__app.packs.maps()[0].id);
+  await dialog(page).locator(`[data-template="${packed}"]`).click();
+  await dialog(page).getByLabel('Name', { exact: true }).fill('Ambush');
+  await dialog(page).getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveTitle(/Ambush/);
+});
+
+test('nothing lies on top of anything in a narrow or a low window', async ({ page }) => {
+  const site = new AccountSite();
+  for (let i = 0; i < 5; i++) putProject(site, `Project number ${i}`, Date.now());
+  await openEditor(page, site, { project: false });
+  await expect(names(page)).toHaveCount(5);
+  for (const [width, height] of [[700, 800], [1280, 420]]) {
+    await page.setViewportSize({ width, height });
+    const wrong = await maps(page).evaluate((el) => {
+      const all = [...el.querySelectorAll('.maps-page button, .side-rail button')].filter((b) => b.getClientRects().length).map((b) => ({ b, r: b.getBoundingClientRect() })), bad: string[] = [];
+      for (const { b, r } of all) {
+        if (r.right > innerWidth || r.left < 0) bad.push(`${b.textContent} is cut off`);
+        for (const o of all) if (o.b !== b && !b.classList.contains('map-open') && !o.b.classList.contains('map-open') && !!b.closest('.side-rail') === !!o.b.closest('.side-rail') && r.left < o.r.right - 1 && o.r.left < r.right - 1 && r.top < o.r.bottom - 1 && o.r.top < r.bottom - 1) bad.push(`${b.textContent} on ${o.b.textContent}`);
+      }
+      return bad;
+    });
+    expect(wrong).toEqual([]);
+    await expect(me(page)).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test('not online, and back', async ({ page }) => {

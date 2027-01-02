@@ -1,6 +1,7 @@
 import type { App } from '../app';
 import { AccountApi, AccountError, type Me } from '../account/api';
 import type { AccountHome } from '../account/home';
+import type { Person } from '../account/person';
 import type { SaveState } from '../account/saver';
 import { SITE } from '../site';
 import { dialogOpen, messageDialog, showDialog } from './dialogs';
@@ -57,7 +58,7 @@ export function troubleWords(e: unknown, me: Pick<Me, 'limits'>): string {
 export const openLogin = (): void => void window.open(`${SITE}login/?to=window`, '_blank', 'popup,width=520,height=700');
 
 /** Tells what keeps the open project from being saved online, once for each trouble and again when the GM presses Save. */
-export function watchHome(app: App, home: AccountHome, actions: Pick<ProjectActions, 'openOnline' | 'session'>, me: Me): void {
+export function watchHome(app: App, home: AccountHome, actions: Pick<ProjectActions, 'openOnline' | 'session'>, person: Pick<Person, 'me'>): void {
   let told = '', shown: { key: string; close: () => void } | null = null, waiting = false, warned = false;
 
   const tell = async (s: SaveState): Promise<void> => {
@@ -83,10 +84,10 @@ export function watchHome(app: App, home: AccountHome, actions: Pick<ProjectActi
       const now = await new AccountApi(null).me().then((m) => m.name, () => null);
       if (shown?.key !== key) return;
       const who = now === null ? "Somebody else is logged in on this computer now" : `You're logged in as ${now} now`, whose = now === null ? 'their' : `${now}'s`;
-      if (await ask(`${who}. This project is ${me.name}'s, and nothing of it was saved to ${whose} account. ${kept}`, ['login', 'Log in again'])) openLogin();
+      if (await ask(`${who}. This project is ${person.me.name}'s, and nothing of it was saved to ${whose} account. ${kept}`, ['login', 'Log in again'])) openLogin();
     } else if (s.is === 'refused') {
       const picture = s.picture === undefined ? undefined : app.library.get(`user:${s.picture}`)?.name ?? 'without a name';
-      await ask(`${refusedWords(s.why, me, picture)}${picture !== undefined ? '' : ` ${kept}`}`, ['ok', 'OK']);
+      await ask(`${refusedWords(s.why, person.me, picture)}${picture !== undefined ? '' : ` ${kept}`}`, ['ok', 'OK']);
     }
     if (shown?.key === key) shown = null;
   };

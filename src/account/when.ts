@@ -1,3 +1,5 @@
+import type { Me } from './api';
+
 const DAY = 86_400_000, KEPT_DAYS = 30;
 const dayOf = (t: number) => new Date(t).setHours(0, 0, 0, 0);
 
@@ -20,3 +22,9 @@ export function megabytes(bytes: number): string {
   const mb = bytes / 1_000_000;
   return String(mb && mb < 9.95 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb));
 }
+
+/** The month of a day long ago: "January 2027". */
+export const sinceWords = (t: number): string => new Date(t).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+/** How full the account is: "3 of 10 projects · 12 of 100 MB". */
+export const roomWords = ({ used, limits }: Pick<Me, 'used' | 'limits'>): string => `${used.projects} of ${limits.projects} projects · ${megabytes(used.bytes)} of ${megabytes(limits.bytes)} MB`;

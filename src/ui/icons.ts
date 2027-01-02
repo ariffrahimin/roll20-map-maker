@@ -2,7 +2,8 @@
 export type IconName =
   | 'select' | 'paint' | 'walls' | 'rooms' | 'scatter' | 'paths' | 'lights' | 'text' | 'note' | 'grid'
   | 'undo' | 'redo' | 'export' | 'search' | 'chevron-down' | 'chevron-right' | 'plus' | 'more'
-  | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map' | 'objects' | 'roofs';
+  | 'flip' | 'to-front' | 'delete' | 'eye' | 'eye-off' | 'lock' | 'unlock' | 'map' | 'objects' | 'roofs'
+  | 'person' | 'packs' | 'gear' | 'help' | 'report' | 'logout';
 
 export const ICON_PATHS: Record<IconName, string> = {
   roofs: 'M2 12L12 4l10 8M5 9.6V20h14V9.6M12 4v16',
@@ -32,6 +33,12 @@ export const ICON_PATHS: Record<IconName, string> = {
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
   unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 017.7-1.5',
   map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15',
+  person: 'M12 8m-4 0a4 4 0 108 0a4 4 0 10-8 0M4 21c0-4.5 3.5-7 8-7s8 2.5 8 7',
+  packs: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+  gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 7m-2 0a2 2 0 104 0a2 2 0 10-4 0M9 17m-2 0a2 2 0 104 0a2 2 0 10-4 0',
+  help: 'M12 12m-9 0a9 9 0 1018 0a9 9 0 10-18 0M9.5 9.3a2.6 2.6 0 115 .8c0 1.7-2.5 2-2.5 3.7M12 17h.01',
+  report: 'M4 5h16v11H9l-5 4z',
+  logout: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9',
   objects: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
 };
 

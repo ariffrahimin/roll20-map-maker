@@ -15,8 +15,8 @@ const TOOLS: { id: Exclude<ToolId, 'pan'>; label: string; icon: IconName }[] = [
   { id: 'text', label: 'Text', icon: 'text' },
 ];
 
-/** The column of tools down the left edge, each with its icon and name, then the grid switch. */
-export function buildToolRail(app: App): HTMLElement {
+/** The column of tools down the left edge, each with its icon and name, then the grid switch, and with `foot` whose account it is. */
+export function buildToolRail(app: App, foot?: HTMLElement): HTMLElement {
   const toolButtons = TOOLS.map((t) => keyTitle(app, h('button.rail-button', {
     type: 'button', dataset: { tool: t.id },
     onclick: () => app.pickTool(t.id),
@@ -36,5 +36,15 @@ export function buildToolRail(app: App): HTMLElement {
   app.on('tool', sync);
   app.on('view', sync);
   sync();
-  return h('nav.tool-rail', { 'aria-label': 'Tools' }, ...toolButtons, h('hr.rail-divider'), grid);
+  const tools = h('div.rail-tools', {}, ...toolButtons, h('hr.rail-divider'), grid), rail = h('nav.tool-rail', { 'aria-label': 'Tools' }, tools, foot);
+  if (foot) {
+    // In a low window the buttons move closer, then lose their words; only then do the tools scroll.
+    const fit = () => {
+      rail.classList.remove('close', 'bare');
+      for (const c of ['close', 'bare']) if (tools.scrollHeight > tools.clientHeight) rail.classList.add(c);
+    };
+    new ResizeObserver(fit).observe(rail);
+    void document.fonts.ready.then(fit);
+  }
+  return rail;
 }

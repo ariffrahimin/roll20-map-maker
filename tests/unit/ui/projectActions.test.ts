@@ -535,6 +535,24 @@ test('New project with a template starts the project on that map', async () => {
   expect(t.host.history.canUndo()).toBe(false);
 });
 
+test('a finished map becomes a project of its name, with all its floors', async () => {
+  const t = setup();
+  await t.actions.fromFinished('crossing-inn');
+  const s = t.actions.session!;
+  expect([s.name, s.maps.length, s.maps.find((m) => m.id === s.activeId)?.name]).toEqual(['The Crossing Inn', 3, 'The Crossing Inn']);
+  expect(dialogs.showNewMapDialog).not.toHaveBeenCalled();
+});
+
+test('another finished map is chosen first, and the project gets its name', async () => {
+  const t = setup();
+  vi.mocked(dialogs.showNewMapDialog).mockResolvedValueOnce(null);
+  await t.actions.fromFinished();
+  expect(t.actions.session).toBe(null);
+  vi.mocked(dialogs.showNewMapDialog).mockResolvedValueOnce({ name: 'Ambush', width: 0, height: 0, template: 'greywatch-keep' });
+  await t.actions.fromFinished();
+  expect([t.actions.session!.name, t.host.doc.name]).toEqual(['Ambush', 'Ambush']);
+});
+
 describe('floors', () => {
   const house = () => new MapBuilder('Inn', 12, 9, 'grass').room(2, 2, 5, 5, { floor: 'wood-planks' }).room(8, 2, 10, 4, { floor: 'wood-planks' }).doc;
   const walls = (d: MapDoc) => new Set(d.walls.flatMap((w) => w.points.map((p) => (p.x < 7 ? 'left' : 'right'))));

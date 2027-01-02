@@ -201,8 +201,8 @@ export function showNewProjectDialog(): Promise<string | null> {
   return askText('New project', 'Project name', 'Untitled project', 'Next');
 }
 
-export function showRenameDialog(title: string, label: string, value: string): Promise<string | null> {
-  return askText(title, label, value, 'Rename');
+export function showRenameDialog(title: string, label: string, value: string, ok = 'Rename'): Promise<string | null> {
+  return askText(title, label, value, ok);
 }
 
 /** The name to keep a room under, and of a house with `floors` whether all of them are kept; null when it isn't to be kept. `floors.all` is what is chosen at first. */

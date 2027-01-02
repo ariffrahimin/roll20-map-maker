@@ -1,13 +1,15 @@
 import { logo } from './logo';
 import type { App } from '../app';
-import { AccountError, type Me, type OnlineProject } from '../account/api';
+import { AccountError, type OnlineProject } from '../account/api';
 import type { LeftCopy } from '../account/copies';
 import { fresh } from '../account/saver';
 import type { Account } from '../account/start';
 import { bringPictures, ownPictures } from '../account/thin';
-import { daysLeft, megabytes, whenWords } from '../account/when';
+import { daysLeft, roomWords, whenWords } from '../account/when';
 import { loadProjectArchive, PROJECT_FILTER, saveProjectArchive } from '../project/projectArchive';
-import { SITE, toLogin } from '../site';
+import { templateById } from '../templates/templates';
+import { templateThumb } from '../templates/thumbs';
+import { toLogin } from '../site';
 import { confirmDialog, showDialog, messageDialog, showRenameDialog } from './dialogs';
 import { h } from './dom';
 import { fullWords, tellTrouble } from './homeWindow';
@@ -15,35 +17,38 @@ import { icon } from './icons';
 import { showMenu } from './menu';
 import { watchPresses } from './presses';
 import type { ProjectActions } from './projectActions';
-import { openSettingsWindow } from './settingsWindow';
+import { buildPersonButton, type PersonActions } from './person';
+import { buildSideBar } from './sideBar';
 import { onlyStartKeys } from './startScreen';
 
+/** The finished maps to start from with one click. */
+const FINISHED = ['crossing-inn', 'sunken-crypt', 'alder-bridge', 'greywatch-keep'];
 const mapCount = (n: number) => (n === 1 ? '1 map' : `${n} maps`);
 
 /** The editor's first page on the website: the GM's projects, and work that a closed window left in this browser. */
-export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies, platform, windows, first }: Account): { el: HTMLElement; show(): void; hide(): void } {
+export function buildMyMaps(app: App, actions: ProjectActions, { api, me, person, copies, first }: Account, mine: PersonActions): { el: HTMLElement; show(): void; hide(): void } {
   const say = h('p.maps-say', { role: 'status' }), left = h('div.maps-left', { dataset: { copies: '' }, hidden: true });
   const list = h('ul.map-cards', { dataset: { maps: '' }, 'aria-label': 'Projects' }), none = h('p.maps-none', { hidden: true }), used = h('p.maps-used');
   const gone = h('details.maps-gone', { hidden: true }), goneList = h('ul');
   gone.append(h('summary', {}, 'Recently deleted'), goneList);
   const button = (label: string, onclick: () => void, more: Record<string, unknown> = {}) => h('button', { type: 'button', onclick, ...more }, label);
-  const person = h('button.maps-person', { type: 'button', 'aria-haspopup': 'menu', onclick: () => {
-    const r = person.getBoundingClientRect();
-    showMenu({ x: r.left, y: r.bottom + 2 }, [
-      { label: 'Account', action: () => void window.open(`${SITE}account/`, '_blank', 'noopener') },
-      { label: 'Log out', action: () => void logOut() },
-    ], person);
-  } }, me.name, icon('chevron-down', 14));
   const make = button('New project', () => void actions.newProject().then(() => refresh()), { className: 'primary', dataset: { action: 'new-project', focus: 'new' } });
   const title = h('h1', { id: 'my-maps' }, 'My maps');
-  const el = h('section.start-screen', { 'aria-labelledby': 'my-maps' },
-    h('div.maps-page', {},
-      h('div.maps-top', {}, h('div.start-brand', {}, logo(30), h('span.brand-name', {}, 'Cartogrim')), person),
+  const start = (id?: string) => void actions.fromFinished(id).then(() => refresh());
+  const finished = h('section.maps-finished', {},
+    h('div.maps-row', {}, h('h2', {}, 'Start from a finished map'), button('All finished maps…', () => start(), { className: 'quiet', dataset: { focus: 'finished' } })),
+    h('ul', { 'aria-label': 'Finished maps' }, ...FINISHED.map((id) => h('li', {}, h('button.finished-map', { type: 'button', dataset: { focus: `finished:${id}` }, onclick: () => start(id) },
+      h('img', { src: templateThumb(id) ?? '', alt: '' }), h('span', {}, templateById(id)!.name))))));
+  const el = h('section.start-screen.framed', { 'aria-labelledby': 'my-maps' },
+    h('div.frame-top', {}, logo(26), h('span.brand-name', {}, 'Cartogrim')),
+    buildSideBar(app, buildPersonButton(person, mine)),
+    h('div.frame-page', {}, h('div.maps-page', {},
       h('div.maps-head', {}, title, h('div.start-buttons', {}, make, button('Open a file…', () => void actions.open().then(() => refresh()), { dataset: { action: 'open-project' } }))),
-      say, left, none, list, gone,
-      h('div.maps-foot', {}, used, h('button.start-settings', { type: 'button', dataset: { action: 'settings' }, onclick: () => openSettingsWindow(app) }, 'Settings')),
-    ),
+      say, left, none, list, finished, gone, used,
+    )),
   );
+  const count = () => { used.textContent = shown ? roomWords(person.me) : ''; };
+  person.onChange(count);
   const released = watchPresses(el);
   let visible = false, generation = 0, shown = false, asked = false;
 
@@ -150,14 +155,13 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
     // In this order, so that a window that closes meanwhile is seen by one of the two.
     await copies.whenOneCloses(() => void refresh()).catch(() => {});
     const had = await copies.left().catch(() => []);
-    let online: OnlineProject[] | null = null, now = Date.now(), holds: Me = me;
+    let online: OnlineProject[] | null = null, now = Date.now();
     try {
-      const answer = asked ? Promise.all([api.projects(), api.me()]) : Promise.all([first, me]);
+      const answer = asked ? Promise.all([api.projects(), person.refresh()]) : Promise.all([first]);
       asked = true;
-      const [l, m] = await answer;
+      const [l] = await answer;
       online = l.projects;
       now = l.now;
-      holds = m;
     } catch (e) {
       if (elsewhere(e)) return;
     }
@@ -174,7 +178,7 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
       list.replaceChildren(...alive.map((p) => card(p, now)));
       none.hidden = alive.length > 0;
       none.textContent = 'No maps yet. Start with New project, or open a file from your computer.';
-      used.textContent = `${holds.used.projects} of ${holds.limits.projects} projects · ${megabytes(holds.used.bytes)} of ${megabytes(holds.limits.bytes)} MB`;
+      count();
       gone.hidden = !deleted.length;
       if (!deleted.length) gone.open = false;
       goneList.replaceChildren(...deleted.map((p) => h('li', {}, h('span', {}, h('b', {}, p.name), ` · ${daysLeft(p.deleted!, now)}`),
@@ -189,20 +193,14 @@ export function buildMyMaps(app: App, actions: ProjectActions, { api, me, copies
     if (at && (document.activeElement === document.body || !document.activeElement?.isConnected || focus)) (el.querySelector<HTMLElement>(`[data-focus="${at}"]`) ?? make).focus();
   }
 
-  async function logOut(): Promise<void> {
-    await act('Could not log out', 'Logging out…', async () => {
-      await platform.sendWaiting();
-      if (((await platform.waiting()) || (await platform.hasCopies())) && !(await confirmDialog('Log out', 'Some of your work is only on this computer. Logging out deletes it here.', 'Log out'))) return;
-      await api.logout().catch((e) => { if (!(e instanceof AccountError && e.kind === 'login')) throw e; });
-      await platform.forget();
-      windows.postMessage('logout');
-      toLogin();
-    });
-  }
-
   onlyStartKeys(app, () => visible);
   // What a pack's download says.
-  app.on('notice', () => { if (visible && app.notice) say.textContent = app.notice; });
+  let noticed: string | null = null;
+  app.on('notice', () => {
+    if (visible && app.notice) say.textContent = app.notice;
+    else if (visible && say.textContent === noticed) say.textContent = '';
+    noticed = app.notice;
+  });
   // Another window may have changed something.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !actions.guard.busy()) void refresh(); });
 

@@ -1,4 +1,5 @@
 import { h } from './dom';
+import { icon, type IconName } from './icons';
 
 export interface MenuItem {
   label: string;
@@ -12,6 +13,8 @@ export interface MenuItem {
   checked?: boolean;
   /** Copied to the item's `data-action`, so the UI and tests can find it. */
   id?: string;
+  /** In place of the check mark's room. */
+  icon?: IconName;
   /** Draws a divider above the item. */
   separatorBefore?: boolean;
 }
@@ -34,8 +37,9 @@ export function closeMenu(): void {
  * A small pop-up menu at a point on screen (`div.menu` with a `button[data-item]` per item).
  * Closes when an item is chosen, on Esc, or on a click outside it. Only one is open at a time.
  * With `up` the menu stands on the point in place of hanging from it. A press on `anchor` (the button that opened it) is not "outside": that button's own click decides.
+ * `head` stands above the items and names the menu; it is no item itself.
  */
-export function showMenu(at: { x: number; y: number; up?: boolean }, items: MenuItem[], anchor?: HTMLElement): void {
+export function showMenu(at: { x: number; y: number; up?: boolean }, items: MenuItem[], anchor?: HTMLElement, head?: HTMLElement): void {
   closeOpen?.();
   const returnFocus = document.activeElement as HTMLElement | null;
   const buttons = items.map((it) => {
@@ -45,12 +49,13 @@ export function showMenu(at: { x: number; y: number; up?: boolean }, items: Menu
         close();
         it.action();
       },
-    }, h('span.check', { 'aria-hidden': 'true' }, it.checked ? '✓' : ''), h('span.label', {}, it.label), it.hint ? h('span.hint', {}, it.hint) : '');
+    }, h('span.check', { 'aria-hidden': 'true' }, it.icon ? icon(it.icon, 17) : it.checked ? '✓' : ''), h('span.label', {}, it.label), it.hint ? h('span.hint', {}, it.hint) : '');
     if (it.checked !== undefined) b.setAttribute('aria-checked', String(it.checked));
     if (it.id) b.dataset.action = it.id;
     return b;
   });
-  const el = h('div.menu', { role: 'menu' }, ...items.flatMap((it, i) => it.separatorBefore ? [h('hr.menu-separator', { role: 'separator' }), buttons[i]] : [buttons[i]]));
+  if (head) head.id = 'menu-head';
+  const el = h('div.menu', { role: 'menu', ...(head && { 'aria-labelledby': head.id }) }, head, ...items.flatMap((it, i) => it.separatorBefore ? [h('hr.menu-separator', { role: 'separator' }), buttons[i]] : [buttons[i]]));
 
   const move = (step: 1 | -1) => {
     const enabled = buttons.filter((b) => !b.disabled);

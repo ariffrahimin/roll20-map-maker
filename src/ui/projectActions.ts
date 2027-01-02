@@ -2,7 +2,8 @@ import { unzipSync } from 'fflate';
 import type { App, Building, StairsWays } from '../app';
 import { createMap } from '../model/mapDoc';
 import { isPackArt } from '../assets/artRules';
-import { floorsFromChoice } from '../templates/templates';
+import type { MapDoc } from '../model/types';
+import { floorsFromChoice, templateById } from '../templates/templates';
 import { Autosaver } from '../project/autosave';
 import { OPEN_FILTER, PROJECT_FILTER, archiveFromBattlemap, loadProjectArchive, saveProjectArchive, type LoadedArchive } from '../project/projectArchive';
 import { ProjectFormatError, loadProject, saveProject } from '../project/projectFile';
@@ -62,6 +63,8 @@ export interface ProjectActions {
   /** Writes one map as a `.battlemap` in the old single-map format. Not a save. */
   exportMap(id: string): Promise<void>;
   renameProject(): Promise<void>;
+  /** A project of a finished map, named after it. Without an id the New map window asks which. */
+  fromFinished(id?: string): Promise<void>;
   open(): Promise<void>;
   openRecent(path: string): Promise<void>;
   save(): Promise<void>;
@@ -403,7 +406,15 @@ export function createProjectActions(app: App, ui: {
   const askNewMap = async () => {
     await app.packs.ready;
     const packMaps = app.packs.maps(), choice = await showNewMapDialog(packMaps);
-    return choice && floorsFromChoice(choice, packMaps);
+    return choice && { name: choice.name, ...floorsFromChoice(choice, packMaps) };
+  };
+  /** Puts a new project, as `ask` gives it, in place of the open one. */
+  const startProject = async (ask: () => Promise<{ name: string; docs: MapDoc[]; ground: number } | null>) => {
+    if (!(await leaving()()) || !(await restoreOk()) || !(await mayAdd())) return;
+    const made = await ask();
+    if (!made || !(await replace(() => ProjectSession.blank(app, made.name, made.docs, made.ground)))) return;
+    ui.hideStart();
+    await best(() => autosaver.clear());
   };
   /** Runs `fn` on the open project, one action at a time; does nothing on the start screen. */
   const withSession = (title: string, fn: (s: ProjectSession) => Promise<void> | void) => guard(title, async () => {
@@ -504,16 +515,14 @@ export function createProjectActions(app: App, ui: {
     },
     autosaver,
     guard,
-    newProject: guard('Could not start a new project', async () => {
-      if (!(await leaving()()) || !(await restoreOk()) || !(await mayAdd())) return;
-      const name = await showNewProjectDialog();
-      if (name === null) return;
-      const made = await askNewMap();
-      if (!made) return;
-      if (!(await replace(() => ProjectSession.blank(app, name, made.docs, made.ground)))) return;
-      ui.hideStart();
-      await best(() => autosaver.clear());
-    }),
+    newProject: guard('Could not start a new project', () => startProject(async () => {
+      const name = await showNewProjectDialog(), made = name === null ? null : await askNewMap();
+      return made && { ...made, name: name! };
+    })),
+    fromFinished: (id) => guard('Could not start a new project', () => startProject(async () => {
+      const t = id === undefined ? undefined : templateById(id);
+      return t ? { name: t.name, ...floorsFromChoice({ name: t.name, width: t.width, height: t.height, template: t.id }) } : askNewMap();
+    }))(),
     newMap: withSession('Could not add a map', async (s) => {
       const made = await askNewMap();
       if (!made) return;
