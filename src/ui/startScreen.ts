@@ -21,7 +21,9 @@ export function onlyStartKeys(app: App, visible: () => boolean): void {
     if (target?.closest('dialog') || (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
     const action = app.keys.actionFor(e);
     if (action && START_SCREEN_ACTIONS.includes(action)) return;
-    if (action) e.preventDefault();
+    // These press the button that has the focus, whatever they do in the editor.
+    const presses = (e.key === ' ' || e.key === 'Enter') && target?.closest('button, summary, a');
+    if (action && !presses) e.preventDefault();
     e.stopImmediatePropagation();
   }, { capture: true });
 }
