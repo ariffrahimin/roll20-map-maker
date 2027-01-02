@@ -264,6 +264,30 @@ it('tries again when only a picture was lost', async () => {
   expect([saver.state.is, editor.done, [...account.pictures]]).toEqual(['saved', ['x'], ['a']]);
 });
 
+it('asks the account also when a lost save was undone', async () => {
+  const { clock, account, editor, saver, online } = begin();
+  account.save1 = ['lost'];
+  editor.edit('a');
+  await clock.to(10);
+  editor.edit('start');
+  expect([await saver.now(), online(), saver.state.is]).toEqual([true, 'start', 'saved']);
+});
+
+it('saves online when it is asked while only the copy is being written', async () => {
+  const { clock, account, editor, saver, copies, online } = begin();
+  account.save1 = ['login'];
+  editor.edit('a');
+  await clock.to(10);
+  let go!: () => void;
+  const write = copies.write.bind(copies), wait = new Promise<void>((r) => (go = r));
+  copies.write = async (c) => { await wait; return write(c); };
+  editor.edit('b');
+  await clock.to(20);
+  const saved = saver.now();
+  go();
+  expect([await saved, online(), copies.text()]).toEqual([true, 'b', null]);
+});
+
 it('comes back by itself', async () => {
   const { clock, account, editor, states, copies } = begin();
   account.always = 'offline';
